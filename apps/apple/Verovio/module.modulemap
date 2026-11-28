@@ -1,0 +1,4 @@
+framework module Verovio {
+    umbrella header "Verovio.h"
+    export *
+}

@@ -1,0 +1,91 @@
+# Apple app (iPhone, iPad)
+
+Swift 6 + SwiftUI, iOS 17+, one universal app (iPad first, iPhone adaptive; code stays Mac-compatible).
+Status: see the [Backlog](../../docs/backlog.md).
+
+## Layout
+
+| Folder | Context ([domain](../../docs/domain.md)) | Notes |
+| --- | --- | --- |
+| `Practice/` | Practice | Pure Swift, no platform imports. Runs the shared fixtures. |
+| `Score/Core`, `Score/App` | Score | Timemap → expected events, SVG → display list; `ScoreEngine` wraps Verovio. |
+| `Input/Core`, `Input/App` | Input | UMP / MIDI 1.0 decoding; `MIDIManager` (CoreMIDI), Bluetooth pairing screen. |
+| `Playback/Core`, `Playback/App` | Playback | Schedule from the timemap; `DemoPlayer`, `NoteOutput` (speaker sampler or piano). |
+| `UI/`, `App/` | UI | Score list, score screen, keyboard, report, devices, licenses. |
+| `Verovio/` | — | Script that builds `Verovio.framework` (dynamic) from upstream source. |
+
+`Package.swift` builds the four core modules for tests on any OS; `project.yml` (XcodeGen) builds the
+same folders as frameworks plus the app. The `.xcodeproj` is generated, not committed.
+
+## Build and test
+
+- Core tests, any OS: `cd apps/apple && swift test`. On Windows, run it inside a VS x64 developer
+  prompt with `SDKROOT` set (Swift 6.2+ toolchain).
+- Format and lint (CI gate, config in `.swift-format` and `fixtures/tools/ruff.toml`):
+  `swift format --in-place --recursive App Input Playback Practice Score Tests UI Package.swift`
+  (CI runs `swift format lint --strict` with Swift 6.4.3), and `ruff format fixtures/tools && ruff check fixtures/tools`.
+- iOS app (macOS + Xcode 16.4): `Verovio/build-framework.sh Verovio/build`, then `xcodegen generate`
+  and open `PianoCoach.xcodeproj`.
+- CI: `.github/workflows/apple.yml` on `ios-native` runs the core tests on Linux, then builds an
+  unsigned `PianoCoach.ipa` on macOS (Verovio and XcodeGen cached) and uploads it as an artifact.
+
+## Verovio and the LGPL
+
+Verovio 6.4.1 (LGPL-3.0) renders the notation. To meet LGPL §4(d)(1) it ships as a separate dynamic
+`Verovio.framework`, built from the unmodified upstream release by `Verovio/build-framework.sh`;
+the app talks to it only through Verovio's C API (`tools/c_wrapper.h`). To use a modified Verovio:
+run `build-framework.sh <out> <your-verovio-source>`, replace `Payload/PianoCoach.app/Frameworks/Verovio.framework`
+in the IPA with your build, and re-sign (Sideloadly does this). Notices are in the app under Licenses.
+Fallback if this were ever not acceptable: our own drawing of the simple built-in scores, with the
+same display-list interface.
+
+## Install with Sideloadly
+
+No Mac needed; the IPA is unsigned and Sideloadly signs it with your free Apple ID.
+
+1. On Windows, install iTunes and iCloud from apple.com (not the Microsoft Store), then
+   [Sideloadly](https://sideloadly.io).
+2. Download the latest `PianoCoach-<sha>` artifact from the
+   [Apple workflow runs](https://github.com/lingshf/piano-coach/actions/workflows/apple.yml?query=branch%3Aios-native)
+   and unzip it to get `PianoCoach.ipa`.
+3. Connect the iPad/iPhone by USB, tap *Trust*. In Sideloadly pick the device, enter your Apple ID,
+   drag in the IPA and press *Start*.
+4. On the device: Settings → Privacy & Security → *Developer Mode* on (restart), then
+   Settings → General → VPN & Device Management → trust your Apple ID.
+
+Free Apple ID limits: the app expires after **7 days** (rerun Sideloadly to refresh; data is kept),
+at most **3 sideloaded apps** per device and **10 App IDs per 7 days**.
+
+## Connect the piano
+
+The app never connects by itself; you choose the device.
+
+- **Bluetooth (FP-10):** turn the piano on (Bluetooth MIDI is on by default; the Bluetooth light is
+  on). In the app tap *Connect piano* → *Pair a Bluetooth MIDI device*, tap *FP-10* until it says
+  *Connected*, then *Done*, and tap *FP-10* in the *Play from* list. Do not pair it in the iOS
+  Bluetooth settings.
+- **USB:** connect the FP-10's USB *to Host* port to the iPad (USB-C cable, or the Lightning to USB
+  Camera Adapter), then tap the piano in *Play from*.
+- If the piano disconnects, practice pauses with a notice; reconnect it in the same screen and tap
+  *Resume*.
+- *Demo plays through* chooses the device speaker or the piano itself.
+
+## Practise
+
+Choose a piece, pick hands, an optional measure section and the clean-pass goal, tap *Start*, and
+play the highlighted notes. The cursor waits for each right note (wait mode); wrong notes are
+recorded. Each pass restarts from the section start; the report shows passes, errors by measure and
+wrong notes. The on-screen keyboard works without a piano. *Demo* plays the piece with the cursor
+following, at 50–125 % speed.
+
+## Your own scores
+
+Under *My scores*, tap *Import from Files…* and pick MusicXML (`.musicxml`, `.xml`) or compressed
+`.mxl` files from iCloud Drive or any file provider. The app checks the content and keeps a copy in
+its own storage on the device; swipe left to delete. Imported scores never go into this public repo,
+CI or the IPA, so keep your own transcriptions in a private folder or repo and import them here.
+
+## Known gaps
+
+- No piano SoundFont is bundled yet; the demo uses the sampler's default tone (Backlog A8).
+- Not yet tried on a real device or with the FP-10 (Backlog A7).

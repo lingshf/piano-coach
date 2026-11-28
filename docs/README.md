@@ -36,6 +36,7 @@ Build and test commands are in each app's README.
 - Install on iPhone/iPad: [Apple README → Install](../apps/apple/README.md#install-with-sideloadly).
 - Connect the Roland FP-10: [Apple README → Connect the piano](../apps/apple/README.md#connect-the-piano).
 - Practise: pick a score, choose hands, press **Practice** and play; the report appears at the end.
+- Your own scores: [Apple README → Your own scores](../apps/apple/README.md#your-own-scores) (kept on the device only).
 
 ## Team
 

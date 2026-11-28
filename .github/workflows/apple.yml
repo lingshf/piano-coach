@@ -1,0 +1,108 @@
+name: Apple
+
+on:
+  push:
+    branches: [ios-native]
+    paths:
+      - "apps/apple/**"
+      - "fixtures/**"
+      - "spec/**"
+      - ".github/workflows/apple.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: apple-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Format and lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    container: swift:6.4.3
+    steps:
+      - uses: actions/checkout@v4
+      - name: swift format lint
+        working-directory: apps/apple
+        run: swift format lint --strict --recursive --parallel App Input Playback Practice Score Tests UI Package.swift
+      - name: ruff (fixture tools)
+        run: |
+          apt-get update -qq && apt-get install -y -qq python3-venv >/dev/null
+          python3 -m venv /tmp/ruff && /tmp/ruff/bin/pip install -q ruff==0.17.*
+          /tmp/ruff/bin/ruff format --check fixtures/tools
+          /tmp/ruff/bin/ruff check fixtures/tools
+
+  core-tests:
+    name: Core tests (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container: swift:6.2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: apps/apple/.build
+          key: spm-linux-${{ hashFiles('apps/apple/Package.swift', 'apps/apple/Package.resolved') }}
+      - name: Test
+        working-directory: apps/apple
+        run: swift test
+
+  ipa:
+    name: Unsigned IPA (macOS)
+    needs: core-tests
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      XCODEGEN_VERSION: "2.44.1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode_16.4.app && xcodebuild -version
+      - name: Cache Verovio framework
+        id: verovio-cache
+        uses: actions/cache@v4
+        with:
+          path: apps/apple/Verovio/build
+          key: verovio-6.4.1-xcode16.4-${{ hashFiles('apps/apple/Verovio/build-framework.sh', 'apps/apple/Verovio/Verovio.h', 'apps/apple/Verovio/module.modulemap', 'apps/apple/Verovio/Info.plist.in') }}
+      - name: Build Verovio framework
+        if: steps.verovio-cache.outputs.cache-hit != 'true'
+        working-directory: apps/apple
+        run: Verovio/build-framework.sh Verovio/build
+      - name: Cache XcodeGen
+        id: xcodegen-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/xcodegen
+          key: xcodegen-${{ env.XCODEGEN_VERSION }}
+      - name: Install XcodeGen
+        if: steps.xcodegen-cache.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL -o /tmp/xcodegen.zip "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
+          unzip -q /tmp/xcodegen.zip -d ~/xcodegen
+      - name: Generate project
+        working-directory: apps/apple
+        run: ~/xcodegen/xcodegen/bin/xcodegen generate
+      - name: Build
+        working-directory: apps/apple
+        run: |
+          set -o pipefail
+          xcodebuild -project PianoCoach.xcodeproj -scheme PianoCoach -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath DerivedData \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build | tail -n 200
+      - name: Package IPA
+        working-directory: apps/apple
+        run: |
+          mkdir -p Payload
+          cp -R DerivedData/Build/Products/Release-iphoneos/PianoCoach.app Payload/
+          ls Payload/PianoCoach.app/Frameworks
+          zip -qry PianoCoach.ipa Payload
+          ls -lh PianoCoach.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PianoCoach-${{ github.sha }}
+          path: apps/apple/PianoCoach.ipa
+          retention-days: 14
