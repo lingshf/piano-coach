@@ -1,6 +1,6 @@
-# Apple app (iPhone, iPad)
+# Apple app (iPhone, iPad, Mac)
 
-Swift 6 + SwiftUI, iOS 17+, one universal app (iPad first, iPhone adaptive; code stays Mac-compatible).
+Swift 6 + SwiftUI, iOS 17+, one universal app (iPad first, iPhone adaptive), also built for Apple silicon Macs with Mac Catalyst.
 Status: see the [Backlog](../../docs/backlog.md).
 
 ## Layout
@@ -28,7 +28,7 @@ same folders as frameworks plus the app. The `.xcodeproj` is generated, not comm
   `SoundFont/fetch-soundfont.sh SoundFont/build`, then `xcodegen generate` and open `PianoCoach.xcodeproj`.
 - CI: `.github/workflows/apple.yml` on `ios-native` and `apple-*` pushes runs lint and the core tests on
   Linux, then builds an unsigned `PianoCoach.ipa` on macOS (Verovio, SoundFont and XcodeGen cached) and
-  uploads it as an artifact. Pull requests to `main` run lint and core tests only.
+  uploads it as an artifact. A second macOS job builds the Mac Catalyst app (`PLATFORM=maccatalyst`\n  Verovio build, arm64), ad-hoc signs it and uploads `PianoCoach-mac.zip`. Pull requests to `main` run\n  lint and core tests only.
 
 ## Piano sound
 
@@ -64,6 +64,18 @@ No Mac needed; the IPA is unsigned and Sideloadly signs it with your free Apple 
 Free Apple ID limits: the app expires after **7 days** (rerun Sideloadly to refresh; data is kept),
 at most **3 sideloaded apps** per device and **10 App IDs per 7 days**.
 
+## Install on a Mac (Apple silicon)
+
+The Mac build is Mac Catalyst, arm64 only (no Intel Macs). It is ad-hoc signed (no Apple ID or
+certificate) and not notarized, so macOS warns the first time.
+
+1. Download the latest `PianoCoach-mac-<sha>` artifact from the
+   [Apple workflow runs](https://github.com/lingshf/piano-coach/actions/workflows/apple.yml) and unzip it
+   (GitHub zips the zip) until you have `PianoCoach.app`; move it to *Applications*.
+2. Open it once; when macOS blocks it, go to System Settings → Privacy & Security and choose
+   *Open Anyway* (or run `xattr -dr com.apple.quarantine /Applications/PianoCoach.app`).
+3. Connect the FP-10 by USB, or pair it in the app's *Connect piano* screen as on iPad.
+
 ## Connect the piano
 
 The app never connects by itself; you choose the device.
@@ -96,3 +108,4 @@ CI or the IPA, so keep your own transcriptions in a private folder or repo and i
 ## Known gaps
 
 - Not yet tried on a real device or with the FP-10 (Backlog A7).
+- Mac build not yet run on a Mac (Backlog A11); no Intel Mac build; the layout is the iPad one.
