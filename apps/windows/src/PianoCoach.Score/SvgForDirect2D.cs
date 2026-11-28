@@ -31,6 +31,11 @@ public static class SvgForDirect2D
         {
             e.Remove();
         }
+        // Verovio hides placeholders (e.g. section milestones drawn as circles) with CSS, which Direct2D ignores.
+        foreach (var e in root.Descendants(Svg + "g").Where(IsPlaceholder).ToList())
+        {
+            e.Remove();
+        }
 
         var inner = root.Elements(Svg + "svg").FirstOrDefault();
         var viewBox = (string?)inner?.Attribute("viewBox") ?? $"0 0 {width.ToString(CultureInfo.InvariantCulture)} {height.ToString(CultureInfo.InvariantCulture)}";
@@ -49,9 +54,10 @@ public static class SvgForDirect2D
             d.Remove();
         }
 
+        // Relative size: the page scales to whatever viewport it is drawn into (Width/Height keep its aspect).
         var output = new XElement(Svg + "svg",
-            new XAttribute("width", width.ToString(CultureInfo.InvariantCulture)),
-            new XAttribute("height", height.ToString(CultureInfo.InvariantCulture)),
+            new XAttribute("width", "100%"),
+            new XAttribute("height", "100%"),
             new XAttribute("viewBox", viewBox),
             new XAttribute(XNamespace.Xmlns + "xlink", "http://www.w3.org/1999/xlink"),
             defs, body);
@@ -63,6 +69,9 @@ public static class SvgForDirect2D
 
         return new Page(output.ToString(SaveOptions.DisableFormatting), width, height);
     }
+
+    private static bool IsPlaceholder(XElement e) =>
+        ((string?)e.Attribute("class"))?.Split(' ', StringSplitOptions.RemoveEmptyEntries).Contains("placeholder") == true;
 
     private static double Px(XAttribute? a) =>
         a is null ? 0 : double.Parse(((string)a).Replace("px", ""), CultureInfo.InvariantCulture);
