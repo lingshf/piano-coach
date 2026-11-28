@@ -118,31 +118,40 @@ final class FakePianoUITests: XCTestCase {
         tap(app.buttons["Start"])
         XCTAssertTrue(app.staticTexts["Pass 1 · Clean in a row 0/3"].waitForExistence(timeout: 10))
 
-        // Reconnect the same fake piano mid-script.
-        playFromMenu("Play this piece (1 wrong note)")
+        // Reconnect the same fake piano mid-script (a slow script, so UI steps land inside it).
+        playFromMenu("Play this piece slowly")
+        XCTAssertTrue(statusContains("playing"))
         playFromMenu("Unplug")
         playFromMenu("Plug in")
         tap(app.buttons["Reconnect"])
         tap(app.buttons["source.Fake Piano"])
         tap(app.buttons["Done"])
         tap(app.buttons["Resume"])
-        sleep(5)
-        XCTAssertTrue(app.staticTexts["Pass 1 · Clean in a row 0/3"].exists)
-        XCTAssertFalse(app.staticTexts["fakePianoStatus"].label.contains("playing"))
+        let afterReconnect = app.staticTexts["fakePianoStatus"].label
+        sleep(4)
         snapshot("7-after-reconnect-mid-script")
+        XCTAssertFalse(afterReconnect.contains("playing"), afterReconnect)
+        XCTAssertEqual(app.staticTexts["fakePianoStatus"].label, afterReconnect, "the old script kept sending")
+        XCTAssertTrue(app.staticTexts["Pass 1 · Clean in a row 0/3"].exists)
 
         // Leave the score mid-script and practise another one.
-        playFromMenu("Play this piece (1 wrong note)")
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        playFromMenu("Play this piece slowly")
+        XCTAssertTrue(statusContains("playing"))
+        app.navigationBars.buttons["Back"].tap()
         openScore("C Major Scale")
         tap(app.buttons["Right"])
         tap(app.buttons["Start"])
         XCTAssertTrue(app.staticTexts["Pass 1 · Clean in a row 0/3"].waitForExistence(timeout: 10))
-        sleep(5)
+        let afterExit = app.staticTexts["fakePianoStatus"].label
+        sleep(4)
         snapshot("8-new-score-after-mid-script-exit")
-        XCTAssertTrue(app.staticTexts["Pass 1 · Clean in a row 0/3"].exists)
+        XCTAssertFalse(afterExit.contains("playing"), afterExit)
+        XCTAssertEqual(app.staticTexts["fakePianoStatus"].label, afterExit, "the old script kept sending")
         XCTAssertTrue(app.staticTexts["Play the highlighted notes"].exists, "old script notes reached the new score")
-        XCTAssertFalse(app.staticTexts["fakePianoStatus"].label.contains("playing"))
+    }
+
+    private func statusContains(_ text: String) -> Bool {
+        app.staticTexts["fakePianoStatus"].label.contains(text)
     }
 
     /// Kept identical to `FakePianoScriptTests.scaleDemoLog`.

@@ -273,6 +273,9 @@ jobs:
           mkdir -p screenshots
           if [ -d TestResults.xcresult ]; then
             xcrun xcresulttool export attachments --path TestResults.xcresult --output-path screenshots || true
+            # Failure messages (the xcodebuild log above is tail-limited).
+            xcrun xcresulttool get test-results summary --path TestResults.xcresult \
+              | jq '.testFailures' || true
           fi
           ls -l screenshots
       - uses: actions/upload-artifact@v4

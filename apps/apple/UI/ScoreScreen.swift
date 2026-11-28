@@ -348,6 +348,7 @@ struct ScoreScreen: View {
             Menu {
                 Button("Play this piece (1 wrong note)") { playFakePiece(wrongNote: true) }
                 Button("Play this piece") { playFakePiece(wrongNote: false) }
+                Button("Play this piece slowly") { playFakePiece(wrongNote: false, gapMs: 1500) }
                 Menu("Practice fixture MIDI (raw, into this score)") {
                     ForEach(fakeScripts, id: \.name) { script in
                         Button(script.name) { fakePiano.play(script) }
@@ -395,7 +396,7 @@ struct ScoreScreen: View {
     }
 
     /// Plays the rest of the current pass (or the whole piece for the chosen hands) on the fake piano.
-    private func playFakePiece(wrongNote: Bool) {
+    private func playFakePiece(wrongNote: Bool, gapMs: Int64 = 350) {
         let events: [ExpectedEvent]
         if let session = practice.session {
             events = Array(session.events[min(session.currentIndex, session.events.count)...])
@@ -406,7 +407,9 @@ struct ScoreScreen: View {
         }
         let chords = events.map(\.pitches)
         fakePiano.play(
-            .playAlong(name: "this piece", chords: chords, wrongBefore: wrongNote ? min(1, chords.count - 1) : nil))
+            .playAlong(
+                name: "this piece", chords: chords, gapMs: gapMs,
+                wrongBefore: wrongNote ? min(1, chords.count - 1) : nil))
     }
 
     private func handleFakeControl(_ action: FakePianoScript.Action) {
