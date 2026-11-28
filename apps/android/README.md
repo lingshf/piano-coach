@@ -55,6 +55,26 @@ provider (Downloads, Drive…).
   score and practice stay as they were.
 - Imported scores never leave the device: they are not in the repository or the CI artifacts.
 
+## Fake piano (debug builds)
+
+Debug APKs list **Fake piano (debug)** under Input, next to real devices. Pick it with **Use**
+like a real piano; its card at the bottom of the side panel can:
+
+- **Play notes** / **Play with a mistake**: the current section played in time, chords as near
+  simultaneous notes, optionally with a wrong neighbour note;
+- **Fixture…**: replay a shared fixture (`fixtures/practice`, `fixtures/tempo` when present),
+  including its pauses and resumes;
+- **Unplug** / **Plug in**: the app shows the lost device, ignores late notes from the old
+  connection (R2.3) and only reconnects when you pick it again;
+- count what the app plays (the demo) while the fake is connected.
+
+Android has no MIDI-out to the piano, so "demo-out" is the synth stream (the same notes a MIDI-out
+would carry). Non-debuggable builds never offer the fake; USB and Bluetooth paths are unchanged.
+
+`FakePianoFixtureTest` and `FakePianoJourneyTest` drive the real screen, `AppCore` and
+`MidiInput` with the fake on Robolectric (native graphics) and write screenshots to
+`app/build/outputs/fake-piano-screenshots/`, which CI uploads as `fake-piano-screenshots`.
+
 ## Build and test
 
 Needs JDK 17 and the Android SDK with NDK `27.2.12479018` and CMake `3.22.1`.

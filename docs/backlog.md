@@ -55,6 +55,7 @@ The reviewer records the verdict in the last column.
 | AN7 | On-device check with the FP-10 (USB OTG and Bluetooth) | D5 | — | blocked (needs the user and a device) | e68c1fb: blocked(user/device)，非FAIL。<br>2c5b4e4: user/device blocked非FAIL。 |
 | AN8 | In-app licenses screen (Verovio LGPL notice, Oboe, AndroidSVG) | — | — | blocked (user/device) | e68c1fb: todo，未审/未验收。<br>2c5b4e4: todo不变。<br>b2f35dd: CodeReview accepted；QA targeted Robolectric 2 PASS（CI 46171268056），真机UI BLOCKED。 |
 | AN9 | Import own MusicXML/MXL via SAF (`ACTION_OPEN_DOCUMENT`), copied into app storage; user scores never in the repo or CI artifacts | — | — | blocked (user/device) | e68c1fb: todo，未审/未验收。<br>2c5b4e4: todo不变。<br>d8e15b5: CodeReview returned（root/全ZIP限额/Main metadata IO/删除失败/使用文档）；QA限定原44结果PASS＋reviewer 2 case FAIL，SAF/providers/真机MXL/UI BLOCKED。<br>08fe9b5: CodeReview accepted；QA bounded 46结果＋reviewer 2回归PASS（CI 46171961085），SAF/providers/真机MXL/UI BLOCKED。 |
+| AN12 | Fake piano (debug builds): selectable input through the real `MidiInput`, scripted notes from `fixtures/practice`/`fixtures/tempo` with chords and wrong notes, unplug/replug, records demo-out; Robolectric E2E journeys with screenshots in CI | D5, R2, R2.3, R3–R5 | `fixtures/practice/*`, `fixtures/input/connection-switch.json` | in review | Replaces FP-10 for input/practice/demo-out paths; real USB/BLE/FP-10 stays AN7. |
 
 ## Later
 

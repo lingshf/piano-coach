@@ -1,0 +1,154 @@
+package io.github.lingshf.pianocoach
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.View
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.test.junit4.ComposeContentTestRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
+import io.github.lingshf.pianocoach.input.FakePiano
+import io.github.lingshf.pianocoach.input.FakeStep
+import io.github.lingshf.pianocoach.input.MidiInput
+import io.github.lingshf.pianocoach.playback.Synth
+import io.github.lingshf.pianocoach.practice.PracticeController
+import io.github.lingshf.pianocoach.score.LoadedScore
+import io.github.lingshf.pianocoach.score.ScoreBackend
+import io.github.lingshf.pianocoach.score.ScoreInfo
+import io.github.lingshf.pianocoach.score.ScorePage
+import io.github.lingshf.pianocoach.ui.AppCore
+import io.github.lingshf.pianocoach.ui.PianoCoachScreen
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
+import org.robolectric.shadows.ShadowDialog
+import pianocoach.score.ExpectedEvent
+import pianocoach.score.ExpectedEventBuilder
+import pianocoach.score.HandSelection
+import java.io.File
+import java.io.InputStream
+
+val fixturesDir = File(System.getProperty("fixtures.dir") ?: "../../../fixtures")
+
+/** Screenshots of the fake-piano journeys; CI uploads this folder as evidence. */
+val screenshotDir = File("build/outputs/fake-piano-screenshots")
+
+fun fixtureScore(name: String) =
+    LoadedScore(
+        ScoreInfo("$name.musicxml", name),
+        ExpectedEventBuilder.parseTimemap(File(fixturesDir, "verovio/$name.timemap.json").readText()),
+        ExpectedEventBuilder.parseMei(File(fixturesDir, "verovio/$name.mei").readText()),
+        ExpectedEventBuilder.parsePitchMap(File(fixturesDir, "verovio/$name.pitches.json").readText()),
+    )
+
+/** A score that is just the expected events of a practice fixture (no engraving, no demo). */
+class EventsScore(info: ScoreInfo, private val fixed: List<ExpectedEvent>, base: LoadedScore) :
+    LoadedScore(info, base.timemap, base.mei, base.pitches) {
+    override fun events(hands: HandSelection) = fixed
+
+    override val measures: IntRange get() = fixed.minOf { it.measure }..fixed.maxOf { it.measure }
+}
+
+/** Loads at once; [svg] is the one page every layout returns. */
+class ReadyBackend(private val score: LoadedScore, private val svg: String? = null) : ScoreBackend {
+    override suspend fun listScores() = listOf(score.info)
+
+    override suspend fun load(info: ScoreInfo) = score
+
+    override suspend fun importScore(displayName: () -> String, open: () -> InputStream): ScoreInfo = error("not in this test")
+
+    override suspend fun deleteScore(info: ScoreInfo) = error("not in this test")
+
+    override suspend fun render(score: LoadedScore, widthDp: Int, heightDp: Int, scale: Int) = listOfNotNull(svg?.let(::ScorePage))
+
+    override suspend fun pageOf(score: LoadedScore, noteId: String) = 0
+}
+
+/** Stands in for the Oboe synth; the fake piano records what reaches it. */
+class SilentSynth : Synth {
+    override fun start(): String? = null
+
+    override fun stop() {}
+
+    override fun noteOn(pitch: Int, velocity: Int) {}
+
+    override fun noteOff(pitch: Int) {}
+
+    override fun allNotesOff() {}
+}
+
+/**
+ * The real screen, AppCore, PracticeController and MidiInput (with its lifecycle, decoder and
+ * gate) driven by a [FakePiano]; only Verovio and audio are replaced. Times are virtual.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class FakePianoRig(val compose: ComposeContentTestRule, backend: ScoreBackend) {
+    val scope = TestScope(StandardTestDispatcher())
+    var now = 0L
+    val piano = FakePiano()
+    val midi = MidiInput(ApplicationProvider.getApplicationContext(), listOf(piano))
+    private var rootView: View? = null
+    val core = AppCore(scope, backend, piano.recording(SilentSynth()), midi.keys, PracticeController { now }, clockMs = { now })
+
+    init {
+        compose.setContent {
+            rootView = LocalView.current
+            PianoCoachScreen(core, midi, piano, onImport = {}, onScan = {})
+        }
+        settle()
+    }
+
+    val view get() = core.practice.view.value!!
+
+    fun settle() {
+        repeat(3) {
+            scope.runCurrent()
+            compose.waitForIdle()
+        }
+    }
+
+    /** Picks the fake piano in the device list, as a user would. */
+    fun connect() {
+        compose.onNodeWithTag("use-fake:${piano.name}").performClick()
+        settle()
+    }
+
+    fun send(step: FakeStep) {
+        now = step.atMs
+        when (step.type) {
+            FakeStep.Type.ON -> check(piano.noteOn(step.pitch, step.velocity, step.atMs)) { "the fake piano is not connected" }
+            FakeStep.Type.OFF -> check(piano.noteOff(step.pitch, step.atMs))
+            FakeStep.Type.PAUSE -> compose.onNodeWithText("Pause").performClick()
+            FakeStep.Type.RESUME -> compose.onNodeWithText("Resume").performClick()
+        }
+        scope.runCurrent()
+    }
+
+    /** Draws the screen (and an open dialog over a scrim) with Robolectric's native graphics. */
+    fun shot(name: String) {
+        compose.waitForIdle()
+        val root = rootView!!.rootView
+        val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        root.draw(canvas)
+        ShadowDialog.getLatestDialog()?.takeIf { it.isShowing }?.window?.decorView?.let { dialog ->
+            canvas.drawColor(0x99000000.toInt())
+            canvas.save()
+            canvas.translate((root.width - dialog.width) / 2f, (root.height - dialog.height) / 2f)
+            dialog.draw(canvas)
+            canvas.restore()
+        }
+        screenshotDir.mkdirs()
+        File(screenshotDir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    fun close() {
+        core.close()
+        midi.close()
+        scope.cancel()
+    }
+}

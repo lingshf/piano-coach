@@ -44,6 +44,7 @@ data class MidiSource(
     val ump: Boolean = false,
     internal val info: MidiDeviceInfo? = null,
     internal val bluetooth: BluetoothDevice? = null,
+    internal val fake: FakePiano? = null,
 )
 
 sealed interface ConnectionState {
@@ -62,9 +63,13 @@ sealed interface ConnectionState {
 /**
  * Input context on Android: discovers MIDI sources (USB, already-paired MIDI services and
  * BLE-MIDI peripherals found by our own scan), opens only the one the user picks, and turns
- * its bytes into [KeyEvent]s. It never grades notes.
+ * its bytes into [KeyEvent]s. It never grades notes. [fakes] are simulated pianos (debug builds and
+ * tests) that are listed and opened through the same path.
  */
-class MidiInput(private val context: Context) {
+class MidiInput(
+    private val context: Context,
+    private val fakes: List<FakePiano> = emptyList(),
+) {
     private val midi = context.getSystemService(MidiManager::class.java)
     private val handlerThread = HandlerThread("midi-input").apply { start() }
     private val handler = Handler(handlerThread.looper)
@@ -90,15 +95,36 @@ class MidiInput(private val context: Context) {
     /** Played/released keys from the open connection only; checked when consumed, so queued notes from an old connection are dropped (R2.3). */
     val keys: Flow<KeyEvent> = _keys.filter { gate.accepts(it.connection) }.map { it.event }
 
-    val available: Boolean get() = midi != null
+    val available: Boolean get() = midi != null || fakes.isNotEmpty()
 
-    /** The open device and port; closing it ends the connection. */
-    private class OpenConnection(val device: MidiDevice, val port: MidiOutputPort, val infoId: Int, val name: String) : AutoCloseable {
+    /** The open connection; closing it ends the connection. */
+    private sealed class OpenConnection(val name: String) : AutoCloseable
+
+    /** A real device and port. */
+    private class DeviceConnection(val device: MidiDevice, val port: MidiOutputPort, val infoId: Int, name: String) : OpenConnection(name) {
         override fun close() {
             runCatching { port.close() }
             runCatching { device.close() }
         }
     }
+
+    private class FakeConnection(val piano: FakePiano, name: String) : OpenConnection(name) {
+        var link: FakePiano.Link? = null
+
+        override fun close() {
+            link?.let(piano::detach)
+        }
+    }
+
+    private val socket =
+        object : FakePiano.Socket {
+            override fun unplugged(piano: FakePiano) {
+                publish()
+                lifecycle.lost(onLost = { _state.value = ConnectionState.Lost(it.name) }) { (it as? FakeConnection)?.piano === piano }
+            }
+
+            override fun pluggedIn(piano: FakePiano) = publish()
+        }
 
     // Every connection state write runs inside the [lifecycle] transition that decided it (same
     // lock), so a late callback can never publish over a newer state.
@@ -111,11 +137,13 @@ class MidiInput(private val context: Context) {
 
             override fun onDeviceRemoved(device: MidiDeviceInfo) {
                 refreshAttached()
-                lifecycle.lost(onLost = { _state.value = ConnectionState.Lost(it.name) }) { it.infoId == device.id }
+                lifecycle.lost(onLost = { _state.value = ConnectionState.Lost(it.name) }) { (it as? DeviceConnection)?.infoId == device.id }
             }
         }
 
     init {
+        fakes.forEach { it.socket = socket }
+        publish()
         midi?.let {
             @Suppress("DEPRECATION")
             it.registerDeviceCallback(deviceCallback, handler)
@@ -171,7 +199,8 @@ class MidiInput(private val context: Context) {
                     ?.getParcelable<BluetoothDevice>(MidiDeviceInfo.PROPERTY_BLUETOOTH_DEVICE)
                     ?.address
             }
-        _sources.value = a + scanned.value.filter { it.bluetooth?.address !in attachedAddresses }
+        val simulated = fakes.filter { it.plugged.value }.map { MidiSource("fake:${it.name}", it.name, it.kind, fake = it) }
+        _sources.value = a + scanned.value.filter { it.bluetooth?.address !in attachedAddresses } + simulated
     }
 
     // --- Bluetooth LE MIDI scan --------------------------------------------------------------
@@ -247,6 +276,7 @@ class MidiInput(private val context: Context) {
     /** Opens [source] on the user's explicit choice (D5), closing any current connection. */
     @SuppressLint("MissingPermission")
     fun connect(source: MidiSource) {
+        source.fake?.let { return connectFake(source, it) }
         val m = midi ?: return
         stopBluetoothScan()
         val ticket = lifecycle.request { _state.value = ConnectionState.Connecting(source.name) } ?: return
@@ -272,8 +302,20 @@ class MidiInput(private val context: Context) {
             opened.close()
             return fail(ticket, source, "the device is busy")
         }
-        lifecycle.opened(ticket, OpenConnection(opened, out, info.id, source.name)) { connection ->
+        lifecycle.opened(ticket, DeviceConnection(opened, out, info.id, source.name)) { connection ->
             runCatching { out.connect(receiverFor(source.ump, connection)) }
+            _state.value = ConnectionState.Connected(source.name)
+        }
+    }
+
+    /** Opens a simulated piano through the same lifecycle, gate and decoder as a device. */
+    private fun connectFake(source: MidiSource, piano: FakePiano) {
+        stopBluetoothScan()
+        val ticket = lifecycle.request { _state.value = ConnectionState.Connecting(source.name) } ?: return
+        if (!piano.plugged.value) return fail(ticket, source, "it is not plugged in")
+        val open = FakeConnection(piano, source.name)
+        lifecycle.opened(ticket, open) { connection ->
+            open.link = piano.attach(receiverFor(false, connection))
             _state.value = ConnectionState.Connected(source.name)
         }
     }
@@ -307,6 +349,7 @@ class MidiInput(private val context: Context) {
         }
 
     fun close() {
+        fakes.forEach { it.socket = null }
         stopBluetoothScan()
         lifecycle.close()
         midi?.unregisterDeviceCallback(deviceCallback)
