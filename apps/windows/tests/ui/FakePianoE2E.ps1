@@ -241,6 +241,16 @@ try {
     Click 'PrimaryButton'
     Wait-Until { (Score-Items) -notcontains "e2e-import-$tag (imported)" } 15 'the imported score to be removed' | Out-Null
     Check (-not (Test-Path $stored)) 'deleting the imported score removes it from the list and from disk'
+
+    Click 'AboutButton'
+    $names = Wait-Until {
+        $n = @($script:Window.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name })
+        if ($n -like 'Verovio 6.4.1*') { , $n }
+    } 30 'the About dialog'
+    Check (@($names -like 'Verovio 6.4.1 · GNU LGPL-3.0*').Count -eq 1) 'About lists Verovio 6.4.1 under LGPL-3.0'
+    Check (@($names -like 'This copy: *verovio*').Count -eq 1) 'About shows the shipped verovio-source.txt'
+    Shot '7-about'
+    Click 'CloseButton'
     Write-Host 'Fake piano end-to-end: all checks passed.'
 }
 catch {

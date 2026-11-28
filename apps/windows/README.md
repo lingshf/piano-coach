@@ -100,5 +100,8 @@ Verovio is LGPL-3.0-or-later. The app meets the dynamic-linking terms this way:
   (`verovio-source.txt`) ship in the same folder.
 - **Replacing it:** build any compatible Verovio (e.g. `.\native\build-verovio.ps1 -Repo <your fork> -Tag <branch>`)
   and copy `native\out\*` over the app's `verovio\` folder. No app rebuild is needed.
-- Before any public binary release (MSIX/Store, not in slice 1), add an "About / open-source licenses" screen with
-  the Verovio notice, and keep the matching source (tag link above) available.
+- **About and open-source licenses** (link under the report panel) lists every third-party component with its
+  version, license and source link (`ThirdPartyNotices.cs`). For Verovio it shows the source-tag link, the
+  replacement steps, `verovio-source.txt` and opens the bundled license files. `NoticesTests` checks the listed
+  versions against the csproj package references, the Verovio tag against `build-verovio.ps1`, and the license files
+  in the built `verovio\` folder.
