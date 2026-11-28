@@ -9,6 +9,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
+import io.github.lingshf.pianocoach.history.HistoryStore
+import io.github.lingshf.pianocoach.history.MemoryHistoryStore
 import io.github.lingshf.pianocoach.input.FakePiano
 import io.github.lingshf.pianocoach.input.FakeStep
 import io.github.lingshf.pianocoach.input.MidiInput
@@ -86,13 +88,17 @@ class SilentSynth : Synth {
  * gate) driven by a [FakePiano]; only Verovio and audio are replaced. Times are virtual.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
-class FakePianoRig(val compose: ComposeContentTestRule, backend: ScoreBackend) {
+class FakePianoRig(
+    val compose: ComposeContentTestRule,
+    backend: ScoreBackend,
+    historyStore: HistoryStore = MemoryHistoryStore(),
+) {
     val scope = TestScope(StandardTestDispatcher())
     var now = 0L
     val piano = FakePiano()
     val midi = MidiInput(ApplicationProvider.getApplicationContext(), listOf(piano))
     private var rootView: View? = null
-    val core = AppCore(scope, backend, piano.recording(SilentSynth()), midi.keys, PracticeController { now }, clockMs = { now })
+    val core = AppCore(scope, backend, piano.recording(SilentSynth()), midi.keys, PracticeController { now }, clockMs = { now }, historyStore = historyStore)
 
     init {
         compose.setContent {
@@ -128,14 +134,14 @@ class FakePianoRig(val compose: ComposeContentTestRule, backend: ScoreBackend) {
         scope.runCurrent()
     }
 
-    /** Draws the screen (and an open dialog over a scrim) with Robolectric's native graphics. */
+    /** Draws the screen (and open dialogs, oldest first, each over a scrim) with Robolectric's native graphics. */
     fun shot(name: String) {
         compose.waitForIdle()
         val root = rootView!!.rootView
         val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         root.draw(canvas)
-        ShadowDialog.getLatestDialog()?.takeIf { it.isShowing }?.window?.decorView?.let { dialog ->
+        ShadowDialog.getShownDialogs().filter { it.isShowing }.mapNotNull { it.window?.decorView }.forEach { dialog ->
             canvas.drawColor(0x99000000.toInt())
             canvas.save()
             canvas.translate((root.width - dialog.width) / 2f, (root.height - dialog.height) / 2f)

@@ -1,5 +1,8 @@
 package io.github.lingshf.pianocoach.ui
 
+import io.github.lingshf.pianocoach.history.HistoryStore
+import io.github.lingshf.pianocoach.history.MemoryHistoryStore
+import io.github.lingshf.pianocoach.history.UnreadableHistoryException
 import io.github.lingshf.pianocoach.playback.DemoPlayer
 import io.github.lingshf.pianocoach.playback.DemoSchedule
 import io.github.lingshf.pianocoach.playback.Synth
@@ -9,6 +12,7 @@ import io.github.lingshf.pianocoach.score.ScoreBackend
 import io.github.lingshf.pianocoach.score.ScoreInfo
 import io.github.lingshf.pianocoach.score.ScorePage
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
@@ -20,13 +24,18 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import pianocoach.input.KeyEvent
+import pianocoach.practice.HistoryEntry
+import pianocoach.practice.PracticeHistory
 import pianocoach.practice.PracticeReport
 import pianocoach.practice.PracticeSession
 import pianocoach.practice.Section
 import pianocoach.score.ExpectedEvent
 import pianocoach.score.HandSelection
 import java.io.InputStream
+import java.util.UUID
 
 data class AppUiState(
     val scores: List<ScoreInfo> = emptyList(),
@@ -47,6 +56,7 @@ data class AppUiState(
     val demoTempo: Double = 1.0,
     val demoHighlight: Set<String> = emptySet(),
     val report: PracticeReport? = null,
+    val historyError: String? = null,
 )
 
 /**
@@ -64,7 +74,14 @@ class AppCore(
     keys: Flow<KeyEvent>,
     val practice: PracticeController = PracticeController(),
     private val clockMs: () -> Long = { System.nanoTime() / 1_000_000 },
+    private val historyStore: HistoryStore = MemoryHistoryStore(),
+    private val wallClockMs: () -> Long = System::currentTimeMillis,
 ) {
+    companion object {
+        /** The score a history entry belongs to: bundled and imported files never share an id. */
+        fun historyId(info: ScoreInfo) = (if (info.imported) "imported:" else "bundled:") + info.asset
+    }
+
     private val demo = DemoPlayer(synth)
     private val _ui = MutableStateFlow(AppUiState())
     val ui: StateFlow<AppUiState> = _ui.asStateFlow()
@@ -79,8 +96,39 @@ class AppCore(
     private var demoWasPaused = false
     private var imports = 0
 
+    private val _history = MutableStateFlow<List<HistoryEntry>>(emptyList())
+
+    /** Every saved session (AN10), newest first. */
+    val history: StateFlow<List<HistoryEntry>> = _history.asStateFlow()
+    private val historyLoaded = CompletableDeferred<Boolean>()
+    private val historyWrites = Mutex()
+
+    // Removals made before the saved history is read; applied when it is merged in.
+    private val removedScores = mutableSetOf<String>()
+    private val removedEntries = mutableSetOf<String>()
+
     init {
         _ui.update { it.copy(audioError = synth.start()) }
+        scope.launch {
+            // Sessions finished before the file is read are merged in, and nothing is written
+            // until it has been read (or set aside), so an old history is never overwritten.
+            var dropped = false
+            val writable =
+                try {
+                    val read = historyStore.load()
+                    val saved = read.filter { it.scoreId !in removedScores && it.id !in removedEntries }
+                    dropped = saved.size != read.size
+                    _history.update { now -> now.fold(saved) { all, e -> PracticeHistory.add(all, e) } }
+                    true
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    _ui.update { it.copy(historyError = e.message ?: "The practice history could not be read") }
+                    e is UnreadableHistoryException && e.setAside
+                }
+            historyLoaded.complete(writable)
+            if (writable && (dropped || _history.value.isNotEmpty())) saveHistory()
+        }
         scope.launch { keys.collect(::onKey) }
         scope.launch {
             practice.view
@@ -92,7 +140,10 @@ class AppCore(
         // Observed on its own: the last note of a one-event section changes neither cursor nor pass.
         scope.launch {
             practice.view.map { it?.finished == true }.distinctUntilChanged().collect { finished ->
-                if (finished) _ui.update { it.copy(report = practice.report()) }
+                if (!finished) return@collect
+                val report = practice.report()
+                _ui.update { it.copy(report = report) }
+                report?.let(::record)
             }
         }
         scope.launch {
@@ -186,6 +237,7 @@ class AppCore(
                 val list = backend.listScores()
                 _ui.update { it.copy(scores = list, importError = null) }
                 if (_ui.value.selected == info) list.firstOrNull()?.let(::selectScore)
+                clearHistory(historyId(info))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -365,6 +417,57 @@ class AppCore(
         demoToken++
         _ui.update { it.copy(demoPlaying = false, demoHighlight = emptySet()) }
         if (!demoWasPaused) practice.resume()
+    }
+
+    private fun record(report: PracticeReport) {
+        val s = _ui.value
+        val info = s.selected ?: return
+        val entry =
+            PracticeHistory.entry(
+                id = UUID.randomUUID().toString(),
+                scoreId = historyId(info),
+                scoreTitle = info.title,
+                hands = s.hands,
+                section = s.section,
+                goal = s.goal,
+                report = report,
+                finishedAtMs = wallClockMs(),
+            ) ?: return
+        _history.update { PracticeHistory.add(it, entry) }
+        saveHistory()
+    }
+
+    fun deleteHistoryEntry(id: String) {
+        if (!historyLoaded.isCompleted) removedEntries += id
+        _history.update { all -> all.filter { it.id != id } }
+        saveHistory()
+    }
+
+    /** Removes every saved session of one score. */
+    fun clearHistory(scoreId: String) {
+        if (!historyLoaded.isCompleted) removedScores += scoreId
+        if (_history.value.none { it.scoreId == scoreId }) return
+        _history.update { all -> all.filter { it.scoreId != scoreId } }
+        saveHistory()
+    }
+
+    fun dismissHistoryError() {
+        _ui.update { it.copy(historyError = null) }
+    }
+
+    private fun saveHistory() {
+        scope.launch {
+            if (!historyLoaded.await()) return@launch
+            historyWrites.withLock {
+                try {
+                    historyStore.save(_history.value)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    _ui.update { it.copy(historyError = "Could not save the practice history: ${e.message ?: "unknown error"}") }
+                }
+            }
+        }
     }
 
     fun close() {

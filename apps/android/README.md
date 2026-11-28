@@ -55,6 +55,20 @@ provider (Downloads, Drive…).
   score and practice stay as they were.
 - Imported scores never leave the device: they are not in the repository or the CI artifacts.
 
+## Practice history
+
+Each finished practice (goal reached, or the 100-pass stop) is saved on the device: score, hands,
+section, goal, passes, accuracy, wrong notes, date and duration. **Practice history** (bottom of
+the side panel) shows the open score's best accuracy per section and hand selection and its recent
+sessions; **Delete** removes one session and **Clear all** (after confirming) every session of
+that score. Restarted or unfinished sessions are not saved, and removing an imported score also
+removes its history.
+
+History is kept only in the app's private storage (`history.json`, at most 1000 sessions). It is
+never uploaded, synced or backed up, and never part of CI artifacts. If the file cannot be read it
+is renamed `history.json.unreadable` (`.unreadable-1`, `-2`, … if earlier copies exist; none is
+overwritten) and a new history starts.
+
 ## Fake piano (debug builds)
 
 Debug APKs list **Fake piano (debug)** under Input, next to real devices. Pick it with **Use**
