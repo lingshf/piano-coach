@@ -351,8 +351,7 @@ struct ScoreScreen: View {
         let width = ScoreEngine.layoutWidth(forViewWidth: viewWidth)
         guard viewWidth > 0, width != layoutWidth else { return }
         do {
-            let xml = try String(contentsOf: file.url, encoding: .utf8)
-            let loaded = try await ScoreEngine.shared.load(id: file.id, musicXML: xml, width: width)
+            let loaded = try await ScoreEngine.shared.load(file, width: width)
             let sessionRunning = practice.session != nil
             score = loaded
             layoutWidth = width

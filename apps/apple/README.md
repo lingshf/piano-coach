@@ -78,6 +78,13 @@ recorded. Each pass restarts from the section start; the report shows passes, er
 wrong notes. The on-screen keyboard works without a piano. *Demo* plays the piece with the cursor
 following, at 50–125 % speed.
 
+## Your own scores
+
+Under *My scores*, tap *Import from Files…* and pick MusicXML (`.musicxml`, `.xml`) or compressed
+`.mxl` files from iCloud Drive or any file provider. The app checks the content and keeps a copy in
+its own storage on the device; swipe left to delete. Imported scores never go into this public repo,
+CI or the IPA, so keep your own transcriptions in a private folder or repo and import them here.
+
 ## Known gaps
 
 - No piano SoundFont is bundled yet; the demo uses the sampler's default tone (Backlog A8).

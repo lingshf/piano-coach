@@ -1,6 +1,7 @@
 import CoreMIDI
 import Observation
 import SwiftUI
+import UniformTypeIdentifiers
 
 @main
 struct PianoCoachApp: App {
@@ -39,18 +40,53 @@ final class AppSettings {
 /// Score list beside the score on iPad; a navigation stack on iPhone.
 struct RootView: View {
     @Environment(MIDIManager.self) private var midi
-    @State private var scores = ScoreFile.bundled()
+    @State private var library = ScoreLibrary()
     @State private var selection: ScoreFile?
     @State private var showDevices = false
+    @State private var showImporter = false
+    @State private var importError: String?
 
     var body: some View {
         NavigationSplitView {
-            List(scores, selection: $selection) { score in
-                NavigationLink(value: score) {
-                    Label(score.title, systemImage: "music.note")
+            List(selection: $selection) {
+                Section("Built-in") {
+                    ForEach(library.bundled) { score in
+                        NavigationLink(value: score) {
+                            Label(score.title, systemImage: "music.note")
+                        }
+                    }
+                }
+                Section {
+                    ForEach(library.imported) { score in
+                        NavigationLink(value: score) {
+                            Label(score.title, systemImage: "doc.richtext")
+                        }
+                    }
+                    .onDelete(perform: deleteImported)
+                    Button {
+                        showImporter = true
+                    } label: {
+                        Label("Import from Files…", systemImage: "square.and.arrow.down")
+                    }
+                } header: {
+                    Text("My scores")
+                } footer: {
+                    Text("MusicXML (.musicxml, .xml) or .mxl. Copies stay on this device only.")
                 }
             }
             .navigationTitle("Piano Coach")
+            .fileImporter(
+                isPresented: $showImporter, allowedContentTypes: Self.importTypes, allowsMultipleSelection: true,
+                onCompletion: importFiles
+            )
+            .alert(
+                "Import failed",
+                isPresented: Binding(get: { importError != nil }, set: { if !$0 { importError = nil } })
+            ) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(importError ?? "")
+            }
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     connectionButton
@@ -73,6 +109,46 @@ struct RootView: View {
         }
         .sheet(isPresented: $showDevices) {
             DevicesView()
+        }
+    }
+
+    /// MusicXML has no system type, so any file can be picked; `ScoreImport` checks the content.
+    private static let importTypes: [UTType] =
+        [UTType(filenameExtension: "musicxml"), UTType(filenameExtension: "mxl"), .xml, .zip, .data]
+        .compactMap { $0 }
+
+    private func importFiles(_ result: Result<[URL], Error>) {
+        do {
+            var failures: [String] = []
+            var last: ScoreFile?
+            for url in try result.get() {
+                do {
+                    last = try library.importFile(at: url)
+                } catch {
+                    failures.append("\(url.lastPathComponent): \(error.localizedDescription)")
+                }
+            }
+            if let last {
+                selection = last
+            }
+            if !failures.isEmpty {
+                importError = failures.joined(separator: "\n")
+            }
+        } catch {
+            importError = error.localizedDescription
+        }
+    }
+
+    private func deleteImported(at offsets: IndexSet) {
+        for file in offsets.map({ library.imported[$0] }) {
+            if selection == file {
+                selection = nil
+            }
+            do {
+                try library.delete(file)
+            } catch {
+                importError = error.localizedDescription
+            }
         }
     }
 

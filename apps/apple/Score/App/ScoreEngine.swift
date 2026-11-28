@@ -26,11 +26,13 @@ struct LoadedScore: Sendable {
 enum ScoreLoadError: LocalizedError {
     case resourcesMissing
     case loadFailed(String)
+    case noNotes
 
     var errorDescription: String? {
         switch self {
         case .resourcesMissing: "Verovio resources are missing from the app bundle."
         case .loadFailed(let log): "Verovio could not read the score. \(log)"
+        case .noNotes: "The score has no notes to play."
         }
     }
 }
@@ -73,16 +75,33 @@ actor ScoreEngine {
 
     /// - Parameter width: Verovio page width in layout units. Callers derive it from the view width
     ///   (see `ScoreEngine.layoutWidth`) so systems break to fit the screen.
-    func load(id: String, musicXML: String, width: Int) throws -> LoadedScore {
+    func load(_ file: ScoreFile, width: Int) throws -> LoadedScore {
+        let data = try Data(contentsOf: file.url)
         let tk = try handle()
         vrvToolkit_resetOptions(tk)
         _ = vrvToolkit_setOptions(tk, Self.layoutOptions(width: width))
-        guard vrvToolkit_loadData(tk, musicXML) else {
+        let loaded: Bool
+        var title = file.title
+        switch file.format {
+        case .musicXML:
+            let text = String(decoding: data, as: UTF8.self)
+            loaded = vrvToolkit_loadData(tk, text)
+            title = ScoreImport.title(ofMusicXML: text) ?? title
+        case .compressed:
+            loaded = data.withUnsafeBytes { buffer in
+                vrvToolkit_loadZipDataBuffer(
+                    tk, buffer.bindMemory(to: UInt8.self).baseAddress, Int32(buffer.count))
+            }
+        }
+        guard loaded else {
             throw ScoreLoadError.loadFailed(String(cString: vrvToolkit_getLog(tk)))
         }
         let timemapJSON = String(
             cString: vrvToolkit_renderToTimemap(tk, #"{"includeMeasures": true, "includeRests": false}"#))
         let timemap = try TimemapEntry.decode(Data(timemapJSON.utf8))
+        guard timemap.contains(where: { !($0.on ?? []).isEmpty }) else {
+            throw ScoreLoadError.noNotes
+        }
         let mei = try MEIIndex(mei: Data(String(cString: vrvToolkit_getMEI(tk, "{}")).utf8))
 
         var pitches: [String: UInt8] = [:]
@@ -104,8 +123,8 @@ actor ScoreEngine {
             }
         }
         return LoadedScore(
-            id: id,
-            title: Self.title(of: musicXML) ?? id,
+            id: file.id,
+            title: title,
             pages: pages,
             timemap: timemap,
             mei: mei,
@@ -113,25 +132,16 @@ actor ScoreEngine {
             layoutWidth: width
         )
     }
-
-    private static func title(of musicXML: String) -> String? {
-        for tag in ["work-title", "movement-title"] {
-            if let start = musicXML.range(of: "<\(tag)>"),
-                let end = musicXML.range(of: "</\(tag)>", range: start.upperBound..<musicXML.endIndex)
-            {
-                let title = musicXML[start.upperBound..<end.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
-                if !title.isEmpty { return title }
-            }
-        }
-        return nil
-    }
 }
 
-/// The scores bundled with the app (copied from fixtures/scores).
+/// A score in the list: bundled with the app (public domain, from fixtures/scores) or imported by
+/// the user into the app sandbox. Imported files never go into the repo, CI or the IPA.
 struct ScoreFile: Identifiable, Hashable, Sendable {
     let id: String
     let url: URL
     let title: String
+    let format: ScoreFormat
+    let isImported: Bool
 
     static func bundled() -> [ScoreFile] {
         let urls = Bundle.main.urls(forResourcesWithExtension: "musicxml", subdirectory: "scores") ?? []
@@ -141,13 +151,9 @@ struct ScoreFile: Identifiable, Hashable, Sendable {
             .map { url in
                 let id = url.deletingPathExtension().lastPathComponent
                 let text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
-                let title =
-                    text.range(of: "<work-title>").flatMap { start in
-                        text.range(of: "</work-title>", range: start.upperBound..<text.endIndex).map {
-                            String(text[start.upperBound..<$0.lowerBound])
-                        }
-                    } ?? id
-                return ScoreFile(id: id, url: url, title: title)
+                return ScoreFile(
+                    id: id, url: url, title: ScoreImport.title(ofMusicXML: text) ?? id, format: .musicXML,
+                    isImported: false)
             }
             .sorted { (order.firstIndex(of: $0.id) ?? .max, $0.id) < (order.firstIndex(of: $1.id) ?? .max, $1.id) }
     }
