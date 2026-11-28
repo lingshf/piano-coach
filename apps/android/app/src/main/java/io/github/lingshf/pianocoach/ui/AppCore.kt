@@ -151,7 +151,7 @@ class AppCore(
      * are shown in [AppUiState.importError] and leave the current score as it is.
      */
     fun importScore(
-        displayName: String,
+        displayName: () -> String,
         open: () -> InputStream,
     ) {
         imports++
@@ -165,7 +165,7 @@ class AppCore(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _ui.update { it.copy(importError = "Could not import $displayName: ${e.message ?: "the file could not be read"}") }
+                _ui.update { it.copy(importError = "Could not import the file: ${e.message ?: "the file could not be read"}") }
             } finally {
                 imports--
                 _ui.update { it.copy(importing = imports > 0) }
@@ -173,7 +173,10 @@ class AppCore(
         }
     }
 
-    /** Removes an imported score; if it was selected, the first score is selected instead. */
+    /**
+     * Removes an imported score; if it was selected, the first score is selected instead. If removal
+     * fails the error is shown and the list, selection and practice stay as they were.
+     */
     fun deleteScore(info: ScoreInfo) {
         if (!info.imported) return
         scope.launch {

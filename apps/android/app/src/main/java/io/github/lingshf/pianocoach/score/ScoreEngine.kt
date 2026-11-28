@@ -15,6 +15,7 @@ import pianocoach.score.ExpectedEventBuilder
 import pianocoach.score.HandSelection
 import pianocoach.score.ScoreImport
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.Executors
 import java.util.zip.ZipInputStream
@@ -46,15 +47,20 @@ interface ScoreBackend {
     suspend fun load(info: ScoreInfo): LoadedScore
 
     /**
-     * Checks and copies a user's MusicXML or MXL file into app storage (AN9); [displayName] is the
-     * file name the user picked. Throws [pianocoach.score.ScoreImportException] if it is not a score.
+     * Checks and copies a user's MusicXML or MXL file into app storage (AN9); [displayName] gives
+     * the file name the user picked. Both lambdas may block (a document provider can be remote), so
+     * they are called off the main thread. Throws [pianocoach.score.ScoreImportException] if it is
+     * not a score.
      */
     suspend fun importScore(
-        displayName: String,
+        displayName: () -> String,
         open: () -> InputStream,
     ): ScoreInfo
 
-    /** Removes an imported score; bundled scores stay. */
+    /**
+     * Removes an imported score; bundled scores stay and a copy that is already gone is fine.
+     * Throws if the copy is still there afterwards.
+     */
     suspend fun deleteScore(info: ScoreInfo)
 
     /** Lays out [score] for a viewport of [widthDp] x [heightDp]. */
@@ -108,10 +114,11 @@ class ScoreEngine(private val context: Context) : ScoreBackend {
         }
 
     override suspend fun importScore(
-        displayName: String,
+        displayName: () -> String,
         open: () -> InputStream,
     ): ScoreInfo =
         withContext(Dispatchers.IO) {
+            val displayName = displayName()
             val xml = ScoreImport.musicXml(open().use { ScoreImport.readBounded(it) })
             importLock.withLock {
                 importDir.mkdirs()
@@ -130,7 +137,12 @@ class ScoreEngine(private val context: Context) : ScoreBackend {
 
     override suspend fun deleteScore(info: ScoreInfo) {
         if (!info.imported) return
-        withContext(Dispatchers.IO) { importLock.withLock { importedFile(info).delete() } }
+        withContext(Dispatchers.IO) {
+            importLock.withLock {
+                val file = importedFile(info)
+                if (!file.delete() && file.exists()) throw IOException("the stored copy could not be removed")
+            }
+        }
     }
 
     private fun readBundled(name: String): String =

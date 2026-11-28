@@ -53,16 +53,19 @@ class AppCoreTest {
 
         override suspend fun listScores() = scores.map { it.info } + imported
 
+        var deleteFails = false
+
         override suspend fun importScore(
-            displayName: String,
+            displayName: () -> String,
             open: () -> InputStream,
         ): ScoreInfo {
             val xml = ScoreImport.musicXml(open().use { ScoreImport.readBounded(it) })
-            val name = ScoreImport.storedName(displayName, imported.map { it.asset }.toSet())
+            val name = ScoreImport.storedName(displayName(), imported.map { it.asset }.toSet())
             return ScoreInfo(name, ScoreImport.title(xml) ?: name, imported = true).also { imported += it }
         }
 
         override suspend fun deleteScore(info: ScoreInfo) {
+            if (deleteFails) throw java.io.IOException("the stored copy could not be removed")
             imported.remove(info)
         }
 
@@ -317,7 +320,7 @@ class AppCoreTest {
             runCurrent()
 
             val xml = "<score-partwise><work><work-title>My Song</work-title></work></score-partwise>"
-            h.core.importScore("my song.xml") { xml.byteInputStream() }
+            h.core.importScore({ "my song.xml" }) { xml.byteInputStream() }
             runCurrent()
             val mine = h.core.ui.value.selected!!
             assertTrue(mine.imported)
@@ -331,8 +334,20 @@ class AppCoreTest {
             runCurrent()
             assertEquals("bundled scores cannot be removed", 2, h.core.ui.value.scores.size)
 
+            h.backend.deleteFails = true
             h.core.deleteScore(mine)
             runCurrent()
+            assertTrue(
+                h.core.ui.value.importError!!
+                    .contains("could not be removed"),
+            )
+            assertEquals("a failed removal keeps the list", listOf(cMajor.info, mine), h.core.ui.value.scores)
+            assertEquals("and the selection", mine, h.core.ui.value.selected)
+
+            h.backend.deleteFails = false
+            h.core.deleteScore(mine)
+            runCurrent()
+            assertNull(h.core.ui.value.importError)
             assertEquals(listOf(cMajor.info), h.core.ui.value.scores)
             assertEquals("removing the selected score selects the first", cMajor.info, h.core.ui.value.selected)
         }
@@ -345,7 +360,7 @@ class AppCoreTest {
             runCurrent()
             val before = h.core.practice.view.value
 
-            h.core.importScore("notes.xml") { "<html></html>".byteInputStream() }
+            h.core.importScore({ "notes.xml" }) { "<html></html>".byteInputStream() }
             runCurrent()
             assertEquals(cMajor.info, h.core.ui.value.selected)
             assertEquals(listOf(cMajor.info), h.core.ui.value.scores)
@@ -356,7 +371,7 @@ class AppCoreTest {
             assertFalse(h.core.ui.value.importing)
             assertTrue("practice is untouched", before === h.core.practice.view.value)
 
-            h.core.importScore("broken.xml") { throw java.io.IOException("permission revoked") }
+            h.core.importScore({ "broken.xml" }) { throw java.io.IOException("permission revoked") }
             runCurrent()
             assertTrue(
                 h.core.ui.value.importError!!

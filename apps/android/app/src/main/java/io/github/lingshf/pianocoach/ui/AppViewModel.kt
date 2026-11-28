@@ -27,12 +27,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** A document the user picked with the system file picker (AN9); it is copied into app storage. */
     fun importScore(uri: Uri) {
         val resolver = getApplication<Application>().contentResolver
-        val name =
+        // Both run on the IO dispatcher: a provider's metadata query can block like its stream.
+        val name = {
             runCatching {
                 resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
                     if (c.moveToFirst()) c.getString(0) else null
                 }
             }.getOrNull() ?: uri.lastPathSegment ?: "Score"
+        }
         core.importScore(name) { resolver.openInputStream(uri) ?: error("The file could not be opened") }
     }
 

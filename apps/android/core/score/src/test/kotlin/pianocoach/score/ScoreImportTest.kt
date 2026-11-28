@@ -118,4 +118,43 @@ class ScoreImportTest {
         assertEquals("ab.musicxml", ScoreImport.storedName("a:\u0000b.xml", emptySet()))
         assertFalse(ScoreImport.storedName("a".repeat(300), emptySet()).length > 110)
     }
+
+    @Test
+    fun onlyTheDocumentRootDecides() {
+        val notScores =
+            listOf(
+                "<html><!-- <score-partwise/> --></html>",
+                "<html><![CDATA[<score-partwise/>]]></html>",
+                "<score-partwise-fake/>",
+                "<x:score-partwise/>",
+                "<!-- open comment <score-partwise/>",
+                "text <score-partwise/>",
+            )
+        for (text in notScores) {
+            assertEquals(text, ScoreImportException.Reason.NOT_MUSICXML, reason { ScoreImport.musicXml(text.toByteArray()) })
+        }
+        val prolog =
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- <html> -->\n" +
+                "<!DOCTYPE score-partwise PUBLIC \"-//Recordare//DTD MusicXML 4.0 Partwise//EN\" " +
+                "\"http://www.musicxml.org/dtds/partwise.dtd\" [ <!ENTITY a \">\"> ]>\n" +
+                "<?pi x?><score-partwise version=\"4.0\"></score-partwise>"
+        assertEquals("score-partwise", ScoreImport.rootElement(prolog))
+        ScoreImport.musicXml(prolog.toByteArray())
+    }
+
+    @Test
+    fun everyArchiveEntryCountsTowardTheLimits() {
+        val score = "score.musicxml" to "<score-partwise/>".toByteArray()
+        val many = Array(ScoreImport.MAX_ENTRIES) { "unused/$it.txt" to ByteArray(0) }
+        assertEquals(ScoreImportException.Reason.TOO_LARGE, reason { ScoreImport.musicXml(zip(*many, score)) })
+        assertEquals("<score-partwise/>", ScoreImport.musicXml(zip(*many.copyOf(ScoreImport.MAX_ENTRIES - 1).requireNoNulls(), score)))
+        val bomb = "padding.bin" to ByteArray(ScoreImport.MAX_BYTES)
+        assertEquals(ScoreImportException.Reason.TOO_LARGE, reason { ScoreImport.musicXml(zip(bomb, score)) })
+        // ZipOutputStream refuses duplicate names, so rename the second entry in the bytes.
+        val duplicate =
+            String(zip("a.musicxml" to "<score-partwise/>".toByteArray(), "b.musicxml" to "<score-partwise/>".toByteArray()), Charsets.ISO_8859_1)
+                .replace("b.musicxml", "a.musicxml")
+                .toByteArray(Charsets.ISO_8859_1)
+        assertEquals(ScoreImportException.Reason.NOT_MUSICXML, reason { ScoreImport.musicXml(duplicate) })
+    }
 }

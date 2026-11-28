@@ -52,8 +52,60 @@ object ScoreImport {
         if (data.isEmpty()) throw ScoreImportException(ScoreImportException.Reason.EMPTY)
         if (data.size > MAX_BYTES) throw ScoreImportException(ScoreImportException.Reason.TOO_LARGE)
         val text = if (data.startsWith(ZIP_MAGIC)) decode(unpackMxl(data)) else decode(data)
-        if (!text.contains("<score-partwise") && !text.contains("<score-timewise")) notMusicXml()
+        if (rootElement(text) !in SCORE_ROOTS) notMusicXml()
         return text
+    }
+
+    /**
+     * The name of the document element: skips the XML declaration, comments, processing
+     * instructions and the DOCTYPE (without reading any entity or external resource), then reads
+     * the first start tag. Null if the prolog is malformed or anything else comes first.
+     */
+    fun rootElement(text: String): String? {
+        var i = 0
+        while (true) {
+            while (i < text.length && text[i].isWhitespace()) i++
+            if (i >= text.length || text[i] != '<') return null
+            i =
+                when {
+                    text.startsWith("<?", i) -> text.indexOf("?>", i + 2).takeIf { it >= 0 }?.plus(2)
+                    text.startsWith("<!--", i) -> text.indexOf("-->", i + 4).takeIf { it >= 0 }?.plus(3)
+                    text.startsWith("<!DOCTYPE", i) -> doctypeEnd(text, i + 9)
+                    text.startsWith("<!", i) -> null
+                    else -> {
+                        val start = i + 1
+                        var end = start
+                        while (end < text.length && (text[end].isLetterOrDigit() || text[end] in "-_.:")) end++
+                        val delimiter = text.getOrNull(end)
+                        return if (end > start && (delimiter == '>' || delimiter == '/' || delimiter?.isWhitespace() == true)) {
+                            text.substring(start, end)
+                        } else {
+                            null
+                        }
+                    }
+                } ?: return null
+        }
+    }
+
+    private fun doctypeEnd(
+        text: String,
+        from: Int,
+    ): Int? {
+        var i = from
+        var quote: Char? = null
+        var subset = false
+        while (i < text.length) {
+            val c = text[i]
+            when {
+                quote != null -> if (c == quote) quote = null
+                c == '"' || c == '\'' -> quote = c
+                c == '[' -> subset = true
+                c == ']' -> subset = false
+                c == '>' && !subset -> return i + 1
+            }
+            i++
+        }
+        return null
     }
 
     /**
@@ -81,23 +133,40 @@ object ScoreImport {
     /**
      * The root score of a compressed MusicXML archive: the `rootfile` named in
      * `META-INF/container.xml`, else the first `.musicxml`/`.xml` entry outside `META-INF/`.
-     * Unpacked sizes are capped too, so a zip bomb is refused.
+     * Every entry counts, kept or not: at most [MAX_ENTRIES] entries (directories included) and
+     * [MAX_BYTES] unpacked in total, so a zip bomb is refused. Skipped entries are still read
+     * (and discarded) within that total. A repeated entry name makes the archive ambiguous and
+     * is refused as not MusicXML.
      */
     fun unpackMxl(data: ByteArray): ByteArray {
         val entries = mutableMapOf<String, ByteArray>()
+        val names = mutableSetOf<String>()
+        var count = 0
         var total = 0L
+        val sink = ByteArray(64 * 1024)
         try {
             ZipInputStream(ByteArrayInputStream(data)).use { zip ->
                 while (true) {
                     val entry = zip.nextEntry ?: break
-                    if (entry.isDirectory) continue
+                    if (++count > MAX_ENTRIES) throw ScoreImportException(ScoreImportException.Reason.TOO_LARGE)
                     val name = entry.name
-                    val wanted = name == CONTAINER || (!name.startsWith("META-INF/") && (name.endsWith(".musicxml") || name.endsWith(".xml")))
-                    if (!wanted) continue
-                    val bytes = readBounded(zip, MAX_BYTES)
-                    total += bytes.size
-                    if (total > MAX_BYTES || entries.size >= MAX_ENTRIES) throw ScoreImportException(ScoreImportException.Reason.TOO_LARGE)
-                    entries[name] = bytes
+                    if (!names.add(name)) notMusicXml()
+                    val wanted =
+                        !entry.isDirectory &&
+                            (name == CONTAINER || (!name.startsWith("META-INF/") && (name.endsWith(".musicxml") || name.endsWith(".xml"))))
+                    val remaining = MAX_BYTES - total
+                    if (wanted) {
+                        val bytes = readBounded(zip, remaining.toInt())
+                        total += bytes.size
+                        entries[name] = bytes
+                    } else {
+                        while (true) {
+                            val n = zip.read(sink)
+                            if (n < 0) break
+                            total += n
+                            if (total > MAX_BYTES) throw ScoreImportException(ScoreImportException.Reason.TOO_LARGE)
+                        }
+                    }
                 }
             }
         } catch (e: ZipException) {
@@ -146,7 +215,8 @@ object ScoreImport {
 
     const val EXTENSION = "musicxml"
     private const val CONTAINER = "META-INF/container.xml"
-    private const val MAX_ENTRIES = 1000
+    const val MAX_ENTRIES = 1000
+    private val SCORE_ROOTS = setOf("score-partwise", "score-timewise")
 
     private fun notMusicXml(): Nothing = throw ScoreImportException(ScoreImportException.Reason.NOT_MUSICXML)
 
