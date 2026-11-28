@@ -22,15 +22,25 @@ same folders as frameworks plus the app. The `.xcodeproj` is generated, not comm
 - Core tests, any OS: `cd apps/apple && swift test`. On Windows, run it inside a VS x64 developer
   prompt with `SDKROOT` set (Swift 6.2+ toolchain).
 - Format and lint (CI gate, config in `.swift-format` and `fixtures/tools/ruff.toml`):
-  `swift format --in-place --recursive App Input Playback Practice Score Tests UI Package.swift`
+  `swift format --in-place --recursive App Input Playback Practice Score Tests UI UITests Package.swift`
   (CI runs `swift format lint --strict` with Swift 6.4.3), and `ruff format fixtures/tools && ruff check fixtures/tools`.
 - iOS app (macOS + Xcode 16.4): `Verovio/build-framework.sh Verovio/build`,
   `SoundFont/fetch-soundfont.sh SoundFont/build`, then `xcodegen generate` and open `PianoCoach.xcodeproj`.
 - CI: `.github/workflows/apple.yml` on `ios-native` and `apple-*` pushes runs lint and the core tests on
   Linux, then builds an unsigned `PianoCoach.ipa` on macOS (Verovio, SoundFont and XcodeGen cached) and
   uploads it as an artifact. A second macOS job builds the Mac Catalyst app (`PLATFORM=maccatalyst`
-  Verovio build, arm64), ad-hoc signs it and uploads `PianoCoach-mac.zip`. Pull requests to `main` run
-  lint and core tests only.
+  Verovio build, arm64), ad-hoc signs it and uploads `PianoCoach-mac.zip`. A third runs the XCUITest
+  end-to-end test on the iOS Simulator (`PLATFORM=iossim` Verovio build) with the fake piano and uploads
+  its screenshots as `PianoCoach-e2e-<sha>`. Pull requests to `main` run lint and core tests only.
+
+## Fake piano (testing without hardware)
+
+Devices ▸ Testing ▸ **Fake piano** (or launch with `-fakePiano YES`) adds a simulated piano: CoreMIDI
+virtual endpoints "Fake Piano" (input) and "Fake Piano (demo out)" (output), connected through the same
+path as a real device. A yellow bar on the score screen plays the current piece (optionally with one wrong
+note) or any bundled `fixtures/practice` / `fixtures/tempo` script, unplugs and plugs it back in, and
+counts the notes the demo sends to it. `UITests/FakePianoUITests.swift` drives practice, disconnect and
+reconnect, and the demo through it.
 
 ## Piano sound
 

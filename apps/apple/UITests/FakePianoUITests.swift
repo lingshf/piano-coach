@@ -1,0 +1,81 @@
+import XCTest
+
+/// End-to-end practice, disconnect/reconnect and demo-out, driven by the fake piano (no hardware).
+/// Screenshots are kept as test attachments; CI exports them as an artifact.
+final class FakePianoUITests: XCTestCase {
+    private var app: XCUIApplication!
+
+    override func setUp() {
+        continueAfterFailure = false
+        app = XCUIApplication()
+        app.launchArguments = ["-fakePiano", "YES"]
+        app.launch()
+    }
+
+    func testPracticeDisconnectAndDemoWithFakePiano() {
+        let scale = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'C Major Scale'")).firstMatch
+        XCTAssertTrue(scale.waitForExistence(timeout: 30))
+        scale.tap()
+
+        // Connect the fake piano the way a player connects a real one.
+        tap(app.buttons["Connect piano"])
+        tap(app.buttons["source.Fake Piano"])
+        tap(app.buttons["Done"])
+
+        tap(app.buttons["Right"])
+        tap(app.buttons["Start"])
+        XCTAssertTrue(app.staticTexts["Pass 1 · Clean in a row 0/3"].waitForExistence(timeout: 10))
+
+        // One pass with a wrong note: the streak stays at 0 and pass 2 begins.
+        playFromMenu("Play this piece (1 wrong note)")
+        XCTAssertTrue(app.staticTexts["Pass 2 · Clean in a row 0/3"].waitForExistence(timeout: 30))
+        snapshot("1-practice-after-wrong-note")
+
+        // Pull the cable: practice pauses.
+        playFromMenu("Unplug")
+        XCTAssertTrue(
+            app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Piano disconnected'")).firstMatch
+                .waitForExistence(timeout: 10))
+        snapshot("2-disconnected")
+
+        // Plug back in, reconnect by hand (never automatic), choose it for the demo too, and resume.
+        playFromMenu("Plug in")
+        tap(app.buttons["Reconnect"])
+        tap(app.buttons["source.Fake Piano"])
+        tap(app.staticTexts["Fake Piano (demo out)"].firstMatch)
+        tap(app.buttons["Done"])
+        tap(app.buttons["Resume"])
+
+        // A clean pass after reconnecting counts.
+        playFromMenu("Play this piece")
+        XCTAssertTrue(app.staticTexts["Pass 3 · Clean in a row 1/3"].waitForExistence(timeout: 30))
+        snapshot("3-practice-clean-pass")
+
+        // The demo plays through the fake piano, which records the notes it receives.
+        tap(app.buttons["Demo"])
+        tap(app.buttons["Play"])
+        let status = app.staticTexts["fakePianoStatus"]
+        let received = NSPredicate(format: "label MATCHES %@", ".*received [1-9][0-9]*.*")
+        expectation(for: received, evaluatedWith: status)
+        waitForExpectations(timeout: 20)
+        snapshot("4-demo-through-fake-piano")
+        tap(app.buttons["Stop"])
+    }
+
+    private func playFromMenu(_ item: String) {
+        tap(app.buttons["fakePianoMenu"])
+        tap(app.buttons[item])
+    }
+
+    private func tap(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(element.waitForExistence(timeout: 15), "missing \(element)", file: file, line: line)
+        element.tap()
+    }
+
+    private func snapshot(_ name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+}

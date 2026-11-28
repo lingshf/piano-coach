@@ -3,9 +3,9 @@
 # links it dynamically (LGPL-3.0 section 4(d)(1)). Anyone can rerun this script on a modified
 # Verovio source and replace Verovio.framework inside the app bundle (see apps/apple/README.md).
 #
-# Usage: [PLATFORM=ios|maccatalyst] build-framework.sh <output-dir> [verovio-source-dir]
+# Usage: [PLATFORM=ios|iossim|maccatalyst] build-framework.sh <output-dir> [verovio-source-dir]
 # Output: <output-dir>/Verovio.framework and <output-dir>/VerovioData (fonts and resources).
-# PLATFORM=ios (default) builds arm64 for iPhone/iPad; maccatalyst builds arm64 for Apple silicon Macs
+# PLATFORM=ios (default) builds arm64 for iPhone/iPad; iossim for the arm64 iOS Simulator (CI tests); maccatalyst builds arm64 for Apple silicon Macs
 # as a versioned macOS-style framework.
 set -euo pipefail
 
@@ -14,8 +14,9 @@ MIN_IOS="17.0"
 PLATFORM="${PLATFORM:-ios}"
 case "$PLATFORM" in
   ios) SDK_NAME=iphoneos TARGET="arm64-apple-ios${MIN_IOS}" BUNDLE_PLATFORM=iPhoneOS ;;
+  iossim) SDK_NAME=iphonesimulator TARGET="arm64-apple-ios${MIN_IOS}-simulator" BUNDLE_PLATFORM=iPhoneSimulator ;;
   maccatalyst) SDK_NAME=macosx TARGET="arm64-apple-ios${MIN_IOS}-macabi" BUNDLE_PLATFORM=MacOSX ;;
-  *) echo "Unknown PLATFORM=$PLATFORM (use ios or maccatalyst)" >&2; exit 2 ;;
+  *) echo "Unknown PLATFORM=$PLATFORM (use ios, iossim or maccatalyst)" >&2; exit 2 ;;
 esac
 OUT="$(mkdir -p "$1" && cd "$1" && pwd)"
 HERE="$(cd "$(dirname "$0")" && pwd)"

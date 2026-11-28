@@ -36,6 +36,7 @@ struct DevicesView: View {
                             }
                         }
                         .disabled(source.isOffline)
+                        .accessibilityIdentifier("source.\(source.name)")
                     }
                 } header: {
                     Text("Play from")
@@ -71,6 +72,16 @@ struct DevicesView: View {
                     }
                     .pickerStyle(.inline)
                     .labelsHidden()
+                }
+
+                SwiftUI.Section {
+                    Toggle("Fake piano", isOn: $settings.fakePianoEnabled)
+                } header: {
+                    Text("Testing")
+                } footer: {
+                    Text(
+                        "A simulated piano that plays scripted notes and records the demo, for trying the app without a real one."
+                    )
                 }
 
                 if let error = midi.setupError {
