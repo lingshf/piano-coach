@@ -41,7 +41,9 @@ public sealed partial class MainWindow : Window
     {
         InitializeComponent();
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1400, 900));
-        _demo = new DemoPlayer(SynthOutput.OpenAsync, action => DispatcherQueue.TryEnqueue(() => action()));
+        _demo = new DemoPlayer(
+            async () => new MirroredDemoOutput(await SynthOutput.OpenAsync(), () => _input.ConnectedFakePiano is { } fake ? new FakePianoDemoOutput(fake) : null),
+            action => DispatcherQueue.TryEnqueue(() => action()));
         _demo.ActionPlayed += OnDemoAction;
         _demo.Stopped += OnDemoStopped;
         _demo.Failed += ex => Show(InfoBarSeverity.Error, "Demo stopped", ex.Message);
@@ -49,6 +51,7 @@ public sealed partial class MainWindow : Window
         _input.NoteReceived += (connection, n) => DispatcherQueue.TryEnqueue(() => OnMidiNote(connection, n));
         _input.ConnectionLost += d => DispatcherQueue.TryEnqueue(() => OnDeviceLost(d));
         Keyboard.NotePressed += OnPlayed;
+        _input.FakeScript = FakeScript;
         Closed += (_, _) =>
         {
             _demo.Dispose();
@@ -413,6 +416,25 @@ public sealed partial class MainWindow : Window
         LastResultText.Text = "";
         ReleaseFromDemo();
         Refresh();
+        if (_input.ConnectedFakePiano is { } fake)
+        {
+            MidiActivity.Text = $"Demo-out: the fake piano received {fake.Received.Count} MIDI messages.";
+        }
+    }
+
+    /// <summary>What a fake piano plays: the current session's events for every pass to the goal, with one wrong note in the first pass.</summary>
+    private IReadOnlyList<FakeStep> FakeScript(bool loseAtEnd)
+    {
+        if (_session is null || _session.Events.Count == 0)
+        {
+            return loseAtEnd ? [new FakeStep(1000, FakeStepKind.Lose)] : [];
+        }
+
+        var events = _session.Events.Select(ev => ev.Pitches).ToList();
+        var wrongAt = Math.Min(1, events.Count - 1);
+        var wrong = Enumerable.Range(1, 12).Select(d => events[wrongAt].Max() + d).First(p => !events[wrongAt].Contains(p));
+        // The first pass has a wrong note, so reaching the goal of clean passes in a row takes one more pass.
+        return FakePiano.PlayThrough(events, _session.Goal + 1, wrongAt, wrong, loseAtEnd);
     }
 
     // ---- Input devices (D5: explicit choice, lost devices are reported, never swapped) ----
@@ -426,6 +448,10 @@ public sealed partial class MainWindow : Window
             var usb = MidiInputService.FindUsbAsync();
             var ble = MidiInputService.ScanBluetoothAsync(TimeSpan.FromSeconds(5));
             var found = new List<MidiDeviceEntry>(await usb);
+            if (MidiInputService.FakePianoEnabled)
+            {
+                found.AddRange(MidiInputService.FakeDevices());
+            }
             try { found.AddRange(await ble); }
             catch (Exception ex) when (ex is InvalidOperationException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
             {

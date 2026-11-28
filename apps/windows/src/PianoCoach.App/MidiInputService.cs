@@ -10,11 +10,11 @@ using Windows.Foundation;
 
 namespace PianoCoach.App;
 
-public enum MidiDeviceKind { Usb, Bluetooth }
+public enum MidiDeviceKind { Usb, Bluetooth, Fake }
 
 public sealed record MidiDeviceEntry(MidiDeviceKind Kind, string Id, string Name, ulong BluetoothAddress = 0)
 {
-    public override string ToString() => $"{Name} ({(Kind == MidiDeviceKind.Usb ? "USB" : "Bluetooth")})";
+    public override string ToString() => $"{Name} ({Kind switch { MidiDeviceKind.Usb => "USB", MidiDeviceKind.Bluetooth => "Bluetooth", _ => "test" }})";
 }
 
 /// <summary>
@@ -118,7 +118,11 @@ public sealed class MidiInputService : IDisposable
         var link = new Link(device, connection);
         try
         {
-            if (device.Kind == MidiDeviceKind.Usb)
+            if (device.Kind == MidiDeviceKind.Fake)
+            {
+                OpenFake(link);
+            }
+            else if (device.Kind == MidiDeviceKind.Usb)
             {
                 await OpenUsbAsync(link);
             }
@@ -152,8 +156,60 @@ public sealed class MidiInputService : IDisposable
                 return false;
             }
             _link = link;
+            if (link.Fake is { } fake)
+            {
+                var token = link.FakeStop.Token;
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        await fake.PlayAsync(token).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                    }
+                }, CancellationToken.None);
+            }
             return true;
         }
+    }
+
+    /// <summary>The fake piano is offered only when the environment variable PIANOCOACH_FAKE_PIANO is 1 (testing without hardware).</summary>
+    public static bool FakePianoEnabled => Environment.GetEnvironmentVariable("PIANOCOACH_FAKE_PIANO") == "1";
+
+    /// <summary>Fake pianos for testing: one that stays connected, one that drops the connection after playing.</summary>
+    public static IReadOnlyList<MidiDeviceEntry> FakeDevices() =>
+    [
+        new(MidiDeviceKind.Fake, FakeId, "Fake piano"),
+        new(MidiDeviceKind.Fake, FakeDropsId, "Fake piano, drops after playing"),
+    ];
+
+    private const string FakeId = "fake";
+    private const string FakeDropsId = "fake-drops";
+
+    /// <summary>The script a fake piano plays when connected; the argument tells whether it should drop the connection at the end.</summary>
+    public Func<bool, IReadOnlyList<FakeStep>>? FakeScript { get; set; }
+
+    /// <summary>The connected fake piano, if the current device is one.</summary>
+    public FakePiano? ConnectedFakePiano
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _link?.Fake;
+            }
+        }
+    }
+
+    private void OpenFake(Link link)
+    {
+        var fake = new FakePiano(FakeScript?.Invoke(link.Device.Id == FakeDropsId) ?? []);
+        link.Fake = fake;
+        link.FakeMessage = message => Emit(link.Connection, message);
+        link.FakeLost = () => Lost(link.Connection);
+        fake.MessageSent += link.FakeMessage;
+        fake.ConnectionLost += link.FakeLost;
     }
 
     private void Emit(int connection, byte[] message)
@@ -325,6 +381,10 @@ public sealed class MidiInputService : IDisposable
         public List<GattDeviceService> BleServices { get; } = [];
         public GattCharacteristic? BleCharacteristic { get; set; }
         public TypedEventHandler<GattCharacteristic, GattValueChangedEventArgs>? BleValueChanged { get; set; }
+        public FakePiano? Fake { get; set; }
+        public Action<byte[]>? FakeMessage { get; set; }
+        public Action? FakeLost { get; set; }
+        public CancellationTokenSource FakeStop { get; } = new();
 
         public void Dispose()
         {
@@ -333,6 +393,13 @@ public sealed class MidiInputService : IDisposable
                 return;
             }
             _disposed = true;
+            FakeStop.Cancel();
+            FakeStop.Dispose();
+            if (Fake is not null)
+            {
+                Fake.MessageSent -= FakeMessage;
+                Fake.ConnectionLost -= FakeLost;
+            }
             if (UsbWatcher is not null)
             {
                 if (UsbAdded is not null)

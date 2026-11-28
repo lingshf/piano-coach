@@ -51,6 +51,13 @@ the app and uploads it as the `PianoCoach-win-x64` artifact: unzip and run `Pian
 - **Bluetooth:** make sure the piano's Bluetooth is on (see Roland's FP-10 manual), then **Find devices**.
   The app connects over GATT directly (BLE-MIDI service `03B80E5A-…`); no Windows pairing step is needed.
 
+### Fake piano (testing without hardware)
+
+Start the app with `PIANOCOACH_FAKE_PIANO=1` set and **Find devices** also lists **Fake piano (test)** and **Fake piano,
+drops after playing (test)**. On Connect it plays the current section as raw MIDI: the first pass has one wrong note,
+then clean passes up to the goal; the second one then drops the connection. A demo while it is connected is also sent
+to it, and the activity line shows how many messages it received. `FakePianoTests` uses the same class in CI.
+
 ## Design notes
 
 - **Score drawing.** Verovio renders SVG; `SvgForDirect2D` rewrites it to what Direct2D draws (no CSS, no
