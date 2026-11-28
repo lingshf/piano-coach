@@ -33,7 +33,7 @@ final class FakePianoUITests: XCTestCase {
         // Pull the cable: practice pauses.
         playFromMenu("Unplug")
         XCTAssertTrue(
-            app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Piano disconnected'")).firstMatch
+            app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Piano disconnected'")).firstMatch
                 .waitForExistence(timeout: 10))
         snapshot("2-disconnected")
 
@@ -41,7 +41,7 @@ final class FakePianoUITests: XCTestCase {
         playFromMenu("Plug in")
         tap(app.buttons["Reconnect"])
         tap(app.buttons["source.Fake Piano"])
-        tap(app.staticTexts["Fake Piano (demo out)"].firstMatch)
+        tap(app.descendants(matching: .any)["Fake Piano (demo out)"].firstMatch)
         tap(app.buttons["Done"])
         tap(app.buttons["Resume"])
 
