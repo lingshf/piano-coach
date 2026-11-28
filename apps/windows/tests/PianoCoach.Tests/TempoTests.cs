@@ -166,4 +166,86 @@ public class TempoTests
         Assert.Equal(n - 1, report.CompletedEvents);
         Assert.Equal(n - 2, report.FirstTryEvents);
     }
+
+    // Input waits on the UI thread while time moves on: the app hands out queued input (InputInbox.Drain) before
+    // the timer's Update and reports only up to the input watermark, so a window never closes before a note that
+    // arrived in it (M0 review of 2a46c554).
+    [Fact]
+    public void QueuedNoteIsGradedBeforeALaterTimerTickClosesItsWindow()
+    {
+        long clock = 0;
+        var tempo = new TempoSession([new PracticeEvent(1, 1, [60], 0)], null, 120, 100, 0);
+        var queue = new InputInbox<int>(() => clock);
+        tempo.Start(queue.Drain((_, _) => { }));
+        var results = new List<TempoResult>();
+
+        clock = 250;
+        queue.Add(60);
+        clock = 251; // the timer tick runs first on the UI thread
+        tempo.Update(queue.Drain((time, pitch) => results.Add(tempo.Play(pitch, time))));
+
+        Assert.Equal([TempoResult.Late], results);
+        Assert.Equal(0, tempo.Report(queue.Watermark).Timing.Missed);
+    }
+
+    [Fact]
+    public void ReportWhileHandlingInputDoesNotExpireTheNextQueuedNote()
+    {
+        long clock = 0;
+        var tempo = new TempoSession([new PracticeEvent(1, 1, [60], 0), new PracticeEvent(1, 2, [62], 1)], null, 120, 100, 0);
+        var queue = new InputInbox<int>(() => clock);
+        tempo.Start(queue.Drain((_, _) => { }));
+        var results = new List<TempoResult>();
+
+        queue.Add(60);
+        clock = 500;
+        queue.Add(62);
+        clock = 751; // the UI resumes; each handled note refreshes the report
+        var now = queue.Drain((time, pitch) =>
+        {
+            results.Add(tempo.Play(pitch, time));
+            _ = tempo.Report(queue.Watermark);
+            Assert.Equal(time, queue.Drain((_, _) => throw new InvalidOperationException("re-entered")));
+        });
+
+        Assert.Equal([TempoResult.OnTime, TempoResult.OnTime], results);
+        Assert.Equal(751, now);
+        Assert.Equal(2, tempo.Report(now).CompletedEvents);
+    }
+
+    [Fact]
+    public async Task InputArrivingDuringADrainIsNeverOlderThanThatDrainsTime()
+    {
+        const int Producers = 4, Each = 20000;
+        long clock = 0;
+        var inbox = new InputInbox<int>(() => Interlocked.Increment(ref clock));
+        var producers = Enumerable.Range(0, Producers).Select(_ => Task.Run(() =>
+        {
+            for (var i = 0; i < Each; i++)
+            {
+                inbox.Add(0);
+            }
+        })).ToArray();
+
+        var handled = 0;
+        long previous = 0;
+        void Drain()
+        {
+            var floor = previous;
+            previous = inbox.Drain((time, _) =>
+            {
+                Assert.True(time > floor, $"input stamped {time} handed out after time advanced to {floor}");
+                handled++;
+            });
+        }
+
+        while (!producers.All(p => p.IsCompleted))
+        {
+            Drain();
+        }
+
+        await Task.WhenAll(producers);
+        Drain();
+        Assert.Equal(Producers * Each, handled);
+    }
 }

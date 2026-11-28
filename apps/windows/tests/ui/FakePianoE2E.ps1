@@ -194,7 +194,7 @@ try {
     Shot '1-practising'
     Wait-Until { (Text 'ProgressText') -like 'Finished*' } 180 'the goal to be reached' | Out-Null
     $report = Text 'ReportText'
-    Check ($report -match 'goal reached') 'report shows the goal reached'
+    Check ($report -match 'goal reached') "report shows the goal reached`n$report"
     Check ($report -match 'pass 1: 1 wrong note') 'report shows the wrong note in pass 1'
     Check ($report -match 'Wrong\s+1\b') 'exactly one wrong note'
     Shot '2-goal-reached'

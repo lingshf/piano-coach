@@ -34,6 +34,7 @@ public sealed partial class MainWindow : Window
     private readonly ScoreSelection<ScoreDocument> _selection = new();
     private readonly Metronome _metronome = new(silent: MidiInputService.FakePianoEnabled);
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _tempoTimer;
+    private readonly InputInbox<QueuedInput> _played;
     private ScoreLoader? _loader;
     private ScoreDocument? _score;
     private PracticeSession? _session;
@@ -59,14 +60,20 @@ public sealed partial class MainWindow : Window
         _tempoTimer = DispatcherQueue.CreateTimer();
         _tempoTimer.Interval = TimeSpan.FromMilliseconds(10);
         _tempoTimer.Tick += (_, _) => OnTempoTick();
-        // A note's time is taken when it arrives, before it waits for the UI thread (tempo mode grades timing).
+        // A note's time is taken when it arrives (tempo mode grades timing). Input is handed out in arrival order
+        // before time advances (timer, report, pause, start), so no window closes before a note that arrived in it.
+        _played = new InputInbox<QueuedInput>(() => Now);
         _input.NoteReceived += (connection, n) =>
         {
-            var time = Now;
-            DispatcherQueue.TryEnqueue(() => OnMidiNote(connection, n, time));
+            _played.Add(new QueuedInput(connection, n, n.Pitch));
+            DispatcherQueue.TryEnqueue(() => Advance());
         };
         _input.ConnectionLost += d => DispatcherQueue.TryEnqueue(() => OnDeviceLost(d));
-        Keyboard.NotePressed += pitch => OnPlayed(pitch, Now);
+        Keyboard.NotePressed += pitch =>
+        {
+            _played.Add(new QueuedInput(-1, null, pitch));
+            Advance();
+        };
         _input.FakeScript = FakeScript;
         Closed += (_, _) =>
         {
@@ -81,6 +88,21 @@ public sealed partial class MainWindow : Window
     }
 
     private long Now => _clock.ElapsedMilliseconds;
+
+    private sealed record QueuedInput(int Connection, NoteMessage? Midi, int Pitch);
+
+    /// <summary>Handles all input that has arrived, then returns the time practice may be advanced to.</summary>
+    private long Advance() => _played.Drain((time, input) =>
+    {
+        if (input.Midi is { } note)
+        {
+            OnMidiNote(input.Connection, note, time);
+        }
+        else
+        {
+            OnPlayed(input.Pitch, time);
+        }
+    });
 
     // ---- Score ----
 
@@ -326,6 +348,7 @@ public sealed partial class MainWindow : Window
         }
 
         _tempoTimer.Stop();
+        Advance(); // input that arrived before the change belongs to the old practice
         _session = null;
         _tempo = null;
         _drawn.Clear();
@@ -398,14 +421,16 @@ public sealed partial class MainWindow : Window
 
     private bool PracticePaused => _session?.Paused ?? _tempo?.Paused ?? false;
 
-    private void PausePractice(long time)
+    private void PausePractice()
     {
+        var time = Advance();
         _session?.Pause(time);
         _tempo?.Pause(time);
     }
 
-    private void ResumePractice(long time)
+    private void ResumePractice()
     {
+        var time = Advance();
         _session?.Resume(time);
         _tempo?.Resume(time);
     }
@@ -415,7 +440,7 @@ public sealed partial class MainWindow : Window
     {
         if (_demo.Active && HasPractice && !PracticePaused)
         {
-            PausePractice(Now);
+            PausePractice();
             _pausedForDemo = true;
         }
         PauseButton.IsEnabled = !_demo.Active;
@@ -426,7 +451,7 @@ public sealed partial class MainWindow : Window
     {
         if (_pausedForDemo)
         {
-            ResumePractice(Now);
+            ResumePractice();
             _pausedForDemo = false;
         }
         PauseButton.IsEnabled = true;
@@ -442,11 +467,11 @@ public sealed partial class MainWindow : Window
 
         if (PauseButton.IsChecked == true)
         {
-            PausePractice(Now);
+            PausePractice();
         }
         else
         {
-            ResumePractice(Now);
+            ResumePractice();
         }
 
         PauseButton.IsChecked = PracticePaused;
@@ -648,7 +673,7 @@ public sealed partial class MainWindow : Window
 
     private void StartTempo(TempoSession tempo)
     {
-        tempo.Start(Now);
+        tempo.Start(Advance());
         _nextClick = 0;
         _metronome.ResetCount();
         StartButton.IsEnabled = false;
@@ -660,13 +685,13 @@ public sealed partial class MainWindow : Window
     /// <summary>Gives count-in and metronome clicks on the beat grid of song time and closes missed windows.</summary>
     private void OnTempoTick()
     {
+        var now = Advance();
         if (_tempo is not { Started: true } tempo || tempo.Finished)
         {
             _tempoTimer.Stop();
             return;
         }
 
-        var now = Now;
         var song = tempo.SongTime(now);
         var changed = false;
         if (song - (_nextClick * tempo.BeatMs) > tempo.BeatMs)
@@ -727,14 +752,15 @@ public sealed partial class MainWindow : Window
     private void OnTempoFinished(TempoSession tempo)
     {
         _tempoTimer.Stop();
-        var t = tempo.Report(Now).Timing;
+        var t = tempo.Report(_played.Watermark).Timing;
         LastResultText.Text = $"Finished: {t.OnTime} on time, {t.Early} early, {t.Late} late, {t.Missed} missed.";
         Refresh();
     }
 
     private void RefreshTempo(TempoSession tempo)
     {
-        var now = Now;
+        // Refresh runs while input is handed out, so it reports only up to the input watermark, never past queued input.
+        var now = _played.Watermark;
         var song = tempo.SongTime(now);
         var countIn = tempo.CountInBeats * tempo.BeatMs;
         var state = !tempo.Started ? $"ready, press Start for a {tempo.CountInBeats}-beat count-in"
