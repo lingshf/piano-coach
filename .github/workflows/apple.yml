@@ -76,7 +76,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: apps/apple/Verovio/build
-          key: verovio-6.4.1-xcode16.4-${{ hashFiles('apps/apple/Verovio/build-framework.sh', 'apps/apple/Verovio/Verovio.h', 'apps/apple/Verovio/module.modulemap', 'apps/apple/Verovio/Info.plist.in') }}
+          key: verovio-ios-6.4.1-xcode16.4-${{ hashFiles('apps/apple/Verovio/build-framework.sh', 'apps/apple/Verovio/Verovio.h', 'apps/apple/Verovio/module.modulemap', 'apps/apple/Verovio/Info.plist.in') }}
       - name: Build Verovio framework
         if: steps.verovio-cache.outputs.cache-hit != 'true'
         working-directory: apps/apple
@@ -130,4 +130,80 @@ jobs:
         with:
           name: PianoCoach-${{ github.sha }}
           path: apps/apple/PianoCoach.ipa
+          retention-days: 14
+
+  mac:
+    name: Unsigned Mac app (Mac Catalyst)
+    needs: core-tests
+    # Same rule as the IPA: PR runs do not build the Mac app.
+    if: github.event_name != 'pull_request'
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      XCODEGEN_VERSION: "2.44.1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode_16.4.app && xcodebuild -version
+      - name: Cache Verovio framework (Mac Catalyst)
+        id: verovio-cache
+        uses: actions/cache@v4
+        with:
+          path: apps/apple/Verovio/build
+          key: verovio-maccatalyst-6.4.1-xcode16.4-${{ hashFiles('apps/apple/Verovio/build-framework.sh', 'apps/apple/Verovio/Verovio.h', 'apps/apple/Verovio/module.modulemap', 'apps/apple/Verovio/Info.plist.in') }}
+      - name: Build Verovio framework (Mac Catalyst)
+        if: steps.verovio-cache.outputs.cache-hit != 'true'
+        working-directory: apps/apple
+        run: PLATFORM=maccatalyst Verovio/build-framework.sh Verovio/build
+      - name: Cache piano SoundFont
+        id: soundfont-cache
+        uses: actions/cache@v4
+        with:
+          path: apps/apple/SoundFont/build
+          key: soundfont-${{ hashFiles('apps/apple/SoundFont/fetch-soundfont.sh') }}
+      - name: Fetch piano SoundFont (CC0, SHA-256 pinned)
+        if: steps.soundfont-cache.outputs.cache-hit != 'true'
+        working-directory: apps/apple
+        run: SoundFont/fetch-soundfont.sh SoundFont/build
+      - name: Cache XcodeGen
+        id: xcodegen-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/xcodegen
+          key: xcodegen-${{ env.XCODEGEN_VERSION }}
+      - name: Install XcodeGen
+        if: steps.xcodegen-cache.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL -o /tmp/xcodegen.zip "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
+          unzip -q /tmp/xcodegen.zip -d ~/xcodegen
+      - name: Generate project
+        working-directory: apps/apple
+        run: ~/xcodegen/xcodegen/bin/xcodegen generate
+      - name: Build
+        working-directory: apps/apple
+        run: |
+          set -o pipefail
+          xcodebuild -project PianoCoach.xcodeproj -scheme PianoCoach -configuration Release \
+            -destination 'generic/platform=macOS,variant=Mac Catalyst' -derivedDataPath DerivedData \
+            ARCHS=arm64 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build | tail -n 200
+      - name: Package app
+        working-directory: apps/apple
+        run: |
+          APP=DerivedData/Build/Products/Release-maccatalyst/PianoCoach.app
+          ls "$APP/Contents/Frameworks"
+          test -s "$APP/Contents/Resources/PianoSound/Piano.sf2"
+          test -s "$APP/Contents/Resources/VerovioData/COPYING.LESSER"
+          grep -q 'expressed or implied by its publication or distribution.' "$APP/Contents/Resources/ThirdPartyNotices.txt"
+          # Apple silicon only runs signed code: ad-hoc sign (no certificate or identity), frameworks first.
+          for fw in "$APP"/Contents/Frameworks/*.framework; do codesign --force --sign - "$fw"; done
+          codesign --force --sign - "$APP"
+          codesign --verify --deep --strict "$APP"
+          lipo -info "$APP/Contents/MacOS/PianoCoach"
+          ditto -c -k --keepParent "$APP" PianoCoach-mac.zip
+          ls -lh PianoCoach-mac.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PianoCoach-mac-${{ github.sha }}
+          path: apps/apple/PianoCoach-mac.zip
           retention-days: 14
