@@ -88,6 +88,22 @@ fun PianoCoachScreen(
     val licenseDocs = remember(context) { LicenseDocs(context.assets) }
     var showLicenses by rememberSaveable { mutableStateOf(false) }
     if (showLicenses) LicensesScreen(licenseDocs, onClose = { showLicenses = false })
+    val history by core.history.collectAsState()
+    var showHistory by rememberSaveable { mutableStateOf(false) }
+    val selected = state.selected
+    if (showHistory && selected != null) {
+        val scoreId = AppCore.historyId(selected)
+        HistoryScreen(
+            selected.title,
+            scoreId,
+            history,
+            state.historyError,
+            onDelete = core::deleteHistoryEntry,
+            onClearAll = { core.clearHistory(scoreId) },
+            onDismissError = core::dismissHistoryError,
+            onClose = { showHistory = false },
+        )
+    }
 
     MaterialTheme {
         Surface(Modifier.fillMaxSize()) {
@@ -132,7 +148,12 @@ fun PianoCoachScreen(
                     fakePiano?.let { FakePianoPanel(it, core, m) }
                 }
                 val about = @Composable {
-                    TextButton(onClick = { showLicenses = true }, modifier = Modifier.testTag("openLicenses")) { Text("Licenses") }
+                    Row {
+                        TextButton(onClick = { showHistory = true }, enabled = selected != null, modifier = Modifier.testTag("openHistory")) {
+                            Text("Practice history")
+                        }
+                        TextButton(onClick = { showLicenses = true }, modifier = Modifier.testTag("openLicenses")) { Text("Licenses") }
+                    }
                 }
                 val score = @Composable { m: Modifier ->
                     Box(m) {
