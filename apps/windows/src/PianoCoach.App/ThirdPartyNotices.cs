@@ -12,16 +12,39 @@ public static class ThirdPartyNotices
 {
     public const string VerovioTag = "version-6.4.1";
 
-    /// <summary>License texts shipped next to verovio.dll in the app's <c>verovio</c> folder.</summary>
+    /// <summary>License texts shipped next to verovio.dll in the app's <c>verovio</c> folder, copied by native\build-verovio.ps1.</summary>
     public static readonly string[] VerovioLicenseFiles = ["verovio-COPYING.LESSER", "verovio-COPYING", "verovio-source.txt"];
+
+    /// <summary>
+    /// Notices of the third-party code compiled into this Verovio build and of its font data
+    /// (apps\windows\native\verovio-third-party-notices.txt), shipped in the <c>verovio</c> folder and shown in About.
+    /// </summary>
+    public const string VerovioNoticesFile = "verovio-third-party-notices.txt";
+
+    /// <summary>
+    /// What build-verovio.ps1 (NO_HUMDRUM_SUPPORT) compiles into verovio.dll or ships in its data folder beyond Verovio's
+    /// own code, each with a line its notice must contain.
+    /// </summary>
+    public static readonly (string Component, string Notice)[] VerovioBundled =
+    [
+        ("midifile (src/midi)", "Copyright (c) 1999-2018, Craig Stuart Sapp"),
+        ("pugixml (src/pugi)", "Copyright (c) 2006-2026 Arseny Kapoulkine"),
+        ("jsonxx (src/json)", "Copyright (c) 2010 Hong Jiang"),
+        ("miniz-cpp (include/zip)", "Copyright (c) 2014-2017 Thomas Fussell"),
+        ("tuning-library (include/tuning-library)", "Copyright 2019-2020, Paul Walker"),
+        ("CRC routines (src/crc)", "Copyright (c) 2000 by Michael Barr."),
+        ("dirent (include/win32/win_dirent.h)", "Copyright (C) 2006-2012 Toni Ronkko"),
+        ("Music and text font data (data)", "SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007"),
+    ];
 
     public static readonly ThirdPartyComponent[] Components =
     [
         new("Verovio", "6.4.1", "GNU LGPL-3.0-or-later",
             "Music engraving: draws the score and its timing. Unmodified upstream source, built as a separate "
             + "verovio.dll that the app loads dynamically. You may replace verovio.dll with your own build of Verovio "
-            + "(for example a modified one); the app's README explains how. The LGPL and GPL texts and the source "
-            + "location ship in the app's verovio folder.",
+            + "(for example a modified one); the app's README explains how. The LGPL and GPL texts, the source "
+            + "location and the notices of the components Verovio includes (jsonxx, pugixml, midifile, miniz-cpp, "
+            + "tuning-library, dirent, CRC routines and its SIL OFL fonts) ship in the app's verovio folder.",
             $"https://github.com/rism-digital/verovio/tree/{VerovioTag}",
             "https://www.gnu.org/licenses/lgpl-3.0.html"),
         new("Windows App SDK (WinUI 3)", "2.7.0", "Microsoft Software License Terms",

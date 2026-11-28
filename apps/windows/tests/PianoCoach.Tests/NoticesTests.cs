@@ -48,4 +48,74 @@ public partial class NoticesTests
 
     [GeneratedRegex(@"\[string\]\$Tag\s*=\s*""([^""]+)""")]
     private static partial Regex TagDefault();
+
+    private static readonly string NoticesPath = Path.Combine(WindowsDir, "native", ThirdPartyNotices.VerovioNoticesFile);
+
+    private static readonly string Rule = new('=', 72);
+
+    [Fact]
+    public void VerovioNoticesCoverEveryBundledComponent()
+    {
+        var text = File.ReadAllText(NoticesPath);
+        var sections = text.Split(Rule).Select(s => s.Trim()).Where(s => s.Length > 0).ToList();
+
+        Assert.Contains("Verovio " + ThirdPartyNotices.VerovioTag["version-".Length..], sections[0], StringComparison.Ordinal);
+        Assert.Equal(ThirdPartyNotices.VerovioBundled.Length, sections.Count - 1);
+        Assert.All(ThirdPartyNotices.VerovioBundled, b => Assert.Single(sections, s => s.Contains(b.Notice, StringComparison.Ordinal)));
+        Assert.DoesNotContain(sections, s => s.StartsWith("humlib", StringComparison.Ordinal)); // NO_HUMDRUM_SUPPORT
+    }
+
+    [Fact]
+    public void TheAppShipsTheCommittedVerovioNotices()
+    {
+        var shipped = XDocument.Load(Path.Combine(WindowsDir, "src", "PianoCoach.App", "PianoCoach.App.csproj"))
+            .Descendants("Content")
+            .Where(c => (string?)c.Attribute("Link") == @"verovio\" + ThirdPartyNotices.VerovioNoticesFile);
+
+        var item = Assert.Single(shipped);
+        Assert.Equal(@"..\..\native\" + ThirdPartyNotices.VerovioNoticesFile, (string?)item.Attribute("Include"));
+        Assert.Equal("PreserveNewest", (string?)item.Attribute("CopyToOutputDirectory"));
+    }
+
+    /// <summary>Where build-verovio.ps1 has the upstream source checked out, its license texts appear verbatim.</summary>
+    [Fact]
+    public void VerovioNoticesQuoteTheUpstreamLicenseTexts()
+    {
+        var src = Path.Combine(WindowsDir, "native", "build", "verovio-src");
+        if (!Directory.Exists(src))
+        {
+            return; // CI restored native\out from its cache and did not clone the source
+        }
+
+        var notices = Words(File.ReadAllText(NoticesPath));
+        foreach (var file in new[] { "include/json/LICENSE", "include/tuning-library/LICENSE.md" })
+        {
+            Assert.Contains(Words(File.ReadAllText(Path.Combine(src, file))), notices, StringComparison.Ordinal);
+        }
+
+        foreach (var (file, from, to) in new[]
+        {
+            ("include/pugi/pugixml.hpp", "Copyright (c) 2006", "OTHER DEALINGS IN THE SOFTWARE."),
+            ("include/zip/zip_file.hpp", "Copyright (c) 2014", "OTHER DEALINGS IN\n// THE SOFTWARE"),
+            ("src/crc/crc.cpp", "Copyright (c) 2000", "publication or distribution."),
+            ("include/win32/win_dirent.h", "Copyright (C) 2006", "https://github.com/tronkko/dirent"),
+        })
+        {
+            var code = File.ReadAllText(Path.Combine(src, file)).ReplaceLineEndings("\n");
+            var start = code.IndexOf(from, StringComparison.Ordinal);
+            var end = code.IndexOf(to, start, StringComparison.Ordinal);
+            Assert.True(start >= 0 && end > start, file);
+            Assert.Contains(Words(code[start..(end + to.Length)]), notices, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>Text without comment markers, with whitespace collapsed to single spaces.</summary>
+    private static string Words(string text) =>
+        string.Join(' ', text.ReplaceLineEndings("\n").Split('\n')
+            .Select(l => CommentMarker().Replace(l, ""))
+            .SelectMany(l => l.Split(' ', '\t'))
+            .Where(w => w.Length > 0));
+
+    [GeneratedRegex(@"^\s*(\*|//|/\*)\s?")]
+    private static partial Regex CommentMarker();
 }

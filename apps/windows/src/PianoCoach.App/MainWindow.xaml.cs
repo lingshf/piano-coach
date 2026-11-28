@@ -719,17 +719,21 @@ public sealed partial class MainWindow : Window
     private async void OnAbout(object sender, RoutedEventArgs e)
     {
         var verovioDir = Path.Combine(AppContext.BaseDirectory, "verovio");
-        var verovioSource = await Task.Run(() =>
+        static string? ReadOrNull(string path)
         {
             try
             {
-                return File.ReadAllText(Path.Combine(verovioDir, "verovio-source.txt")).Trim();
+                return File.ReadAllText(path).Trim();
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 return null;
             }
-        });
+        }
+
+        var (verovioSource, verovioNotices) = await Task.Run(() => (
+            ReadOrNull(Path.Combine(verovioDir, "verovio-source.txt")),
+            ReadOrNull(Path.Combine(verovioDir, ThirdPartyNotices.VerovioNoticesFile))));
 
         var panel = new StackPanel { Spacing = 4, MaxWidth = 560 };
         var version = typeof(MainWindow).Assembly.GetName().Version;
@@ -774,6 +778,25 @@ public sealed partial class MainWindow : Window
                     IsTextSelectionEnabled = true,
                     Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
                 });
+
+                var notices = new Expander
+                {
+                    Header = "Notices of the components inside Verovio",
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                    Margin = new Thickness(0, 4, 0, 0),
+                    Content = new TextBlock
+                    {
+                        Text = verovioNotices
+                            ?? $"The notices file ({ThirdPartyNotices.VerovioNoticesFile}) is missing from this copy of the app.",
+                        TextWrapping = TextWrapping.Wrap,
+                        IsTextSelectionEnabled = true,
+                        FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Cascadia Mono, Consolas"),
+                        FontSize = 11,
+                    },
+                };
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(notices, "VerovioNotices");
+                panel.Children.Add(notices);
             }
         }
 

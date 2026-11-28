@@ -249,6 +249,15 @@ try {
     } 30 'the About dialog'
     Check (@($names -like 'Verovio 6.4.1 · GNU LGPL-3.0*').Count -eq 1) 'About lists Verovio 6.4.1 under LGPL-3.0'
     Check (@($names -like 'This copy: *verovio*').Count -eq 1) 'About shows the shipped verovio-source.txt'
+    $notices = Wait-Until { Find 'VerovioNotices' } 15 'the Verovio notices expander'
+    $notices.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
+    $text = Wait-Until {
+        $t = @($notices.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }) -like '*Hong Jiang*'
+        if ($t) { $t[0] }
+    } 15 'the notices text'
+    $missing = @('Craig Stuart Sapp', 'Arseny Kapoulkine', 'Copyright (c) 2010 Hong Jiang', 'Thomas Fussell', 'Paul Walker',
+        'Michael Barr', 'Toni Ronkko', 'SIL OPEN FONT LICENSE Version 1.1') | Where-Object { -not $text.Contains($_) }
+    Check (-not $missing) "About shows the shipped notices of every component compiled into Verovio (missing: $missing)"
     Shot '7-about'
     Click 'CloseButton'
     Write-Host 'Fake piano end-to-end: all checks passed.'
