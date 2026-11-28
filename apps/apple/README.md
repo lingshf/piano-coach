@@ -11,7 +11,7 @@ Status: see the [Backlog](../../docs/backlog.md).
 | `Score/Core`, `Score/App` | Score | Timemap → expected events, SVG → display list; `ScoreEngine` wraps Verovio. |
 | `Input/Core`, `Input/App` | Input | UMP / MIDI 1.0 decoding; `MIDIManager` (CoreMIDI), Bluetooth pairing screen. |
 | `Playback/Core`, `Playback/App` | Playback | Schedule from the timemap; `DemoPlayer`, `NoteOutput` (speaker sampler or piano). |
-| `UI/`, `App/` | UI | Score list, score screen, keyboard, report, devices, licenses. |
+| `UI/`, `App/` | UI | Score list, score screen, keyboard, report, devices, About (licences). |
 | `Verovio/` | — | Script that builds `Verovio.framework` (dynamic) from upstream source. |
 
 `Package.swift` builds the four core modules for tests on any OS; `project.yml` (XcodeGen) builds the
@@ -43,7 +43,7 @@ Verovio 6.4.1 (LGPL-3.0) renders the notation. To meet LGPL §4(d)(1) it ships a
 `Verovio.framework`, built from the unmodified upstream release by `Verovio/build-framework.sh`;
 the app talks to it only through Verovio's C API (`tools/c_wrapper.h`). To use a modified Verovio:
 run `build-framework.sh <out> <your-verovio-source>`, replace `Payload/PianoCoach.app/Frameworks/Verovio.framework`
-in the IPA with your build, and re-sign (Sideloadly does this). Notices are in the app under Licenses.
+in the IPA with your build, and re-sign (Sideloadly does this). Notices are in the app under About; all third-party notices (Verovio components, OFL fonts, CC0 piano) are in `Resources/ThirdPartyNotices.txt`.
 Fallback if this were ever not acceptable: our own drawing of the simple built-in scores, with the
 same display-list interface.
 
