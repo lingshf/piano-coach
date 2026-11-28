@@ -57,6 +57,7 @@
                     <Button x:Name="DisconnectButton" Content="Disconnect" IsEnabled="False" Click="OnDisconnect" />
                 </StackPanel>
                 <TextBlock x:Name="DeviceStatus" TextWrapping="Wrap" Text="Not connected. The on-screen keyboard works without a device." />
+                <TextBlock x:Name="MidiActivity" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
 
                 <TextBlock Style="{ThemeResource SubtitleTextBlockStyle}" Text="Practice" Margin="0,12,0,0" />
                 <TextBlock x:Name="ProgressText" TextWrapping="Wrap" />

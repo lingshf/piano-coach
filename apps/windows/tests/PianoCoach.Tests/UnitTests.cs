@@ -140,6 +140,7 @@ public class UnitTests
               <style type="text/css">path {stroke:currentColor}</style>
               <svg class="definition-scale" viewBox="0 0 18000 9000">
                 <g id="n1" class="note"><use xlink:href="#E0A4"/><path d="M1 1 L1 9" stroke-width="18"/></g>
+                <g id="s1" class="section placeholder systemMilestone"><ellipse cx="1510" cy="-540" rx="90" ry="90"/></g>
                 <text><tspan>Piano</tspan></text>
               </svg>
             </svg>
@@ -151,7 +152,21 @@ public class UnitTests
         Assert.Contains("id=\"n1\"", page.Svg);
         Assert.DoesNotContain("<style", page.Svg);
         Assert.DoesNotContain("Piano", page.Svg);
+        Assert.DoesNotContain("<ellipse", page.Svg);
+        Assert.Contains("width=\"100%\"", page.Svg);
         Assert.Single(System.Text.RegularExpressions.Regex.Matches(page.Svg, "<svg"));
+    }
+
+    [Fact]
+    public void BleScanTakesTheNameFromAPacketWithoutTheMidiService()
+    {
+        // As captured from a Roland FP-10: UUID in the scan response, name in the plain advertisement.
+        var scan = new PianoCoach.Input.BleScanResults();
+        scan.Observe(0xD6243548BAE0, "", offersMidiService: true);
+        scan.Observe(0xD6243548BAE0, "FP-10", offersMidiService: false);
+        scan.Observe(0x229204D1B86B, "Bose Flex 2 SoundLink", offersMidiService: false);
+        scan.Observe(0x111111111111, null, offersMidiService: true);
+        Assert.Equal([(0xD6243548BAE0UL, (string?)"FP-10"), (0x111111111111UL, null)], scan.MidiDevices());
     }
 
     [Fact]
