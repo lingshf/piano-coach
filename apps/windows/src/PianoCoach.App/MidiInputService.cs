@@ -14,7 +14,7 @@ public enum MidiDeviceKind { Usb, Bluetooth }
 
 public sealed record MidiDeviceEntry(MidiDeviceKind Kind, string Id, string Name, ulong BluetoothAddress = 0)
 {
-    public override string ToString() => (Kind == MidiDeviceKind.Usb ? "USB · " : "Bluetooth · ") + Name;
+    public override string ToString() => $"{Name} ({(Kind == MidiDeviceKind.Usb ? "USB" : "Bluetooth")})";
 }
 
 /// <summary>
@@ -27,6 +27,9 @@ public sealed record MidiDeviceEntry(MidiDeviceKind Kind, string Id, string Name
 /// </summary>
 public sealed class MidiInputService : IDisposable
 {
+    private const int ServiceAttempts = 4;
+    private static readonly TimeSpan ServiceRetryDelay = TimeSpan.FromSeconds(1.5);
+
     private readonly object _lock = new();
     private readonly ConnectionGate _gate = new();
     private Link? _link;
@@ -56,23 +59,16 @@ public sealed class MidiInputService : IDisposable
         return [.. found.Select(d => new MidiDeviceEntry(MidiDeviceKind.Usb, d.Id, d.Name))];
     }
 
-    /// <summary>Scans for BLE MIDI advertisements (service 03B80E5A-…) for <paramref name="duration"/>.</summary>
+    /// <summary>
+    /// Scans BLE advertisements for <paramref name="duration"/> and lists devices offering the MIDI service (03B80E5A-…).
+    /// Unfiltered on purpose: the name can arrive in a packet without the service UUID (see <see cref="BleScanResults"/>).
+    /// </summary>
     public static async Task<IReadOnlyList<MidiDeviceEntry>> ScanBluetoothAsync(TimeSpan duration)
     {
-        var seen = new Dictionary<ulong, string>();
+        var results = new BleScanResults();
         var watcher = new BluetoothLEAdvertisementWatcher { ScanningMode = BluetoothLEScanningMode.Active };
-        watcher.AdvertisementFilter.Advertisement.ServiceUuids.Add(BleMidiParser.ServiceUuid);
         watcher.Received += (_, a) =>
-        {
-            lock (seen)
-            {
-                var name = a.Advertisement.LocalName;
-                if (!seen.TryGetValue(a.BluetoothAddress, out var known) || (string.IsNullOrEmpty(known) && !string.IsNullOrEmpty(name)))
-                {
-                    seen[a.BluetoothAddress] = name;
-                }
-            }
-        };
+            results.Observe(a.BluetoothAddress, a.Advertisement.LocalName, a.Advertisement.ServiceUuids.Contains(BleMidiParser.ServiceUuid));
         watcher.Start();
         try
         {
@@ -82,10 +78,27 @@ public sealed class MidiInputService : IDisposable
         {
             watcher.Stop();
         }
-        lock (seen)
+        var found = new List<MidiDeviceEntry>();
+        foreach (var (address, advertised) in results.MidiDevices())
         {
-            return [.. seen.Select(kv => new MidiDeviceEntry(MidiDeviceKind.Bluetooth, kv.Key.ToString("X12", CultureInfo.InvariantCulture),
-                string.IsNullOrEmpty(kv.Value) ? $"BLE MIDI {kv.Key:X12}" : kv.Value, kv.Key))];
+            var name = advertised ?? await CachedNameAsync(address);
+            found.Add(new MidiDeviceEntry(MidiDeviceKind.Bluetooth, address.ToString("X12", CultureInfo.InvariantCulture),
+                string.IsNullOrEmpty(name) ? $"MIDI device {address:X12}" : name, address));
+        }
+        return found;
+    }
+
+    /// <summary>The name Windows already knows for an address, without connecting; null if none.</summary>
+    private static async Task<string?> CachedNameAsync(ulong address)
+    {
+        try
+        {
+            using var device = await BluetoothLEDevice.FromBluetoothAddressAsync(address);
+            return string.IsNullOrWhiteSpace(device?.Name) ? null : device.Name;
+        }
+        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or UnauthorizedAccessException)
+        {
+            return null;
         }
     }
 
@@ -192,13 +205,25 @@ public sealed class MidiInputService : IDisposable
         EnsureCurrent(link);
         link.BleSession.MaintainConnection = true;
 
-        var services = await link.BleDevice.GetGattServicesForUuidAsync(BleMidiParser.ServiceUuid, BluetoothCacheMode.Uncached);
-        // Every service object handed out is ours to dispose, used or not, whatever happens next.
-        foreach (var service in services.Services)
+        // Right after a previous connection to the same piano closes, Windows reconnects in a flapping state for a
+        // couple of seconds and reports no services (seen on the FP-10). Retry briefly before giving up.
+        GattDeviceServicesResult services;
+        for (var attempt = 1; ; attempt++)
         {
-            link.BleServices.Add(service);
+            services = await link.BleDevice.GetGattServicesForUuidAsync(BleMidiParser.ServiceUuid, BluetoothCacheMode.Uncached);
+            // Every service object handed out is ours to dispose, used or not, whatever happens next.
+            foreach (var service in services.Services)
+            {
+                link.BleServices.Add(service);
+            }
+            EnsureCurrent(link);
+            if ((services.Status == GattCommunicationStatus.Success && services.Services.Count > 0) || attempt == ServiceAttempts)
+            {
+                break;
+            }
+            await Task.Delay(ServiceRetryDelay);
+            EnsureCurrent(link);
         }
-        EnsureCurrent(link);
         if (services.Status != GattCommunicationStatus.Success || services.Services.Count == 0)
         {
             throw new InvalidOperationException($"{device.Name} has no MIDI service ({services.Status}).");

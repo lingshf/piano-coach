@@ -1,0 +1,40 @@
+{
+ "description": "Marked 120 BPM at 120% (144 BPM), 4-beat count-in, repeated eighth notes so windows overlap. A note before any window is wrong; each note goes to the earliest open event that still needs it.",
+ "markedBpm": 120,
+ "tempoPercent": 120,
+ "countInBeats": 4,
+ "expected": [
+  {"quarter": 0.0, "measure": 1, "beat": 1.0, "pitches": [60]},
+  {"quarter": 0.5, "measure": 1, "beat": 1.5, "pitches": [60]},
+  {"quarter": 1.0, "measure": 1, "beat": 2.0, "pitches": [60]}
+ ],
+ "input": [
+  {"t": 0, "type": "start"},
+  {"t": 1300, "type": "on", "pitch": 60, "velocity": 64, "result": "wrong"},
+  {"t": 1700, "type": "on", "pitch": 60, "velocity": 64, "result": "onTime"},
+  {"t": 1720, "type": "on", "pitch": 60, "velocity": 64, "result": "early"},
+  {"t": 2100, "type": "on", "pitch": 60, "velocity": 64, "result": "onTime"}
+ ],
+ "reportAt": 3000,
+ "report": {
+  "totalEvents": 3,
+  "completedEvents": 3,
+  "firstTryEvents": 2,
+  "accuracy": 0.666667,
+  "wrongNoteCount": 1,
+  "elapsedMs": 2100.0,
+  "finished": true,
+  "grades": [
+   {"event": 0, "measure": 1, "beat": 1.0, "grade": "onTime", "offsetMs": 33.333333},
+   {"event": 1, "measure": 1, "beat": 1.5, "grade": "early", "offsetMs": -155.0},
+   {"event": 2, "measure": 1, "beat": 2.0, "grade": "onTime", "offsetMs": 16.666667}
+  ],
+  "timing": {"onTime": 2, "early": 1, "late": 0, "missed": 0, "meanOffsetMs": -35.0, "meanAbsOffsetMs": 68.333333},
+  "wrongNotes": [
+   {"event": 0, "measure": 1, "beat": 1.0, "expected": [60], "played": 60}
+  ],
+  "measureErrors": [
+   {"measure": 1, "errors": 1}
+  ]
+ }
+}

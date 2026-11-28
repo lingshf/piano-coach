@@ -244,7 +244,7 @@ fun InputSourcePanel(
                             modifier = Modifier.width(40.dp),
                         )
                         Text(s.name, Modifier.weight(1f))
-                        TextButton(onClick = { onConnect(s) }) { Text("Use") }
+                        TextButton(onClick = { onConnect(s) }, modifier = Modifier.testTag("use-${s.key}")) { Text("Use") }
                     }
                 }
             }

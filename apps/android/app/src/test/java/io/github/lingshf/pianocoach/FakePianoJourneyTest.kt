@@ -1,0 +1,201 @@
+package io.github.lingshf.pianocoach
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import io.github.lingshf.pianocoach.input.ConnectionState
+import io.github.lingshf.pianocoach.input.FakePiano
+import io.github.lingshf.pianocoach.input.FakePianoScripts
+import io.github.lingshf.pianocoach.input.FakeStep
+import io.github.lingshf.pianocoach.input.MidiInput
+import io.github.lingshf.pianocoach.input.OutMessage
+import io.github.lingshf.pianocoach.playback.DemoSchedule
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import pianocoach.input.KeyEvent
+import pianocoach.practice.NoteResult
+import pianocoach.practice.Section
+import pianocoach.score.HandSelection
+import java.io.File
+
+/** User journeys on the real screen with the fake piano instead of an FP-10. */
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(AndroidJUnit4::class)
+@Config(sdk = [34], qualifiers = "w1280dp-h800dp-land-mdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class FakePianoJourneyTest {
+    @get:Rule val compose = createComposeRule()
+
+    private val twinkle = fixtureScore("twinkle")
+
+    private fun twinkleRig() = FakePianoRig(compose, ReadyBackend(twinkle, File(fixturesDir, "verovio/twinkle.page1.svg").readText()))
+
+    @Test
+    fun chordsAWrongNoteAGoalAndTheDemoSentToThePiano() {
+        val rig = twinkleRig()
+        rig.core.setSection(Section(1, 4))
+        rig.core.setGoal(1)
+        rig.settle()
+        compose.onNodeWithText(rig.piano.name).assertIsDisplayed()
+        rig.connect()
+        compose.onNodeWithTag("inputStatus").assertTextEquals("Connected: ${rig.piano.name}")
+
+        val events = rig.core.sectionEvents()
+        assertEquals(listOf(48, 55, 60), events[0].pitches)
+        val first = FakePianoScripts.perform(events, wrongBefore = setOf(2))
+        val second = FakePianoScripts.perform(events, startMs = first.last().atMs + 1000)
+
+        // Two of the three chord tones: the keyboard shows them matched and the cursor waits.
+        first.take(2).forEach(rig::send)
+        rig.settle()
+        assertEquals(NoteResult.MATCH, rig.view.lastResult)
+        assertEquals(setOf(48, 55), rig.view.matchedPitches)
+        rig.shot("journey-1-chord-half-played")
+
+        val wrongAt = first.indexOfFirst { it.type == FakeStep.Type.ON && it.pitch == events[2].pitches.max() + 1 }
+        first.subList(2, wrongAt + 1).forEach(rig::send)
+        rig.settle()
+        assertEquals(NoteResult.WRONG, rig.view.lastResult)
+        compose.onNodeWithTag("feedback").assertTextContains("Wrong note", substring = true)
+        rig.shot("journey-2-wrong-note")
+
+        first.drop(wrongAt + 1).forEach(rig::send)
+        second.forEach(rig::send)
+        rig.settle()
+        assertTrue(rig.view.goalReached)
+        val report = rig.core.ui.value.report!!
+        assertEquals(listOf(1 to false, 0 to true), report.passes.map { it.wrongNotes to it.clean })
+        compose.onNodeWithText("Goal reached").assertIsDisplayed()
+        rig.shot("journey-3-goal-report")
+
+        // Demo-out: everything the demo plays reaches the connected piano, and no key is graded.
+        compose.onNodeWithText("Close").performClick()
+        rig.settle()
+        rig.piano.clearReceived()
+        compose.onNodeWithTag("demo").performClick()
+        rig.settle()
+        assertTrue(rig.core.ui.value.demoPlaying)
+        rig.scope.advanceTimeBy(1300)
+        rig.settle()
+        assertTrue(
+            rig.core.ui.value.demoHighlight
+                .isNotEmpty(),
+        )
+        rig.shot("journey-4-demo-playing")
+        val seq = rig.view.feedbackSeq
+        assertTrue(rig.piano.noteOn(60, 80, 99_000))
+        rig.scope.advanceUntilIdle()
+        rig.settle()
+        assertFalse(rig.core.ui.value.demoPlaying)
+        assertEquals("the piano is not graded during the demo", seq, rig.view.feedbackSeq)
+        val schedule = DemoSchedule.build(twinkle.timemap, twinkle.mei, twinkle.pitches, HandSelection.BOTH, 1.0, 1, 4)
+        val received = rig.piano.received.value
+        assertEquals(schedule.flatMap { it.on }, received.filter { it.type == OutMessage.Type.ON }.map { it.pitch })
+        assertEquals(schedule.flatMap { it.off }, received.filter { it.type == OutMessage.Type.OFF }.map { it.pitch })
+        assertEquals(OutMessage(OutMessage.Type.ALL_OFF), received.last())
+        rig.close()
+    }
+
+    @Test
+    fun unplugShowsLostDropsLateNotesAndReconnectsOnlyWhenPicked() {
+        val rig = twinkleRig()
+        rig.connect()
+        val p0 = rig.view.current.pitches
+        p0.forEach { rig.send(FakeStep(1000, FakeStep.Type.ON, it, 80)) }
+        rig.settle()
+        assertEquals(1, rig.view.cursor)
+        val next = rig.view.current.pitches
+
+        rig.piano.unplug()
+        rig.settle()
+        compose.onNodeWithTag("inputStatus").assertTextContains("was disconnected", substring = true)
+        compose.onNodeWithTag("use-fake:${rig.piano.name}").assertDoesNotExist()
+        compose.onNodeWithTag("fakePianoStatus").assertTextEquals("Unplugged")
+        // Bytes still in flight from the lost connection are never graded (R2.3).
+        next.forEach { rig.piano.links[0].noteOn(it, 80, 2000) }
+        rig.settle()
+        assertEquals(1, rig.view.cursor)
+        rig.shot("journey-5-unplugged")
+
+        compose.onNodeWithTag("fakePianoPlug").performScrollTo().performClick()
+        rig.settle()
+        assertTrue("never reopened on its own (D5)", rig.midi.state.value is ConnectionState.Lost)
+        assertFalse(rig.piano.noteOn(next[0], 80, 2100))
+        rig.connect()
+        compose.onNodeWithTag("inputStatus").assertTextEquals("Connected: ${rig.piano.name}")
+        next.forEach { rig.piano.links[0].noteOn(it, 80, 2200) }
+        rig.settle()
+        assertEquals("the old connection stays closed", 1, rig.view.cursor)
+        next.forEach { rig.send(FakeStep(2300, FakeStep.Type.ON, it, 80)) }
+        rig.settle()
+        assertEquals(2, rig.view.cursor)
+        rig.close()
+    }
+
+    /** fixtures/input/connection-switch.json with two simulated pianos through the real adapter. */
+    @Test
+    fun connectionSwitchFixtureThroughTheRealAdapter() {
+        val fx = Json.parseToJsonElement(File(fixturesDir, "input/connection-switch.json").readText()).jsonObject
+        val pianos = listOf("FP-10 Bluetooth", "FP-10 USB").associateWith { FakePiano(it) }
+        val midi = MidiInput(ApplicationProvider.getApplicationContext(), pianos.values.toList())
+        val scope = TestScope(StandardTestDispatcher())
+        val got = mutableListOf<Int>()
+        scope.launch { midi.keys.collect { if (it is KeyEvent.Played) got += it.pitch } }
+        scope.runCurrent()
+        val links = mutableListOf<FakePiano.Link>()
+        var current: FakePiano? = null
+        fx["steps"]!!.jsonArray.forEachIndexed { i, raw ->
+            val s = raw.jsonObject
+            when (s["op"]!!.jsonPrimitive.content) {
+                "connect" -> {
+                    val p = pianos.getValue(s["device"]!!.jsonPrimitive.content)
+                    if (!p.plugged.value) p.plugIn()
+                    midi.connect(midi.sources.value.single { it.name == p.name })
+                    assertEquals(ConnectionState.Connected(p.name), midi.state.value)
+                    links += p.links.last()
+                    current = p
+                }
+                "disconnect" -> midi.disconnect()
+                "lost" -> {
+                    current!!.unplug()
+                    assertEquals(ConnectionState.Lost(current!!.name), midi.state.value)
+                }
+                "note" -> {
+                    val pitch = s["pitch"]!!.jsonPrimitive.int
+                    links[s["connection"]!!.jsonPrimitive.int - 1].noteOn(pitch, 80, 1000L + i)
+                    scope.runCurrent()
+                    assertEquals("step $i", s["delivered"]!!.jsonPrimitive.boolean, pitch in got)
+                }
+            }
+        }
+        midi.close()
+        scope.cancel()
+    }
+}

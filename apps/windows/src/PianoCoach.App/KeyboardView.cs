@@ -10,8 +10,8 @@ namespace PianoCoach.App;
 /// <summary>On-screen keyboard (input fallback). Shows key colors; reports presses. Does not judge anything.</summary>
 public sealed partial class KeyboardView : UserControl
 {
-    public const int Lowest = 36;   // C2
-    public const int Highest = 96;  // C7
+    public const int Lowest = 21;   // A0, lowest key of an 88-key piano
+    public const int Highest = 108; // C8
 
     private static readonly bool[] BlackPc = [false, true, false, true, false, false, true, false, true, false, true, false];
     private readonly CanvasControl _canvas = new();

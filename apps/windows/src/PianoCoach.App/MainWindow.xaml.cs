@@ -34,6 +34,7 @@ public sealed partial class MainWindow : Window
     private ScoreDocument? _score;
     private PracticeSession? _session;
     private int? _lastWrong;
+    private int _receivedNotes;
     private bool _pausedForDemo;
 
     public MainWindow()
@@ -217,6 +218,8 @@ public sealed partial class MainWindow : Window
         Keyboard.SetDown(note.Pitch, note.IsPlayedNote);
         if (note.IsPlayedNote)
         {
+            _receivedNotes++;
+            MidiActivity.Text = $"Receiving: {_receivedNotes} note{(_receivedNotes == 1 ? "" : "s")}, last {NoteName(note.Pitch)} (velocity {note.Velocity})";
             OnPlayed(note.Pitch);
         }
     }
@@ -258,8 +261,8 @@ public sealed partial class MainWindow : Window
             return;
         }
         var cur = _session.Finished ? null : _session.CurrentEvent;
-        ProgressText.Text = $"Pass {_session.Pass} · clean streak {_session.Streak}/{_session.Goal}" +
-            (cur is null ? " · finished" : $" · measure {cur.Measure}, beat {cur.Beat:0.##}: {string.Join(" ", cur.Pitches.Select(NoteName))}") +
+        ProgressText.Text = (cur is null ? $"Finished · clean streak {_session.Streak}/{_session.Goal}" : $"Pass {_session.Pass} in progress · clean streak {_session.Streak}/{_session.Goal}") +
+            (cur is null ? "" : $" · measure {cur.Measure}, beat {cur.Beat:0.##}: {string.Join(" ", cur.Pitches.Select(NoteName))}") +
             (_session.Paused ? " · paused" : "");
         ReportText.Text = FormatReport(_session.Report(Now));
     }
@@ -317,7 +320,12 @@ public sealed partial class MainWindow : Window
         sb.AppendLine(CultureInfo.CurrentCulture, $"Streak     {r.Streak}{(r.GoalReached ? " (goal reached)" : "")}");
         if (r.Passes.Count > 0)
         {
-            sb.AppendLine("Passes     " + string.Join(" ", r.Passes.Select(p => p.Clean ? "✓" : $"✗{p.WrongNotes}")));
+            sb.AppendLine(CultureInfo.CurrentCulture, $"Passes     {r.Passes.Count} finished, {r.Passes.Count(p => p.Clean)} clean");
+            var shown = r.Passes.Select((p, i) => (Number: i + 1, Pass: p)).TakeLast(10);
+            foreach (var (number, p) in shown)
+            {
+                sb.AppendLine(CultureInfo.CurrentCulture, $"  pass {number}: {(p.Clean ? "clean" : $"{p.WrongNotes} wrong note{(p.WrongNotes == 1 ? "" : "s")}")}");
+            }
         }
 
         if (r.MeasureErrors.Count > 0)
@@ -455,6 +463,8 @@ public sealed partial class MainWindow : Window
                 return; // replaced by a later connect, a disconnect or closing the window
             }
             DeviceStatus.Text = $"Connected: {device}";
+            _receivedNotes = 0;
+            MidiActivity.Text = "Waiting for notes… play a key on the piano.";
             DisconnectButton.IsEnabled = true;
             Notice.IsOpen = false;
         }
@@ -472,12 +482,14 @@ public sealed partial class MainWindow : Window
     {
         _input.Disconnect();
         DisconnectButton.IsEnabled = false;
+        MidiActivity.Text = "";
         DeviceStatus.Text = "Not connected. The on-screen keyboard works without a device.";
     }
 
     private void OnDeviceLost(MidiDeviceEntry device)
     {
         DisconnectButton.IsEnabled = false;
+        MidiActivity.Text = "";
         DeviceStatus.Text = $"Lost connection to {device}.";
         Show(InfoBarSeverity.Warning, "Piano disconnected",
             $"{device} is no longer connected. Pick a device and press Connect to continue. The on-screen keyboard still works.");

@@ -1,7 +1,7 @@
-# Matching rules (slice 1, wait mode)
+# Matching rules
 
 Detailed rules behind the invariants in [`docs/domain.md`](../docs/domain.md) (cited as
-**D1**–**D6**). Every platform implements them independently and must produce exactly the
+**D1**–**D7**). Every platform implements them independently and must produce exactly the
 expected JSON in [`fixtures/`](../fixtures/README.md) (D6). A rule change edits domain.md and
 this file first, then the fixtures, then each platform.
 
@@ -87,3 +87,57 @@ The pass limit is covered by platform unit tests.
 - Restart clears all progress and keeps the expected events, section and goal.
 
 Fixture: `pause-and-partial-report.json` (pause, mid-pass report), plus every practice fixture's `report`.
+
+## R6. Tempo mode (D7)
+
+R1–R5 describe wait mode, which tempo mode does not change. Tempo mode is a separate session over
+the same section events (R4.1). It has no streak or goal and plays the section once.
+
+1. **Tempo.** `bpm = markedBpm × tempoPercent / 100`, in quarter notes per minute. `markedBpm` is the
+   score's first marked tempo (120 if none). `tempoPercent` is a whole number clamped to 50–120.
+   `beatMs = 60000 / bpm`.
+2. **Song time.** `start` sets song time to 0. Song time runs only while not paused and stops when the
+   session finishes. Played notes before `start`, while paused or after finishing are `ignored`.
+3. **Count-in and schedule.** The count-in is `countInBeats` quarter clicks at song time
+   `k × beatMs` (k = 0…countInBeats−1; default: the quarters in the section's first measure; the
+   first click is accented). Event *i* is due at
+   `due(i) = (countInBeats + quarter(i) − quarter(first)) × beatMs`, where `quarter` is the R1 onset.
+   The metronome may keep clicking every `beatMs`; it never affects grading.
+4. **Windows.** Event *i* is open while `due(i) − 250 ≤ songTime ≤ due(i) + 250` (inclusive) and
+   it is not graded yet.
+5. **Grading a played note,** at song time `now`, after step 6 has closed expired windows. Checked in order:
+
+   | Situation | Result |
+   | --- | --- |
+   | Ignored by R6.2 | `ignored` |
+   | The earliest open event that still needs the pitch | the pitch is matched; `match` if the event still needs other pitches, otherwise the event is graded and the result is its grade |
+   | The pitch belongs to an event whose window contains `now` (already matched or graded) | `ignored` |
+   | Otherwise | `wrong` |
+
+   - Grade = from `offset = now − due(i)` of the note that completes the event (its latest note):
+     `|offset| ≤ 100` → `onTime`; `offset < −100` → `early`; `offset > 100` → `late`.
+   - A wrong note is counted against the event whose `due` is nearest to `now` (the earlier event on
+     a tie) and that event's measure. A record with the same fields as R3 except `pass` is kept for the
+     first 1000 wrong notes only; the counts include every wrong note.
+6. **Missed.** Whenever song time passes `due(i) + 250` (strictly) while event *i* is ungraded, it is
+   graded `missed` (`offsetMs: null`) at song time `due(i) + 250`. This is checked before each played
+   note and each report.
+7. **Finish.** The session finishes when every event is graded, at the song time of the last grade.
+8. **Report** (`report(at t)`, allowed at any time; before `start` song time is 0 and nothing is graded):
+   - `totalEvents`, `completedEvents` (graded other than `missed`), `firstTryEvents` (completed with no
+     wrong note counted against it), `accuracy` as in R5, `elapsedMs` (song time),
+     `finished`, `wrongNotes` (the kept records)
+   - `wrongNoteCount` and `measureErrors` (`{measure, errors}`, ascending) count all wrong notes,
+     including those beyond the record cap
+   - `grades`: `{event, measure, beat, grade, offsetMs}` for each graded event, in event order
+   - `timing`: `{onTime, early, late, missed, meanOffsetMs, meanAbsOffsetMs}`; the means are over
+     non-missed grades (0 when none)
+   - Times and means compare within 1e-6.
+
+Fixtures: `fixtures/tempo/*.json` — `basic-grades` (each grade, +250 and −100 edges, a note after its
+window), `window-edges` (1 ms before the window is wrong, exactly −250 is early, 1 ms after +250 is
+already missed, notes after the finish are ignored and song time stops), `not-started` (report before
+start), `wrong-note-cap` (1003 wrong notes, 1000 records, counts and measureErrors complete), `chord-latest-note` (chord by latest note, ignored repeat, missed chord, nearest-event wrong
+note, 120 %), `slow-tempo-pause` (75 %, before-start and paused notes, pause shifts song time, mid-run
+report), `overlapping-windows` (144 BPM eighths, earliest-open assignment, wrong note before any window).
+Each step is `start`, `pause`, `resume`, `on` or `off` with the expected `result` for `on`/`off`.
