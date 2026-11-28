@@ -111,26 +111,33 @@ class FakePiano(val name: String = "Fake piano (debug)", val kind: SourceKind = 
         } ?: false
 
     /**
-     * Plays [steps]. In [realtime] it waits between steps and stamps notes with the current time;
-     * otherwise it plays at once with the script times as timestamps. A piano cannot pause the
-     * app, so pause and resume steps go to [onControl].
+     * Plays [steps] on the connection open when it starts. In [realtime] it waits between steps
+     * and stamps notes with the current time; otherwise it plays at once with the script times as
+     * timestamps. A piano cannot pause the app, so pause and resume steps go to [onControl].
+     *
+     * A performance belongs to its connection: once that one is closed (disconnect, unplug, or the
+     * piano picked again) it stops, so a script never carries over into a later connection (R2.3).
+     * Returns false when nothing was open or the connection ended before the last step.
      */
     suspend fun play(
         steps: List<FakeStep>,
         realtime: Boolean = true,
         onControl: (FakeStep) -> Unit = {},
-    ) {
-        var last = steps.firstOrNull()?.atMs ?: return
+    ): Boolean {
+        val link = active.value ?: return false
+        var last = steps.firstOrNull()?.atMs ?: return true
         for (s in steps) {
             if (realtime && s.atMs > last) delay(s.atMs - last)
+            if (active.value !== link) return false
             last = s.atMs
             val t = if (realtime) nowMs() else s.atMs
             when (s.type) {
-                FakeStep.Type.ON -> noteOn(s.pitch, s.velocity, t)
-                FakeStep.Type.OFF -> noteOff(s.pitch, t)
+                FakeStep.Type.ON -> link.noteOn(s.pitch, s.velocity, t)
+                FakeStep.Type.OFF -> link.noteOff(s.pitch, t)
                 FakeStep.Type.PAUSE, FakeStep.Type.RESUME -> onControl(s)
             }
         }
+        return true
     }
 
     fun clearReceived() {
@@ -168,7 +175,7 @@ class FakePiano(val name: String = "Fake piano (debug)", val kind: SourceKind = 
 /** Fake piano performances: the shared fixture inputs and generated plays of the current notes. */
 object FakePianoScripts {
     /**
-     * The `input` steps of a shared fixture (fixtures/practice, fixtures/tempo): note-on/off with
+     * The `input` steps of a shared practice fixture (fixtures/practice): note-on/off with
      * velocity (a velocity-0 note-on stays a note-on, as on the wire), pause and resume.
      */
     fun parseFixture(json: String): List<FakeStep> {

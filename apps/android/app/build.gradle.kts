@@ -47,7 +47,7 @@ val syncAssets by tasks.registering(Sync::class) {
 val generatedFakePianoAssets = layout.buildDirectory.dir("generated/fakepiano-assets")
 val syncFakePianoAssets by tasks.registering(Sync::class) {
     from(rootProject.file("../../fixtures")) {
-        include("practice/*.json", "tempo/*.json")
+        include("practice/*.json")
         into("fakepiano")
     }
     into(generatedFakePianoAssets)

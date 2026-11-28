@@ -159,6 +159,70 @@ class FakePianoJourneyTest {
         rig.close()
     }
 
+    /** Lets the panel's performance run for [ms] of the compose test clock while the app keeps up. */
+    private fun FakePianoRig.runFor(ms: Long) {
+        repeat((ms / 50).toInt()) {
+            compose.mainClock.advanceTimeBy(50)
+            settle()
+        }
+    }
+
+    private fun FakePianoRig.until(condition: () -> Boolean) {
+        repeat(200) {
+            if (condition()) return
+            runFor(50)
+        }
+        throw AssertionError("condition not reached in 10 s: cursor ${view.cursor}, last ${view.lastResult}, seq ${view.feedbackSeq}")
+    }
+
+    @Test
+    fun aPanelPerformanceEndsWithItsConnectionAndNeverReachesTheNextOne() {
+        val rig = twinkleRig()
+        rig.connect()
+        val play = compose.onNodeWithTag("fakePianoPlay")
+
+        // Disconnect while a performance is running, then pick the piano again.
+        play.performScrollTo().performClick()
+        rig.until { rig.view.cursor >= 2 }
+        rig.midi.disconnect()
+        rig.settle()
+        rig.connect()
+        compose.onNodeWithTag("inputStatus").assertTextEquals("Connected: ${rig.piano.name}")
+        var seq = rig.view.feedbackSeq
+        rig.runFor(1500)
+        assertEquals("the old performance does not play into the new connection", seq, rig.view.feedbackSeq)
+
+        // A new performance plays on the new connection.
+        play.performScrollTo().performClick()
+        rig.until { rig.view.feedbackSeq > seq }
+
+        // Unplug while it runs, plug in and pick it again: the old script stays stopped.
+        compose.onNodeWithTag("fakePianoPlug").performScrollTo().performClick()
+        rig.settle()
+        compose.onNodeWithTag("fakePianoPlug").performScrollTo().performClick()
+        rig.settle()
+        rig.connect()
+        compose.onNodeWithTag("inputStatus").assertTextEquals("Connected: ${rig.piano.name}")
+        seq = rig.view.feedbackSeq
+        rig.runFor(1500)
+        assertEquals("the unplugged performance does not resume", seq, rig.view.feedbackSeq)
+        assertEquals(3, rig.piano.links.size)
+        rig.close()
+    }
+
+    @Test
+    fun theFixtureMenuPlaysPracticeFixtureMidiOnly() {
+        val rig = twinkleRig()
+        rig.connect()
+        compose.onNodeWithTag("fakePianoFixtures").performScrollTo().performClick()
+        rig.settle()
+        compose.onNodeWithTag("fixture:tempo/basic-grades").assertDoesNotExist()
+        val seq = rig.view.feedbackSeq
+        compose.onNodeWithTag("fixture:practice/chord-and-wrong-notes").performClick()
+        rig.until { rig.view.feedbackSeq > seq }
+        rig.close()
+    }
+
     /** fixtures/input/connection-switch.json with two simulated pianos through the real adapter. */
     @Test
     fun connectionSwitchFixtureThroughTheRealAdapter() {
