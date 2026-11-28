@@ -7,7 +7,7 @@ Status: see the [Backlog](../../docs/backlog.md).
 
 | Folder | Context ([domain](../../docs/domain.md)) | Notes |
 | --- | --- | --- |
-| `Practice/` | Practice | Pure Swift, no platform imports. Runs the shared fixtures. |
+| `Practice/` | Practice | Pure Swift, no platform imports. Wait mode and tempo mode (`TempoSession`); runs the shared fixtures. |
 | `Score/Core`, `Score/App` | Score | Timemap → expected events, SVG → display list; `ScoreEngine` wraps Verovio. |
 | `Input/Core`, `Input/App` | Input | UMP / MIDI 1.0 decoding; `MIDIManager` (CoreMIDI), Bluetooth pairing screen. |
 | `Playback/Core`, `Playback/App` | Playback | Schedule from the timemap; `DemoPlayer`, `NoteOutput` (speaker sampler or piano). |
@@ -45,7 +45,9 @@ the background. iOS allows virtual MIDI endpoints only for apps with the `audio`
 app declares it; it is not used to play in the background: on backgrounding the app pauses the demo and
 practice, releases all notes and stops audio. `UITests/FakePianoUITests.swift` drives practice,
 disconnect and reconnect, the exact demo note-on/off sequence through the fake piano, stop and background
-release, demo-mode input exclusion, the final report, and scripts stopping on navigation.
+release, demo-mode input exclusion, the final report, and scripts stopping on navigation; with
+*In tempo* on, "Play this piece in time" plays every note at its due time (one wrong note) to drive the
+tempo-mode test.
 
 ## Piano sound
 
@@ -125,6 +127,11 @@ play the highlighted notes. The cursor waits for each right note (wait mode); wr
 recorded. Each pass restarts from the section start; the report shows passes, errors by measure and
 wrong notes. The on-screen keyboard works without a piano. *Demo* plays the piece with the cursor
 following, at 50–125 % speed.
+
+Turn on *In tempo* for tempo mode (rule R6): choose 50–120 % of the marked tempo, optionally a
+metronome, and tap *Start*. After a one-measure count-in the cursor moves on by itself; each note is
+graded on time (±100 ms), early or late (±250 ms) or missed, a chord by its latest note. The report adds
+the grade counts and your mean (signed and absolute) timing offset. Wait mode is unchanged.
 
 ## Your own scores
 
