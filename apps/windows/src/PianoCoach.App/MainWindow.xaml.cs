@@ -261,8 +261,8 @@ public sealed partial class MainWindow : Window
             return;
         }
         var cur = _session.Finished ? null : _session.CurrentEvent;
-        ProgressText.Text = $"Pass {_session.Pass} in progress · clean streak {_session.Streak}/{_session.Goal}" +
-            (cur is null ? " · finished" : $" · measure {cur.Measure}, beat {cur.Beat:0.##}: {string.Join(" ", cur.Pitches.Select(NoteName))}") +
+        ProgressText.Text = (cur is null ? $"Finished · clean streak {_session.Streak}/{_session.Goal}" : $"Pass {_session.Pass} in progress · clean streak {_session.Streak}/{_session.Goal}") +
+            (cur is null ? "" : $" · measure {cur.Measure}, beat {cur.Beat:0.##}: {string.Join(" ", cur.Pitches.Select(NoteName))}") +
             (_session.Paused ? " · paused" : "");
         ReportText.Text = FormatReport(_session.Report(Now));
     }
