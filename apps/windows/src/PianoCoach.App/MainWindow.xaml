@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window
+    x:Class="PianoCoach.App.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:PianoCoach.App"
+    Title="Piano Coach">
+    <Grid Padding="12" RowSpacing="8" ColumnSpacing="12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="150" />
+        </Grid.RowDefinitions>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="320" />
+        </Grid.ColumnDefinitions>
+
+        <!-- Score and practice commands -->
+        <StackPanel Grid.ColumnSpan="2" Orientation="Horizontal" Spacing="8">
+            <ComboBox x:Name="ScoreBox" Header="Score" MinWidth="180" SelectionChanged="OnScoreChanged" />
+            <ComboBox x:Name="HandsBox" Header="Hands" SelectedIndex="0" SelectionChanged="OnSettingsChanged">
+                <x:String>Both</x:String>
+                <x:String>Right</x:String>
+                <x:String>Left</x:String>
+            </ComboBox>
+            <CheckBox x:Name="SectionCheck" Content="Section" VerticalAlignment="Bottom" Click="OnSettingsChanged" />
+            <NumberBox x:Name="FromBox" Header="From" Value="1" Minimum="1" SpinButtonPlacementMode="Compact" ValueChanged="OnSettingsChanged" />
+            <NumberBox x:Name="ToBox" Header="To" Value="4" Minimum="1" SpinButtonPlacementMode="Compact" ValueChanged="OnSettingsChanged" />
+            <NumberBox x:Name="GoalBox" Header="Clean passes" Value="3" Minimum="1" Maximum="100" SpinButtonPlacementMode="Compact" ValueChanged="OnSettingsChanged" />
+            <Button x:Name="RestartButton" Content="Restart" VerticalAlignment="Bottom" Click="OnRestart" />
+            <ToggleButton x:Name="PauseButton" Content="Pause" VerticalAlignment="Bottom" Click="OnPause" />
+            <AppBarSeparator />
+            <ComboBox x:Name="SpeedBox" Header="Demo speed" SelectedIndex="2">
+                <x:String>50%</x:String>
+                <x:String>75%</x:String>
+                <x:String>100%</x:String>
+            </ComboBox>
+            <Button x:Name="DemoButton" Content="▶ Demo" VerticalAlignment="Bottom" Click="OnDemo" />
+        </StackPanel>
+
+        <InfoBar x:Name="Notice" Grid.Row="1" Grid.ColumnSpan="2" IsOpen="False" />
+
+        <Border Grid.Row="2" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="4">
+            <local:ScoreView x:Name="Score" />
+        </Border>
+
+        <!-- Input device and report -->
+        <ScrollViewer Grid.Row="2" Grid.Column="1">
+            <StackPanel Spacing="8">
+                <TextBlock Style="{ThemeResource SubtitleTextBlockStyle}" Text="Piano" />
+                <ComboBox x:Name="DeviceBox" PlaceholderText="Pick a MIDI device" HorizontalAlignment="Stretch" />
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button x:Name="RefreshButton" Content="Find devices" Click="OnRefreshDevices" />
+                    <Button x:Name="ConnectButton" Content="Connect" Style="{ThemeResource AccentButtonStyle}" Click="OnConnect" />
+                    <Button x:Name="DisconnectButton" Content="Disconnect" IsEnabled="False" Click="OnDisconnect" />
+                </StackPanel>
+                <TextBlock x:Name="DeviceStatus" TextWrapping="Wrap" Text="Not connected. The on-screen keyboard works without a device." />
+
+                <TextBlock Style="{ThemeResource SubtitleTextBlockStyle}" Text="Practice" Margin="0,12,0,0" />
+                <TextBlock x:Name="ProgressText" TextWrapping="Wrap" />
+                <TextBlock x:Name="LastResultText" TextWrapping="Wrap" />
+
+                <TextBlock Style="{ThemeResource SubtitleTextBlockStyle}" Text="Report" Margin="0,12,0,0" />
+                <TextBlock x:Name="ReportText" TextWrapping="Wrap" IsTextSelectionEnabled="True" FontFamily="Consolas" FontSize="12" />
+            </StackPanel>
+        </ScrollViewer>
+
+        <local:KeyboardView x:Name="Keyboard" Grid.Row="3" Grid.ColumnSpan="2" />
+    </Grid>
+</Window>

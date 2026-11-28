@@ -15,7 +15,7 @@ The single entry point for how the apps are designed, built and used.
 | Part | Where | Status |
 | --- | --- | --- |
 | Apple app (iPhone, iPad; Mac later) | [`apps/apple`](../apps/apple/README.md) | In progress |
-| Windows app | [`apps/windows`](../apps/windows/README.md) | Not started |
+| Windows app | [`apps/windows`](../apps/windows/README.md) | In progress |
 | Android app | [`apps/android`](../apps/android/README.md) | Not started |
 | Web prototype (TypeScript) | Branch `lingshf-m0-score-practice-design`, `web/` | Frozen reference |
 

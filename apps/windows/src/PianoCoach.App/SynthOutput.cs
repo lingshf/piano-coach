@@ -1,0 +1,18 @@
+using PianoCoach.Playback;
+using Windows.Devices.Midi;
+
+namespace PianoCoach.App;
+
+/// <summary>Demo output on the built-in Microsoft GS Wavetable Synth.</summary>
+public sealed class SynthOutput(MidiSynthesizer synth) : IDemoOutput, IDisposable
+{
+    public static async Task<IDemoOutput> OpenAsync() =>
+        new SynthOutput(await MidiSynthesizer.CreateAsync()
+            ?? throw new InvalidOperationException("The Windows MIDI synthesizer is not available."));
+
+    public void NoteOn(int pitch) => synth.SendMessage(new MidiNoteOnMessage(0, (byte)pitch, 90));
+
+    public void NoteOff(int pitch) => synth.SendMessage(new MidiNoteOffMessage(0, (byte)pitch, 0));
+
+    public void Dispose() => synth.Dispose();
+}
