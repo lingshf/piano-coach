@@ -32,9 +32,9 @@ final class FakePianoUITests: XCTestCase {
 
         // Pull the cable: practice pauses.
         playFromMenu("Unplug")
-        XCTAssertTrue(
-            app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Piano disconnected'")).firstMatch
-                .waitForExistence(timeout: 10))
+        let banner = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS 'Piano disconnected'")).firstMatch
+        XCTAssertTrue(banner.waitForExistence(timeout: 10))
         snapshot("2-disconnected")
 
         // Plug back in, reconnect by hand (never automatic), choose it for the demo too, and resume.
@@ -42,6 +42,7 @@ final class FakePianoUITests: XCTestCase {
         tap(app.buttons["Reconnect"])
         tap(app.buttons["source.Fake Piano"])
         tap(app.descendants(matching: .any)["Fake Piano (demo out)"].firstMatch)
+        snapshot("3a-devices-fake-piano-selected")
         tap(app.buttons["Done"])
         tap(app.buttons["Resume"])
 
@@ -55,9 +56,10 @@ final class FakePianoUITests: XCTestCase {
         tap(app.buttons["Play"])
         let status = app.staticTexts["fakePianoStatus"]
         let received = NSPredicate(format: "label MATCHES %@", ".*received [1-9][0-9]*.*")
-        expectation(for: received, evaluatedWith: status)
-        waitForExpectations(timeout: 20)
+        let result = XCTWaiter.wait(
+            for: [XCTNSPredicateExpectation(predicate: received, object: status)], timeout: 20)
         snapshot("4-demo-through-fake-piano")
+        XCTAssertEqual(result, .completed, "the fake piano received no demo notes: \(status.label)")
         tap(app.buttons["Stop"])
     }
 
