@@ -11,14 +11,14 @@ This document defines what the app's words mean and which rules every platform m
 | --- | --- | --- |
 | Score | A piece of music in MusicXML, engraved by Verovio. | "sheet" for the data model |
 | Part / hand | The right-hand (treble) or left-hand (bass) staff of a piano score. | "track" |
-| Expected event | A note or chord in the score that the player must play, with its pitch(es), measure, beat and hand. | |
-| Chord | Expected notes that share one onset in the same hand. | |
+| Expected event | All notes the player must play at one onset in the selected hand(s), with their pitches, measure and beat. Beat is counted in quarter notes from 1. When both hands are selected, both hands' notes at the same onset form one expected event. | |
+| Chord | An expected event with more than one pitch. | |
 | Played note | One MIDI note-on (velocity > 0) from the piano or the on-screen keyboard. Note-off and velocity-0 note-on only end a note. | "input" for both |
 | Match | A played note that equals a pitch the current expected event still needs. | |
 | Wrong note | A played note that matches no pitch the current expected event still needs. | "mistake" |
 | Wait mode | The score does not advance until the current expected event is fully matched. | |
 | Section | A continuous range of measures chosen for practice. | |
-| Pass | One play-through of a section from its first to its last expected event. | |
+| Pass | One play-through of a section from its first to its last expected event. A pass ends when the last event is completed, and the cursor then returns to the section's start automatically. | |
 | Clean pass | A pass with zero wrong notes. | |
 | Demo playback | The app plays the score itself (built-in sampler, later the piano) and highlights along. Demo playback never counts as a pass. | |
 | Input source | The selected MIDI device (USB or Bluetooth) or the on-screen keyboard. | |
