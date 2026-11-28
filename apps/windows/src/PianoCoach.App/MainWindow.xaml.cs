@@ -713,4 +713,100 @@ public sealed partial class MainWindow : Window
         Notice.Message = message;
         Notice.IsOpen = true;
     }
+
+    // ---- About ----
+
+    private async void OnAbout(object sender, RoutedEventArgs e)
+    {
+        var verovioDir = Path.Combine(AppContext.BaseDirectory, "verovio");
+        static string? ReadOrNull(string path)
+        {
+            try
+            {
+                return File.ReadAllText(path).Trim();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return null;
+            }
+        }
+
+        var (verovioSource, verovioNotices) = await Task.Run(() => (
+            ReadOrNull(Path.Combine(verovioDir, "verovio-source.txt")),
+            ReadOrNull(Path.Combine(verovioDir, ThirdPartyNotices.VerovioNoticesFile))));
+
+        var panel = new StackPanel { Spacing = 4, MaxWidth = 560 };
+        var version = typeof(MainWindow).Assembly.GetName().Version;
+        panel.Children.Add(new TextBlock
+        {
+            Text = $"Piano Coach for Windows {version?.ToString(3)}. It uses these components:",
+            TextWrapping = TextWrapping.Wrap,
+        });
+        foreach (var c in ThirdPartyNotices.Components)
+        {
+            panel.Children.Add(new TextBlock
+            {
+                Text = $"{c.Name} {c.Version}".TrimEnd() + " · " + c.License,
+                Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"],
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 12, 0, 0),
+            });
+            panel.Children.Add(new TextBlock { Text = c.Use, TextWrapping = TextWrapping.Wrap });
+            var links = new StackPanel { Orientation = Orientation.Horizontal };
+            links.Children.Add(new HyperlinkButton { Content = "Source", NavigateUri = new Uri(c.SourceUrl) });
+            if (c.LicenseUrl is not null)
+            {
+                links.Children.Add(new HyperlinkButton { Content = "License", NavigateUri = new Uri(c.LicenseUrl) });
+            }
+
+            if (c.Name == "Verovio")
+            {
+                var open = new HyperlinkButton { Content = "License files in this app" };
+                open.Click += (_, _) => Process.Start(new ProcessStartInfo("explorer.exe", $"\"{verovioDir}\"") { UseShellExecute = true });
+                links.Children.Add(open);
+            }
+            panel.Children.Add(links);
+
+            if (c.Name == "Verovio")
+            {
+                panel.Children.Add(new TextBlock
+                {
+                    Text = verovioSource is null
+                        ? "The Verovio source note (verovio-source.txt) is missing from this copy of the app."
+                        : "This copy: " + verovioSource,
+                    TextWrapping = TextWrapping.Wrap,
+                    IsTextSelectionEnabled = true,
+                    Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
+                });
+
+                var notices = new Expander
+                {
+                    Header = "Notices of the components inside Verovio",
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                    Margin = new Thickness(0, 4, 0, 0),
+                    Content = new TextBlock
+                    {
+                        Text = verovioNotices
+                            ?? $"The notices file ({ThirdPartyNotices.VerovioNoticesFile}) is missing from this copy of the app.",
+                        TextWrapping = TextWrapping.Wrap,
+                        IsTextSelectionEnabled = true,
+                        FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Cascadia Mono, Consolas"),
+                        FontSize = 11,
+                    },
+                };
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(notices, "VerovioNotices");
+                panel.Children.Add(notices);
+            }
+        }
+
+        await new ContentDialog
+        {
+            XamlRoot = Content.XamlRoot,
+            Title = "About and open-source licenses",
+            Content = new ScrollViewer { Content = panel, MaxHeight = 480 },
+            CloseButtonText = "Close",
+            DefaultButton = ContentDialogButton.Close,
+        }.ShowAsync();
+    }
 }

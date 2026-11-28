@@ -17,4 +17,8 @@
   <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Plain data from the WinUI app, checked against the project file and the Verovio build. -->
+    <Compile Include="..\..\src\PianoCoach.App\ThirdPartyNotices.cs" Link="App\ThirdPartyNotices.cs" />
+  </ItemGroup>
 </Project>
