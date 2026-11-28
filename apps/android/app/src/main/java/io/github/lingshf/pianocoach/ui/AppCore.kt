@@ -24,6 +24,7 @@ import pianocoach.input.KeyEvent
 import pianocoach.practice.PracticeReport
 import pianocoach.practice.PracticeSession
 import pianocoach.practice.Section
+import pianocoach.score.ExpectedEvent
 import pianocoach.score.HandSelection
 import java.io.InputStream
 
@@ -258,12 +259,20 @@ class AppCore(
         restartPractice()
     }
 
+    /** The expected events of the selected hands and section, in order; empty while nothing is loaded. */
+    fun sectionEvents(): List<ExpectedEvent> {
+        val score = loaded ?: return emptyList()
+        val s = _ui.value
+        val events = score.events(s.hands)
+        return s.section?.let { sec -> events.filter { it.measure in sec.from..sec.to } } ?: events
+    }
+
     fun restartPractice() {
         stopDemo()
         val score = loaded ?: return
         val s = _ui.value
         val events = score.events(s.hands)
-        val inSection = s.section?.let { sec -> events.filter { it.measure in sec.from..sec.to } } ?: events
+        val inSection = sectionEvents()
         _ui.update { it.copy(report = null) }
         if (inSection.isEmpty()) {
             practice.stop()

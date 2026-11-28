@@ -96,6 +96,13 @@ jobs:
           if-no-files-found: ignore
 
       - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fake-piano-screenshots
+          path: apps/android/app/build/outputs/fake-piano-screenshots/
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
         with:
           name: piano-coach-debug-apk
           path: apps/android/dist/

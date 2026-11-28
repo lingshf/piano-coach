@@ -43,6 +43,16 @@ val syncAssets by tasks.registering(Sync::class) {
     into(generatedAssets)
 }
 
+// Debug builds only: the shared fixture performances the fake piano can play.
+val generatedFakePianoAssets = layout.buildDirectory.dir("generated/fakepiano-assets")
+val syncFakePianoAssets by tasks.registering(Sync::class) {
+    from(rootProject.file("../../fixtures")) {
+        include("practice/*.json")
+        into("fakepiano")
+    }
+    into(generatedFakePianoAssets)
+}
+
 // Verovio resource data as one zip (unpacked once on first launch). Only the fonts Verovio
 // loads at start-up are kept: Bravura (glyph table), Leipzig (default) and the text fonts.
 val zipVerovioData by tasks.registering(Zip::class) {
@@ -98,6 +108,7 @@ android {
     }
 
     sourceSets["main"].assets.srcDirs(generatedAssets, generatedVerovioAssets, generatedLicenseAssets)
+    sourceSets["debug"].assets.srcDirs(generatedFakePianoAssets)
 
     buildFeatures {
         compose = true
@@ -128,7 +139,7 @@ android {
 
 kotlin { jvmToolchain(17) }
 
-tasks.named("preBuild") { dependsOn(syncAssets, zipVerovioData, licenseAssets) }
+tasks.named("preBuild") { dependsOn(syncAssets, zipVerovioData, licenseAssets, syncFakePianoAssets) }
 tasks.configureEach {
     if (name.startsWith("configureCMake") || name.startsWith("buildCMake")) dependsOn(fetchVerovio)
 }
