@@ -10,11 +10,11 @@ using Windows.Foundation;
 
 namespace PianoCoach.App;
 
-public enum MidiDeviceKind { Usb, Bluetooth }
+public enum MidiDeviceKind { Usb, Bluetooth, Fake }
 
 public sealed record MidiDeviceEntry(MidiDeviceKind Kind, string Id, string Name, ulong BluetoothAddress = 0)
 {
-    public override string ToString() => $"{Name} ({(Kind == MidiDeviceKind.Usb ? "USB" : "Bluetooth")})";
+    public override string ToString() => $"{Name} ({Kind switch { MidiDeviceKind.Usb => "USB", MidiDeviceKind.Bluetooth => "Bluetooth", _ => "test" }})";
 }
 
 /// <summary>
@@ -30,28 +30,24 @@ public sealed class MidiInputService : IDisposable
     private const int ServiceAttempts = 4;
     private static readonly TimeSpan ServiceRetryDelay = TimeSpan.FromSeconds(1.5);
 
-    private readonly object _lock = new();
-    private readonly ConnectionGate _gate = new();
-    private Link? _link;
-    private bool _disposed;
+    private readonly InputConnections<MidiDeviceEntry, Link> _core = new();
 
     /// <summary>A note and the connection it arrived on.</summary>
-    public event Action<int, NoteMessage>? NoteReceived;
-
-    public event Action<MidiDeviceEntry>? ConnectionLost;
-
-    public MidiDeviceEntry? Connected
+    public event Action<int, NoteMessage>? NoteReceived
     {
-        get
-        {
-            lock (_lock)
-            {
-                return _link?.Device;
-            }
-        }
+        add => _core.NoteReceived += value;
+        remove => _core.NoteReceived -= value;
     }
 
-    public bool IsCurrent(int connection) => _gate.IsCurrent(connection);
+    public event Action<MidiDeviceEntry>? ConnectionLost
+    {
+        add => _core.ConnectionLost += value;
+        remove => _core.ConnectionLost -= value;
+    }
+
+    public MidiDeviceEntry? Connected => _core.Connected;
+
+    public bool IsCurrent(int connection) => _core.IsCurrent(connection);
 
     public static async Task<IReadOnlyList<MidiDeviceEntry>> FindUsbAsync()
     {
@@ -106,80 +102,49 @@ public sealed class MidiInputService : IDisposable
     /// Closes the current connection and opens <paramref name="device"/> as a new one. Returns false if a later
     /// connect, a disconnect or disposal replaced this attempt while it was waiting; its resources are then released.
     /// </summary>
-    public async Task<bool> ConnectAsync(MidiDeviceEntry device)
+    public Task<bool> ConnectAsync(MidiDeviceEntry device) => _core.ConnectAsync(
+        device,
+        attempt => new Link(device, attempt),
+        link => device.Kind switch
+        {
+            MidiDeviceKind.Fake => OpenFake(link),
+            MidiDeviceKind.Usb => OpenUsbAsync(link),
+            _ => OpenBluetoothAsync(link),
+        },
+        link => link.Fake?.Start());
+
+    /// <summary>The fake piano is offered only when the environment variable PIANOCOACH_FAKE_PIANO is 1 (testing without hardware).</summary>
+    public static bool FakePianoEnabled => Environment.GetEnvironmentVariable("PIANOCOACH_FAKE_PIANO") == "1";
+
+    /// <summary>Fake pianos for testing: one that stays connected, one that drops the connection after playing.</summary>
+    public static IReadOnlyList<MidiDeviceEntry> FakeDevices() =>
+    [
+        new(MidiDeviceKind.Fake, FakeId, "Fake piano"),
+        new(MidiDeviceKind.Fake, FakeDropsId, "Fake piano, drops after playing"),
+    ];
+
+    private const string FakeId = "fake";
+    private const string FakeDropsId = "fake-drops";
+
+    /// <summary>The script a fake piano plays when connected; the argument tells whether it should drop the connection at the end.</summary>
+    public Func<bool, IReadOnlyList<FakeStep>>? FakeScript { get; set; }
+
+    /// <summary>The connected fake piano, if the current device is one.</summary>
+    public FakePiano? ConnectedFakePiano => _core.ConnectedLink?.Fake?.Piano;
+
+    private Task OpenFake(Link link)
     {
-        int connection;
-        lock (_lock)
-        {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            CloseLink();
-            connection = _gate.Connect();
-        }
-        var link = new Link(device, connection);
-        try
-        {
-            if (device.Kind == MidiDeviceKind.Usb)
-            {
-                await OpenUsbAsync(link);
-            }
-            else
-            {
-                await OpenBluetoothAsync(link);
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            link.Dispose();
-            return false;
-        }
-        catch
-        {
-            link.Dispose();
-            lock (_lock)
-            {
-                if (_gate.IsCurrent(connection))
-                {
-                    _gate.Close();
-                }
-            }
-            throw;
-        }
-        lock (_lock)
-        {
-            if (_disposed || !_gate.IsCurrent(connection))
-            {
-                link.Dispose();
-                return false;
-            }
-            _link = link;
-            return true;
-        }
+        link.Fake = new FakePianoLink(new FakePiano(FakeScript?.Invoke(link.Device.Id == FakeDropsId) ?? []), link.Attempt);
+        return Task.CompletedTask;
     }
 
-    private void Emit(int connection, byte[] message)
-    {
-        if (MidiParser.ParseMidi1(message) is { } note && _gate.IsCurrent(connection))
-        {
-            NoteReceived?.Invoke(connection, note);
-        }
-    }
-
-    /// <summary>Throws <see cref="OperationCanceledException"/> if the attempt was replaced during an await.</summary>
-    private void EnsureCurrent(Link link)
-    {
-        if (!_gate.IsCurrent(link.Connection))
-        {
-            throw new OperationCanceledException();
-        }
-    }
-
-    private async Task OpenUsbAsync(Link link)
+    private static async Task OpenUsbAsync(Link link)
     {
         var device = link.Device;
         link.UsbPort = await MidiInPort.FromIdAsync(device.Id)
             ?? throw new InvalidOperationException($"Could not open {device.Name}. Another app may be using it.");
-        EnsureCurrent(link);
-        link.UsbMessage = (_, a) => Emit(link.Connection, a.Message.RawData.ToArray());
+        link.Attempt.EnsureCurrent();
+        link.UsbMessage = (_, a) => link.Attempt.Emit(a.Message.RawData.ToArray());
         link.UsbPort.MessageReceived += link.UsbMessage;
         link.UsbWatcher = DeviceInformation.CreateWatcher(MidiInPort.GetDeviceSelector());
         link.UsbAdded = (_, _) => { };
@@ -187,7 +152,7 @@ public sealed class MidiInputService : IDisposable
         {
             if (u.Id == device.Id)
             {
-                Lost(link.Connection);
+                link.Attempt.Lost();
             }
         };
         link.UsbWatcher.Added += link.UsbAdded;
@@ -195,14 +160,14 @@ public sealed class MidiInputService : IDisposable
         link.UsbWatcher.Start();
     }
 
-    private async Task OpenBluetoothAsync(Link link)
+    private static async Task OpenBluetoothAsync(Link link)
     {
         var device = link.Device;
         link.BleDevice = await BluetoothLEDevice.FromBluetoothAddressAsync(device.BluetoothAddress)
             ?? throw new InvalidOperationException($"{device.Name} is not reachable.");
-        EnsureCurrent(link);
+        link.Attempt.EnsureCurrent();
         link.BleSession = await GattSession.FromDeviceIdAsync(link.BleDevice.BluetoothDeviceId);
-        EnsureCurrent(link);
+        link.Attempt.EnsureCurrent();
         link.BleSession.MaintainConnection = true;
 
         // Right after a previous connection to the same piano closes, Windows reconnects in a flapping state for a
@@ -216,20 +181,20 @@ public sealed class MidiInputService : IDisposable
             {
                 link.BleServices.Add(service);
             }
-            EnsureCurrent(link);
+            link.Attempt.EnsureCurrent();
             if ((services.Status == GattCommunicationStatus.Success && services.Services.Count > 0) || attempt == ServiceAttempts)
             {
                 break;
             }
             await Task.Delay(ServiceRetryDelay);
-            EnsureCurrent(link);
+            link.Attempt.EnsureCurrent();
         }
         if (services.Status != GattCommunicationStatus.Success || services.Services.Count == 0)
         {
             throw new InvalidOperationException($"{device.Name} has no MIDI service ({services.Status}).");
         }
         var characteristics = await services.Services[0].GetCharacteristicsForUuidAsync(BleMidiParser.CharacteristicUuid, BluetoothCacheMode.Uncached);
-        EnsureCurrent(link);
+        link.Attempt.EnsureCurrent();
         if (characteristics.Status != GattCommunicationStatus.Success || characteristics.Characteristics.Count == 0)
         {
             throw new InvalidOperationException($"{device.Name} has no MIDI I/O characteristic ({characteristics.Status}).");
@@ -247,12 +212,12 @@ public sealed class MidiInputService : IDisposable
             }
             foreach (var message in messages)
             {
-                Emit(link.Connection, message);
+                link.Attempt.Emit(message);
             }
         };
         characteristic.ValueChanged += link.BleValueChanged;
         var status = await characteristic.WriteClientCharacteristicConfigurationDescriptorAsync(GattClientCharacteristicConfigurationDescriptorValue.Notify);
-        EnsureCurrent(link);
+        link.Attempt.EnsureCurrent();
         if (status != GattCommunicationStatus.Success)
         {
             throw new InvalidOperationException($"{device.Name} refused MIDI notifications ({status}).");
@@ -261,59 +226,23 @@ public sealed class MidiInputService : IDisposable
         {
             if (d.ConnectionStatus == BluetoothConnectionStatus.Disconnected)
             {
-                Lost(link.Connection);
+                link.Attempt.Lost();
             }
         };
         link.BleDevice.ConnectionStatusChanged += link.BleStatusChanged;
     }
 
-    private void Lost(int connection)
-    {
-        MidiDeviceEntry device;
-        lock (_lock)
-        {
-            if (_link is not { } link || link.Connection != connection || !_gate.Lose(connection))
-            {
-                return;
-            }
-            device = link.Device;
-            _link = null;
-            link.Dispose();
-        }
-        ConnectionLost?.Invoke(device);
-    }
+    public void Disconnect() => _core.Disconnect();
 
-    public void Disconnect()
-    {
-        lock (_lock)
-        {
-            CloseLink();
-        }
-    }
-
-    private void CloseLink()
-    {
-        _gate.Close();
-        _link?.Dispose();
-        _link = null;
-    }
-
-    public void Dispose()
-    {
-        lock (_lock)
-        {
-            _disposed = true;
-            CloseLink();
-        }
-    }
+    public void Dispose() => _core.Dispose();
 
     /// <summary>The resources and callbacks of one connection; released together, at most once.</summary>
-    private sealed class Link(MidiDeviceEntry device, int connection) : IDisposable
+    private sealed class Link(MidiDeviceEntry device, InputAttempt attempt) : IDisposable
     {
         private bool _disposed;
 
         public MidiDeviceEntry Device { get; } = device;
-        public int Connection { get; } = connection;
+        public InputAttempt Attempt { get; } = attempt;
         public MidiInPort? UsbPort { get; set; }
         public TypedEventHandler<MidiInPort, MidiMessageReceivedEventArgs>? UsbMessage { get; set; }
         public DeviceWatcher? UsbWatcher { get; set; }
@@ -325,6 +254,7 @@ public sealed class MidiInputService : IDisposable
         public List<GattDeviceService> BleServices { get; } = [];
         public GattCharacteristic? BleCharacteristic { get; set; }
         public TypedEventHandler<GattCharacteristic, GattValueChangedEventArgs>? BleValueChanged { get; set; }
+        public FakePianoLink? Fake { get; set; }
 
         public void Dispose()
         {
@@ -333,6 +263,7 @@ public sealed class MidiInputService : IDisposable
                 return;
             }
             _disposed = true;
+            Fake?.Dispose();
             if (UsbWatcher is not null)
             {
                 if (UsbAdded is not null)
