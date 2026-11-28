@@ -78,4 +78,4 @@ following, at 50–125 % speed.
 ## Known gaps
 
 - No piano SoundFont is bundled yet; the demo uses the sampler's default tone (Backlog A8).
-- The app layer has not been compiled yet: GitHub Actions is blocked by the account billing.
+- Not yet tried on a real device or with the FP-10 (Backlog A7).

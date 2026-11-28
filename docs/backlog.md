@@ -17,12 +17,12 @@ The reviewer records the verdict in the last column.
 
 | # | Item | Rules | Fixtures | Status | Review/QA |
 | --- | --- | --- | --- | --- | --- |
-| A1 | Practice core: expected events from Verovio output, wait mode, sections, passes, report | D1–D4, R1, R3–R5 | `fixtures/expected/*`, `fixtures/practice/*` | doing — 14 tests pass locally; CI blocked by account billing | |
-| A2 | Input: CoreMIDI (UMP) sources, explicit selection, Bluetooth pairing screen, USB, lost-device notice | D5, R2 | `fixtures/practice/chord-and-wrong-notes.json` (velocity 0) | doing — written, not yet compiled for iOS (CI blocked) | |
-| A3 | Score: Verovio dynamic framework (LGPL), native SVG drawing, current-event highlight | R1 | `fixtures/verovio/*` | doing — written, not yet compiled for iOS (CI blocked) | |
-| A4 | UI: iPad/iPhone layouts, score list, hand and section choice, on-screen keyboard, report | D1 | — | doing — written, not yet compiled for iOS (CI blocked) | |
-| A5 | Playback: demo through the built-in sampler with highlight, tempo, optional output to the piano | Glossary: demo never counts as a pass | — | doing — written, not yet compiled for iOS (CI blocked) | |
-| A6 | Delivery: CI (core tests, cached Verovio, unsigned IPA), Sideloadly guide | — | — | blocked — Actions refuses to start until the account billing is fixed | |
+| A1 | Practice core: expected events from Verovio output, wait mode, sections, passes, report | D1–D4, R1, R3–R5 | `fixtures/expected/*`, `fixtures/practice/*` | review — CI green (run 46116033022) | |
+| A2 | Input: CoreMIDI (UMP) sources, explicit selection, Bluetooth pairing screen, USB, lost-device notice | D5, R2 | `fixtures/practice/chord-and-wrong-notes.json` (velocity 0) | review — builds in CI; device check pending | |
+| A3 | Score: Verovio dynamic framework (LGPL), native SVG drawing, current-event highlight | R1 | `fixtures/verovio/*` | review — builds in CI; device check pending | |
+| A4 | UI: iPad/iPhone layouts, score list, hand and section choice, on-screen keyboard, report | D1 | — | review — builds in CI; device check pending | |
+| A5 | Playback: demo through the built-in sampler with highlight, tempo, optional output to the piano | Glossary: demo never counts as a pass | — | review — builds in CI; device check pending | |
+| A6 | Delivery: CI (core tests, cached Verovio, unsigned IPA), Sideloadly guide | — | — | review — unsigned IPA artifact per push | |
 | A8 | Piano SoundFont for the demo (license-safe); the sampler uses its default tone until then | — | — | todo | |
 | A7 | On-device check with the FP-10 (Bluetooth and USB) | D5 | — | todo (needs the user) | |
 
