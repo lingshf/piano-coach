@@ -83,7 +83,12 @@ private struct PageCanvas: View {
     }
 
     private var cursorRect: Rect? {
-        highlighted.compactMap { page.noteBounds[$0] }.reduce(nil) { $0.map { $0.union($1) } ?? $1 }
+        var result: Rect?
+        for id in highlighted {
+            guard let bounds = page.noteBounds[id] else { continue }
+            result = result.map { $0.union(bounds) } ?? bounds
+        }
+        return result
     }
 
     private func draw(_ item: DisplayItem, in context: inout GraphicsContext, color: Color) {
