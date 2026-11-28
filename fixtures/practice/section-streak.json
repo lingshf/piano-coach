@@ -1,0 +1,42 @@
+{
+ "description": "A section (measure 2 only) repeats until 2 consecutive clean passes; a wrong note resets the streak.",
+ "goal": 2,
+ "section": {"from": 2, "to": 2},
+ "expected": [
+  {"measure": 1, "beat": 1.0, "pitches": [60]},
+  {"measure": 1, "beat": 3.0, "pitches": [62]},
+  {"measure": 2, "beat": 1.0, "pitches": [64]},
+  {"measure": 2, "beat": 2.0, "pitches": [65]}
+ ],
+ "input": [
+  {"t": 100, "type": "on", "pitch": 64, "velocity": 64, "result": "eventCompleted"},
+  {"t": 200, "type": "on", "pitch": 65, "velocity": 64, "result": "passCompleted"},
+  {"t": 300, "type": "on", "pitch": 60, "velocity": 64, "result": "wrong"},
+  {"t": 400, "type": "on", "pitch": 64, "velocity": 64, "result": "eventCompleted"},
+  {"t": 500, "type": "on", "pitch": 65, "velocity": 64, "result": "passCompleted"},
+  {"t": 600, "type": "on", "pitch": 64, "velocity": 64, "result": "eventCompleted"},
+  {"t": 700, "type": "on", "pitch": 65, "velocity": 64, "result": "passCompleted"},
+  {"t": 800, "type": "on", "pitch": 64, "velocity": 64, "result": "eventCompleted"},
+  {"t": 900, "type": "on", "pitch": 65, "velocity": 64, "result": "goalReached"}
+ ],
+ "reportAt": 1000,
+ "report": {
+  "totalEvents": 2,
+  "completedEvents": 8,
+  "firstTryEvents": 7,
+  "accuracy": 0.875,
+  "wrongNoteCount": 1,
+  "elapsedMs": 800,
+  "streak": 2,
+  "goalReached": true,
+  "finished": true,
+  "passes": [
+   {"wrongNotes": 0, "clean": true},
+   {"wrongNotes": 1, "clean": false},
+   {"wrongNotes": 0, "clean": true},
+   {"wrongNotes": 0, "clean": true}
+  ],
+  "wrongNotes": [{"pass": 2, "event": 0, "measure": 2, "beat": 1.0, "expected": [64], "played": 60}],
+  "measureErrors": [{"measure": 2, "errors": 1}]
+ }
+}
