@@ -45,7 +45,7 @@ Data flows one way only: Score and Input feed Practice, and Practice feeds the U
 1. **Single judge.** Only Practice decides whether a played note is a match or a wrong note. The MIDI keyboard and the on-screen keyboard go through the same path.
 2. **Wait mode advances only on completion.** The cursor moves to the next expected event only after every pitch of the current event has been matched. The order within a chord does not matter, and repeating an already-matched pitch is neither a match nor a wrong note.
 3. **Wrong notes are recorded, not skipped.** A wrong note never advances the cursor. It is recorded with its measure, beat, the expected pitches and the played pitch.
-4. **Clean pass and goal.** A section's goal is N consecutive clean passes (default 3). A pass with a wrong note resets the streak to 0. Practice stops at 100 passes. Practice history is kept in memory only in slice 1.
+4. **Clean pass and goal.** A section's goal is N consecutive clean passes (default 3). A pass with a wrong note resets the streak to 0. Practice stops at 100 passes. Finished practice reports may be saved to app-private local storage, never uploaded, synced or included in CI artifacts; the user can delete one entry or clear all (R4.4, all platforms).
 5. **Explicit devices.** The app never opens a MIDI device by itself. The user picks it, and a lost device is reported and is never silently swapped.
 6. **Same results everywhere.** For the same score and the same input, every platform must produce exactly the expected JSON in `fixtures/`. A rule change edits this document and `spec/matching-rules.md` first, then the fixtures, then each platform.
 
