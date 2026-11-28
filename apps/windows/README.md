@@ -70,7 +70,7 @@ is connected is sent to it, and the activity line shows how many messages it rec
   a score to the goal with a drop, a reconnect where a late note of the old connection is not graded, demo mirroring.
 - `tests/ui/FakePianoE2E.ps1` drives the published app with UI Automation (find, practise to the goal, demo-out
   count from the score, lost notice, reconnect, Import… of a bad file and of an `.mxl` through the real file picker,
-  Delete) and saves screenshots; CI runs it after publishing and uploads `ui-screenshots`. The picker is hosted by
+  Delete, About with the Verovio notices) and saves screenshots; CI runs it after publishing and uploads `ui-screenshots`. The picker is hosted by
   `PickerHost.exe`, which UI Automation cannot drive across processes, so the script types into it with window messages;
   it only touches a dialog owned by the app's window (in-process or from a PickerHost started after the click). In test
   mode `PIANOCOACH_SCORES_DIR` redirects imported scores, so the script uses a scratch folder and never the user's scores.
@@ -97,8 +97,19 @@ Verovio is LGPL-3.0-or-later. The app meets the dynamic-linking terms this way:
   `verovio\` folder next to `PianoCoach.exe`. The app calls it only through Verovio's public C API
   (`tools/c_wrapper.h`) and loads it at run time.
 - The LGPL and GPL texts (`verovio-COPYING.LESSER`, `verovio-COPYING`) and the source location
-  (`verovio-source.txt`) ship in the same folder.
+  (`verovio-source.txt`) ship in the same folder, with `verovio-third-party-notices.txt`
+  (from `native/verovio-third-party-notices.txt`): the notices of the code compiled into this build of
+  `verovio.dll` — midifile, pugixml, jsonxx, miniz-cpp, tuning-library, CRC routines, dirent — and of its SIL OFL
+  font data. Humdrum support (humlib) is switched off and not included. The list follows the version-6.4.1
+  `cmake/CMakeLists.txt` with `NO_HUMDRUM_SUPPORT` plus the headers its sources include; update it when the tag or
+  build options change. This is our reading of the notices, not a legal review.
 - **Replacing it:** build any compatible Verovio (e.g. `.\native\build-verovio.ps1 -Repo <your fork> -Tag <branch>`)
   and copy `native\out\*` over the app's `verovio\` folder. No app rebuild is needed.
-- Before any public binary release (MSIX/Store, not in slice 1), add an "About / open-source licenses" screen with
-  the Verovio notice, and keep the matching source (tag link above) available.
+- **About and open-source licenses** (link under the report panel) lists each component the app uses directly with
+  its version, license and source link (`ThirdPartyNotices.cs`). For Verovio it shows the source-tag link, the
+  replacement steps, `verovio-source.txt`, the shipped notices of the components inside Verovio (expandable), and
+  opens the bundled license files. `NoticesTests` checks the listed versions against the csproj package references,
+  the Verovio tag against `build-verovio.ps1`, the license files in the built `verovio\` folder, that the notices
+  file covers each bundled component (and no humlib) and is shipped by the app project, and — where
+  `native\build\verovio-src` exists — that it quotes the upstream license texts verbatim. CI compares the published
+  copy with the committed file, and the UIA run reads it in About.
