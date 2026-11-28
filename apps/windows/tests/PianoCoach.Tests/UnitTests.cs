@@ -112,6 +112,45 @@ public class UnitTests
     }
 
     [Fact]
+    public void DemoPlanReleasesBeforeRestrikeAndScalesSpeed()
+    {
+        var notes = FixtureTests.LoadTimeline("twinkle").PlaybackNotes();
+        var plan = new PianoCoach.Playback.DemoPlan(notes, speed: 0.5, hands: Hands.Right);
+        var first = plan.Due(1200); // the first two right-hand C4 quarters at 100 bpm = 600 ms each, doubled
+        Assert.Equal(
+            [(0.0, "NoteOn"), (1200.0, "NoteOff"), (1200.0, "NoteOn")],
+            first.Select(a => (a.AtMs, a.Kind.ToString())));
+        Assert.All(first, a => Assert.Equal(60, a.Pitch));
+        Assert.Empty(plan.Due(1200));
+        var rest = plan.Due(double.MaxValue);
+        Assert.Equal(PianoCoach.Playback.DemoActionKind.End, rest[^1].Kind);
+        Assert.True(plan.Done);
+    }
+
+    [Fact]
+    public void SvgNormalizerFlattensVerovioOutput()
+    {
+        const string svg = """
+            <svg width="1800px" height="900px" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+              <desc>x</desc><defs><g id="E0A4"><path d="M0 0"/></g></defs>
+              <style type="text/css">path {stroke:currentColor}</style>
+              <svg class="definition-scale" viewBox="0 0 18000 9000">
+                <g id="n1" class="note"><use xlink:href="#E0A4"/><path d="M1 1 L1 9" stroke-width="18"/></g>
+                <text><tspan>Piano</tspan></text>
+              </svg>
+            </svg>
+            """;
+        var page = SvgForDirect2D.Normalize(svg);
+        Assert.Equal((1800.0, 900.0), (page.Width, page.Height));
+        Assert.Contains("viewBox=\"0 0 18000 9000\"", page.Svg);
+        Assert.Contains("stroke=\"black\"", page.Svg);
+        Assert.Contains("id=\"n1\"", page.Svg);
+        Assert.DoesNotContain("<style", page.Svg);
+        Assert.DoesNotContain("Piano", page.Svg);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(page.Svg, "<svg"));
+    }
+
+    [Fact]
     public void ExpectedEventsCarryDrawableIds()
     {
         var ev = FixtureTests.LoadTimeline("twinkle").ExpectedEvents(Hands.Both)[0];

@@ -12,6 +12,7 @@
     <ProjectReference Include="..\..\src\PianoCoach.Score\PianoCoach.Score.csproj" />
     <ProjectReference Include="..\..\src\PianoCoach.Practice\PianoCoach.Practice.csproj" />
     <ProjectReference Include="..\..\src\PianoCoach.Input\PianoCoach.Input.csproj" />
+    <ProjectReference Include="..\..\src\PianoCoach.Playback\PianoCoach.Playback.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />

@@ -66,12 +66,18 @@ public sealed class ScoreTimeline
     /// <param name="pitchOf">Note id → MIDI pitch (Verovio getMIDIValuesForElement).</param>
     public static ScoreTimeline Parse(string timemapJson, string meiXml, Func<string, int> pitchOf)
     {
-        var entries = JsonSerializer.Deserialize<List<TimemapEntry>>(timemapJson, JsonOptions)
-            ?? throw new FormatException("Empty timemap.");
+        using var doc = JsonDocument.Parse(timemapJson);
+        var entries = doc.RootElement.EnumerateArray().Select(e => new TimemapEntry
+        {
+            Qstamp = e.TryGetProperty("qstamp", out var q) ? q.GetDouble() : 0,
+            Tstamp = e.TryGetProperty("tstamp", out var t) ? t.GetDouble() : 0,
+            Tempo = e.TryGetProperty("tempo", out var tempo) ? tempo.GetDouble() : null,
+            MeasureOn = e.TryGetProperty("measureOn", out var m) ? m.GetString() : null,
+            On = e.TryGetProperty("on", out var on) ? [.. on.EnumerateArray().Select(x => x.GetString()!)] : null,
+            Off = e.TryGetProperty("off", out var off) ? [.. off.EnumerateArray().Select(x => x.GetString()!)] : null,
+        }).ToList();
         return new ScoreTimeline(entries, XDocument.Parse(meiXml), pitchOf);
     }
-
-    private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
 
     /// <summary>Rule R1.</summary>
     public IReadOnlyList<ExpectedEvent> ExpectedEvents(Hands hands)
