@@ -44,6 +44,10 @@ the app and uploads it as the `PianoCoach-win-x64` artifact: unzip and run `Pian
    notes) updates as you play. **Pause**/**Resume** stops the clock; **Restart** starts the section again.
 4. **Demo** plays the selected hands at the chosen speed and highlights notes in orange. It never counts as a pass;
    practice input is ignored while it plays.
+5. **Import…** adds your own MusicXML (`.musicxml`, `.xml`) or compressed `.mxl` score, up to 20 MB. The app checks
+   it strictly (UTF-8 or UTF-16 with a BOM, a `score-partwise`/`score-timewise` root, the `.mxl` rootfile from
+   `META-INF/container.xml`, at most 1000 ZIP entries and 20 MB unpacked), test-loads it with Verovio and keeps a copy
+   in `%LOCALAPPDATA%\PianoCoach\Scores`. **Delete** removes an imported copy; the original file is never touched.
 
 ### Roland FP-10
 
@@ -61,8 +65,10 @@ is connected is sent to it, and the activity line shows how many messages it rec
 
 - `FakePianoTests` (CI) drive the same `InputConnections`/`FakePianoLink` code the app uses: the practice fixtures,
   a score to the goal with a drop, a reconnect where a late note of the old connection is not graded, demo mirroring.
-- `tests/ui/FakePianoE2E.ps1` drives the published app with UI Automation (find, practise to the goal, demo-out,
-  lost notice, reconnect) and saves screenshots; CI runs it after publishing and uploads `ui-screenshots`.
+- `tests/ui/FakePianoE2E.ps1` drives the published app with UI Automation (find, practise to the goal, demo-out
+  count from the score, lost notice, reconnect, Import… of a bad file and of an `.mxl` through the real file picker,
+  Delete) and saves screenshots; CI runs it after publishing and uploads `ui-screenshots`. The picker is hosted by
+  `PickerHost.exe`, which UI Automation cannot drive across processes, so the script types into it with window messages.
   Locally: `pwsh tests/ui/FakePianoE2E.ps1 -App <publish dir>\PianoCoach.exe -Shots <dir>`.
 
 ## Design notes

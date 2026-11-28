@@ -61,7 +61,7 @@ jobs:
             if (-not (Test-Path "${{ github.workspace }}/out/PianoCoach/$f")) { throw "Published app is missing $f" }
           }
 
-      - name: UI end-to-end with the fake piano (UI Automation)
+      - name: UI end-to-end with the fake piano and score import (UI Automation)
         run: ./tests/ui/FakePianoE2E.ps1 -App "${{ github.workspace }}/out/PianoCoach/PianoCoach.exe" -Shots "${{ github.workspace }}/out/ui-shots"
 
       - uses: actions/upload-artifact@v4

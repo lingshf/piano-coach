@@ -273,6 +273,8 @@ public sealed partial class MainWindow : Window
 
     private void OnSettingsChanged(object sender, object e) => NewSession();
 
+    private const string NothingToPractice = "Nothing to practice";
+
     private void NewSession()
     {
         if (_score is null)
@@ -295,12 +297,15 @@ public sealed partial class MainWindow : Window
         try
         {
             _session = new PracticeSession(events, section, goal);
-            Notice.IsOpen = false;
+            if (Notice.Title == NothingToPractice)
+            {
+                Notice.IsOpen = false;
+            }
         }
         catch (ArgumentException ex)
         {
             _session = null;
-            Show(InfoBarSeverity.Warning, "Nothing to practice", ex.Message);
+            Show(InfoBarSeverity.Warning, NothingToPractice, ex.Message);
         }
         ResetPracticeView();
     }
