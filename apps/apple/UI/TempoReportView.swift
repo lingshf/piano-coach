@@ -79,7 +79,7 @@ struct TempoReportView: View {
         beat.formatted(.number.precision(.fractionLength(0...2)))
     }
 
-    static func ms(_ value: Double, signed: Bool = false) -> String {
+    nonisolated static func ms(_ value: Double, signed: Bool = false) -> String {
         let number = Int(value.rounded())
         return signed && number > 0 ? "+\(number) ms" : "\(number) ms"
     }
