@@ -77,7 +77,8 @@ fi
 cp "$SRC/tools/c_wrapper.h" "$CONTENTS/Headers/c_wrapper.h"
 cp "$HERE/Verovio.h" "$CONTENTS/Headers/Verovio.h"
 cp "$HERE/module.modulemap" "$CONTENTS/Modules/module.modulemap"
-sed "s/@VERSION@/$VERSION/g; s/@MIN_IOS@/$MIN_IOS/g; s/@PLATFORM@/$BUNDLE_PLATFORM/g" "$HERE/Info.plist.in" > "$PLIST"cp -R "$SRC/data" "$OUT/VerovioData"
+sed "s/@VERSION@/$VERSION/g; s/@MIN_IOS@/$MIN_IOS/g; s/@PLATFORM@/$BUNDLE_PLATFORM/g" "$HERE/Info.plist.in" > "$PLIST"
+cp -R "$SRC/data" "$OUT/VerovioData"
 cp "$SRC/COPYING" "$OUT/VerovioData/COPYING" 2>/dev/null || true
 cp "$SRC/COPYING.LESSER" "$OUT/VerovioData/COPYING.LESSER" 2>/dev/null || true
 echo "Built $FW for $PLATFORM ($(du -sh "$CONTENTS/Verovio" | cut -f1))"
