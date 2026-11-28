@@ -1,6 +1,7 @@
 package io.github.lingshf.pianocoach.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -58,6 +59,9 @@ fun PracticeControls(
     state: AppUiState,
     view: PracticeView?,
     onScore: (ScoreInfo) -> Unit,
+    onImport: () -> Unit,
+    onDelete: (ScoreInfo) -> Unit,
+    onDismissImportError: () -> Unit,
     onHands: (HandSelection) -> Unit,
     onSection: (Section?) -> Unit,
     onGoal: (Int) -> Unit,
@@ -70,18 +74,47 @@ fun PracticeControls(
 ) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         var open by remember { mutableStateOf(false) }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedButton(onClick = { open = true }, modifier = Modifier.testTag("scorePicker")) {
-                Text(state.selected?.title ?: "Choose a score")
-            }
-            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                state.scores.forEach { s ->
-                    DropdownMenuItem(text = { Text(s.title) }, onClick = {
-                        open = false
-                        onScore(s)
-                    })
+        var confirmDelete by remember { mutableStateOf<ScoreInfo?>(null) }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.Center) {
+            Box {
+                OutlinedButton(onClick = { open = true }, modifier = Modifier.testTag("scorePicker")) {
+                    Text(state.selected?.title ?: "Choose a score")
+                }
+                DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                    state.scores.forEach { s ->
+                        DropdownMenuItem(text = { Text(if (s.imported) "${s.title} (imported)" else s.title) }, onClick = {
+                            open = false
+                            onScore(s)
+                        })
+                    }
                 }
             }
+            TextButton(onClick = onImport, enabled = !state.importing, modifier = Modifier.testTag("importScore")) {
+                Text(if (state.importing) "Importing…" else "Import score")
+            }
+            state.selected?.takeIf { it.imported }?.let { s ->
+                TextButton(onClick = { confirmDelete = s }, modifier = Modifier.testTag("deleteScore")) { Text("Remove") }
+            }
+        }
+        state.importError?.let { message ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(message, color = Color(0xFFC62828), modifier = Modifier.weight(1f).testTag("importError"))
+                TextButton(onClick = onDismissImportError) { Text("OK") }
+            }
+        }
+        confirmDelete?.let { s ->
+            AlertDialog(
+                onDismissRequest = { confirmDelete = null },
+                title = { Text("Remove ${s.title}?") },
+                text = { Text("The imported copy is deleted from this app. The original file is not changed.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        confirmDelete = null
+                        onDelete(s)
+                    }) { Text("Remove") }
+                },
+                dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("Cancel") } },
+            )
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             HandSelection.entries.forEach { h ->

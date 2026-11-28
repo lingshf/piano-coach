@@ -1,7 +1,10 @@
 package io.github.lingshf.pianocoach.score
 
 import android.content.Context
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.int
@@ -10,11 +13,14 @@ import kotlinx.serialization.json.jsonPrimitive
 import pianocoach.score.ExpectedEvent
 import pianocoach.score.ExpectedEventBuilder
 import pianocoach.score.HandSelection
+import pianocoach.score.ScoreImport
 import java.io.File
+import java.io.InputStream
 import java.util.concurrent.Executors
 import java.util.zip.ZipInputStream
 
-data class ScoreInfo(val asset: String, val title: String)
+/** A bundled score ([asset] in the APK) or one the user imported ([asset] in app storage). */
+data class ScoreInfo(val asset: String, val title: String, val imported: Boolean = false)
 
 /** A loaded score: everything Practice and Playback need, independent of layout. */
 class LoadedScore(
@@ -39,6 +45,18 @@ interface ScoreBackend {
 
     suspend fun load(info: ScoreInfo): LoadedScore
 
+    /**
+     * Checks and copies a user's MusicXML or MXL file into app storage (AN9); [displayName] is the
+     * file name the user picked. Throws [pianocoach.score.ScoreImportException] if it is not a score.
+     */
+    suspend fun importScore(
+        displayName: String,
+        open: () -> InputStream,
+    ): ScoreInfo
+
+    /** Removes an imported score; bundled scores stay. */
+    suspend fun deleteScore(info: ScoreInfo)
+
     /** Lays out [score] for a viewport of [widthDp] x [heightDp]. */
     suspend fun render(
         score: LoadedScore,
@@ -55,7 +73,7 @@ interface ScoreBackend {
 }
 
 /**
- * Score context on Android: bundled MusicXML → Verovio → expected events and SVG pages.
+ * Score context on Android: bundled or imported MusicXML → Verovio → expected events and SVG pages.
  * All toolkit calls run on one dedicated thread because Verovio is not thread-safe.
  */
 class ScoreEngine(private val context: Context) : ScoreBackend {
@@ -65,23 +83,70 @@ class ScoreEngine(private val context: Context) : ScoreBackend {
     /** The score the toolkit holds now; only touched on [thread]. */
     private var current: LoadedScore? = null
 
+    /** User scores: app-private storage only, never the repo or a build artifact. */
+    private val importDir = File(context.filesDir, IMPORT_DIR)
+    private val importLock = Mutex()
+
     override suspend fun listScores(): List<ScoreInfo> =
-        withContext(thread) {
-            val names =
+        withContext(Dispatchers.IO) {
+            val bundled =
                 context.assets
                     .list(SCORES_DIR)
                     .orEmpty()
                     .filter { it.endsWith(".musicxml") }
                     .sorted()
-            names.map { name ->
-                val xml =
-                    context.assets
-                        .open("$SCORES_DIR/$name")
-                        .bufferedReader()
-                        .use { it.readText() }
-                ScoreInfo(name, titleOf(xml) ?: name.removeSuffix(".musicxml"))
+                    .map { name -> ScoreInfo(name, titleOf(readBundled(name)) ?: name.removeSuffix(".musicxml")) }
+            val imported =
+                importLock.withLock {
+                    importDir
+                        .listFiles { f -> f.isFile && f.name.endsWith(".${ScoreImport.EXTENSION}") }
+                        .orEmpty()
+                        .map { f -> ScoreInfo(f.name, titleOf(f.readText()) ?: f.nameWithoutExtension, imported = true) }
+                        .sortedWith(compareBy({ it.title.lowercase() }, { it.asset.removeSuffix(".${ScoreImport.EXTENSION}").lowercase() }))
+                }
+            bundled + imported
+        }
+
+    override suspend fun importScore(
+        displayName: String,
+        open: () -> InputStream,
+    ): ScoreInfo =
+        withContext(Dispatchers.IO) {
+            val xml = ScoreImport.musicXml(open().use { ScoreImport.readBounded(it) })
+            importLock.withLock {
+                importDir.mkdirs()
+                val name = ScoreImport.storedName(displayName, importDir.list().orEmpty().toSet())
+                val target = File(importDir, name)
+                val partial = File(importDir, "$name.partial")
+                try {
+                    partial.writeText(xml)
+                    check(partial.renameTo(target)) { "Could not save $name" }
+                } finally {
+                    partial.delete()
+                }
+                ScoreInfo(name, ScoreImport.title(xml) ?: target.nameWithoutExtension, imported = true)
             }
         }
+
+    override suspend fun deleteScore(info: ScoreInfo) {
+        if (!info.imported) return
+        withContext(Dispatchers.IO) { importLock.withLock { importedFile(info).delete() } }
+    }
+
+    private fun readBundled(name: String): String =
+        context.assets
+            .open("$SCORES_DIR/$name")
+            .bufferedReader()
+            .use { it.readText() }
+
+    /** Only a plain name inside [importDir]; never a path that leaves it. */
+    private fun importedFile(info: ScoreInfo): File {
+        val file = File(importDir, info.asset)
+        require(file.parentFile == importDir && info.asset.endsWith(".${ScoreImport.EXTENSION}") && !info.asset.contains('/') && !info.asset.contains('\\')) {
+            "Bad score ${info.asset}"
+        }
+        return file
+    }
 
     override suspend fun load(info: ScoreInfo): LoadedScore =
         withContext(thread) {
@@ -102,11 +167,7 @@ class ScoreEngine(private val context: Context) : ScoreBackend {
     private fun loadInto(info: ScoreInfo): VerovioToolkit {
         val tk = toolkit()
         current = null
-        val xml =
-            context.assets
-                .open("$SCORES_DIR/${info.asset}")
-                .bufferedReader()
-                .use { it.readText() }
+        val xml = if (info.imported) importedFile(info).readText() else readBundled(info.asset)
         tk.setOptions("""{"xmlIdSeed": 1}""")
         check(tk.loadData(xml)) { "Verovio could not load ${info.asset}" }
         return tk
@@ -166,6 +227,7 @@ class ScoreEngine(private val context: Context) : ScoreBackend {
     companion object {
         const val VEROVIO_VERSION = "6.4.1"
         private const val SCORES_DIR = "scores"
+        private const val IMPORT_DIR = "imported"
         private const val DATA_ZIP = "verovio-data.zip"
         private const val TIMEMAP_OPTIONS = """{"includeMeasures": true, "includeRests": false}"""
 
