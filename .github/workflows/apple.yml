@@ -60,7 +60,8 @@ jobs:
   ipa:
     name: Unsigned IPA (macOS)
     needs: core-tests
-    # The push run on the same head already builds the IPA; PRs run lint and core tests only.
+    # PRs run only lint and core tests. They do not prove an IPA builds: check the push run (ios-native or
+    # apple-*) for the same head SHA before relying on IPA evidence.
     if: github.event_name != 'pull_request'
     runs-on: macos-15
     timeout-minutes: 45
