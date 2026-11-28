@@ -9,6 +9,9 @@
     3. Demo while it is connected: the fake piano receives the demo's MIDI messages.
     4. "Fake piano, drops after playing": the "Piano disconnected" notice appears.
     5. Connecting again works.
+    6. Import… through the system file picker: a non-MusicXML file shows an error; a compressed .mxl (container.xml
+       rootfile) is imported, listed and loaded; Delete removes it again (list and disk). Imported scores go to a scratch
+       folder of this run (PIANOCOACH_SCORES_DIR, honoured only in test mode), never the user's own scores.
   Saves a screenshot after each step to -Shots. Exits non-zero on the first failed check.
 .EXAMPLE
   pwsh apps/windows/tests/ui/FakePianoE2E.ps1 -App out/PianoCoach/PianoCoach.exe -Shots out/ui-shots
@@ -20,11 +23,53 @@ param(
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
 Add-Type @'
-using System; using System.Runtime.InteropServices;
+using System; using System.Collections.Generic; using System.Text; using System.Runtime.InteropServices;
 public static class PcWin {
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
   public struct RECT { public int L, T, R, B; }
+  delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc p, IntPtr l);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
+  // The visible dialog (#32770) of one of the given processes whose owner chain leads to the app window `owner`. Only
+  // the picker this app opened qualifies, never another program's dialog on a shared desktop.
+  public static IntPtr FindDialog(int[] pids, IntPtr owner) {
+    var found = IntPtr.Zero; var set = new HashSet<int>(pids);
+    EnumWindows((h, l) => {
+      uint pid; GetWindowThreadProcessId(h, out pid);
+      var c = new StringBuilder(64); GetClassName(h, c, 64);
+      if (set.Contains((int)pid) && c.ToString() == "#32770" && IsWindowVisible(h)) {
+        for (var o = GetWindow(h, 4 /* GW_OWNER */); o != IntPtr.Zero; o = GetWindow(o, 4)) {
+          if (o == owner) { found = h; return false; }
+        }
+      }
+      return true;
+    }, IntPtr.Zero);
+    return found;
+  }
+  delegate bool EnumChild(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr p, EnumChild e, IntPtr l);
+  [DllImport("user32.dll")] static extern int GetDlgCtrlID(IntPtr h);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, string l);
+  [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  // Types the path into the dialog's "File name" edit (control 1148) and presses Open (IDOK). UIA cannot drive the
+  // picker when PickerHost.exe hosts it, so this uses plain window messages, which are marshalled across processes.
+  public static bool PickFile(IntPtr dlg, string path) {
+    var edit = IntPtr.Zero; var ok = IntPtr.Zero;
+    EnumChildWindows(dlg, (h, l) => {
+      var c = new StringBuilder(64); GetClassName(h, c, 64); var id = GetDlgCtrlID(h);
+      if (id == 1148 && c.ToString() == "Edit" && edit == IntPtr.Zero) { edit = h; }
+      if (id == 1 && c.ToString() == "Button" && ok == IntPtr.Zero) { ok = h; }
+      return true;
+    }, IntPtr.Zero);
+    if (edit == IntPtr.Zero || ok == IntPtr.Zero) { return false; }
+    SendMessage(edit, 0x000C /* WM_SETTEXT */, IntPtr.Zero, path);
+    SendMessage(dlg, 0x0111 /* WM_COMMAND */, (IntPtr)1 /* IDOK */, ok);
+    return true;
+  }
 }
 '@
 $AE = [System.Windows.Automation.AutomationElement]
@@ -76,8 +121,58 @@ function Check([bool]$Ok, [string]$What) {
     if (-not $Ok) { throw "Check failed: $What`n  status: $(Text 'DeviceStatus')`n  activity: $(Text 'MidiActivity')`n  progress: $(Text 'ProgressText')`n  report: $(Text 'ReportText')" }
     Write-Host "ok - $What"
 }
+function Find-Name([string]$Name) { $script:Window.FindFirst('Descendants', (New-Object $PC ($AE::NameProperty, $Name))) }
+function Score-Items {
+    $box = Find 'ScoreBox'
+    $expand = $box.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
+    $expand.Expand()
+    Start-Sleep -Milliseconds 500
+    $names = @($box.FindAll('Descendants', (New-Object $PC ($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem))) |
+        ForEach-Object { $_.Current.Name })
+    $expand.Collapse()
+    Start-Sleep -Milliseconds 300
+    return $names
+}
+# The system file dialog: in-process, or hosted by PickerHost.exe (Windows 11 runs Windows.Storage.Pickers out of process).
+# Only this app's process and PickerHost processes started after Import… was clicked, and only a dialog owned by
+# this app's window (see FindDialog).
+function Find-Picker([int[]]$Before) {
+    $hosts = @(Get-Process PickerHost -ErrorAction SilentlyContinue | Where-Object { $Before -notcontains $_.Id } | ForEach-Object Id)
+    $h = [PcWin]::FindDialog([int[]](@($proc.Id) + $hosts), [IntPtr]$script:Window.Current.NativeWindowHandle)
+    if ($h -ne [IntPtr]::Zero) { $h }
+}
+# Clicks Import… and picks $Path in the system file dialog.
+function Import-File([string]$Path) {
+    $before = [int[]]@(Get-Process PickerHost -ErrorAction SilentlyContinue | ForEach-Object Id)
+    Click 'ImportButton'
+    $dialog = Wait-Until { Find-Picker $before } 60 'the file picker'
+    Wait-Until { [PcWin]::PickFile($dialog, $Path) } 15 'the File name box and Open button' | Out-Null
+    Wait-Until { -not (Find-Picker $before) } 15 'the file picker to close' | Out-Null
+}
+# A compressed MusicXML (.mxl): the score is found through META-INF/container.xml, not by its name.
+function New-Mxl([string]$Path, [string]$Xml) {
+    Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+    $zip = [System.IO.Compression.ZipFile]::Open($Path, 'Create')
+    try {
+        foreach ($entry in @(
+                @('mimetype', 'application/vnd.recordare.musicxml'),
+                @('META-INF/container.xml', '<?xml version="1.0" encoding="UTF-8"?><container><rootfiles><rootfile full-path="music/piece.xml" media-type="application/vnd.recordare.musicxml+xml"/></rootfiles></container>'),
+                @('music/piece.xml', $Xml))) {
+            $w = New-Object System.IO.StreamWriter ($zip.CreateEntry($entry[0]).Open()), (New-Object System.Text.UTF8Encoding $false)
+            $w.Write($entry[1]); $w.Dispose()
+        }
+    }
+    finally { $zip.Dispose() }
+}
 
+$defaultScore = Get-Content (Join-Path (Split-Path $App) 'Scores\c-major-scale.musicxml') -Raw
+$work = Join-Path ([IO.Path]::GetTempPath()) "pianocoach-e2e-$PID"
+New-Item -ItemType Directory -Force $work | Out-Null
+
+# Imported scores go to a scratch folder of this run (test mode only), not the user's %LOCALAPPDATA%\PianoCoach\Scores.
+$scores = Join-Path $work 'scores'
 $env:PIANOCOACH_FAKE_PIANO = '1'
+$env:PIANOCOACH_SCORES_DIR = $scores
 $proc = Start-Process -FilePath $App -PassThru
 try {
     $script:Window = Wait-Until {
@@ -106,7 +201,8 @@ try {
     # 3. Demo-out to the fake piano (silent synth in test mode).
     Click 'DemoButton'
     $out = Wait-Until { $t = Text 'MidiActivity'; if ($t -match 'fake piano received (\d+) MIDI') { [int]$Matches[1] } } 180 'the demo to finish'
-    Check ($out -gt 0 -and $out % 2 -eq 0) "demo-out: the fake piano received $out messages (note-on/off pairs)"
+    $expected = 2 * ([regex]::Matches($defaultScore, '<pitch>').Count - [regex]::Matches($defaultScore, '<tie type="stop"').Count)
+    Check ($out -eq $expected) "demo-out: the fake piano received $out messages (a note-on and note-off for each of the score's $($expected / 2) notes)"
     Shot '3-demo-out'
 
     # 4. A dropped connection is reported.
@@ -122,6 +218,29 @@ try {
     Wait-Until { (Text 'DeviceStatus') -like 'Connected: Fake piano, drops after playing*' } 15 'reconnected' | Out-Null
     Check $true 'reconnect after the loss'
     Shot '5-reconnected'
+
+    # 6. Import through the real file picker: a non-MusicXML file shows an error, a compressed .mxl is added, then deleted.
+    $tag = [guid]::NewGuid().ToString('N').Substring(0, 8)
+    Click 'DisconnectButton'
+    $bad = Join-Path $work "e2e-not-a-score-$tag.xml"
+    Set-Content $bad '<?xml version="1.0" encoding="UTF-8"?><html><body>not a score</body></html>' -Encoding utf8
+    Import-File $bad
+    Wait-Until { Find-Name "Could not import `"e2e-not-a-score-$tag.xml`"" } 30 'the import error notice' | Out-Null
+    Check $true 'importing a non-MusicXML file shows a visible error'
+
+    $mxl = Join-Path $work "e2e-import-$tag.mxl"
+    New-Mxl $mxl (Get-Content (Join-Path (Split-Path $App) 'Scores\twinkle.musicxml') -Raw)
+    Import-File $mxl
+    Wait-Until { Find-Name 'Score imported' } 60 'the import success notice' | Out-Null
+    Wait-Until { (Text 'ProgressText') -like 'Pass 1*' } 30 'the imported score to load' | Out-Null
+    Check ((Score-Items) -contains "e2e-import-$tag (imported)") 'a compressed .mxl (container.xml rootfile) is imported, listed and loaded'
+    Shot '6-imported'
+    $stored = Join-Path $scores "e2e-import-$tag.musicxml"
+    Check ((Test-Path $stored) -and -not (Get-ChildItem $scores -Filter *.partial)) 'the imported copy is a complete file in the test scores folder'
+    Click 'DeleteScoreButton'
+    Click 'PrimaryButton'
+    Wait-Until { (Score-Items) -notcontains "e2e-import-$tag (imported)" } 15 'the imported score to be removed' | Out-Null
+    Check (-not (Test-Path $stored)) 'deleting the imported score removes it from the list and from disk'
     Write-Host 'Fake piano end-to-end: all checks passed.'
 }
 catch {
@@ -130,4 +249,5 @@ catch {
 }
 finally {
     if (-not $proc.HasExited) { Stop-Process -Id $proc.Id }
+    Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
 }
