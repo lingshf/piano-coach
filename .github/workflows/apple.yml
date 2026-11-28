@@ -1,0 +1,34 @@
+name: Apple
+
+on:
+  push:
+    branches: [ios-native]
+    paths:
+      - "apps/apple/**"
+      - "fixtures/**"
+      - "spec/**"
+      - ".github/workflows/apple.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: apple-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  core-tests:
+    name: Core tests (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container: swift:6.2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: apps/apple/.build
+          key: spm-linux-${{ hashFiles('apps/apple/Package.swift', 'apps/apple/Package.resolved') }}
+      - name: Test
+        working-directory: apps/apple
+        run: swift test
