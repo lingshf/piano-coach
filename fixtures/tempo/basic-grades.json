@@ -1,0 +1,46 @@
+{
+ "description": "120 BPM, 4-beat count-in. On time, early, late at the 250 ms edge, a missed note, a note played after its window closed (wrong) and the -100 ms on-time edge.",
+ "markedBpm": 120,
+ "tempoPercent": 100,
+ "countInBeats": 4,
+ "expected": [
+  {"quarter": 0.0, "measure": 1, "beat": 1.0, "pitches": [60]},
+  {"quarter": 1.0, "measure": 1, "beat": 2.0, "pitches": [62]},
+  {"quarter": 2.0, "measure": 1, "beat": 3.0, "pitches": [64]},
+  {"quarter": 3.0, "measure": 1, "beat": 4.0, "pitches": [65]},
+  {"quarter": 4.0, "measure": 2, "beat": 1.0, "pitches": [67]}
+ ],
+ "input": [
+  {"t": 0, "type": "start"},
+  {"t": 2050, "type": "on", "pitch": 60, "velocity": 64, "result": "onTime"},
+  {"t": 2100, "type": "off", "pitch": 60, "result": "ignored"},
+  {"t": 2350, "type": "on", "pitch": 62, "velocity": 64, "result": "early"},
+  {"t": 3250, "type": "on", "pitch": 64, "velocity": 64, "result": "late"},
+  {"t": 3800, "type": "on", "pitch": 65, "velocity": 64, "result": "wrong"},
+  {"t": 3900, "type": "on", "pitch": 67, "velocity": 64, "result": "onTime"}
+ ],
+ "reportAt": 5000,
+ "report": {
+  "totalEvents": 5,
+  "completedEvents": 4,
+  "firstTryEvents": 3,
+  "accuracy": 0.75,
+  "wrongNoteCount": 1,
+  "elapsedMs": 3900.0,
+  "finished": true,
+  "grades": [
+   {"event": 0, "measure": 1, "beat": 1.0, "grade": "onTime", "offsetMs": 50.0},
+   {"event": 1, "measure": 1, "beat": 2.0, "grade": "early", "offsetMs": -150.0},
+   {"event": 2, "measure": 1, "beat": 3.0, "grade": "late", "offsetMs": 250.0},
+   {"event": 3, "measure": 1, "beat": 4.0, "grade": "missed", "offsetMs": null},
+   {"event": 4, "measure": 2, "beat": 1.0, "grade": "onTime", "offsetMs": -100.0}
+  ],
+  "timing": {"onTime": 2, "early": 1, "late": 1, "missed": 1, "meanOffsetMs": 12.5, "meanAbsOffsetMs": 137.5},
+  "wrongNotes": [
+   {"event": 4, "measure": 2, "beat": 1.0, "expected": [67], "played": 65}
+  ],
+  "measureErrors": [
+   {"measure": 2, "errors": 1}
+  ]
+ }
+}
