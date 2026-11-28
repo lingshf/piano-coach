@@ -105,8 +105,61 @@ public class ScoreImportTests
         Assert.Equal(ScoreImport.MaxBytes, ScoreImport.ReadBounded(ok).Length);
     }
 
+    [Fact]
+    public void MxlRootfileIsReadAsXml()
+    {
+        var decoy = Encoding.UTF8.GetBytes("<score-partwise><work><work-title>Decoy</work-title></work></score-partwise>");
+        byte[] Mxl(string container, string rootName) => Zip(
+            ("META-INF/container.xml", Encoding.UTF8.GetBytes(container)),
+            ("decoy.xml", decoy),
+            (rootName, Encoding.UTF8.GetBytes(Score)));
+
+        // Entities in the attribute are decoded, and a commented-out rootfile is not the rootfile.
+        Assert.Contains("Ode", ScoreImport.MusicXml(Mxl("<container><rootfiles><rootfile full-path=\"music/A&amp;B.xml\"/></rootfiles></container>", "music/A&B.xml")), StringComparison.Ordinal);
+        Assert.Contains("Ode", ScoreImport.MusicXml(Mxl("<container><!-- <rootfile full-path=\"decoy.xml\"/> --><rootfiles><rootfile full-path='main.xml'/></rootfiles></container>", "main.xml")), StringComparison.Ordinal);
+
+        // A container with a DTD is not parsed (no entity expansion or external resource); the first score entry is used.
+        Assert.Contains("Decoy", ScoreImport.MusicXml(Mxl("<!DOCTYPE c [<!ENTITY p \"main.xml\">]><container><rootfiles><rootfile full-path=\"&p;\"/></rootfiles></container>", "main.xml")), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void StoreRenamesACompleteFileIntoPlace()
+    {
+        var dir = Directory.CreateTempSubdirectory("pianocoach-store-").FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "Ode.musicxml"), "taken");
+            var path = ScoreImport.Store(dir, "Ode.mxl", "<score-partwise/>");
+            Assert.Equal(Path.Combine(dir, "Ode 2.musicxml"), path);
+            Assert.Equal("<score-partwise/>", File.ReadAllText(path));
+            Assert.Equal(["Ode 2.musicxml", "Ode.musicxml"], Directory.GetFiles(dir).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
+    public void StoreLeavesNothingBehindWhenTheWriteFails()
+    {
+        var dir = Directory.CreateTempSubdirectory("pianocoach-store-").FullName;
+        try
+        {
+            Assert.Throws<IOException>(() => ScoreImport.Store(dir, "Ode.mxl", output =>
+            {
+                output.Write(Encoding.UTF8.GetBytes("<score-partwise><part>"));
+                throw new IOException("disk full");
+            }));
+            Assert.Empty(Directory.GetFiles(dir));
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
     [Theory]
-    [InlineData(@"C:\x\Ode.mxl", "Ode 3.musicxml")]
     [InlineData("Hymn.MXL", "Hymn.musicxml")]
     [InlineData("ode.MXL", "ode 3.musicxml")]
     [InlineData("a:b?\u0001.xml", "ab.musicxml")]

@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Xml;
 
 namespace PianoCoach.Score;
 
@@ -227,20 +228,7 @@ public static partial class ScoreImport
             throw new ScoreImportException(ImportFailure.NotMusicXml);
         }
 
-        string? root = null;
-        if (kept.TryGetValue(Container, out var container))
-        {
-            try
-            {
-                var match = RootfilePattern().Match(Decode(container));
-                root = match.Success ? match.Groups[1].Value : null;
-            }
-            catch (ScoreImportException)
-            {
-                root = null;
-            }
-        }
-
+        var root = kept.TryGetValue(Container, out var container) ? RootfilePath(container) : null;
         if (root is not null && kept.TryGetValue(root, out var rootBytes))
         {
             return rootBytes;
@@ -281,6 +269,91 @@ public static partial class ScoreImport
         }
 
         return name;
+    }
+
+    /// <summary>
+    /// Saves an imported score in <paramref name="directory"/> under <see cref="StoredName"/>. The content is written to a
+    /// temporary file that is not listed as a score, flushed, and only then renamed into place, so a failed or interrupted
+    /// write never leaves a partial score; on failure this attempt's temporary file is removed.
+    /// </summary>
+    public static string Store(string directory, string originalName, Action<Stream> write)
+    {
+        ArgumentNullException.ThrowIfNull(write);
+        Directory.CreateDirectory(directory);
+        var partial = Path.Combine(directory, $"~import-{Guid.NewGuid():N}.partial");
+        try
+        {
+            using (var output = new FileStream(partial, FileMode.CreateNew, FileAccess.Write))
+            {
+                write(output);
+                output.Flush(true);
+            }
+
+            for (var attempt = 0; ; attempt++)
+            {
+                var target = Path.Combine(directory, StoredName(originalName, Directory.EnumerateFiles(directory).Select(f => Path.GetFileName(f))));
+                try
+                {
+                    File.Move(partial, target, false);
+                    return target;
+                }
+                catch (IOException) when (attempt < 10 && File.Exists(target))
+                {
+                    // Another import took the name in the meantime; pick the next free one.
+                }
+            }
+        }
+        catch
+        {
+            try
+            {
+                File.Delete(partial);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // The original error is the one to report.
+            }
+
+            throw;
+        }
+    }
+
+    /// <summary>Saves <paramref name="musicXml"/> as UTF-8 without a BOM, see <see cref="Store(string, string, Action{Stream})"/>.</summary>
+    public static string Store(string directory, string originalName, string musicXml) =>
+        Store(directory, originalName, output =>
+        {
+            using var writer = new StreamWriter(output, new UTF8Encoding(false), leaveOpen: true);
+            writer.Write(musicXml);
+        });
+
+    /// <summary>The full-path of the first rootfile in META-INF/container.xml, read by an XML parser (entities decoded, comments skipped, no DTD or external resources); null if there is none or the container is not well-formed.</summary>
+    private static string? RootfilePath(byte[] container)
+    {
+        var settings = new XmlReaderSettings
+        {
+            DtdProcessing = DtdProcessing.Prohibit,
+            XmlResolver = null,
+            IgnoreComments = true,
+            IgnoreProcessingInstructions = true,
+        };
+        try
+        {
+            using var reader = XmlReader.Create(new StringReader(Decode(container)), settings);
+            while (reader.Read())
+            {
+                if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "rootfile")
+                {
+                    var path = reader.GetAttribute("full-path");
+                    return string.IsNullOrEmpty(path) ? null : path;
+                }
+            }
+        }
+        catch (Exception e) when (e is XmlException or ScoreImportException)
+        {
+            return null;
+        }
+
+        return null;
     }
 
     private static bool Starts(string text, int at, string prefix) => string.CompareOrdinal(text, at, prefix, 0, prefix.Length) == 0;
@@ -339,8 +412,6 @@ public static partial class ScoreImport
         return declaration + text[(end + 2)..];
     }
 
-    [GeneratedRegex("""<rootfile[^>]*full-path\s*=\s*["']([^"']+)["']""")]
-    private static partial Regex RootfilePattern();
 
     [GeneratedRegex("""encoding\s*=\s*["'][^"']*["']""")]
     private static partial Regex EncodingPattern();

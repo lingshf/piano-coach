@@ -10,7 +10,8 @@
     4. "Fake piano, drops after playing": the "Piano disconnected" notice appears.
     5. Connecting again works.
     6. Import… through the system file picker: a non-MusicXML file shows an error; a compressed .mxl (container.xml
-       rootfile) is imported, listed and loaded; Delete removes it again (list and %LOCALAPPDATA%\PianoCoach\Scores).
+       rootfile) is imported, listed and loaded; Delete removes it again (list and disk). Imported scores go to a scratch
+       folder of this run (PIANOCOACH_SCORES_DIR, honoured only in test mode), never the user's own scores.
   Saves a screenshot after each step to -Shots. Exits non-zero on the first failed check.
 .EXAMPLE
   pwsh apps/windows/tests/ui/FakePianoE2E.ps1 -App out/PianoCoach/PianoCoach.exe -Shots out/ui-shots
@@ -32,13 +33,19 @@ public static class PcWin {
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("user32.dll")] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
-  // Visible top-level dialogs (#32770) of the given processes.
-  public static IntPtr FindDialog(int[] pids) {
+  [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
+  // The visible dialog (#32770) of one of the given processes whose owner chain leads to the app window `owner`. Only
+  // the picker this app opened qualifies, never another program's dialog on a shared desktop.
+  public static IntPtr FindDialog(int[] pids, IntPtr owner) {
     var found = IntPtr.Zero; var set = new HashSet<int>(pids);
     EnumWindows((h, l) => {
       uint pid; GetWindowThreadProcessId(h, out pid);
       var c = new StringBuilder(64); GetClassName(h, c, 64);
-      if (set.Contains((int)pid) && c.ToString() == "#32770" && IsWindowVisible(h)) { found = h; return false; }
+      if (set.Contains((int)pid) && c.ToString() == "#32770" && IsWindowVisible(h)) {
+        for (var o = GetWindow(h, 4 /* GW_OWNER */); o != IntPtr.Zero; o = GetWindow(o, 4)) {
+          if (o == owner) { found = h; return false; }
+        }
+      }
       return true;
     }, IntPtr.Zero);
     return found;
@@ -127,17 +134,20 @@ function Score-Items {
     return $names
 }
 # The system file dialog: in-process, or hosted by PickerHost.exe (Windows 11 runs Windows.Storage.Pickers out of process).
-function Find-Picker {
-    $owners = [int[]](@($proc.Id) + @(Get-Process PickerHost -ErrorAction SilentlyContinue | ForEach-Object Id))
-    $h = [PcWin]::FindDialog($owners)
+# Only this app's process and PickerHost processes started after Import… was clicked, and only a dialog owned by
+# this app's window (see FindDialog).
+function Find-Picker([int[]]$Before) {
+    $hosts = @(Get-Process PickerHost -ErrorAction SilentlyContinue | Where-Object { $Before -notcontains $_.Id } | ForEach-Object Id)
+    $h = [PcWin]::FindDialog([int[]](@($proc.Id) + $hosts), [IntPtr]$script:Window.Current.NativeWindowHandle)
     if ($h -ne [IntPtr]::Zero) { $h }
 }
 # Clicks Import… and picks $Path in the system file dialog.
 function Import-File([string]$Path) {
+    $before = [int[]]@(Get-Process PickerHost -ErrorAction SilentlyContinue | ForEach-Object Id)
     Click 'ImportButton'
-    $dialog = Wait-Until { Find-Picker } 60 'the file picker'
+    $dialog = Wait-Until { Find-Picker $before } 60 'the file picker'
     Wait-Until { [PcWin]::PickFile($dialog, $Path) } 15 'the File name box and Open button' | Out-Null
-    Wait-Until { -not (Find-Picker) } 15 'the file picker to close' | Out-Null
+    Wait-Until { -not (Find-Picker $before) } 15 'the file picker to close' | Out-Null
 }
 # A compressed MusicXML (.mxl): the score is found through META-INF/container.xml, not by its name.
 function New-Mxl([string]$Path, [string]$Xml) {
@@ -159,7 +169,10 @@ $defaultScore = Get-Content (Join-Path (Split-Path $App) 'Scores\c-major-scale.m
 $work = Join-Path ([IO.Path]::GetTempPath()) "pianocoach-e2e-$PID"
 New-Item -ItemType Directory -Force $work | Out-Null
 
+# Imported scores go to a scratch folder of this run (test mode only), not the user's %LOCALAPPDATA%\PianoCoach\Scores.
+$scores = Join-Path $work 'scores'
 $env:PIANOCOACH_FAKE_PIANO = '1'
+$env:PIANOCOACH_SCORES_DIR = $scores
 $proc = Start-Process -FilePath $App -PassThru
 try {
     $script:Window = Wait-Until {
@@ -222,11 +235,12 @@ try {
     Wait-Until { (Text 'ProgressText') -like 'Pass 1*' } 30 'the imported score to load' | Out-Null
     Check ((Score-Items) -contains "e2e-import-$tag (imported)") 'a compressed .mxl (container.xml rootfile) is imported, listed and loaded'
     Shot '6-imported'
-
+    $stored = Join-Path $scores "e2e-import-$tag.musicxml"
+    Check ((Test-Path $stored) -and -not (Get-ChildItem $scores -Filter *.partial)) 'the imported copy is a complete file in the test scores folder'
     Click 'DeleteScoreButton'
     Click 'PrimaryButton'
     Wait-Until { (Score-Items) -notcontains "e2e-import-$tag (imported)" } 15 'the imported score to be removed' | Out-Null
-    Check (-not (Test-Path (Join-Path $env:LOCALAPPDATA "PianoCoach\Scores\e2e-import-$tag.musicxml"))) 'deleting the imported score removes it from the list and from disk'
+    Check (-not (Test-Path $stored)) 'deleting the imported score removes it from the list and from disk'
     Write-Host 'Fake piano end-to-end: all checks passed.'
 }
 catch {
@@ -236,5 +250,4 @@ catch {
 finally {
     if (-not $proc.HasExited) { Stop-Process -Id $proc.Id }
     Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
-    if ($tag) { Remove-Item (Join-Path $env:LOCALAPPDATA "PianoCoach\Scores\e2e-import-$tag*.musicxml") -ErrorAction SilentlyContinue }
 }

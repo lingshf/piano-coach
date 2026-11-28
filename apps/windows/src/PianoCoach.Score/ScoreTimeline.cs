@@ -25,7 +25,17 @@ public sealed class ScoreTimeline
     private ScoreTimeline(List<TimemapEntry> entries, XDocument mei, Func<string, int> pitchOf)
     {
         _entries = entries;
-        _pitchOf = pitchOf;
+        // Resolved now, while the toolkit still holds this score: later loads replace the toolkit's document.
+        var pitches = new Dictionary<string, int>();
+        foreach (var id in entries.SelectMany(e => e.On ?? []))
+        {
+            if (!pitches.ContainsKey(id))
+            {
+                pitches[id] = pitchOf(id);
+            }
+        }
+
+        _pitchOf = id => pitches[id];
         _staffOf = [];
         _measureNumber = [];
         _tieStartToEnd = [];
