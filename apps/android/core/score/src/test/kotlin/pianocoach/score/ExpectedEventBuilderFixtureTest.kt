@@ -53,6 +53,13 @@ class ExpectedEventBuilderFixtureTest {
         assertTrue(events.all { e -> e.noteIds.isNotEmpty() && e.noteIds.all { it in pitches } })
     }
 
+    @Test
+    fun markedTempoIsTheFirstTempoInTheTimemapOr120() {
+        val c = ExpectedEventBuilder.parseTimemap(File(fixtures, "verovio/c-major-scale.timemap.json").readText())
+        assertEquals(80.0, ExpectedEventBuilder.markedBpm(c), 0.0)
+        assertEquals(120.0, ExpectedEventBuilder.markedBpm(c.map { it.copy(tempo = null) }), 0.0)
+    }
+
     private fun JsonObject.toEvent() =
         ExpectedEvent(
             measure = getValue("measure").jsonPrimitive.int,

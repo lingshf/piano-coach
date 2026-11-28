@@ -31,14 +31,19 @@ object ExpectedEventBuilder {
         pitchOf: (noteId: String) -> Int?,
     ): List<ExpectedEvent> = build(parseTimemap(timemapJson), parseMei(mei), hands, pitchOf)
 
-    /** One timemap entry; [tstampMs] and [off] are used by demo playback. */
+    /** One timemap entry; [tstampMs] and [off] are used by demo playback, [tempo] (BPM) where it is set. */
     data class TimemapEntry(
         val qstamp: Double,
         val on: List<String>,
         val measureOn: String?,
         val tstampMs: Double = 0.0,
         val off: List<String> = emptyList(),
+        val tempo: Double? = null,
     )
+
+    /** The score's first marked tempo in quarter notes per minute, 120 if none (R6.1). */
+    fun markedBpm(timemap: List<TimemapEntry>): Double =
+        timemap.sortedBy { it.qstamp }.firstNotNullOfOrNull { e -> e.tempo?.takeIf { it > 0 } } ?: 120.0
 
     fun parseTimemap(json: String): List<TimemapEntry> =
         Json.parseToJsonElement(json).jsonArray.map { e ->
@@ -49,6 +54,7 @@ object ExpectedEventBuilder {
                 measureOn = o["measureOn"]?.jsonPrimitive?.content,
                 tstampMs = o["tstamp"]?.jsonPrimitive?.double ?: 0.0,
                 off = (o["off"] as? JsonArray)?.map { it.jsonPrimitive.content } ?: emptyList(),
+                tempo = o["tempo"]?.jsonPrimitive?.double,
             )
         }
 
