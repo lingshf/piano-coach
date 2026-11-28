@@ -111,6 +111,28 @@ struct FakePianoScriptTests {
     static let scaleDemoLog = [60, 62, 64, 65, 67, 69, 71, 72, 72, 71, 69, 67, 65, 64, 62, 60]
         .map { "+\($0) -\($0)" }.joined(separator: " ")
 
+    /// The demo-out recorder keeps only callbacks of the plugged-in endpoint that began after the last clear.
+    @Test func recordGateDropsLateAndPreClearCallbacks() {
+        let gate = RecordGate()
+        let first = gate.plugIn()
+        let beforeClear = gate.stamp(endpoint: first)
+        gate.clear()
+        #expect(!gate.accepts(beforeClear), "a callback that began before the clear is dropped")
+        let afterClear = gate.stamp(endpoint: first)
+        #expect(gate.accepts(afterClear), "the same endpoint keeps recording after a clear")
+
+        let lateFromFirst = gate.stamp(endpoint: first)
+        gate.unplug()
+        #expect(!gate.accepts(lateFromFirst), "unplugged")
+        let second = gate.plugIn()
+        #expect(second != first)
+        #expect(!gate.accepts(lateFromFirst), "queued before the replug")
+        #expect(!gate.accepts(gate.stamp(endpoint: first)), "the old endpoint's callback after the replug")
+        #expect(gate.accepts(gate.stamp(endpoint: second)))
+        gate.unplug()
+        #expect(!gate.accepts(gate.stamp(endpoint: second)), "callback after unplug")
+    }
+
     @Test func rejectsUnknownSteps() {
         let json = Data(#"{"input": [{"t": 0, "type": "tap"}]}"#.utf8)
         #expect(throws: FakePianoScript.ParseError.unknownStep("tap")) {
