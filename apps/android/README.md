@@ -1,6 +1,74 @@
 # Android app
 
-Not started. Planned stack: Kotlin + Jetpack Compose, `android.media.midi` (Bluetooth via
-`BluetoothLeScanner` + `openBluetoothDevice()`), Oboe for audio, and Verovio for engraving.
+Native Android app: Kotlin + Jetpack Compose, `android.media.midi` (USB and Bluetooth LE MIDI),
+Oboe for sound and Verovio (C++ via NDK) for engraving. Tablet-first, adapts to phones. Android 10+.
 
-It must pass the shared [fixtures](../../fixtures/README.md) for the [matching rules](../../spec/matching-rules.md).
+It passes the shared [fixtures](../../fixtures/README.md) for the [matching rules](../../spec/matching-rules.md)
+and follows the [domain](../../docs/domain.md).
+
+## Install (sideload)
+
+1. Open the latest green run of the **android** workflow on branch `android-native` and download
+   the `piano-coach-debug-apk` artifact (a zip containing `app-debug.apk`).
+2. Copy the APK to the tablet/phone and open it (allow "Install unknown apps" for your file
+   manager), or run `adb install -r app-debug.apk`.
+
+It is a debug build signed with the debug key; it is not on the Play Store.
+
+## Connect the piano (Roland FP-10)
+
+The app never opens a device by itself; you pick it under **Input**.
+
+- **USB:** connect the FP-10's USB-B port to the tablet with a USB-OTG cable; it appears in the
+  list as `USB`. Tap **Use**.
+- **Bluetooth:** turn on the FP-10's Bluetooth (hold the Function button and press the
+  Bluetooth key, see the FP-10 manual), tap **Find Bluetooth MIDI**, allow the
+  Nearby-devices permission, then tap **Use** on `FP-10` (`BT`). Do not pair it in system
+  Bluetooth settings first.
+- If the piano disconnects the app says so and keeps the on-screen keyboard; pick the piano again
+  to reconnect. Without a piano you can practise with the on-screen keyboard.
+
+## Practise
+
+Pick a score, choose hands and a measure range, then play. The current notes are blue, notes
+already played in a chord turn green, a wrong note flashes red on the keyboard. After each pass
+the cursor goes back to the section start; reaching the clean-pass goal ends the session and
+shows the report (accuracy, mistakes by measure, the wrong notes). **Play demo** plays the
+section with highlighting at the chosen tempo; it never counts as a pass.
+
+## Build and test
+
+Needs JDK 17 and the Android SDK with NDK `27.2.12479018` and CMake `3.22.1`.
+
+```sh
+cd apps/android
+./gradlew :core:score:test :core:input:test :core:practice:test   # shared fixtures, plain JVM
+./gradlew :app:testDebugUnitTest                                   # app logic + Robolectric UI
+./gradlew :app:assembleDebug                                       # APK, builds Verovio (slow first time)
+./gradlew ktlintCheck :app:lintDebug                               # Kotlin format + Android lint (ktlintFormat fixes)
+"$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/<host>/bin/clang-format" \
+  --dry-run --Werror app/src/main/cpp/synth.cpp app/src/main/cpp/verovio_jni.cpp
+```
+
+Our own C++ is compiled with `-Wall -Wextra -Werror`; Verovio's sources are not reformatted or linted.
+
+The first build downloads Verovio 6.4.1 into `apps/android/.verovio/` and compiles it (10–20 min).
+CI: [`.github/workflows/android.yml`](../../.github/workflows/android.yml) caches the NDK, the
+Verovio source and the native build, runs the format/lint gates and all tests, and uploads the
+APK together with `THIRD_PARTY.md` and `licenses/`.
+
+## Architecture
+
+| Context | Code | Android dependency |
+| --- | --- | --- |
+| Score | `core/score` (expected events from Verovio's timemap + MEI, R1); `app/…/score` (Verovio JNI, SVG pages) | core: none |
+| Input | `core/input` (MIDI 1.0 byte stream and UMP decoding, R2); `app/…/input` (`MidiManager`, BLE scan, explicit connect, lost device) | core: none |
+| Practice | `core/practice` (`PracticeSession`: wait mode, sections, passes, streak, report, R3–R5); `app/…/practice` (thread-safe wrapper) | core: none |
+| Playback | `app/…/playback` (demo schedule from the timemap; Oboe synth in `cpp/synth.cpp`) | yes |
+| UI | `app/…/ui` (Compose: score, keyboard, controls, input panel, report) | yes |
+
+MIDI keys and on-screen keys go through the same `PracticeController.onKey` (D1); the UI only
+shows Practice's results. Native libraries: `libverovio.so` (Verovio, LGPL, separate),
+`libpianocoach_score.so` (thin JNI over Verovio's C API), `libpianocoach_audio.so` (Oboe synth).
+Licenses and how to relink Verovio: [THIRD_PARTY.md](THIRD_PARTY.md); full license texts in
+[`licenses/`](licenses/), also packed into the APK at `assets/licenses/`.

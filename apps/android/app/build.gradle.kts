@@ -1,0 +1,160 @@
+import java.net.URI
+
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.compose)
+}
+
+// Verovio (LGPL-3.0) is built from its pinned source release into its own libverovio.so.
+val verovioVersion = "6.4.1"
+val verovioRoot = rootProject.layout.projectDirectory.dir(".verovio")
+val verovioSrc = verovioRoot.dir("verovio-version-$verovioVersion")
+
+val fetchVerovio by tasks.registering {
+    description = "Downloads and unpacks the Verovio $verovioVersion source release."
+    val marker = verovioSrc.file("cmake/CMakeLists.txt").asFile
+    outputs.file(marker)
+    onlyIf { !marker.exists() }
+    doLast {
+        val archive = verovioRoot.file("verovio-$verovioVersion.tar.gz").asFile
+        archive.parentFile.mkdirs()
+        URI("https://github.com/rism-digital/verovio/archive/refs/tags/version-$verovioVersion.tar.gz")
+            .toURL()
+            .openStream()
+            .use { input -> archive.outputStream().use { input.copyTo(it) } }
+        project.copy {
+            from(project.tarTree(project.resources.gzip(archive)))
+            into(verovioRoot)
+            exclude("*/bindings/**", "*/emscripten/**", "*/doc/**", "*/fonts/**", "*/test-suite/**")
+        }
+    }
+}
+
+val generatedAssets = layout.buildDirectory.dir("generated/pianocoach-assets")
+val generatedVerovioAssets = layout.buildDirectory.dir("generated/verovio-assets")
+
+// Bundles the shared example scores as assets.
+val syncAssets by tasks.registering(Sync::class) {
+    from(rootProject.file("../../fixtures/scores")) {
+        include("*.musicxml")
+        into("scores")
+    }
+    into(generatedAssets)
+}
+
+// Verovio resource data as one zip (unpacked once on first launch). Only the fonts Verovio
+// loads at start-up are kept: Bravura (glyph table), Leipzig (default) and the text fonts.
+val zipVerovioData by tasks.registering(Zip::class) {
+    dependsOn(fetchVerovio)
+    from(verovioSrc.dir("data")) {
+        include("**/*.xml", "**/*.svg", "**/*.css", "**/*.json")
+        exclude("Gootville*/**", "Gootville*", "Leland*/**", "Leland*", "Petaluma*/**", "Petaluma*")
+    }
+    archiveFileName.set("verovio-data.zip")
+    destinationDirectory.set(generatedVerovioAssets)
+    isPreserveFileTimestamps = false
+    isReproducibleFileOrder = true
+}
+
+// License texts and notices shipped inside the APK (assets/licenses/), as LGPL-3.0 section 4 and
+// the other licenses require; the CI artifact carries the same folder next to the APK.
+val generatedLicenseAssets = layout.buildDirectory.dir("generated/license-assets")
+val licenseAssets by tasks.registering(Sync::class) {
+    from(rootProject.file("licenses"))
+    from(rootProject.file("THIRD_PARTY.md"))
+    into(generatedLicenseAssets.map { it.dir("licenses") })
+}
+
+android {
+    namespace = "io.github.lingshf.pianocoach"
+    compileSdk = 35
+    ndkVersion = "27.2.12479018"
+
+    defaultConfig {
+        applicationId = "io.github.lingshf.pianocoach"
+        minSdk = 29
+        targetSdk = 35
+        versionCode = 1
+        versionName = "0.1.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+        externalNativeBuild {
+            cmake {
+                arguments +=
+                    listOf(
+                        "-DANDROID_STL=c++_shared",
+                        "-DVEROVIO_SRC=${verovioSrc.asFile.absolutePath.replace('\\', '/')}",
+                    )
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
+    }
+
+    sourceSets["main"].assets.srcDirs(generatedAssets, generatedVerovioAssets, generatedLicenseAssets)
+
+    buildFeatures {
+        compose = true
+        prefab = true
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+    }
+
+    lint {
+        // Android lint gate in CI (:app:lintDebug): errors fail the build; no baseline.
+        abortOnError = true
+        checkDependencies = false
+        xmlReport = true
+        htmlReport = true
+    }
+
+    packaging {
+        jniLibs { useLegacyPackaging = false }
+    }
+}
+
+kotlin { jvmToolchain(17) }
+
+tasks.named("preBuild") { dependsOn(syncAssets, zipVerovioData, licenseAssets) }
+tasks.configureEach {
+    if (name.startsWith("configureCMake") || name.startsWith("buildCMake")) dependsOn(fetchVerovio)
+}
+
+dependencies {
+    implementation(project(":core:score"))
+    implementation(project(":core:input"))
+    implementation(project(":core:practice"))
+    implementation(libs.kotlinx.serialization.json)
+    implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(platform(libs.compose.bom))
+    implementation(libs.compose.ui)
+    implementation(libs.compose.ui.tooling.preview)
+    implementation(libs.compose.material3)
+    implementation(libs.oboe)
+    implementation(libs.androidsvg)
+
+    testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.junit)
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.ui.test.junit4)
+    debugImplementation(libs.compose.ui.test.manifest)
+}
