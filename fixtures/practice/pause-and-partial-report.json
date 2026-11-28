@@ -1,0 +1,35 @@
+{
+ "description": "Pause stops the clock and ignores input; the report can be taken mid-pass. Default goal is 3.",
+ "expected": [
+  {"measure": 1, "beat": 1.0, "pitches": [60]},
+  {"measure": 1, "beat": 2.0, "pitches": [62]},
+  {"measure": 2, "beat": 1.0, "pitches": [64]}
+ ],
+ "input": [
+  {"t": 1000, "type": "on", "pitch": 60, "velocity": 64, "result": "eventCompleted"},
+  {"t": 1500, "type": "pause"},
+  {"t": 1600, "type": "on", "pitch": 62, "velocity": 64, "result": "ignored"},
+  {"t": 3000, "type": "resume"},
+  {"t": 3200, "type": "on", "pitch": 63, "velocity": 64, "result": "wrong"},
+  {"t": 3250, "type": "on", "pitch": 66, "velocity": 64, "result": "wrong"},
+  {"t": 3300, "type": "on", "pitch": 62, "velocity": 64, "result": "eventCompleted"}
+ ],
+ "reportAt": 4000,
+ "report": {
+  "totalEvents": 3,
+  "completedEvents": 2,
+  "firstTryEvents": 1,
+  "accuracy": 0.5,
+  "wrongNoteCount": 2,
+  "elapsedMs": 1500,
+  "streak": 0,
+  "goalReached": false,
+  "finished": false,
+  "passes": [],
+  "wrongNotes": [
+   {"pass": 1, "event": 1, "measure": 1, "beat": 2.0, "expected": [62], "played": 63},
+   {"pass": 1, "event": 1, "measure": 1, "beat": 2.0, "expected": [62], "played": 66}
+  ],
+  "measureErrors": [{"measure": 1, "errors": 2}]
+ }
+}

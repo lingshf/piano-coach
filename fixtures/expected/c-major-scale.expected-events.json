@@ -1,0 +1,46 @@
+{
+ "tempo": 80,
+ "both": [
+  {"quarter": 0.0, "measure": 1, "beat": 1.0, "pitches": [48, 60]},
+  {"quarter": 1.0, "measure": 1, "beat": 2.0, "pitches": [62]},
+  {"quarter": 2.0, "measure": 1, "beat": 3.0, "pitches": [64]},
+  {"quarter": 3.0, "measure": 1, "beat": 4.0, "pitches": [65]},
+  {"quarter": 4.0, "measure": 2, "beat": 1.0, "pitches": [43, 67]},
+  {"quarter": 5.0, "measure": 2, "beat": 2.0, "pitches": [69]},
+  {"quarter": 6.0, "measure": 2, "beat": 3.0, "pitches": [71]},
+  {"quarter": 7.0, "measure": 2, "beat": 4.0, "pitches": [72]},
+  {"quarter": 8.0, "measure": 3, "beat": 1.0, "pitches": [41, 72]},
+  {"quarter": 9.0, "measure": 3, "beat": 2.0, "pitches": [71]},
+  {"quarter": 10.0, "measure": 3, "beat": 3.0, "pitches": [43, 69]},
+  {"quarter": 11.0, "measure": 3, "beat": 4.0, "pitches": [67]},
+  {"quarter": 12.0, "measure": 4, "beat": 1.0, "pitches": [48, 65]},
+  {"quarter": 13.0, "measure": 4, "beat": 2.0, "pitches": [64]},
+  {"quarter": 14.0, "measure": 4, "beat": 3.0, "pitches": [62]},
+  {"quarter": 15.0, "measure": 4, "beat": 4.0, "pitches": [60]}
+ ],
+ "right": [
+  {"quarter": 0.0, "measure": 1, "beat": 1.0, "pitches": [60]},
+  {"quarter": 1.0, "measure": 1, "beat": 2.0, "pitches": [62]},
+  {"quarter": 2.0, "measure": 1, "beat": 3.0, "pitches": [64]},
+  {"quarter": 3.0, "measure": 1, "beat": 4.0, "pitches": [65]},
+  {"quarter": 4.0, "measure": 2, "beat": 1.0, "pitches": [67]},
+  {"quarter": 5.0, "measure": 2, "beat": 2.0, "pitches": [69]},
+  {"quarter": 6.0, "measure": 2, "beat": 3.0, "pitches": [71]},
+  {"quarter": 7.0, "measure": 2, "beat": 4.0, "pitches": [72]},
+  {"quarter": 8.0, "measure": 3, "beat": 1.0, "pitches": [72]},
+  {"quarter": 9.0, "measure": 3, "beat": 2.0, "pitches": [71]},
+  {"quarter": 10.0, "measure": 3, "beat": 3.0, "pitches": [69]},
+  {"quarter": 11.0, "measure": 3, "beat": 4.0, "pitches": [67]},
+  {"quarter": 12.0, "measure": 4, "beat": 1.0, "pitches": [65]},
+  {"quarter": 13.0, "measure": 4, "beat": 2.0, "pitches": [64]},
+  {"quarter": 14.0, "measure": 4, "beat": 3.0, "pitches": [62]},
+  {"quarter": 15.0, "measure": 4, "beat": 4.0, "pitches": [60]}
+ ],
+ "left": [
+  {"quarter": 0.0, "measure": 1, "beat": 1.0, "pitches": [48]},
+  {"quarter": 4.0, "measure": 2, "beat": 1.0, "pitches": [43]},
+  {"quarter": 8.0, "measure": 3, "beat": 1.0, "pitches": [41]},
+  {"quarter": 10.0, "measure": 3, "beat": 3.0, "pitches": [43]},
+  {"quarter": 12.0, "measure": 4, "beat": 1.0, "pitches": [48]}
+ ]
+}

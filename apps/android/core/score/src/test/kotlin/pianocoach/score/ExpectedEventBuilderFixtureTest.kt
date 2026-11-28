@@ -1,0 +1,60 @@
+package pianocoach.score
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.double
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+/** R1 against the Verovio output and the expected events in the shared fixtures. */
+class ExpectedEventBuilderFixtureTest {
+
+    private val fixtures = File(System.getProperty("fixtures.dir") ?: "../../../fixtures")
+
+    private fun scoreNames(): List<String> =
+        File(fixtures, "expected").listFiles()!!.map { it.name.removeSuffix(".expected-events.json") }.sorted()
+
+    @Test
+    fun allScoresMatchExpectedEventsForEveryHandSelection() {
+        val names = scoreNames()
+        assertTrue("no fixtures found in $fixtures", names.isNotEmpty())
+        for (name in names) {
+            val timemap = File(fixtures, "verovio/$name.timemap.json").readText()
+            val mei = ExpectedEventBuilder.parseMei(File(fixtures, "verovio/$name.mei").readText())
+            val pitches = ExpectedEventBuilder.parsePitchMap(File(fixtures, "verovio/$name.pitches.json").readText())
+            val expected = Json.parseToJsonElement(File(fixtures, "expected/$name.expected-events.json").readText()).jsonObject
+            for (hands in HandSelection.entries) {
+                val key = hands.name.lowercase()
+                val want = expected.getValue(key).jsonArray.map { it.jsonObject.toEvent() }
+                val got = ExpectedEventBuilder.build(ExpectedEventBuilder.parseTimemap(timemap), mei, hands) { pitches[it] }
+                    .map { it.copy(noteIds = emptyList()) }
+                assertEquals("$name/$key", want, got)
+            }
+        }
+    }
+
+    @Test
+    fun keepsNoteIdsForHighlighting() {
+        val name = scoreNames().first()
+        val pitches = ExpectedEventBuilder.parsePitchMap(File(fixtures, "verovio/$name.pitches.json").readText())
+        val events = ExpectedEventBuilder.build(
+            File(fixtures, "verovio/$name.timemap.json").readText(),
+            File(fixtures, "verovio/$name.mei").readText(),
+            HandSelection.BOTH,
+        ) { pitches[it] }
+        assertTrue(events.all { e -> e.noteIds.isNotEmpty() && e.noteIds.all { it in pitches } })
+    }
+
+    private fun JsonObject.toEvent() = ExpectedEvent(
+        measure = getValue("measure").jsonPrimitive.int,
+        beat = getValue("beat").jsonPrimitive.double,
+        pitches = getValue("pitches").jsonArray.map { it.jsonPrimitive.int },
+        quarter = getValue("quarter").jsonPrimitive.double,
+    )
+}
