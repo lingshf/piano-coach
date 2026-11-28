@@ -1,0 +1,111 @@
+package io.github.lingshf.pianocoach.score
+
+import android.content.Context
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import pianocoach.score.ExpectedEvent
+import pianocoach.score.ExpectedEventBuilder
+import pianocoach.score.HandSelection
+import java.io.File
+import java.util.concurrent.Executors
+
+data class ScoreInfo(val asset: String, val title: String)
+
+/** A loaded score: everything Practice and Playback need, independent of layout. */
+class LoadedScore(
+    val info: ScoreInfo,
+    val timemap: List<ExpectedEventBuilder.TimemapEntry>,
+    val mei: ExpectedEventBuilder.MeiIndex,
+    val pitches: Map<String, Int>,
+) {
+    fun events(hands: HandSelection): List<ExpectedEvent> =
+        ExpectedEventBuilder.build(timemap, mei, hands) { pitches[it] }
+
+    val measures: IntRange
+        get() = mei.notes.values.minOf { it.measureNumber }..mei.notes.values.maxOf { it.measureNumber }
+}
+
+/** One engraved page; [svg] comes straight from Verovio. */
+data class ScorePage(val svg: String)
+
+/**
+ * Score context on Android: bundled MusicXML → Verovio → expected events and SVG pages.
+ * All toolkit calls run on one dedicated thread because Verovio is not thread-safe.
+ */
+class ScoreEngine(private val context: Context) {
+    private val thread = Executors.newSingleThreadExecutor { r -> Thread(r, "verovio") }.asCoroutineDispatcher()
+    private var toolkit: VerovioToolkit? = null
+
+    suspend fun listScores(): List<ScoreInfo> = withContext(thread) {
+        val names = context.assets.list(SCORES_DIR).orEmpty().filter { it.endsWith(".musicxml") }.sorted()
+        names.map { name ->
+            val xml = context.assets.open("$SCORES_DIR/$name").bufferedReader().use { it.readText() }
+            ScoreInfo(name, titleOf(xml) ?: name.removeSuffix(".musicxml"))
+        }
+    }
+
+    suspend fun load(info: ScoreInfo): LoadedScore = withContext(thread) {
+        val tk = toolkit()
+        val xml = context.assets.open("$SCORES_DIR/${info.asset}").bufferedReader().use { it.readText() }
+        tk.setOptions("""{"xmlIdSeed": 1}""")
+        check(tk.loadData(xml)) { "Verovio could not load ${info.asset}" }
+        val timemap = ExpectedEventBuilder.parseTimemap(tk.renderToTimemap(TIMEMAP_OPTIONS))
+        val mei = ExpectedEventBuilder.parseMei(tk.getMei())
+        val pitches = timemap.asSequence().flatMap { it.on }.distinct().associateWith { id ->
+            Json.parseToJsonElement(tk.getMidiValuesForElement(id)).jsonObject.getValue("pitch").jsonPrimitive.int
+        }
+        LoadedScore(info, timemap, mei, pitches)
+    }
+
+    /** Lays out the loaded score for a viewport of [widthDp] x [heightDp]. */
+    suspend fun render(widthDp: Int, heightDp: Int, scale: Int): List<ScorePage> = withContext(thread) {
+        val tk = toolkit()
+        val options = """{"scale": $scale, "pageWidth": ${widthDp * 100 / scale}, "pageHeight": ${heightDp * 100 / scale},
+            |"adjustPageHeight": true, "breaks": "auto", "header": "none", "footer": "none", "svgViewBox": true,
+            |"pageMarginLeft": 20, "pageMarginRight": 20, "pageMarginTop": 20, "pageMarginBottom": 20}""".trimMargin()
+        tk.setOptions(options)
+        tk.redoLayout("{}")
+        (1..tk.pageCount).map { ScorePage(tk.renderToSvg(it)) }
+    }
+
+    /** 0-based page index of a note, or -1. */
+    suspend fun pageOf(noteId: String): Int = withContext(thread) { toolkit().pageWithElement(noteId) - 1 }
+
+    private fun toolkit(): VerovioToolkit = toolkit ?: VerovioToolkit(unpackResources().absolutePath).also { toolkit = it }
+
+    /** Verovio reads its fonts from a directory, so the bundled data is copied out of the APK once. */
+    private fun unpackResources(): File {
+        val dir = File(context.filesDir, "verovio-$VEROVIO_VERSION")
+        val marker = File(dir, ".complete")
+        if (marker.exists()) return dir
+        dir.deleteRecursively()
+        copyAssetDir(ASSET_DATA_DIR, dir)
+        marker.writeText("ok")
+        return dir
+    }
+
+    private fun copyAssetDir(assetPath: String, target: File) {
+        val children = context.assets.list(assetPath).orEmpty()
+        if (children.isEmpty()) {
+            target.parentFile?.mkdirs()
+            context.assets.open(assetPath).use { input -> target.outputStream().use { input.copyTo(it) } }
+            return
+        }
+        target.mkdirs()
+        children.forEach { copyAssetDir("$assetPath/$it", File(target, it)) }
+    }
+
+    companion object {
+        const val VEROVIO_VERSION = "6.4.1"
+        private const val SCORES_DIR = "scores"
+        private const val ASSET_DATA_DIR = "verovio"
+        private const val TIMEMAP_OPTIONS = """{"includeMeasures": true, "includeRests": false}"""
+
+        fun titleOf(musicXml: String): String? =
+            Regex("<(work-title|movement-title)>([^<]+)</").find(musicXml)?.groupValues?.get(2)?.trim()
+    }
+}

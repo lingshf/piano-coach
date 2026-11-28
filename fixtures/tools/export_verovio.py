@@ -1,7 +1,8 @@
 """Export Verovio's view of each built-in score so platform tests can run without Verovio.
 
 Usage: pip install verovio==6.4.1 && python fixtures/tools/export_verovio.py
-Writes fixtures/verovio/<name>.timemap.json, <name>.mei and <name>.pitches.json (note id -> MIDI pitch).
+Writes fixtures/verovio/<name>.timemap.json, <name>.mei and <name>.pitches.json (note id -> MIDI pitch),
+plus <name>.page1.svg for the scores in SVG_SCORES, rendered with the apps' layout options.
 The ids are deterministic because the toolkit uses xmlIdSeed=1, the same option the apps pass.
 """
 
@@ -12,6 +13,17 @@ import verovio
 
 OPTIONS = {"xmlIdSeed": 1}
 TIMEMAP_OPTIONS = {"includeMeasures": True, "includeRests": False}
+RENDER_OPTIONS = {
+    "xmlIdSeed": 1,
+    "pageWidth": 1600,
+    "pageHeight": 60000,
+    "adjustPageHeight": True,
+    "header": "none",
+    "footer": "none",
+    "svgViewBox": True,
+    "breaks": "auto",
+}
+SVG_SCORES = {"twinkle"}
 
 
 def main() -> None:
@@ -30,6 +42,10 @@ def main() -> None:
         write(out_dir / f"{name}.timemap.json", json.dumps(timemap, indent=1))
         write(out_dir / f"{name}.pitches.json", json.dumps(pitches, indent=1, sort_keys=True))
         write(out_dir / f"{name}.mei", toolkit.getMEI({}))
+        if name in SVG_SCORES:
+            toolkit.setOptions(RENDER_OPTIONS)
+            toolkit.redoLayout()
+            write(out_dir / f"{name}.page1.svg", toolkit.renderToSVG(1))
         print("exported", name, toolkit.getVersion())
 
 
