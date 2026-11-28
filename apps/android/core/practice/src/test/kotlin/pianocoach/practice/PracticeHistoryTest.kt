@@ -1,0 +1,92 @@
+package pianocoach.practice
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+import pianocoach.score.ExpectedEvent
+import pianocoach.score.HandSelection
+
+/** AN10: what a finished session keeps and how the history is summarised. */
+class PracticeHistoryTest {
+    private val events = listOf(ExpectedEvent(1, 1.0, listOf(60)), ExpectedEvent(2, 1.0, listOf(62)))
+
+    private fun entry(
+        id: String,
+        at: Long,
+        accuracy: Double,
+        section: Section? = null,
+        hands: HandSelection = HandSelection.BOTH,
+        score: String = "bundled:a",
+    ) = HistoryEntry(id, score, "A", hands, section, 3, 3, 3, true, accuracy, 0, at, 1000)
+
+    @Test
+    fun onlyAFinishedSessionIsRecordedWithItsReport() {
+        val session = PracticeSession(events, goal = 1)
+        session.play(60, 0)
+        session.play(61, 500)
+        assertNull(
+            "an unfinished session is not history",
+            PracticeHistory.entry("x", "bundled:a", "A", HandSelection.BOTH, null, 1, session.report(600), 0),
+        )
+        session.play(62, 1000)
+        session.play(60, 2000)
+        session.play(62, 2500)
+        val e = PracticeHistory.entry("x", "bundled:a", "A", HandSelection.RIGHT, Section(1, 2), 1, session.report(3000), 42)!!
+        assertEquals(2, e.passes)
+        assertEquals(1, e.cleanPasses)
+        assertTrue(e.goalReached)
+        assertEquals(1, e.wrongNotes)
+        assertEquals(0.75, e.accuracy, 1e-9)
+        assertEquals(2500, e.durationMs)
+        assertEquals(42, e.finishedAtMs)
+        assertEquals(Section(1, 2), e.section)
+        assertEquals(HandSelection.RIGHT, e.hands)
+    }
+
+    @Test
+    fun recentSessionsAreNewestFirstAndCapped() {
+        var all = emptyList<HistoryEntry>()
+        all = PracticeHistory.add(all, entry("1", 100, 0.5))
+        all = PracticeHistory.add(all, entry("2", 300, 0.5, score = "imported:b"))
+        all = PracticeHistory.add(all, entry("3", 200, 0.5))
+        assertEquals(listOf("3", "1"), PracticeHistory.forScore(all, "bundled:a").map { it.id })
+        repeat(PracticeHistory.MAX_ENTRIES) { all = PracticeHistory.add(all, entry("n$it", 1000L + it, 0.5)) }
+        assertEquals(PracticeHistory.MAX_ENTRIES, all.size)
+        assertTrue("the oldest are dropped", all.none { it.id in setOf("1", "2", "3") })
+    }
+
+    @Test
+    fun bestAccuracyPerSectionAndHands() {
+        val s = Section(3, 4)
+        val all =
+            listOf(
+                entry("a", 1, 0.6, s),
+                entry("b", 2, 0.9, s),
+                entry("c", 3, 0.9, s),
+                entry("d", 4, 0.7),
+                entry("e", 5, 1.0, s, HandSelection.LEFT),
+                entry("f", 6, 1.0, score = "bundled:other"),
+            )
+        val best = PracticeHistory.bestBySection(all, "bundled:a")
+        assertEquals(listOf(null to HandSelection.BOTH, s to HandSelection.LEFT, s to HandSelection.BOTH), best.map { it.section to it.hands })
+        assertEquals("on a tie the first time counts", "b", best[2].best.id)
+        assertEquals(3, best[2].sessions)
+        assertEquals("d", best[0].best.id)
+    }
+
+    @Test
+    fun theFileRoundTripsAndRejectsOtherContent() {
+        val all = listOf(entry("a", 1, 0.25, Section(2, 5), HandSelection.LEFT), entry("b", 2, 1.0))
+        assertEquals(all, PracticeHistory.decode(PracticeHistory.encode(all)))
+        for (bad in listOf("", "[]", """{"version":2,"entries":[]}""", """{"version":1,"entries":[{"id":"x"}]}""")) {
+            try {
+                PracticeHistory.decode(bad)
+                fail("accepted $bad")
+            } catch (e: IllegalArgumentException) {
+                // expected
+            }
+        }
+    }
+}
