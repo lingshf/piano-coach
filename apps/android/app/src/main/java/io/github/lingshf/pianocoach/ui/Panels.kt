@@ -1,0 +1,267 @@
+package io.github.lingshf.pianocoach.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import io.github.lingshf.pianocoach.input.ConnectionState
+import io.github.lingshf.pianocoach.input.MidiSource
+import io.github.lingshf.pianocoach.input.SourceKind
+import io.github.lingshf.pianocoach.practice.PracticeView
+import io.github.lingshf.pianocoach.score.ScoreInfo
+import pianocoach.practice.NoteResult
+import pianocoach.practice.PracticeReport
+import pianocoach.practice.Section
+import pianocoach.score.HandSelection
+
+private val noteNames = arrayOf("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
+
+fun noteName(pitch: Int): String = noteNames[pitch.mod(12)] + (pitch / 12 - 1)
+
+private fun beatText(beat: Double) = if (beat % 1.0 == 0.0) beat.toInt().toString() else beat.toString()
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun PracticeControls(
+    state: AppUiState,
+    view: PracticeView?,
+    onScore: (ScoreInfo) -> Unit,
+    onHands: (HandSelection) -> Unit,
+    onSection: (Section?) -> Unit,
+    onGoal: (Int) -> Unit,
+    onDemo: () -> Unit,
+    onTempo: (Double) -> Unit,
+    onPause: () -> Unit,
+    onRestart: () -> Unit,
+    onReport: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        var open by remember { mutableStateOf(false) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton(onClick = { open = true }, modifier = Modifier.testTag("scorePicker")) {
+                Text(state.selected?.title ?: "Choose a score")
+            }
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                state.scores.forEach { s ->
+                    DropdownMenuItem(text = { Text(s.title) }, onClick = {
+                        open = false
+                        onScore(s)
+                    })
+                }
+            }
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            HandSelection.entries.forEach { h ->
+                FilterChip(
+                    selected = state.hands == h,
+                    onClick = { onHands(h) },
+                    label = {
+                        Text(
+                            when (h) {
+                                HandSelection.RIGHT -> "Right hand"
+                                HandSelection.LEFT -> "Left hand"
+                                HandSelection.BOTH -> "Both hands"
+                            },
+                        )
+                    },
+                )
+            }
+        }
+        state.measures?.let { all ->
+            val sec = state.section ?: Section(all.first, all.last)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.Center) {
+                Text("Measures", Modifier.align(Alignment.CenterVertically))
+                Stepper("from", sec.from, all.first..sec.to) { onSection(Section(it, sec.to).orWhole(all)) }
+                Stepper("to", sec.to, sec.from..all.last) { onSection(Section(sec.from, it).orWhole(all)) }
+                Stepper("goal", state.goal, 1..20, onChange = onGoal)
+            }
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Button(onClick = onDemo, modifier = Modifier.testTag("demo")) { Text(if (state.demoPlaying) "Stop demo" else "Play demo") }
+            Stepper("tempo %", (state.demoTempo * 100).toInt(), 25..200, step = 25) { onTempo(it / 100.0) }
+            OutlinedButton(onClick = onPause, enabled = view != null && !view.finished && !state.demoPlaying) {
+                Text(if (view?.paused == true) "Resume" else "Pause")
+            }
+            OutlinedButton(onClick = onRestart, modifier = Modifier.testTag("restart")) { Text("Restart") }
+            OutlinedButton(onClick = onReport, enabled = view != null, modifier = Modifier.testTag("reportButton")) { Text("Report") }
+        }
+    }
+}
+
+private fun Section.orWhole(all: IntRange): Section? = if (from == all.first && to == all.last) null else this
+
+@Composable
+private fun Stepper(label: String, value: Int, range: IntRange, step: Int = 1, onChange: (Int) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = MaterialTheme.typography.labelMedium)
+        TextButton(onClick = { onChange((value - step).coerceIn(range)) }, enabled = value - step >= range.first) { Text("−") }
+        Text("$value", Modifier.testTag("stepper-$label"))
+        TextButton(onClick = { onChange((value + step).coerceIn(range)) }, enabled = value + step <= range.last) { Text("+") }
+    }
+}
+
+@Composable
+fun PracticeStatus(view: PracticeView?, demoPlaying: Boolean, modifier: Modifier = Modifier) {
+    Row(modifier.testTag("status"), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (view == null) {
+            Text("Loading…")
+            return@Row
+        }
+        val e = view.current
+        Text("Pass ${view.passNumber}")
+        Text("Clean streak ${view.streak}/${view.goal}")
+        Text("Note ${view.cursor + 1}/${view.totalEvents} · m.${e.measure} b.${beatText(e.beat)}")
+        val (text, color) =
+            when {
+                demoPlaying -> "Demo playing" to Color(0xFFE07A10)
+                view.goalReached -> "Goal reached!" to Color(0xFF2E7D32)
+                view.finished -> "Finished" to Color.Gray
+                view.paused -> "Paused" to Color.Gray
+                view.lastResult == NoteResult.WRONG -> "Wrong note ${view.lastPlayed?.let(::noteName) ?: ""}" to Color(0xFFC62828)
+                view.lastResult == NoteResult.PASS_COMPLETED -> "Pass complete" to Color(0xFF2E7D32)
+                else -> "Play ${e.pitches.joinToString(" ") { noteName(it) }}" to Color(0xFF1E63D6)
+            }
+        Text(text, color = color, style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("feedback"))
+    }
+}
+
+@Composable
+fun InputSourcePanel(
+    sources: List<MidiSource>,
+    state: ConnectionState,
+    scanning: Boolean,
+    scanError: String?,
+    midiAvailable: Boolean,
+    onConnect: (MidiSource) -> Unit,
+    onDisconnect: () -> Unit,
+    onScan: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Card(modifier, colors = CardDefaults.cardColors()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Input", style = MaterialTheme.typography.titleSmall)
+            val status =
+                when (state) {
+                    ConnectionState.None -> "On-screen keyboard only. Pick a MIDI device to use your piano."
+                    is ConnectionState.Connecting -> "Connecting to ${state.name}…"
+                    is ConnectionState.Connected -> "Connected: ${state.name}"
+                    is ConnectionState.Lost -> "${state.name} was disconnected. Pick it again to reconnect."
+                    is ConnectionState.Failed -> "Could not connect to ${state.name}: ${state.reason}"
+                }
+            Text(
+                status,
+                color = if (state is ConnectionState.Lost || state is ConnectionState.Failed) Color(0xFFC62828) else Color.Unspecified,
+                modifier = Modifier.testTag("inputStatus"),
+            )
+            if (!midiAvailable) {
+                Text("This device has no MIDI support.")
+                return@Column
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onScan, enabled = !scanning) { Text(if (scanning) "Scanning…" else "Find Bluetooth MIDI") }
+                if (state is ConnectionState.Connected || state is ConnectionState.Connecting) {
+                    OutlinedButton(onClick = onDisconnect) { Text("Disconnect") }
+                }
+            }
+            scanError?.let { Text(it, color = Color(0xFFC62828), modifier = Modifier.testTag("scanError")) }
+            if (sources.isEmpty()) Text("No MIDI devices found. Connect USB or tap Find Bluetooth MIDI.", style = MaterialTheme.typography.bodySmall)
+            LazyColumn(Modifier.heightIn(max = 180.dp)) {
+                items(sources, key = { it.key }) { s ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            when (s.kind) {
+                                SourceKind.USB -> "USB"
+                                SourceKind.BLUETOOTH -> "BT"
+                                SourceKind.OTHER -> "MIDI"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.width(40.dp),
+                        )
+                        Text(s.name, Modifier.weight(1f))
+                        TextButton(onClick = { onConnect(s) }) { Text("Use") }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ReportDialog(report: PracticeReport, onRestart: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.testTag("report"),
+        title = {
+            Text(
+                if (report.goalReached) {
+                    "Goal reached"
+                } else if (report.finished) {
+                    "Practice finished"
+                } else {
+                    "Practice report"
+                },
+            )
+        },
+        text = { ReportBody(report) },
+        confirmButton = { TextButton(onClick = onRestart) { Text("Practise again") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
+}
+
+@Composable
+fun ReportBody(report: PracticeReport) {
+    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Accuracy ${"%.0f".format(report.accuracy * 100)}% (${report.firstTryEvents}/${report.completedEvents} first try)")
+        Text("Wrong notes ${report.wrongNoteCount} · passes ${report.passes.size} · clean streak ${report.streak}")
+        Text("Practice time ${report.elapsedMs / 60000}:${"%02d".format(report.elapsedMs / 1000 % 60)}")
+        if (report.measureErrors.isNotEmpty()) {
+            HorizontalDivider()
+            Text("Mistakes by measure", style = MaterialTheme.typography.titleSmall)
+            report.measureErrors.forEach { Text("Measure ${it.measure}: ${it.errors}") }
+            HorizontalDivider()
+            Text("Wrong notes", style = MaterialTheme.typography.titleSmall)
+            report.wrongNotes.take(50).forEach { w ->
+                Text(
+                    "Pass ${w.pass}, m.${w.measure} b.${beatText(
+                        w.beat,
+                    )}: played ${noteName(w.played)}, expected ${w.expected.joinToString(" ") { noteName(it) }}",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+        Spacer(Modifier.width(1.dp))
+    }
+}

@@ -16,7 +16,7 @@ The single entry point for how the apps are designed, built and used.
 | --- | --- | --- |
 | Apple app (iPhone, iPad; Mac later) | [`apps/apple`](../apps/apple/README.md) | In progress |
 | Windows app | [`apps/windows`](../apps/windows/README.md) | In progress |
-| Android app | [`apps/android`](../apps/android/README.md) | Not started |
+| Android app (tablets, phones) | [`apps/android`](../apps/android/README.md) | In progress |
 | Web prototype (TypeScript) | Branch `lingshf-m0-score-practice-design`, `web/` | Frozen reference |
 
 Build and test commands are in each app's README.
@@ -27,7 +27,8 @@ Build and test commands are in each app's README.
   through the shared rules and fixtures (D6), not shared code.
 - **Verovio for engraving.** Best open-source layout quality and runs everywhere. It is LGPL-3.0, so
   the Apple app links it as a separate dynamic framework built from unmodified source; see the
-  Apple README for relinking.
+  Apple README for relinking. The Android app ships it as a separate `libverovio.so` behind a thin
+  JNI library; see [Android THIRD_PARTY.md](../apps/android/THIRD_PARTY.md).
 - **No Mac.** Apple builds run on GitHub Actions macOS runners. The app is installed unsigned via
   Sideloadly with a free Apple ID (re-sign every 7 days).
 
@@ -35,6 +36,8 @@ Build and test commands are in each app's README.
 
 - Install on iPhone/iPad: [Apple README → Install](../apps/apple/README.md#install-with-sideloadly).
 - Connect the Roland FP-10: [Apple README → Connect the piano](../apps/apple/README.md#connect-the-piano).
+- Install on Android: [Android README → Install](../apps/android/README.md#install-sideload);
+  connect the FP-10: [Android README → Connect the piano](../apps/android/README.md#connect-the-piano-roland-fp-10).
 - Practise: pick a score, choose hands, press **Practice** and play; the report appears at the end.
 - Your own scores: [Apple README → Your own scores](../apps/apple/README.md#your-own-scores) (kept on the device only).
 

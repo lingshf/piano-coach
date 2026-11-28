@@ -1,0 +1,11 @@
+.gradle/
+build/
+local.properties
+.cxx/
+.externalNativeBuild/
+*.iml
+.idea/
+.kotlin/
+.verovio/
+
+/dist/
