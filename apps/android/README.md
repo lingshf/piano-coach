@@ -36,6 +36,25 @@ the cursor goes back to the section start; reaching the clean-pass goal ends the
 shows the report (accuracy, mistakes by measure, the wrong notes). **Play demo** plays the
 section with highlighting at the chosen tempo; it never counts as a pass.
 
+## Your own scores
+
+**Import score** (under the score list) opens the system file picker; choose a MusicXML file
+(`.musicxml`, `.xml`) or a compressed MusicXML file (`.mxl`) from the device or any document
+provider (Downloads, Drive…).
+
+- The content decides, not the name: the document must have a `score-partwise` or
+  `score-timewise` root. Text must be UTF-8 or UTF-16 with a byte-order mark.
+- Limits: 20 MB per file. For `.mxl`, at most 1000 entries and 20 MB unpacked in total; the score
+  is the `rootfile` in `META-INF/container.xml`, else the first `.musicxml`/`.xml` file. An
+  archive with a repeated entry name is refused.
+- The app keeps its own copy in private app storage (as `.musicxml`; " 2", " 3"… if the name is
+  taken). It does not keep access to the original: the permission is not persisted, and changing
+  or deleting the original does not affect the copy.
+- **Remove** next to an imported score deletes only that copy, after you confirm; bundled scores
+  cannot be removed. If something goes wrong the reason is shown under the import button and the current
+  score and practice stay as they were.
+- Imported scores never leave the device: they are not in the repository or the CI artifacts.
+
 ## Build and test
 
 Needs JDK 17 and the Android SDK with NDK `27.2.12479018` and CMake `3.22.1`.

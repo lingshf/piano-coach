@@ -25,6 +25,7 @@ import pianocoach.practice.PracticeReport
 import pianocoach.practice.PracticeSession
 import pianocoach.practice.Section
 import pianocoach.score.HandSelection
+import java.io.InputStream
 
 data class AppUiState(
     val scores: List<ScoreInfo> = emptyList(),
@@ -32,6 +33,8 @@ data class AppUiState(
     val loading: Boolean = true,
     val error: String? = null,
     val audioError: String? = null,
+    val importing: Boolean = false,
+    val importError: String? = null,
     val pages: List<ScorePage> = emptyList(),
     val pitches: Map<String, Int> = emptyMap(),
     val measures: IntRange? = null,
@@ -73,6 +76,7 @@ class AppCore(
     private var demoJob: Job? = null
     private var demoToken = 0
     private var demoWasPaused = false
+    private var imports = 0
 
     init {
         _ui.update { it.copy(audioError = synth.start()) }
@@ -140,6 +144,57 @@ class AppCore(
                 restartPractice()
                 viewport?.let(::render)
             }
+    }
+
+    /**
+     * Imports a user's score (AN9) and selects it. [open] is called off the main thread; failures
+     * are shown in [AppUiState.importError] and leave the current score as it is.
+     */
+    fun importScore(
+        displayName: () -> String,
+        open: () -> InputStream,
+    ) {
+        imports++
+        _ui.update { it.copy(importing = true, importError = null) }
+        scope.launch {
+            try {
+                val info = backend.importScore(displayName, open)
+                val list = backend.listScores()
+                _ui.update { it.copy(scores = list) }
+                selectScore(info)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _ui.update { it.copy(importError = "Could not import the file: ${e.message ?: "the file could not be read"}") }
+            } finally {
+                imports--
+                _ui.update { it.copy(importing = imports > 0) }
+            }
+        }
+    }
+
+    /**
+     * Removes an imported score; if it was selected, the first score is selected instead. If removal
+     * fails the error is shown and the list, selection and practice stay as they were.
+     */
+    fun deleteScore(info: ScoreInfo) {
+        if (!info.imported) return
+        scope.launch {
+            try {
+                backend.deleteScore(info)
+                val list = backend.listScores()
+                _ui.update { it.copy(scores = list, importError = null) }
+                if (_ui.value.selected == info) list.firstOrNull()?.let(::selectScore)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _ui.update { it.copy(importError = "Could not delete ${info.title}: ${e.message ?: "unknown error"}") }
+            }
+        }
+    }
+
+    fun dismissImportError() {
+        _ui.update { it.copy(importError = null) }
     }
 
     /** Called by the score view with its size; re-engraves only when the size changes. */
