@@ -103,14 +103,21 @@ class AppCore(
     private val historyLoaded = CompletableDeferred<Boolean>()
     private val historyWrites = Mutex()
 
+    // Removals made before the saved history is read; applied when it is merged in.
+    private val removedScores = mutableSetOf<String>()
+    private val removedEntries = mutableSetOf<String>()
+
     init {
         _ui.update { it.copy(audioError = synth.start()) }
         scope.launch {
             // Sessions finished before the file is read are merged in, and nothing is written
             // until it has been read (or set aside), so an old history is never overwritten.
+            var dropped = false
             val writable =
                 try {
-                    val saved = historyStore.load()
+                    val read = historyStore.load()
+                    val saved = read.filter { it.scoreId !in removedScores && it.id !in removedEntries }
+                    dropped = saved.size != read.size
                     _history.update { now -> now.fold(saved) { all, e -> PracticeHistory.add(all, e) } }
                     true
                 } catch (e: CancellationException) {
@@ -120,7 +127,7 @@ class AppCore(
                     e is UnreadableHistoryException && e.setAside
                 }
             historyLoaded.complete(writable)
-            if (writable && _history.value.isNotEmpty()) saveHistory()
+            if (writable && (dropped || _history.value.isNotEmpty())) saveHistory()
         }
         scope.launch { keys.collect(::onKey) }
         scope.launch {
@@ -431,12 +438,14 @@ class AppCore(
     }
 
     fun deleteHistoryEntry(id: String) {
+        if (!historyLoaded.isCompleted) removedEntries += id
         _history.update { all -> all.filter { it.id != id } }
         saveHistory()
     }
 
     /** Removes every saved session of one score. */
     fun clearHistory(scoreId: String) {
+        if (!historyLoaded.isCompleted) removedScores += scoreId
         if (_history.value.none { it.scoreId == scoreId }) return
         _history.update { all -> all.filter { it.scoreId != scoreId } }
         saveHistory()

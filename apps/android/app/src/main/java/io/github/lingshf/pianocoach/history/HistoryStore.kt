@@ -37,7 +37,8 @@ class MemoryHistoryStore(
 /**
  * `history.json` in the app's private files directory. Writes go to a temporary file that then
  * replaces the old one, so a crash never leaves half a file. A file that cannot be read is moved
- * aside to `history.json.unreadable`, never overwritten silently.
+ * aside to `history.json.unreadable` (or `.unreadable-N` if that name is taken), never overwritten
+ * silently.
  */
 class FileHistoryStore(
     private val file: File,
@@ -49,8 +50,11 @@ class FileHistoryStore(
             try {
                 PracticeHistory.decode(file.readText())
             } catch (e: IllegalArgumentException) {
-                val aside = File(file.path + ".unreadable")
-                aside.delete()
+                // Earlier recovery copies are kept; each unreadable file gets a name of its own.
+                val aside =
+                    generateSequence(0) { it + 1 }
+                        .map { File(file.path + if (it == 0) ".unreadable" else ".unreadable-$it") }
+                        .first { !it.exists() }
                 if (!file.renameTo(aside)) throw UnreadableHistoryException("The practice history could not be read", false, e)
                 throw UnreadableHistoryException("The practice history could not be read; it was kept as ${aside.name} and a new one started", true, e)
             }

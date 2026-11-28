@@ -66,7 +66,8 @@ removes its history.
 
 History is kept only in the app's private storage (`history.json`, at most 1000 sessions). It is
 never uploaded, synced or backed up, and never part of CI artifacts. If the file cannot be read it
-is renamed `history.json.unreadable` and a new history starts.
+is renamed `history.json.unreadable` (`.unreadable-1`, `-2`, … if earlier copies exist; none is
+overwritten) and a new history starts.
 
 ## Fake piano (debug builds)
 
