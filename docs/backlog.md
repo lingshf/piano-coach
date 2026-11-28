@@ -12,7 +12,7 @@ The reviewer records the verdict in the last column.
 | # | Item | Rules | Fixtures | Status | Review/QA |
 | --- | --- | --- | --- | --- | --- |
 | S1 | Spec and fixtures: expected events for 4 built-in scores, practice fixtures | D6, R1–R5 | `fixtures/expected/*`, `fixtures/verovio/*`, `fixtures/practice/*` | accepted | 51e591f: blocked — CodeReview: Python format/lint evidence pending; QA PASS: R1–R5 shared-fixture replay.<br>a788514: accepted—CodeReview格式/lint门与R2.3新增fixture通过；QA PASS共享fixture replay，旧expected/practice/verovio产物与51e591f不变。 |
-| S2 | Tempo mode rule R6 (D7): tempo percent, count-in, timing windows, chord by latest note, timing report; fixtures | D7, R6 | `fixtures/tempo/*` | review | |
+| S2 | Tempo mode rule R6 (D7): tempo percent, count-in, timing windows, chord by latest note, timing report; fixtures | D7, R6 | `fixtures/tempo/*` | review | b7a8a16: returned—CodeReview规则主体（独立tempo session、latest-note chord、earliest-open、暂停song clock、wait不变）可接受；需补：report before start TypeError、measureErrors从截断记录统计、缺精确-250命中/越+250/finish边界、Python无类型契约；QA独立重新生成4 fixture字节一致、手算grades/offset/elapsed一致，2探针FAIL；CI46184251022 lint/27core成功（core尚不消费R6），无平台R6实现。 |
 
 ## Apple (branch `ios-native`)
 

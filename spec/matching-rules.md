@@ -116,23 +116,28 @@ the same section events (R4.1). It has no streak or goal and plays the section o
 
    - Grade = from `offset = now − due(i)` of the note that completes the event (its latest note):
      `|offset| ≤ 100` → `onTime`; `offset < −100` → `early`; `offset > 100` → `late`.
-   - A wrong note is recorded against the event whose `due` is nearest to `now` (the earlier event on
-     a tie), with the same fields as R3 except `pass`. At most 1000 records are kept.
+   - A wrong note is counted against the event whose `due` is nearest to `now` (the earlier event on
+     a tie) and that event's measure. A record with the same fields as R3 except `pass` is kept for the
+     first 1000 wrong notes only; the counts include every wrong note.
 6. **Missed.** Whenever song time passes `due(i) + 250` (strictly) while event *i* is ungraded, it is
    graded `missed` (`offsetMs: null`) at song time `due(i) + 250`. This is checked before each played
    note and each report.
 7. **Finish.** The session finishes when every event is graded, at the song time of the last grade.
-8. **Report** (`report(at t)`):
+8. **Report** (`report(at t)`, allowed at any time; before `start` song time is 0 and nothing is graded):
    - `totalEvents`, `completedEvents` (graded other than `missed`), `firstTryEvents` (completed with no
-     wrong note recorded against it), `accuracy` as in R5, `wrongNoteCount`, `elapsedMs` (song time),
-     `finished`, `wrongNotes`, `measureErrors` as in R5
+     wrong note counted against it), `accuracy` as in R5, `elapsedMs` (song time),
+     `finished`, `wrongNotes` (the kept records)
+   - `wrongNoteCount` and `measureErrors` (`{measure, errors}`, ascending) count all wrong notes,
+     including those beyond the record cap
    - `grades`: `{event, measure, beat, grade, offsetMs}` for each graded event, in event order
    - `timing`: `{onTime, early, late, missed, meanOffsetMs, meanAbsOffsetMs}`; the means are over
      non-missed grades (0 when none)
    - Times and means compare within 1e-6.
 
-Fixtures: `fixtures/tempo/*.json` — `basic-grades` (each grade, both window edges, a note after its
-window), `chord-latest-note` (chord by latest note, ignored repeat, missed chord, nearest-event wrong
+Fixtures: `fixtures/tempo/*.json` — `basic-grades` (each grade, +250 and −100 edges, a note after its
+window), `window-edges` (1 ms before the window is wrong, exactly −250 is early, 1 ms after +250 is
+already missed, notes after the finish are ignored and song time stops), `not-started` (report before
+start), `wrong-note-cap` (1003 wrong notes, 1000 records, counts and measureErrors complete), `chord-latest-note` (chord by latest note, ignored repeat, missed chord, nearest-event wrong
 note, 120 %), `slow-tempo-pause` (75 %, before-start and paused notes, pause shifts song time, mid-run
 report), `overlapping-windows` (144 BPM eighths, earliest-open assignment, wrong note before any window).
 Each step is `start`, `pause`, `resume`, `on` or `off` with the expected `result` for `on`/`off`.

@@ -1,0 +1,26 @@
+{
+ "description": "Marked 90 BPM, a note before start is ignored and the report before start has zero song time and no grades.",
+ "markedBpm": 90,
+ "tempoPercent": 100,
+ "countInBeats": 4,
+ "expected": [
+  {"quarter": 0.0, "measure": 1, "beat": 1.0, "pitches": [60]}
+ ],
+ "input": [
+  {"t": 100, "type": "on", "pitch": 60, "velocity": 64, "result": "ignored"}
+ ],
+ "reportAt": 5000,
+ "report": {
+  "totalEvents": 1,
+  "completedEvents": 0,
+  "firstTryEvents": 0,
+  "accuracy": 1.0,
+  "wrongNoteCount": 0,
+  "elapsedMs": 0.0,
+  "finished": false,
+  "grades": [],
+  "timing": {"onTime": 0, "early": 0, "late": 0, "missed": 0, "meanOffsetMs": 0.0, "meanAbsOffsetMs": 0.0},
+  "wrongNotes": [],
+  "measureErrors": []
+ }
+}

@@ -1,5 +1,5 @@
 {
- "description": "120 BPM, 4-beat count-in. On time, early, late at the 250 ms edge, a missed note, a note played after its window closed (wrong) and the -100 ms on-time edge.",
+ "description": "120 BPM, 4-beat count-in. On time, early, late at the +250 ms edge, a missed note, a note played after its window closed (wrong) and the -100 ms on-time edge.",
  "markedBpm": 120,
  "tempoPercent": 100,
  "countInBeats": 4,
