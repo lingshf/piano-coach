@@ -39,7 +39,8 @@ Devices ▸ Testing ▸ **Fake piano** (or launch with `-fakePiano YES`) adds a 
 virtual endpoints "Fake Piano" (input) and "Fake Piano (demo out)" (output), connected through the same
 path as a real device. A yellow bar on the score screen plays the current piece (optionally with one wrong
 note) or any bundled `fixtures/practice` / `fixtures/tempo` script, unplugs and plugs it back in, and
-counts the notes the demo sends to it. `UITests/FakePianoUITests.swift` drives practice, disconnect and
+counts the notes the demo sends to it. iOS allows virtual MIDI endpoints only for apps with the `audio`
+background mode, so the app declares it (the demo can also keep sounding in the background). `UITests/FakePianoUITests.swift` drives practice, disconnect and
 reconnect, and the demo through it.
 
 ## Piano sound
