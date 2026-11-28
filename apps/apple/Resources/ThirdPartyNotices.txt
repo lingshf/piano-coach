@@ -151,10 +151,10 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 ========================================================================
 CRC routines by Michael Barr (public domain)
 
-
 Copyright (c) 2000 by Michael Barr.  This software is placed into
 the public domain and may be used for any purpose.  However, this
 notice must not be changed or removed and no warranty is either
+expressed or implied by its publication or distribution.
 ========================================================================
 Music and text fonts (glyph data bundled with Verovio)
 
