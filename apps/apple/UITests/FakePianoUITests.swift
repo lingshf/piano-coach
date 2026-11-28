@@ -186,7 +186,7 @@ final class FakePianoUITests: XCTestCase {
 
     private func assertReportRow(_ title: String, _ value: String, line: UInt = #line) {
         let cell = app.cells.containing(NSPredicate(format: "label == %@", title)).firstMatch
-        let scope = cell.exists ? cell : app
+        let scope: XCUIElement = cell.exists ? cell : app
         let match = scope.descendants(matching: .any).matching(
             NSPredicate(
                 format: "label == %@ OR value == %@ OR (label BEGINSWITH %@ AND label ENDSWITH %@)",
