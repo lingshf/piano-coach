@@ -2,7 +2,6 @@ import CoreMIDI
 import Foundation
 import InputCore
 import Observation
-import os
 
 /// A simulated piano for testing without the FP-10 (Devices ▸ Testing, or launch with `-fakePiano YES`).
 ///
@@ -36,9 +35,8 @@ final class FakePiano {
     @ObservationIgnored private var source = MIDIEndpointRef()
     @ObservationIgnored private var destination = MIDIEndpointRef()
     @ObservationIgnored private var playTask: Task<Void, Never>?
-    /// Bumped on plug-in, unplug and clear; destination messages read while an older value was current
-    /// are dropped, so nothing queued before a clear or a replug is recorded.
-    @ObservationIgnored private let recordGeneration = OSAllocatedUnfairLock(initialState: 0)
+    /// Drops destination messages from an unplugged endpoint or from callbacks that began before a clear.
+    @ObservationIgnored private let recordGate = RecordGate()
 
     var receivedNoteOns: Int {
         received.count(where: { if case .on = $0 { true } else { false } })
@@ -64,24 +62,25 @@ final class FakePiano {
                 return
             }
         }
-        bumpRecordGeneration()
-        let generationLock = recordGeneration
+        let gate = recordGate
+        let endpoint = gate.plugIn()
         var status = MIDISourceCreateWithProtocol(client, Self.sourceName as CFString, ._1_0, &source)
         if status == noErr {
             MIDIObjectSetIntegerProperty(source, kMIDIPropertyUniqueID, Self.sourceID)
             status = MIDIDestinationCreateWithProtocol(
                 client, Self.destinationName as CFString, ._1_0, &destination
             ) { @Sendable [weak self] list, _ in
+                let stamp = gate.stamp(endpoint: endpoint)
                 let messages = MIDIManager.decode(list)
                 guard !messages.isEmpty else { return }
-                let generation = generationLock.withLock { $0 }
                 DispatchQueue.main.async {
-                    MainActor.assumeIsolated { self?.record(messages, generation: generation) }
+                    MainActor.assumeIsolated { self?.record(messages, stamp: stamp) }
                 }
             }
         }
         guard status == noErr else {
             error = "Could not create the fake piano endpoints (\(status))."
+            recordGate.unplug()
             disposeEndpoints()
             return
         }
@@ -94,7 +93,7 @@ final class FakePiano {
     /// Simulates pulling the cable: both endpoints disappear.
     func unplug() {
         stop()
-        bumpRecordGeneration()
+        recordGate.unplug()
         disposeEndpoints()
         isPlugged = false
         onTopologyChange?()
@@ -126,17 +125,13 @@ final class FakePiano {
     }
 
     func clearReceived() {
-        bumpRecordGeneration()
+        recordGate.clear()
         received.removeAll()
     }
 
-    private func record(_ messages: [NoteMessage], generation: Int) {
-        guard isPlugged, generation == recordGeneration.withLock({ $0 }) else { return }
+    private func record(_ messages: [NoteMessage], stamp: RecordGate.Stamp) {
+        guard recordGate.accepts(stamp) else { return }
         received += messages
-    }
-
-    private func bumpRecordGeneration() {
-        recordGeneration.withLock { $0 += 1 }
     }
 
     private func perform(_ action: FakePianoScript.Action) {
