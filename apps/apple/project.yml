@@ -65,6 +65,13 @@ targets:
       - path: ../../fixtures/scores
         type: folder
         buildPhase: resources
+      # Scripts for the fake piano (testing).
+      - path: ../../fixtures/practice
+        type: folder
+        buildPhase: resources
+      - path: ../../fixtures/tempo
+        type: folder
+        buildPhase: resources
       - path: Verovio/build/VerovioData
         type: folder
         buildPhase: resources
@@ -92,6 +99,9 @@ targets:
         UILaunchScreen: {}
         UIApplicationSupportsIndirectInputEvents: true
         UIRequiresFullScreen: false
+        # iOS only lets apps with the audio background mode create virtual MIDI endpoints (the fake piano);
+        # the app still pauses and silences everything when it goes to the background (ScoreScreen).
+        UIBackgroundModes: [audio]
         NSBluetoothAlwaysUsageDescription: Piano Coach uses Bluetooth to connect to your digital piano over Bluetooth MIDI.
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
@@ -110,8 +120,24 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: ""
         SUPPORTS_MACCATALYST: "YES"
 
+  # End-to-end tests on the iOS Simulator, driven by the fake piano.
+  PianoCoachUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies: [{ target: PianoCoach }]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.lingshf.pianocoach.uitests
+        GENERATE_INFOPLIST_FILE: "YES"
+        TEST_TARGET_NAME: PianoCoach
+        TARGETED_DEVICE_FAMILY: "1,2"
+
 schemes:
   PianoCoach:
     build:
       targets:
         PianoCoach: all
+        PianoCoachUITests: [test]
+    test:
+      targets: [PianoCoachUITests]
