@@ -142,6 +142,73 @@ public class DemoPlayerTests
         }
     }
 
+    /// <summary>NoteOff blocks until released, then throws.</summary>
+    private sealed class GatedFailingOff : IDemoOutput
+    {
+        public ManualResetEventSlim On { get; } = new();
+        public ManualResetEventSlim InOff { get; } = new();
+        public ManualResetEventSlim Release { get; } = new();
+
+        public void NoteOn(int pitch) => On.Set();
+
+        public void NoteOff(int pitch)
+        {
+            InOff.Set();
+            Release.Wait();
+            throw new InvalidOperationException("release failed");
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AReleaseFailureIsReportedAfterARepeatedStopOrARestart(bool restart)
+    {
+        var output = new GatedFailingOff();
+        using var player = new DemoPlayer(() => Task.FromResult<IDemoOutput>(output), a => a());
+        var events = new List<string>();
+        player.Failed += ex =>
+        {
+            lock (events)
+            {
+                events.Add(ex.Message);
+            }
+        };
+        player.Stopped += () =>
+        {
+            lock (events)
+            {
+                events.Add("stopped");
+            }
+        };
+
+        Assert.True(await player.StartAsync(Plan(60, 5000)));
+        Assert.True(output.On.Wait(5000));
+        player.Stop();
+        Assert.True(output.InOff.Wait(5000));
+        var next = restart ? player.StartAsync(Plan(62, 5000)) : null;
+        player.Stop();
+        output.Release.Set();
+        if (next is not null)
+        {
+            Assert.False(await next);
+        }
+        WaitUntil(() =>
+        {
+            lock (events)
+            {
+                return events.Contains("stopped");
+            }
+        });
+
+        Thread.Sleep(50);
+        lock (events)
+        {
+            Assert.Equal(["release failed", "stopped"], events);
+        }
+        Assert.False(player.Active);
+    }
+
     [Fact]
     public async Task AnOutputThatFailsAfterStopOnlyCancelsTheStaleStart()
     {
