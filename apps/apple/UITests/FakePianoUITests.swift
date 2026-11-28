@@ -137,7 +137,7 @@ final class FakePianoUITests: XCTestCase {
         // Leave the score mid-script and practise another one.
         playFromMenu("Play this piece slowly")
         XCTAssertTrue(statusContains("playing"))
-        app.navigationBars.buttons["Back"].tap()
+        app.navigationBars.buttons.element(boundBy: 0).tap()
         openScore("C Major Scale")
         tap(app.buttons["Right"])
         tap(app.buttons["Start"])
