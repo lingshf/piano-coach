@@ -1,0 +1,367 @@
+[
+ {
+  "measureOn": "yv3lqdm",
+  "on": [
+   "leeh8fz",
+   "rgx8bjh",
+   "t3elz0m"
+  ],
+  "qstamp": 0,
+  "tempo": 110,
+  "tstamp": 0
+ },
+ {
+  "off": [
+   "leeh8fz"
+  ],
+  "on": [
+   "m5odh2d"
+  ],
+  "qstamp": 1,
+  "tstamp": 545
+ },
+ {
+  "off": [
+   "m5odh2d"
+  ],
+  "on": [
+   "n16gprxv"
+  ],
+  "qstamp": 1.5,
+  "tstamp": 818
+ },
+ {
+  "off": [
+   "n16gprxv",
+   "rgx8bjh",
+   "t3elz0m"
+  ],
+  "on": [
+   "o1w2vfrn",
+   "u1bb0tuc"
+  ],
+  "qstamp": 2,
+  "tstamp": 1091
+ },
+ {
+  "off": [
+   "o1w2vfrn"
+  ],
+  "on": [
+   "pk6xyvl"
+  ],
+  "qstamp": 2.5,
+  "tstamp": 1364
+ },
+ {
+  "measureOn": "v6sh6uc",
+  "off": [
+   "pk6xyvl",
+   "u1bb0tuc"
+  ],
+  "on": [
+   "hzub3xf",
+   "lcz237t"
+  ],
+  "qstamp": 3,
+  "tstamp": 1636
+ },
+ {
+  "off": [
+   "hzub3xf"
+  ],
+  "on": [
+   "izv1mc9"
+  ],
+  "qstamp": 4,
+  "tstamp": 2182
+ },
+ {
+  "off": [
+   "izv1mc9"
+  ],
+  "on": [
+   "j14qhuvu"
+  ],
+  "qstamp": 5,
+  "tstamp": 2727
+ },
+ {
+  "measureOn": "mwxt00x",
+  "off": [
+   "j14qhuvu",
+   "lcz237t"
+  ],
+  "on": [
+   "y23h8om",
+   "fwigvp2"
+  ],
+  "qstamp": 6,
+  "tstamp": 3273
+ },
+ {
+  "off": [
+   "y23h8om"
+  ],
+  "on": [
+   "z16wv72r"
+  ],
+  "qstamp": 7,
+  "tstamp": 3818
+ },
+ {
+  "off": [
+   "z16wv72r"
+  ],
+  "on": [
+   "a1n0fw13"
+  ],
+  "qstamp": 7.5,
+  "tstamp": 4091
+ },
+ {
+  "off": [
+   "a1n0fw13"
+  ],
+  "on": [
+   "b13viyd2"
+  ],
+  "qstamp": 8,
+  "tstamp": 4364
+ },
+ {
+  "off": [
+   "b13viyd2"
+  ],
+  "on": [
+   "c1yevvwh"
+  ],
+  "qstamp": 8.5,
+  "tstamp": 4636
+ },
+ {
+  "measureOn": "g1ho95rp",
+  "off": [
+   "c1yevvwh",
+   "fwigvp2"
+  ],
+  "on": [
+   "s1f31sgl",
+   "w19obtds"
+  ],
+  "qstamp": 9,
+  "tstamp": 4909
+ },
+ {
+  "off": [
+   "s1f31sgl"
+  ],
+  "on": [
+   "t1ajik95"
+  ],
+  "qstamp": 10,
+  "tstamp": 5455
+ },
+ {
+  "off": [
+   "t1ajik95"
+  ],
+  "on": [
+   "u6oscn4"
+  ],
+  "qstamp": 11,
+  "tstamp": 6000
+ },
+ {
+  "measureOn": "xm40ctx",
+  "off": [
+   "u6oscn4",
+   "w19obtds"
+  ],
+  "on": [
+   "j1s8kxne",
+   "p1ufntge"
+  ],
+  "qstamp": 12,
+  "tstamp": 6545
+ },
+ {
+  "off": [
+   "j1s8kxne"
+  ],
+  "on": [
+   "k19a056m"
+  ],
+  "qstamp": 13,
+  "tstamp": 7091
+ },
+ {
+  "off": [
+   "k19a056m"
+  ],
+  "on": [
+   "l1e7ub62"
+  ],
+  "qstamp": 13.5,
+  "tstamp": 7364
+ },
+ {
+  "off": [
+   "l1e7ub62"
+  ],
+  "on": [
+   "mlwp7zq"
+  ],
+  "qstamp": 14,
+  "tstamp": 7636
+ },
+ {
+  "off": [
+   "mlwp7zq"
+  ],
+  "on": [
+   "nt9ronl"
+  ],
+  "qstamp": 14.5,
+  "tstamp": 7909
+ },
+ {
+  "measureOn": "qg6e4o",
+  "off": [
+   "nt9ronl",
+   "p1ufntge"
+  ],
+  "on": [
+   "cg7y08o",
+   "ipk7z6m"
+  ],
+  "qstamp": 15,
+  "tstamp": 8182
+ },
+ {
+  "off": [
+   "cg7y08o"
+  ],
+  "on": [
+   "dxlbg6w"
+  ],
+  "qstamp": 16,
+  "tstamp": 8727
+ },
+ {
+  "off": [
+   "dxlbg6w"
+  ],
+  "on": [
+   "efwg9mm"
+  ],
+  "qstamp": 16.5,
+  "tstamp": 9000
+ },
+ {
+  "off": [
+   "efwg9mm"
+  ],
+  "on": [
+   "f1pu9rwv"
+  ],
+  "qstamp": 17,
+  "tstamp": 9273
+ },
+ {
+  "off": [
+   "f1pu9rwv"
+  ],
+  "on": [
+   "g1wpyvd"
+  ],
+  "qstamp": 17.5,
+  "tstamp": 9545
+ },
+ {
+  "measureOn": "j1vmyhcz",
+  "off": [
+   "g1wpyvd",
+   "ipk7z6m"
+  ],
+  "on": [
+   "v1gxitk",
+   "csdt8x1"
+  ],
+  "qstamp": 18,
+  "tstamp": 9818
+ },
+ {
+  "off": [
+   "v1gxitk"
+  ],
+  "on": [
+   "xz5i2aa"
+  ],
+  "qstamp": 19,
+  "tstamp": 10364
+ },
+ {
+  "off": [
+   "xz5i2aa"
+  ],
+  "on": [
+   "y17jmr1w"
+  ],
+  "qstamp": 19.5,
+  "tstamp": 10636
+ },
+ {
+  "off": [
+   "y17jmr1w",
+   "csdt8x1"
+  ],
+  "on": [
+   "z11huxwv",
+   "d10jcx5a"
+  ],
+  "qstamp": 20,
+  "tstamp": 10909
+ },
+ {
+  "off": [
+   "z11huxwv"
+  ],
+  "on": [
+   "anr4k48"
+  ],
+  "qstamp": 20.5,
+  "tstamp": 11182
+ },
+ {
+  "measureOn": "ea7j3uy",
+  "off": [
+   "anr4k48",
+   "d10jcx5a"
+  ],
+  "on": [
+   "q1m10xie",
+   "s82tfll"
+  ],
+  "qstamp": 21,
+  "tstamp": 11455
+ },
+ {
+  "off": [
+   "s82tfll"
+  ],
+  "on": [
+   "t14q1aig"
+  ],
+  "qstamp": 23,
+  "tstamp": 12545
+ },
+ {
+  "off": [
+   "q1m10xie",
+   "t14q1aig"
+  ],
+  "qstamp": 24,
+  "tstamp": 13091
+ }
+]

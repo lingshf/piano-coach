@@ -1,0 +1,168 @@
+namespace PianoCoach.Practice;
+
+/// <summary>
+/// Wait-mode practice over one section (spec/matching-rules.md R3–R5).
+/// The single judge of right and wrong (D1). Not thread-safe; call from one thread.
+/// </summary>
+public sealed class PracticeSession
+{
+    public const int DefaultGoal = 3;
+    public const int PassLimit = 100;
+    public const int MaxWrongNoteRecords = 1000;
+
+    private readonly HashSet<int> _matched = [];
+    private readonly List<PassSummary> _passes = [];
+    private readonly List<WrongNote> _wrongNotes = [];
+    private readonly SortedDictionary<int, int> _measureErrors = [];
+
+    private int _wrongInEvent;
+    private int _wrongInPass;
+    private int _completedEvents;
+    private int _firstTryEvents;
+    private int _wrongNoteCount;
+
+    private bool _clockStarted;
+    private long? _runningSince;
+    private long _elapsedMs;
+
+    public PracticeSession(IReadOnlyList<PracticeEvent> scoreEvents, Section? section = null, int goal = DefaultGoal)
+    {
+        ArgumentNullException.ThrowIfNull(scoreEvents);
+        if (goal < 1) throw new ArgumentOutOfRangeException(nameof(goal));
+        Section = section;
+        Goal = goal;
+        Events = section is null
+            ? [.. scoreEvents]
+            : [.. scoreEvents.Where(e => e.Measure >= section.From && e.Measure <= section.To)];
+        if (Events.Count == 0) throw new ArgumentException("The section has no expected events.", nameof(section));
+    }
+
+    /// <summary>The section's expected events, in order.</summary>
+    public IReadOnlyList<PracticeEvent> Events { get; }
+    public Section? Section { get; }
+    public int Goal { get; }
+
+    public int CurrentIndex { get; private set; }
+    public PracticeEvent CurrentEvent => Events[CurrentIndex];
+    public IReadOnlyCollection<int> MatchedPitches => _matched;
+    public int Pass { get; private set; } = 1;
+    public int Streak { get; private set; }
+    public bool GoalReached { get; private set; }
+    public bool Finished { get; private set; }
+    public bool Paused { get; private set; }
+
+    /// <summary>Grades one played note (note-on with velocity &gt; 0) at time <paramref name="timeMs"/>.</summary>
+    public GradeResult Play(int pitch, long timeMs)
+    {
+        if (Finished || Paused) return GradeResult.Ignored;
+        if (!_clockStarted)
+        {
+            _clockStarted = true;
+            _runningSince = timeMs;
+        }
+
+        var ev = CurrentEvent;
+        if (!ev.Pitches.Contains(pitch))
+        {
+            _wrongInEvent++;
+            _wrongInPass++;
+            _wrongNoteCount++;
+            _measureErrors[ev.Measure] = _measureErrors.GetValueOrDefault(ev.Measure) + 1;
+            if (_wrongNotes.Count < MaxWrongNoteRecords)
+                _wrongNotes.Add(new WrongNote(Pass, CurrentIndex, ev.Measure, ev.Beat, ev.Pitches, pitch));
+            return GradeResult.Wrong;
+        }
+
+        if (!_matched.Add(pitch)) return GradeResult.Ignored;
+        if (ev.Pitches.Any(p => !_matched.Contains(p))) return GradeResult.Match;
+
+        _completedEvents++;
+        if (_wrongInEvent == 0) _firstTryEvents++;
+        _matched.Clear();
+        _wrongInEvent = 0;
+
+        if (CurrentIndex < Events.Count - 1)
+        {
+            CurrentIndex++;
+            return GradeResult.EventCompleted;
+        }
+        return EndPass(timeMs);
+    }
+
+    private GradeResult EndPass(long timeMs)
+    {
+        var clean = _wrongInPass == 0;
+        _passes.Add(new PassSummary(_wrongInPass, clean));
+        Streak = clean ? Streak + 1 : 0;
+        _wrongInPass = 0;
+        CurrentIndex = 0;
+
+        if (Streak >= Goal)
+        {
+            GoalReached = true;
+            Finish(timeMs);
+            return GradeResult.GoalReached;
+        }
+        if (Pass >= PassLimit)
+        {
+            Finish(timeMs);
+            return GradeResult.PassLimitReached;
+        }
+        Pass++;
+        return GradeResult.PassCompleted;
+    }
+
+    private void Finish(long timeMs)
+    {
+        StopClock(timeMs);
+        Finished = true;
+    }
+
+    public void Pause(long timeMs)
+    {
+        if (Finished || Paused) return;
+        Paused = true;
+        StopClock(timeMs);
+    }
+
+    public void Resume(long timeMs)
+    {
+        if (!Paused) return;
+        Paused = false;
+        if (_clockStarted && !Finished) _runningSince = timeMs;
+    }
+
+    /// <summary>Clears all progress; keeps events, section and goal (R5).</summary>
+    public void Restart()
+    {
+        _matched.Clear();
+        _passes.Clear();
+        _wrongNotes.Clear();
+        _measureErrors.Clear();
+        _wrongInEvent = _wrongInPass = _completedEvents = _firstTryEvents = _wrongNoteCount = 0;
+        _clockStarted = false;
+        _runningSince = null;
+        _elapsedMs = 0;
+        CurrentIndex = 0;
+        Pass = 1;
+        Streak = 0;
+        GoalReached = Finished = Paused = false;
+    }
+
+    public PracticeReport Report(long timeMs)
+    {
+        var elapsed = _elapsedMs + (_runningSince is { } since ? Math.Max(0, timeMs - since) : 0);
+        var accuracy = _completedEvents == 0 ? 1.0 : (double)_firstTryEvents / _completedEvents;
+        return new PracticeReport(
+            Events.Count, _completedEvents, _firstTryEvents, accuracy, _wrongNoteCount, elapsed,
+            Streak, GoalReached, Finished,
+            [.. _passes], [.. _wrongNotes],
+            [.. _measureErrors.Select(kv => new MeasureErrors(kv.Key, kv.Value))]);
+    }
+
+    private void StopClock(long timeMs)
+    {
+        if (_runningSince is { } since) _elapsedMs += Math.Max(0, timeMs - since);
+        _runningSince = null;
+    }
+}

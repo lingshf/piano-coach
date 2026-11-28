@@ -1,0 +1,41 @@
+{
+ "description": "Chord tones in any order, repeated and wrong notes, velocity-0 note-on as release; a pass with a wrong note resets the streak; goal 1 ends the session.",
+ "goal": 1,
+ "expected": [
+  {"measure": 1, "beat": 1.0, "pitches": [60, 64, 67]},
+  {"measure": 1, "beat": 3.0, "pitches": [62]},
+  {"measure": 2, "beat": 1.0, "pitches": [64]}
+ ],
+ "input": [
+  {"t": 1000, "type": "on", "pitch": 67, "velocity": 80, "result": "match"},
+  {"t": 1100, "type": "on", "pitch": 60, "velocity": 80, "result": "match"},
+  {"t": 1200, "type": "on", "pitch": 60, "velocity": 80, "result": "ignored"},
+  {"t": 1300, "type": "on", "pitch": 61, "velocity": 80, "result": "wrong"},
+  {"t": 1400, "type": "on", "pitch": 64, "velocity": 80, "result": "eventCompleted"},
+  {"t": 1500, "type": "off", "pitch": 64},
+  {"t": 1600, "type": "on", "pitch": 62, "velocity": 0},
+  {"t": 1700, "type": "on", "pitch": 62, "velocity": 90, "result": "eventCompleted"},
+  {"t": 2000, "type": "on", "pitch": 64, "velocity": 70, "result": "passCompleted"},
+  {"t": 2100, "type": "on", "pitch": 67, "velocity": 70, "result": "match"},
+  {"t": 2150, "type": "on", "pitch": 60, "velocity": 70, "result": "match"},
+  {"t": 2200, "type": "on", "pitch": 64, "velocity": 70, "result": "eventCompleted"},
+  {"t": 2300, "type": "on", "pitch": 62, "velocity": 70, "result": "eventCompleted"},
+  {"t": 2400, "type": "on", "pitch": 64, "velocity": 70, "result": "goalReached"},
+  {"t": 2500, "type": "on", "pitch": 65, "velocity": 70, "result": "ignored"}
+ ],
+ "reportAt": 5000,
+ "report": {
+  "totalEvents": 3,
+  "completedEvents": 6,
+  "firstTryEvents": 5,
+  "accuracy": 0.8333333,
+  "wrongNoteCount": 1,
+  "elapsedMs": 1400,
+  "streak": 1,
+  "goalReached": true,
+  "finished": true,
+  "passes": [{"wrongNotes": 1, "clean": false}, {"wrongNotes": 0, "clean": true}],
+  "wrongNotes": [{"pass": 1, "event": 0, "measure": 1, "beat": 1.0, "expected": [60, 64, 67], "played": 61}],
+  "measureErrors": [{"measure": 1, "errors": 1}]
+ }
+}

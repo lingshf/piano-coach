@@ -1,0 +1,120 @@
+using PianoCoach.Input;
+using PianoCoach.Practice;
+using PianoCoach.Score;
+
+namespace PianoCoach.Tests;
+
+/// <summary>Platform unit tests for cases the shared fixtures leave out.</summary>
+public class UnitTests
+{
+    private static readonly PracticeEvent[] TwoEvents = [new(1, 1, [60]), new(1, 2, [62])];
+
+    [Fact]
+    public void PassLimitEndsSessionAt100()
+    {
+        var session = new PracticeSession(TwoEvents, goal: 1);
+        GradeResult last = default;
+        for (var pass = 1; pass <= 100; pass++)
+        {
+            session.Play(61, pass * 10); // wrong note: every pass is unclean, so the goal is never reached
+            session.Play(60, pass * 10 + 1);
+            last = session.Play(62, pass * 10 + 2);
+        }
+        Assert.Equal(GradeResult.PassLimitReached, last);
+        Assert.True(session.Finished);
+        Assert.Equal(100, session.Report(5000).Passes.Count);
+        Assert.Equal(GradeResult.Ignored, session.Play(60, 6000));
+    }
+
+    [Fact]
+    public void WrongNoteRecordsAreCapped()
+    {
+        var session = new PracticeSession(TwoEvents);
+        for (var i = 0; i < 1005; i++) session.Play(70, i);
+        var report = session.Report(2000);
+        Assert.Equal(PracticeSession.MaxWrongNoteRecords, report.WrongNotes.Count);
+        Assert.Equal(1005, report.WrongNoteCount);
+    }
+
+    [Fact]
+    public void RestartClearsProgressButKeepsSetup()
+    {
+        var session = new PracticeSession(TwoEvents, goal: 2);
+        session.Play(60, 0);
+        session.Play(61, 10);
+        session.Restart();
+        var report = session.Report(100);
+        Assert.Equal(0, report.CompletedEvents);
+        Assert.Equal(0, report.WrongNoteCount);
+        Assert.Equal(0, report.ElapsedMs);
+        Assert.Equal(0, session.CurrentIndex);
+        Assert.Equal(2, session.Goal);
+    }
+
+    [Fact]
+    public void EmptySectionIsRejected() =>
+        Assert.Throws<ArgumentException>(() => new PracticeSession(TwoEvents, new Section(5, 6)));
+
+    [Theory]
+    [InlineData(new byte[] { 0x93, 60, 100 }, true)]
+    [InlineData(new byte[] { 0x90, 60, 0 }, false)]
+    [InlineData(new byte[] { 0x80, 60, 64 }, false)]
+    public void Midi1NoteMessages(byte[] bytes, bool played) =>
+        Assert.Equal(played, MidiParser.ParseMidi1(bytes)!.Value.IsPlayedNote);
+
+    [Fact]
+    public void Midi1IgnoresOtherMessages() => Assert.Null(MidiParser.ParseMidi1([0xB0, 64, 127]));
+
+    [Fact]
+    public void UmpMidi2NoteOn()
+    {
+        var on = MidiParser.ParseUmp([0x4091_3C00u, 0x0001_0000u])!.Value; // tiny 16-bit velocity stays > 0
+        Assert.True(on.IsPlayedNote);
+        Assert.Equal(60, on.Pitch);
+        Assert.Equal(1, on.Channel);
+        Assert.False(MidiParser.ParseUmp([0x4090_3C00u, 0x0000_0000u])!.Value.IsPlayedNote);
+        Assert.True(MidiParser.ParseUmp([0x2090_3C40u])!.Value.IsPlayedNote);
+    }
+
+    [Fact]
+    public void BleMidiRunningStatusAndTimestamps()
+    {
+        var parser = new BleMidiParser();
+        // header, ts, NoteOn C4, running-status E4 (no ts), ts + running-status G4
+        var msgs = parser.Feed([0x80, 0x81, 0x90, 60, 100, 64, 90, 0x82, 67, 80]);
+        Assert.Equal([[0x90, 60, 100], [0x90, 64, 90], [0x90, 67, 80]], msgs);
+        // running status carries into the next packet
+        Assert.Equal([[0x90, 72, 0]], parser.Feed([0x80, 0x81, 72, 0]));
+    }
+
+    [Fact]
+    public void BleMidiRealtimeAndSysExAcrossPackets()
+    {
+        var parser = new BleMidiParser();
+        var first = parser.Feed([0x80, 0x80, 0xF0, 0x7E, 0x01, 0x81, 0xF8, 0x02]);
+        Assert.Equal([[0xF8]], first);
+        var second = parser.Feed([0x80, 0x03, 0x82, 0xF7, 0x83, 0x80, 60, 0]);
+        Assert.Equal([[0xF0, 0x7E, 0x01, 0x02, 0x03, 0xF7], [0x80, 60, 0]], second);
+    }
+
+    [Fact]
+    public void BleMidiRejectsPacketWithoutHeader() => Assert.Empty(new BleMidiParser().Feed([0x10, 0x90, 60, 1]));
+
+    [Fact]
+    public void PlaybackMergesTiedNotes()
+    {
+        var timeline = FixtureTests.LoadTimeline("ode-to-joy");
+        var notes = timeline.PlaybackNotes();
+        var tied = Assert.Single(notes, n => n.NoteIds.Count > 1);
+        Assert.True(tied.OffMs > tied.OnMs);
+        Assert.DoesNotContain(notes, n => n.NoteIds[0] == tied.NoteIds[1]);
+        Assert.Equal(notes.OrderBy(n => n.OnMs), notes, ReferenceEqualityComparer.Instance);
+    }
+
+    [Fact]
+    public void ExpectedEventsCarryDrawableIds()
+    {
+        var ev = FixtureTests.LoadTimeline("twinkle").ExpectedEvents(Hands.Both)[0];
+        Assert.Equal(3, ev.NoteIds.Count);
+    }
+}

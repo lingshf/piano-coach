@@ -1,0 +1,42 @@
+# Piano Coach knowledge
+
+The single entry point for how the apps are designed, built and used.
+
+## Design
+
+- [Domain](domain.md): glossary, contexts (Score, Input, Practice, Playback, UI) and invariants D1–D6.
+- [Matching rules](../spec/matching-rules.md): detailed slice-1 rules R1–R5.
+- [Fixtures](../fixtures/README.md): the cross-platform contract every platform's tests must pass.
+- Architecture: three native apps with no shared code (Apple, Windows, Android). Each splits code
+  into the five domain contexts; data flows Score/Input → Practice → UI.
+
+## Implementation
+
+| Part | Where | Status |
+| --- | --- | --- |
+| Apple app (iPhone, iPad; Mac later) | [`apps/apple`](../apps/apple/README.md) | In progress |
+| Windows app | [`apps/windows`](../apps/windows/README.md) | Not started |
+| Android app | [`apps/android`](../apps/android/README.md) | Not started |
+| Web prototype (TypeScript) | Branch `lingshf-m0-score-practice-design`, `web/` | Frozen reference |
+
+Build and test commands are in each app's README.
+
+## Trade-offs
+
+- **Native per platform.** Each platform uses its strongest native stack; behaviour stays the same
+  through the shared rules and fixtures (D6), not shared code.
+- **Verovio for engraving.** Best open-source layout quality and runs everywhere. It is LGPL-3.0, so
+  the Apple app links it as a separate dynamic framework built from unmodified source; see the
+  Apple README for relinking.
+- **No Mac.** Apple builds run on GitHub Actions macOS runners. The app is installed unsigned via
+  Sideloadly with a free Apple ID (re-sign every 7 days).
+
+## Usage
+
+- Install on iPhone/iPad: [Apple README → Install](../apps/apple/README.md#install-with-sideloadly).
+- Connect the Roland FP-10: [Apple README → Connect the piano](../apps/apple/README.md#connect-the-piano).
+- Practise: pick a score, choose hands, press **Practice** and play; the report appears at the end.
+
+## Team
+
+[Team, DoD and handoff](team.md) · [Backlog](backlog.md)
