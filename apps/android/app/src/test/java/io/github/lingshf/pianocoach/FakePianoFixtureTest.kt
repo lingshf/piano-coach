@@ -25,8 +25,10 @@ import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import pianocoach.practice.MeasureErrors
 import pianocoach.practice.PracticeSession
 import pianocoach.practice.Section
+import pianocoach.practice.WrongNote
 import pianocoach.score.ExpectedEvent
 import java.io.File
 
@@ -113,6 +115,24 @@ class FakePianoFixtureTest(private val name: String) {
         assertEquals(
             want["passes"]!!.jsonArray.map { it.jsonObject["wrongNotes"]!!.jsonPrimitive.int to it.jsonObject["clean"]!!.jsonPrimitive.boolean },
             got.passes.map { it.wrongNotes to it.clean },
+        )
+        assertEquals(
+            want["wrongNotes"]!!.jsonArray.map {
+                val o = it.jsonObject
+                WrongNote(
+                    o["pass"]!!.jsonPrimitive.int,
+                    o["event"]!!.jsonPrimitive.int,
+                    o["measure"]!!.jsonPrimitive.int,
+                    o["beat"]!!.jsonPrimitive.double,
+                    o["expected"]!!.jsonArray.map { p -> p.jsonPrimitive.int },
+                    o["played"]!!.jsonPrimitive.int,
+                )
+            },
+            got.wrongNotes,
+        )
+        assertEquals(
+            want["measureErrors"]!!.jsonArray.map { MeasureErrors(it.jsonObject["measure"]!!.jsonPrimitive.int, it.jsonObject["errors"]!!.jsonPrimitive.int) },
+            got.measureErrors,
         )
     }
 }

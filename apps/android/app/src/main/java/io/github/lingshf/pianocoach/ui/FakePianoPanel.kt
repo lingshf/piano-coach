@@ -15,6 +15,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,9 +33,12 @@ import io.github.lingshf.pianocoach.input.OutMessage
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-/** The shared fixture performances bundled into debug builds (assets/fakepiano/{practice,tempo}). */
+/**
+ * The note input of the shared practice fixtures bundled into debug builds (assets/fakepiano/practice).
+ * Tempo fixtures are not offered: tempo mode (R6) is not implemented yet.
+ */
 fun fakePianoFixtures(assets: AssetManager): List<Pair<String, List<FakeStep>>> =
-    listOf("practice", "tempo").flatMap { dir ->
+    listOf("practice").flatMap { dir ->
         (runCatching { assets.list("fakepiano/$dir") }.getOrNull() ?: emptyArray())
             .filter { it.endsWith(".json") }
             .sorted()
@@ -45,8 +49,10 @@ fun fakePianoFixtures(assets: AssetManager): List<Pair<String, List<FakeStep>>> 
     }
 
 /**
- * Debug panel for the simulated piano: plays the current notes (with or without a wrong note) or a
- * shared fixture, unplugs and plugs it in, and shows how many notes the app sent to it.
+ * Debug panel for the simulated piano: plays the current notes (with or without a wrong note) or
+ * the MIDI input of a shared fixture against the current score (its expected notes, section and
+ * goal are not loaded, so results are not the fixture's), unplugs and plugs it in, and shows how
+ * many notes the app sent to it. A running performance ends with its connection.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -72,6 +78,8 @@ fun FakePianoPanel(piano: FakePiano, core: AppCore, modifier: Modifier = Modifie
             }
     }
 
+    LaunchedEffect(connected) { if (!connected) job?.cancel() }
+
     Card(modifier.testTag("fakePiano")) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("${piano.name}: simulated keyboard", style = MaterialTheme.typography.titleSmall)
@@ -85,16 +93,24 @@ fun FakePianoPanel(piano: FakePiano, core: AppCore, modifier: Modifier = Modifie
                 modifier = Modifier.testTag("fakePianoStatus"),
             )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedButton(onClick = { play(FakePianoScripts.perform(core.sectionEvents())) }, enabled = connected) { Text("Play notes") }
+                OutlinedButton(
+                    onClick = { play(FakePianoScripts.perform(core.sectionEvents())) },
+                    enabled = connected,
+                    modifier = Modifier.testTag("fakePianoPlay"),
+                ) { Text("Play notes") }
                 OutlinedButton(
                     onClick = { play(FakePianoScripts.perform(core.sectionEvents(), wrongBefore = setOf(1))) },
                     enabled = connected,
                 ) { Text("Play with a mistake") }
                 Box {
-                    OutlinedButton(onClick = { menu = true }, enabled = connected && fixtures.isNotEmpty()) { Text("Fixture…") }
+                    OutlinedButton(
+                        onClick = { menu = true },
+                        enabled = connected && fixtures.isNotEmpty(),
+                        modifier = Modifier.testTag("fakePianoFixtures"),
+                    ) { Text("Fixture MIDI…") }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         fixtures.forEach { (name, steps) ->
-                            DropdownMenuItem(text = { Text(name) }, onClick = {
+                            DropdownMenuItem(text = { Text(name) }, modifier = Modifier.testTag("fixture:$name"), onClick = {
                                 menu = false
                                 play(steps)
                             })
