@@ -24,6 +24,7 @@ The reviewer records the verdict in the last column.
 | A5 | Playback: demo through the built-in sampler with highlight, tempo, optional output to the piano | Glossary: demo never counts as a pass | — | review — builds in CI; device check pending | |
 | A6 | Delivery: CI (core tests, cached Verovio, unsigned IPA), Sideloadly guide | — | — | review — unsigned IPA artifact per push | |
 | A8 | Piano SoundFont for the demo (license-safe); the sampler uses its default tone until then | — | — | todo | |
+| A9 | Import your own MusicXML/MXL from the Files app (iCloud Drive and other providers): copied into the app sandbox, listed beside the bundled scores; never in the repo, CI or IPA (bundled samples stay public domain). After the review fixes. | R1 | `fixtures/scores/*` (bundled only) | todo | |
 | A7 | On-device check with the FP-10 (Bluetooth and USB) | D5 | — | todo (needs the user) | |
 
 ## Windows (branch `windows-native`)
