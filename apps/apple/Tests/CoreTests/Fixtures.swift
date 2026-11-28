@@ -1,6 +1,6 @@
 import Foundation
 import InputCore
-import Practice
+@testable import Practice
 import ScoreCore
 
 /// Locates the shared cross-platform `fixtures/` folder at the repository root.

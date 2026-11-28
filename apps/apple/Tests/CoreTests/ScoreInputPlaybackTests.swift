@@ -1,6 +1,6 @@
 import Foundation
 import InputCore
-import Practice
+@testable import Practice
 import PlaybackCore
 import ScoreCore
 import Testing
