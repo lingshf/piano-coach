@@ -35,15 +35,15 @@ The reviewer records the verdict in the last column.
 
 | # | Item | Rules | Fixtures | Status | Review/QA |
 | --- | --- | --- | --- | --- | --- |
-| AN1 | Practice core (pure JVM): expected events from Verovio output, wait mode, sections, passes, report | D1–D4, R1, R3–R5 | `fixtures/expected/*`, `fixtures/verovio/*`, `fixtures/practice/*` | review | |
-| AN2 | Input: MIDI 1.0/UMP decoding, `MidiManager` USB, BLE scan + `openBluetoothDevice`, explicit selection, lost-device notice, old-connection notes dropped | D5, R2 | `fixtures/practice/chord-and-wrong-notes.json` (velocity 0), `fixtures/input/connection-switch.json` (R2.3) | review | |
-| AN3 | Score: Verovio 6.4.1 as separate `libverovio.so` + thin JNI, SVG pages via AndroidSVG, current/matched highlight, page follow | R1 | `fixtures/verovio/twinkle.page1.svg` | review | |
-| AN4 | UI: tablet side panel / phone stacked layout, score, hands, section, goal, on-screen keyboard, status, report | D1 | — | review | |
-| AN5 | Playback: demo through Oboe synth with highlight and tempo; never a pass | Glossary | `fixtures/verovio/*` (schedule = expected events) | review | |
-| AN6 | Delivery: CI (fixtures + app tests, cached NDK/Verovio, debug APK artifact), sideload guide, LGPL notes | — | — | review | |
-| AN7 | On-device check with the FP-10 (USB OTG and Bluetooth) | D5 | — | blocked (needs the user and a device) | |
-| AN8 | In-app licenses screen (Verovio LGPL notice, Oboe, AndroidSVG) | — | — | todo | |
-| AN9 | Import own MusicXML/MXL via SAF (`ACTION_OPEN_DOCUMENT`), copied into app storage; user scores never in the repo or CI artifacts | — | — | todo (after review fixes) | |
+| AN1 | Practice core (pure JVM): expected events from Verovio output, wait mode, sections, passes, report | D1–D4, R1, R3–R5 | `fixtures/expected/*`, `fixtures/verovio/*`, `fixtures/practice/*` | review (fix: ktlint/Android lint/clang-format gates) | e68c1fb: blocked—CodeReview pure judge/fixtures逻辑可接受，缺format/lint门；QA PASS bounded JVM规则（独立全套21tests），非完整UI验收。 |
+| AN2 | Input: MIDI 1.0/UMP decoding, `MidiManager` USB, BLE scan + `openBluetoothDevice`, explicit selection, lost-device notice, old-connection notes dropped | D5, R2 | `fixtures/practice/chord-and-wrong-notes.json` (velocity 0), `fixtures/input/connection-switch.json` (R2.3) | review (fix: `ConnectionLifecycle` atomic commit/closed gate; visible scan/permission errors) | e68c1fb: returned—CodeReview Main/handler连接提交竞态、扫描/权限错误不可见；QA PASS decoder/gate fixture，实际USB/BLE BLOCKED(user/device)。 |
+| AN3 | Score: Verovio 6.4.1 as separate `libverovio.so` + thin JNI, SVG pages via AndroidSVG, current/matched highlight, page follow | R1 | `fixtures/verovio/twinkle.page1.svg` | review (fix: selection generation guards load/render/publish) | e68c1fb: returned—CodeReview切谱/重排缺当前load/render身份门；QA PASS parser/SVG限定测试及APK双ABI动态库结构，实际渲染/页跟随未独立执行。 |
+| AN4 | UI: tablet side panel / phone stacked layout, score, hands, section, goal, on-screen keyboard, status, report | D1 | — | review (fix: demo stops before every rebuild, keys ignored during demo, finished report observed separately) | e68c1fb: returned—CodeReview Demo期间重建Practice可恢复评分、单event终局report被distinct过滤；QA PASS现有Robolectric组件测试，不等于上述journey通过。 |
+| AN5 | Playback: demo through Oboe synth with highlight and tempo; never a pass | Glossary | `fixtures/verovio/*` (schedule = expected events) | review (fix: demo isolation; audio start error shown, no fake playing) | e68c1fb: returned—CodeReview Demo隔离及音频不可用假成功待修；QA PASS现有纯schedule/helper，真实声音/输出 BLOCKED。 |
+| AN6 | Delivery: CI (fixtures + app tests, cached NDK/Verovio, debug APK artifact), sideload guide, LGPL notes | — | — | review (fix: format/lint CI gates; license texts in APK `assets/licenses/` and in the CI artifact) | e68c1fb: returned—CodeReview缺质量门、实际APK分发无GPL/LGPL/notice且README随包声明不实；QA PASS CI46118856933精确head/21tests与APK静态结构，侧载未执行。 |
+| AN7 | On-device check with the FP-10 (USB OTG and Bluetooth) | D5 | — | blocked (needs the user and a device) | e68c1fb: blocked(user/device)，非FAIL。 |
+| AN8 | In-app licenses screen (Verovio LGPL notice, Oboe, AndroidSVG) | — | — | todo | e68c1fb: todo，未审/未验收。 |
+| AN9 | Import own MusicXML/MXL via SAF (`ACTION_OPEN_DOCUMENT`), copied into app storage; user scores never in the repo or CI artifacts | — | — | todo (after review fixes) | e68c1fb: todo，未审/未验收。 |
 
 ## Later
 

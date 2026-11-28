@@ -64,11 +64,16 @@ class PracticeSession(
         require(goal >= 1) { "goal must be at least 1" }
     }
 
-    var cursor = 0; private set
-    var paused = false; private set
-    var finished = false; private set
-    var goalReached = false; private set
-    var streak = 0; private set
+    var cursor = 0
+        private set
+    var paused = false
+        private set
+    var finished = false
+        private set
+    var goalReached = false
+        private set
+    var streak = 0
+        private set
 
     /** Pitches of the current event already matched in this attempt. */
     val matchedPitches: Set<Int> get() = matched
@@ -132,11 +137,23 @@ class PracticeSession(
 
     /** Clears all progress; keeps events, section and goal (R5). */
     fun restart() {
-        cursor = 0; paused = false; finished = false; goalReached = false; streak = 0
-        matched.clear(); wrongInEvent = 0; wrongInPass = 0
-        completedEvents = 0; firstTryEvents = 0; wrongNoteCount = 0
-        passes.clear(); wrongNotes.clear(); errorsByMeasure.clear()
-        clockStarted = false; runningSince = null; elapsedMs = 0
+        cursor = 0
+        paused = false
+        finished = false
+        goalReached = false
+        streak = 0
+        matched.clear()
+        wrongInEvent = 0
+        wrongInPass = 0
+        completedEvents = 0
+        firstTryEvents = 0
+        wrongNoteCount = 0
+        passes.clear()
+        wrongNotes.clear()
+        errorsByMeasure.clear()
+        clockStarted = false
+        runningSince = null
+        elapsedMs = 0
     }
 
     fun report(timeMs: Long): PracticeReport {
@@ -174,8 +191,15 @@ class PracticeSession(
         streak = if (clean) streak + 1 else 0
         cursor = 0
         return when {
-            streak >= goal -> { goalReached = true; finish(timeMs); NoteResult.GOAL_REACHED }
-            passes.size >= passLimit -> { finish(timeMs); NoteResult.PASS_LIMIT_REACHED }
+            streak >= goal -> {
+                goalReached = true
+                finish(timeMs)
+                NoteResult.GOAL_REACHED
+            }
+            passes.size >= passLimit -> {
+                finish(timeMs)
+                NoteResult.PASS_LIMIT_REACHED
+            }
             else -> NoteResult.PASS_COMPLETED
         }
     }

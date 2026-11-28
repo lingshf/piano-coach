@@ -1,14 +1,14 @@
 // Small polyphonic synth on Oboe for demo playback and the on-screen keyboard.
 // Producers (UI and demo threads) push note commands into a ring; the audio callback drains it.
-#include <jni.h>
-#include <oboe/Oboe.h>
-#include <android/log.h>
 #include <algorithm>
+#include <android/log.h>
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <jni.h>
 #include <memory>
 #include <mutex>
+#include <oboe/Oboe.h>
 
 namespace {
 
@@ -16,7 +16,10 @@ constexpr int kVoices = 24;
 constexpr int kRing = 256;
 constexpr float kTwoPi = 6.28318530718f;
 
-struct Command { int pitch; int velocity; }; // velocity 0 = note off, -1 = all off
+struct Command {
+    int pitch;
+    int velocity;
+}; // velocity 0 = note off, -1 = all off
 
 struct Voice {
     int pitch = -1;
@@ -26,7 +29,7 @@ struct Voice {
 };
 
 class Synth : public oboe::AudioStreamDataCallback {
-public:
+  public:
     bool start() {
         oboe::AudioStreamBuilder b;
         b.setDirection(oboe::Direction::Output)
@@ -41,7 +44,11 @@ public:
     }
 
     void stop() {
-        if (stream_) { stream_->stop(); stream_->close(); stream_.reset(); }
+        if (stream_) {
+            stream_->stop();
+            stream_->close();
+            stream_.reset();
+        }
     }
 
     void push(int pitch, int velocity) {
@@ -72,25 +79,36 @@ public:
         return oboe::DataCallbackResult::Continue;
     }
 
-private:
+  private:
     void drain() {
         uint32_t t = tail_.load(std::memory_order_relaxed);
         uint32_t h = head_.load(std::memory_order_acquire);
-        for (; t != h; ++t) apply(ring_[t % kRing]);
+        for (; t != h; ++t)
+            apply(ring_[t % kRing]);
         tail_.store(t, std::memory_order_release);
     }
 
     void apply(const Command &c) {
-        if (c.velocity < 0) { for (auto &v : voices_) v.held = false; return; }
+        if (c.velocity < 0) {
+            for (auto &v : voices_)
+                v.held = false;
+            return;
+        }
         if (c.velocity == 0) {
-            for (auto &v : voices_) if (v.pitch == c.pitch) v.held = false;
+            for (auto &v : voices_)
+                if (v.pitch == c.pitch) v.held = false;
             return;
         }
         Voice *slot = nullptr;
-        for (auto &v : voices_) if (v.pitch == c.pitch || v.pitch < 0) { slot = &v; break; }
+        for (auto &v : voices_)
+            if (v.pitch == c.pitch || v.pitch < 0) {
+                slot = &v;
+                break;
+            }
         if (!slot) {
             slot = &voices_[0];
-            for (auto &v : voices_) if (v.age < slot->age) slot = &v;
+            for (auto &v : voices_)
+                if (v.age < slot->age) slot = &v;
         }
         float freq = 440.0f * std::pow(2.0f, (c.pitch - 69) / 12.0f);
         float sustainSeconds = std::max(0.6f, 4.0f - (c.pitch - 21) * 0.04f);
@@ -119,7 +137,8 @@ std::mutex gLifecycle;
 
 } // namespace
 
-#define SYNTH_JNI(ret, name) extern "C" JNIEXPORT ret JNICALL Java_io_github_lingshf_pianocoach_playback_NativeSynth_##name
+#define SYNTH_JNI(ret, name)                                                                                           \
+    extern "C" JNIEXPORT ret JNICALL Java_io_github_lingshf_pianocoach_playback_NativeSynth_##name
 
 SYNTH_JNI(jboolean, nativeStart)(JNIEnv *, jclass) {
     std::lock_guard<std::mutex> lock(gLifecycle);

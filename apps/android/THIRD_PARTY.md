@@ -2,7 +2,9 @@
 
 | Component | Version | License | How it ships |
 | --- | --- | --- | --- |
-| [Verovio](https://github.com/rism-digital/verovio) | 6.4.1 (tag `version-6.4.1`) | LGPL-3.0-or-later | Separate shared library `lib/<abi>/libverovio.so`, built from the unmodified source release, plus its `data/` (fonts and glyphs) as assets under `assets/verovio/` |
+| [Verovio](https://github.com/rism-digital/verovio) | 6.4.1 (tag `version-6.4.1`) | LGPL-3.0-or-later | Separate shared library `lib/<abi>/libverovio.so`, built from the unmodified source release, plus part of its `data/` folder as `assets/verovio-data.zip` (unpacked on first launch) |
+| Code bundled inside Verovio: pugixml, jsonxx, midifile, miniz-cpp/miniz, crc, tuning-library | as in Verovio 6.4.1 `include/` | MIT, MIT, BSD-2-Clause, MIT (+ public domain), public domain, MIT | compiled into `libverovio.so` |
+| Music fonts Bravura and Leipzig, text font Liberation (glyph and CSS data in `verovio-data.zip`) | as in Verovio 6.4.1 `data/` | SIL OFL 1.1 | asset |
 | [Oboe](https://github.com/google/oboe) | 1.9.3 | Apache-2.0 | Prefab AAR, `liboboe.so` |
 | [AndroidSVG](https://github.com/BigBadaboom/androidsvg) | 1.4 | Apache-2.0 | AAR |
 | AndroidX, Jetpack Compose, Kotlin, kotlinx | see `gradle/libs.versions.toml` | Apache-2.0 | Maven dependencies |
@@ -28,9 +30,14 @@
    - Replace in an existing APK: unzip, overwrite `lib/<abi>/libverovio.so`, then re-sign with
      `zipalign` + `apksigner` (any key; the debug APK is not tied to a store key). The C API in
      `c_wrapper.h` is the only interface our code uses, so any compatible build works.
-4. **License text and notice.** Verovio's `COPYING` / `COPYING.LESSER` come with the source
-   tarball; the license is at <https://www.gnu.org/licenses/lgpl-3.0.html>. The app's distribution
-   (this file and the README next to the APK artifact) names Verovio, its license and source.
-   An in-app "About / licenses" screen is backlog item AN8.
+4. **License texts and notices travel with the app.** The full texts live in
+   [`licenses/`](licenses/): Verovio's own `COPYING` (GPL-3.0) and `COPYING.LESSER` (LGPL-3.0),
+   Apache-2.0 (Oboe, AndroidSVG, AndroidX, Compose, Kotlin), libc++ (Apache-2.0 with LLVM
+   exception), the licenses of the code bundled inside Verovio and the OFL-1.1 font licenses.
+   - **In the APK:** the Gradle task `licenseAssets` copies `licenses/` and this file into
+     `assets/licenses/` of every build (look inside the APK with any zip tool).
+   - **In the CI artifact:** the `piano-coach-debug-apk` artifact holds `app-debug.apk` plus the
+     same `licenses/` folder and this file.
+   - An in-app "About / licenses" screen that shows them is backlog item AN8.
 5. **No restrictions.** We do not forbid reverse engineering for debugging such modifications, and
    the APK is distributed unsigned-for-store (debug key) for sideloading.

@@ -11,8 +11,8 @@ import pianocoach.score.ExpectedEvent
 import pianocoach.score.ExpectedEventBuilder
 import pianocoach.score.HandSelection
 import java.io.File
-import java.util.zip.ZipInputStream
 import java.util.concurrent.Executors
+import java.util.zip.ZipInputStream
 
 data class ScoreInfo(val asset: String, val title: String)
 
@@ -33,48 +33,108 @@ class LoadedScore(
 /** One engraved page; [svg] comes straight from Verovio. */
 data class ScorePage(val svg: String)
 
+/** What the app needs from the Score context; [ScoreEngine] is the Verovio implementation. */
+interface ScoreBackend {
+    suspend fun listScores(): List<ScoreInfo>
+
+    suspend fun load(info: ScoreInfo): LoadedScore
+
+    /** Lays out [score] for a viewport of [widthDp] x [heightDp]. */
+    suspend fun render(
+        score: LoadedScore,
+        widthDp: Int,
+        heightDp: Int,
+        scale: Int,
+    ): List<ScorePage>
+
+    /** 0-based page index of a note of [score] in its last layout, or -1. */
+    suspend fun pageOf(
+        score: LoadedScore,
+        noteId: String,
+    ): Int
+}
+
 /**
  * Score context on Android: bundled MusicXML → Verovio → expected events and SVG pages.
  * All toolkit calls run on one dedicated thread because Verovio is not thread-safe.
  */
-class ScoreEngine(private val context: Context) {
+class ScoreEngine(private val context: Context) : ScoreBackend {
     private val thread = Executors.newSingleThreadExecutor { r -> Thread(r, "verovio") }.asCoroutineDispatcher()
     private var toolkit: VerovioToolkit? = null
 
-    suspend fun listScores(): List<ScoreInfo> = withContext(thread) {
-        val names = context.assets.list(SCORES_DIR).orEmpty().filter { it.endsWith(".musicxml") }.sorted()
-        names.map { name ->
-            val xml = context.assets.open("$SCORES_DIR/$name").bufferedReader().use { it.readText() }
-            ScoreInfo(name, titleOf(xml) ?: name.removeSuffix(".musicxml"))
-        }
-    }
+    /** The score the toolkit holds now; only touched on [thread]. */
+    private var current: LoadedScore? = null
 
-    suspend fun load(info: ScoreInfo): LoadedScore = withContext(thread) {
+    override suspend fun listScores(): List<ScoreInfo> =
+        withContext(thread) {
+            val names =
+                context.assets
+                    .list(SCORES_DIR)
+                    .orEmpty()
+                    .filter { it.endsWith(".musicxml") }
+                    .sorted()
+            names.map { name ->
+                val xml =
+                    context.assets
+                        .open("$SCORES_DIR/$name")
+                        .bufferedReader()
+                        .use { it.readText() }
+                ScoreInfo(name, titleOf(xml) ?: name.removeSuffix(".musicxml"))
+            }
+        }
+
+    override suspend fun load(info: ScoreInfo): LoadedScore =
+        withContext(thread) {
+            val tk = loadInto(info)
+            val timemap = ExpectedEventBuilder.parseTimemap(tk.renderToTimemap(TIMEMAP_OPTIONS))
+            val mei = ExpectedEventBuilder.parseMei(tk.getMei())
+            val pitches =
+                timemap.asSequence().flatMap { it.on }.distinct().associateWith { id ->
+                    Json
+                        .parseToJsonElement(tk.getMidiValuesForElement(id))
+                        .jsonObject
+                        .getValue("pitch")
+                        .jsonPrimitive.int
+                }
+            LoadedScore(info, timemap, mei, pitches).also { current = it }
+        }
+
+    private fun loadInto(info: ScoreInfo): VerovioToolkit {
         val tk = toolkit()
-        val xml = context.assets.open("$SCORES_DIR/${info.asset}").bufferedReader().use { it.readText() }
+        current = null
+        val xml =
+            context.assets
+                .open("$SCORES_DIR/${info.asset}")
+                .bufferedReader()
+                .use { it.readText() }
         tk.setOptions("""{"xmlIdSeed": 1}""")
         check(tk.loadData(xml)) { "Verovio could not load ${info.asset}" }
-        val timemap = ExpectedEventBuilder.parseTimemap(tk.renderToTimemap(TIMEMAP_OPTIONS))
-        val mei = ExpectedEventBuilder.parseMei(tk.getMei())
-        val pitches = timemap.asSequence().flatMap { it.on }.distinct().associateWith { id ->
-            Json.parseToJsonElement(tk.getMidiValuesForElement(id)).jsonObject.getValue("pitch").jsonPrimitive.int
-        }
-        LoadedScore(info, timemap, mei, pitches)
+        return tk
     }
 
-    /** Lays out the loaded score for a viewport of [widthDp] x [heightDp]. */
-    suspend fun render(widthDp: Int, heightDp: Int, scale: Int): List<ScorePage> = withContext(thread) {
-        val tk = toolkit()
-        val options = """{"scale": $scale, "pageWidth": ${widthDp * 100 / scale}, "pageHeight": ${heightDp * 100 / scale},
+    override suspend fun render(
+        score: LoadedScore,
+        widthDp: Int,
+        heightDp: Int,
+        scale: Int,
+    ): List<ScorePage> =
+        withContext(thread) {
+            // A newer load may have replaced the toolkit's score; the seeded ids stay the same on reload.
+            val tk = if (current === score) toolkit() else loadInto(score.info).also { current = score }
+            val options =
+                """{"scale": $scale, "pageWidth": ${widthDp * 100 / scale}, "pageHeight": ${heightDp * 100 / scale},
             |"adjustPageHeight": true, "breaks": "auto", "header": "none", "footer": "none", "svgViewBox": true,
-            |"pageMarginLeft": 20, "pageMarginRight": 20, "pageMarginTop": 20, "pageMarginBottom": 20}""".trimMargin()
-        tk.setOptions(options)
-        tk.redoLayout("{}")
-        (1..tk.pageCount).map { ScorePage(tk.renderToSvg(it)) }
-    }
+            |"pageMarginLeft": 20, "pageMarginRight": 20, "pageMarginTop": 20, "pageMarginBottom": 20}
+                """.trimMargin()
+            tk.setOptions(options)
+            tk.redoLayout("{}")
+            (1..tk.pageCount).map { ScorePage(tk.renderToSvg(it)) }
+        }
 
-    /** 0-based page index of a note, or -1. */
-    suspend fun pageOf(noteId: String): Int = withContext(thread) { toolkit().pageWithElement(noteId) - 1 }
+    override suspend fun pageOf(
+        score: LoadedScore,
+        noteId: String,
+    ): Int = withContext(thread) { if (current === score) toolkit().pageWithElement(noteId) - 1 else -1 }
 
     private fun toolkit(): VerovioToolkit = toolkit ?: VerovioToolkit(unpackResources().absolutePath).also { toolkit = it }
 
@@ -91,8 +151,12 @@ class ScoreEngine(private val context: Context) {
                 val entry = zip.nextEntry ?: break
                 val out = File(dir, entry.name).canonicalFile
                 require(out.path.startsWith(root.path + File.separator)) { "Bad entry ${entry.name}" }
-                if (entry.isDirectory) out.mkdirs()
-                else { out.parentFile?.mkdirs(); out.outputStream().use { zip.copyTo(it) } }
+                if (entry.isDirectory) {
+                    out.mkdirs()
+                } else {
+                    out.parentFile?.mkdirs()
+                    out.outputStream().use { zip.copyTo(it) }
+                }
             }
         }
         marker.writeText("ok")
@@ -106,6 +170,10 @@ class ScoreEngine(private val context: Context) {
         private const val TIMEMAP_OPTIONS = """{"includeMeasures": true, "includeRests": false}"""
 
         fun titleOf(musicXml: String): String? =
-            Regex("<(work-title|movement-title)>([^<]+)</").find(musicXml)?.groupValues?.get(2)?.trim()
+            Regex("<(work-title|movement-title)>([^<]+)</")
+                .find(musicXml)
+                ?.groupValues
+                ?.get(2)
+                ?.trim()
     }
 }

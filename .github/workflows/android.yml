@@ -58,24 +58,45 @@ jobs:
           key: verovio-6.4.1-${{ hashFiles('apps/android/app/src/main/cpp/**', 'apps/android/app/build.gradle.kts') }}
           restore-keys: verovio-6.4.1-
 
+      - name: Kotlin format (ktlint)
+        run: ./gradlew ktlintCheck --console=plain
+
+      - name: C++ format (our own native code; Verovio sources are not checked)
+        run: |
+          "$ANDROID_HOME/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/clang-format" \
+            --dry-run --Werror app/src/main/cpp/synth.cpp app/src/main/cpp/verovio_jni.cpp
+
       - name: Core tests (shared fixtures, JVM)
         run: ./gradlew :core:score:test :core:input:test :core:practice:test --console=plain
 
       - name: App unit tests
         run: ./gradlew :app:testDebugUnitTest --console=plain
 
-      - name: Build debug APK
+      - name: Build debug APK (our C++ is built with -Wall -Wextra -Werror)
         run: ./gradlew :app:assembleDebug --console=plain
+
+      - name: Android lint
+        run: ./gradlew :app:lintDebug --console=plain
+
+      - name: Stage the APK with its license texts
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk THIRD_PARTY.md README.md dist/
+          cp -r licenses dist/licenses
+          unzip -l dist/app-debug.apk | grep -q 'assets/licenses/verovio-COPYING.LESSER-LGPL-3.0.txt'
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: test-reports
-          path: apps/android/**/build/reports/tests/
+          path: |
+            apps/android/**/build/reports/tests/
+            apps/android/**/build/reports/lint-results-debug.*
+            apps/android/**/build/reports/ktlint/
           if-no-files-found: ignore
 
       - uses: actions/upload-artifact@v4
         with:
           name: piano-coach-debug-apk
-          path: apps/android/app/build/outputs/apk/debug/*.apk
+          path: apps/android/dist/
           if-no-files-found: error

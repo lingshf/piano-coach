@@ -27,12 +27,14 @@ target_link_options(verovio PRIVATE ${PAGE_FLAGS})
 
 # --- Thin JNI bridge to Verovio's C API ---------------------------------------------------
 add_library(pianocoach_score SHARED verovio_jni.cpp)
-target_include_directories(pianocoach_score PRIVATE ${VEROVIO_SRC}/tools)
+target_include_directories(pianocoach_score SYSTEM PRIVATE ${VEROVIO_SRC}/tools)
 target_link_libraries(pianocoach_score PRIVATE verovio log)
+target_compile_options(pianocoach_score PRIVATE -Wall -Wextra -Werror)
 target_link_options(pianocoach_score PRIVATE ${PAGE_FLAGS})
 
 # --- Oboe synth for demo playback and the on-screen keyboard ---------------------------------
 find_package(oboe REQUIRED CONFIG)
 add_library(pianocoach_audio SHARED synth.cpp)
 target_link_libraries(pianocoach_audio PRIVATE oboe::oboe log)
+target_compile_options(pianocoach_audio PRIVATE -Wall -Wextra -Werror)
 target_link_options(pianocoach_audio PRIVATE ${PAGE_FLAGS})

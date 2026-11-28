@@ -1,7 +1,6 @@
 package io.github.lingshf.pianocoach.ui
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
@@ -9,6 +8,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -27,8 +27,11 @@ class KeyboardLayout(val range: IntRange, val size: Size) {
 
     /** Left edge of a key. Black keys sit centred on the boundary after the white key below them. */
     fun left(pitch: Int): Float =
-        if (!isBlackKey(pitch)) whiteIndex(pitch) * whiteWidth
-        else (whiteIndex(pitch - 1) + 1) * whiteWidth - blackWidth / 2
+        if (!isBlackKey(pitch)) {
+            whiteIndex(pitch) * whiteWidth
+        } else {
+            (whiteIndex(pitch - 1) + 1) * whiteWidth - blackWidth / 2
+        }
 
     fun keyAt(p: Offset): Int? {
         if (p.x < 0 || p.y < 0 || p.x >= size.width || p.y >= size.height) return null
@@ -67,8 +70,14 @@ fun PianoKeyboard(
                             val now = if (change.pressed) layout.keyAt(change.position) else null
                             val before = held[change.id]
                             if (now != before) {
-                                if (before != null) { held.remove(change.id); keyHandler.value(before, false) }
-                                if (now != null) { held[change.id] = now; keyHandler.value(now, true) }
+                                if (before != null) {
+                                    held.remove(change.id)
+                                    keyHandler.value(before, false)
+                                }
+                                if (now != null) {
+                                    held[change.id] = now
+                                    keyHandler.value(now, true)
+                                }
                             }
                             change.consume()
                         }
@@ -77,12 +86,14 @@ fun PianoKeyboard(
             },
     ) {
         val layout = KeyboardLayout(range, size)
-        fun colorFor(pitch: Int, base: Color) = when {
-            pitch == wrong -> Color(0xFFE53935)
-            pitch in matched -> Color(0xFF43A047)
-            pitch in expected -> Color(0xFF64B5F6)
-            else -> base
-        }
+
+        fun colorFor(pitch: Int, base: Color) =
+            when {
+                pitch == wrong -> Color(0xFFE53935)
+                pitch in matched -> Color(0xFF43A047)
+                pitch in expected -> Color(0xFF64B5F6)
+                else -> base
+            }
         range.filter { !isBlackKey(it) }.forEach { p ->
             val x = layout.left(p)
             drawRect(colorFor(p, Color.White), Offset(x, 0f), Size(layout.whiteWidth, size.height))
@@ -102,6 +113,8 @@ fun keyboardRangeFor(pitches: Collection<Int>, minOctaves: Int): IntRange {
     if (pitches.isEmpty()) return 48..(48 + 12 * minOctaves)
     var low = (pitches.min() / 12) * 12
     var high = (pitches.max() / 12 + 1) * 12
-    while (high - low < 12 * minOctaves) { if (low > 21) low -= 12 else high += 12 }
+    while (high - low < 12 * minOctaves) {
+        if (low > 21) low -= 12 else high += 12
+    }
     return low.coerceAtLeast(21)..high.coerceAtMost(108)
 }

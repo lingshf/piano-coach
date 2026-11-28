@@ -16,20 +16,24 @@ class MainActivity : ComponentActivity() {
     private val vm: AppViewModel by viewModels()
     private var pendingGranted: (() -> Unit)? = null
 
-    private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
-        if (result.values.all { it }) pendingGranted?.invoke()
-        pendingGranted = null
-    }
+    private val permissions =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+            if (result.values.all { it }) pendingGranted?.invoke() else vm.bluetoothDenied()
+            pendingGranted = null
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
             PianoCoachApp(vm) { onGranted ->
-                val needed = MidiInput.bluetoothPermissions().filter {
-                    ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
-                }
-                if (needed.isEmpty()) onGranted() else {
+                val needed =
+                    MidiInput.bluetoothPermissions().filter {
+                        ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
+                    }
+                if (needed.isEmpty()) {
+                    onGranted()
+                } else {
                     pendingGranted = onGranted
                     permissions.launch(needed.toTypedArray())
                 }

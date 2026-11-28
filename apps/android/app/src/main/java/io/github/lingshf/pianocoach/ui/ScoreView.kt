@@ -24,18 +24,20 @@ import com.caverock.androidsvg.SVG
 import io.github.lingshf.pianocoach.score.ScorePage
 
 /** CSS that colours engraved notes by id; the ids come from Verovio (`xmlIdSeed: 1`). */
-fun highlightCss(current: Collection<String>, matched: Collection<String>, demo: Collection<String>): String = buildString {
-    // Verovio hides placeholders through an id-scoped rule that AndroidSVG does not apply.
-    append(".placeholder { display: none; }\n")
-    fun rule(ids: Collection<String>, color: String) {
-        if (ids.isEmpty()) return
-        append(ids.joinToString(", ") { "#$it, #$it *" })
-        append(" { fill: $color; stroke: $color; color: $color; }\n")
+fun highlightCss(current: Collection<String>, matched: Collection<String>, demo: Collection<String>): String =
+    buildString {
+        // Verovio hides placeholders through an id-scoped rule that AndroidSVG does not apply.
+        append(".placeholder { display: none; }\n")
+
+        fun rule(ids: Collection<String>, color: String) {
+            if (ids.isEmpty()) return
+            append(ids.joinToString(", ") { "#$it, #$it *" })
+            append(" { fill: $color; stroke: $color; color: $color; }\n")
+        }
+        rule(current, "#1E63D6")
+        rule(matched, "#2E9E48")
+        rule(demo, "#E07A10")
     }
-    rule(current, "#1E63D6")
-    rule(matched, "#2E9E48")
-    rule(demo, "#E07A10")
-}
 
 @Composable
 fun ScoreView(
@@ -62,11 +64,12 @@ fun ScoreView(
 @Composable
 private fun SvgPage(svgText: String, css: String) {
     val svg = remember(svgText) { runCatching { SVG.getFromString(svgText) }.getOrNull() } ?: return
-    val ratio = remember(svg) {
-        val w = svg.documentWidth.takeIf { it > 0 } ?: svg.documentViewBox?.width() ?: 1f
-        val h = svg.documentHeight.takeIf { it > 0 } ?: svg.documentViewBox?.height() ?: 1f
-        w / h
-    }
+    val ratio =
+        remember(svg) {
+            val w = svg.documentWidth.takeIf { it > 0 } ?: svg.documentViewBox?.width() ?: 1f
+            val h = svg.documentHeight.takeIf { it > 0 } ?: svg.documentViewBox?.height() ?: 1f
+            w / h
+        }
     val picture: Picture = remember(svg, css) { svg.renderToPicture(RenderOptions().css(css)) }
     Box(Modifier.fillMaxWidth().aspectRatio(ratio)) {
         Canvas(Modifier.fillMaxSize()) {

@@ -1,0 +1,312 @@
+package io.github.lingshf.pianocoach.ui
+
+import io.github.lingshf.pianocoach.playback.DemoPlayer
+import io.github.lingshf.pianocoach.playback.DemoSchedule
+import io.github.lingshf.pianocoach.playback.Synth
+import io.github.lingshf.pianocoach.practice.PracticeController
+import io.github.lingshf.pianocoach.score.LoadedScore
+import io.github.lingshf.pianocoach.score.ScoreBackend
+import io.github.lingshf.pianocoach.score.ScoreInfo
+import io.github.lingshf.pianocoach.score.ScorePage
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import pianocoach.input.KeyEvent
+import pianocoach.practice.PracticeReport
+import pianocoach.practice.PracticeSession
+import pianocoach.practice.Section
+import pianocoach.score.HandSelection
+
+data class AppUiState(
+    val scores: List<ScoreInfo> = emptyList(),
+    val selected: ScoreInfo? = null,
+    val loading: Boolean = true,
+    val error: String? = null,
+    val audioError: String? = null,
+    val pages: List<ScorePage> = emptyList(),
+    val pitches: Map<String, Int> = emptyMap(),
+    val measures: IntRange? = null,
+    val hands: HandSelection = HandSelection.BOTH,
+    val section: Section? = null,
+    val goal: Int = PracticeSession.DEFAULT_GOAL,
+    val currentPage: Int = 0,
+    val demoPlaying: Boolean = false,
+    val demoTempo: Double = 1.0,
+    val demoHighlight: Set<String> = emptySet(),
+    val report: PracticeReport? = null,
+)
+
+/**
+ * Orchestrates Score, Input, Practice and Playback for the screen; no practice rule lives here.
+ * All calls and all [scope] coroutines run on one thread (Main in the app).
+ *
+ * - Results of a load or render apply only while their score selection (and viewport) is current.
+ * - While the demo plays, no key is graded, and every action that rebuilds practice stops the demo
+ *   first (demo playback is never a pass).
+ */
+class AppCore(
+    private val scope: CoroutineScope,
+    private val backend: ScoreBackend,
+    private val synth: Synth,
+    keys: Flow<KeyEvent>,
+    val practice: PracticeController = PracticeController(),
+    private val clockMs: () -> Long = { System.nanoTime() / 1_000_000 },
+) {
+    private val demo = DemoPlayer(synth)
+    private val _ui = MutableStateFlow(AppUiState())
+    val ui: StateFlow<AppUiState> = _ui.asStateFlow()
+
+    private var loaded: LoadedScore? = null
+    private var selection = 0
+    private var viewport: Triple<Int, Int, Int>? = null
+    private var loadJob: Job? = null
+    private var renderJob: Job? = null
+    private var demoJob: Job? = null
+    private var demoToken = 0
+    private var demoWasPaused = false
+
+    init {
+        _ui.update { it.copy(audioError = synth.start()) }
+        scope.launch { keys.collect(::onKey) }
+        scope.launch {
+            practice.view
+                .map { it?.current?.noteIds?.firstOrNull() }
+                .distinctUntilChanged()
+                .filterNotNull()
+                .collect(::followPage)
+        }
+        // Observed on its own: the last note of a one-event section changes neither cursor nor pass.
+        scope.launch {
+            practice.view.map { it?.finished == true }.distinctUntilChanged().collect { finished ->
+                if (finished) _ui.update { it.copy(report = practice.report()) }
+            }
+        }
+        scope.launch {
+            try {
+                val list = backend.listScores()
+                _ui.update { it.copy(scores = list) }
+                list.firstOrNull()?.let(::selectScore) ?: _ui.update { it.copy(loading = false, error = "No scores bundled") }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _ui.update { it.copy(loading = false, error = e.message ?: "Could not list the scores") }
+            }
+        }
+    }
+
+    fun selectScore(info: ScoreInfo) {
+        stopDemo()
+        loadJob?.cancel()
+        renderJob?.cancel()
+        val sel = ++selection
+        loaded = null
+        practice.stop()
+        _ui.update {
+            it.copy(
+                selected = info,
+                loading = true,
+                error = null,
+                pages = emptyList(),
+                pitches = emptyMap(),
+                measures = null,
+                section = null,
+                currentPage = 0,
+                report = null,
+            )
+        }
+        loadJob =
+            scope.launch {
+                val score =
+                    try {
+                        backend.load(info)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        if (sel == selection) _ui.update { it.copy(loading = false, error = e.message ?: "Could not load the score") }
+                        return@launch
+                    }
+                if (sel != selection) return@launch
+                loaded = score
+                _ui.update { it.copy(measures = score.measures, pitches = score.pitches, loading = false) }
+                restartPractice()
+                viewport?.let(::render)
+            }
+    }
+
+    /** Called by the score view with its size; re-engraves only when the size changes. */
+    fun setViewport(
+        widthDp: Int,
+        heightDp: Int,
+        scale: Int,
+    ) {
+        val v = Triple(widthDp, heightDp, scale)
+        if (v == viewport) return
+        viewport = v
+        render(v)
+    }
+
+    private fun render(v: Triple<Int, Int, Int>) {
+        val score = loaded ?: return
+        val sel = selection
+
+        fun current() = sel == selection && v == viewport
+        renderJob?.cancel()
+        renderJob =
+            scope.launch {
+                val pages =
+                    try {
+                        backend.render(score, v.first, v.second, v.third)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        if (current()) _ui.update { it.copy(error = e.message ?: "Could not engrave the score") }
+                        return@launch
+                    }
+                if (!current()) return@launch
+                _ui.update { it.copy(pages = pages) }
+                practice.view.value
+                    ?.current
+                    ?.noteIds
+                    ?.firstOrNull()
+                    ?.let { followPage(it) }
+            }
+    }
+
+    private suspend fun followPage(noteId: String) {
+        val score = loaded ?: return
+        val sel = selection
+        val page = backend.pageOf(score, noteId)
+        if (page >= 0 && sel == selection) _ui.update { it.copy(currentPage = page) }
+    }
+
+    fun setHands(hands: HandSelection) {
+        _ui.update { it.copy(hands = hands) }
+        restartPractice()
+    }
+
+    fun setSection(section: Section?) {
+        _ui.update { it.copy(section = section) }
+        restartPractice()
+    }
+
+    fun setGoal(goal: Int) {
+        _ui.update { it.copy(goal = goal.coerceIn(1, 20)) }
+        restartPractice()
+    }
+
+    fun restartPractice() {
+        stopDemo()
+        val score = loaded ?: return
+        val s = _ui.value
+        val events = score.events(s.hands)
+        val inSection = s.section?.let { sec -> events.filter { it.measure in sec.from..sec.to } } ?: events
+        _ui.update { it.copy(report = null) }
+        if (inSection.isEmpty()) {
+            practice.stop()
+            _ui.update { it.copy(error = "No notes to play in this section for the selected hand") }
+            return
+        }
+        _ui.update { it.copy(error = null) }
+        practice.start(events, s.section, s.goal)
+    }
+
+    fun togglePause() {
+        if (_ui.value.demoPlaying) return
+        val v = practice.view.value ?: return
+        if (v.paused) practice.resume() else practice.pause()
+    }
+
+    fun showReport() {
+        _ui.update { it.copy(report = practice.report()) }
+    }
+
+    fun dismissReport() {
+        _ui.update { it.copy(report = null) }
+    }
+
+    /** On-screen keyboard: same path as MIDI input (D1), plus the built-in sound. */
+    fun onScreenKey(
+        pitch: Int,
+        down: Boolean,
+    ) {
+        val t = clockMs()
+        if (down) {
+            synth.noteOn(pitch, 90)
+            onKey(KeyEvent.Played(pitch, 90, t))
+        } else {
+            synth.noteOff(pitch)
+            onKey(KeyEvent.Released(pitch, t))
+        }
+    }
+
+    private fun onKey(key: KeyEvent) {
+        if (_ui.value.demoPlaying) return
+        practice.onKey(key)
+    }
+
+    fun setDemoTempo(factor: Double) {
+        _ui.update { it.copy(demoTempo = factor.coerceIn(0.25, 2.0)) }
+    }
+
+    fun toggleDemo() {
+        if (_ui.value.demoPlaying) {
+            stopDemo()
+            return
+        }
+        val score = loaded ?: return
+        // Retry the audio output each time, and never show a silent demo as playing.
+        synth.start()?.let { error ->
+            _ui.update { it.copy(audioError = error) }
+            return
+        }
+        val s = _ui.value
+        val steps = DemoSchedule.build(score.timemap, score.mei, score.pitches, s.hands, s.demoTempo, s.section?.from, s.section?.to)
+        if (steps.isEmpty()) {
+            _ui.update { it.copy(audioError = null, error = "No notes to play in this section for the selected hand") }
+            return
+        }
+        val token = ++demoToken
+        demoWasPaused = practice.view.value?.paused == true
+        practice.pause()
+        _ui.update { it.copy(audioError = null, demoPlaying = true) }
+        demoJob =
+            scope.launch {
+                try {
+                    demo.play(steps) { ids -> if (token == demoToken) _ui.update { it.copy(demoHighlight = ids) } }
+                } finally {
+                    if (token == demoToken) endDemo()
+                }
+            }
+    }
+
+    private fun stopDemo() {
+        demoJob?.cancel()
+        demoJob = null
+        if (_ui.value.demoPlaying) {
+            synth.allNotesOff()
+            endDemo()
+        }
+    }
+
+    private fun endDemo() {
+        demoToken++
+        _ui.update { it.copy(demoPlaying = false, demoHighlight = emptySet()) }
+        if (!demoWasPaused) practice.resume()
+    }
+
+    fun close() {
+        stopDemo()
+        loadJob?.cancel()
+        renderJob?.cancel()
+        synth.stop()
+    }
+}

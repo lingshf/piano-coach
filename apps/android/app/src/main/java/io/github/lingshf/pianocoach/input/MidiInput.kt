@@ -28,8 +28,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
-import pianocoach.input.ConnectionGate
 import pianocoach.input.ConnectionKeyEvent
+import pianocoach.input.ConnectionLifecycle
 import pianocoach.input.KeyEvent
 import pianocoach.input.Midi1Decoder
 import pianocoach.input.UmpDecoder
@@ -48,10 +48,14 @@ data class MidiSource(
 
 sealed interface ConnectionState {
     data object None : ConnectionState
+
     data class Connecting(val name: String) : ConnectionState
+
     data class Connected(val name: String) : ConnectionState
+
     /** The selected device went away. It is reported and never silently replaced (D5). */
     data class Lost(val name: String) : ConnectionState
+
     data class Failed(val name: String, val reason: String) : ConnectionState
 }
 
@@ -76,7 +80,11 @@ class MidiInput(private val context: Context) {
     private val _scanning = MutableStateFlow(false)
     val scanning: StateFlow<Boolean> = _scanning.asStateFlow()
 
-    private val gate = ConnectionGate()
+    private val _scanError = MutableStateFlow<String?>(null)
+
+    /** Why the last Bluetooth scan could not start or stopped early; null when it is fine. */
+    val scanError: StateFlow<String?> = _scanError.asStateFlow()
+
     private val _keys = MutableSharedFlow<ConnectionKeyEvent>(extraBufferCapacity = 512)
 
     /** Played/released keys from the open connection only; checked when consumed, so queued notes from an old connection are dropped (R2.3). */
@@ -84,23 +92,28 @@ class MidiInput(private val context: Context) {
 
     val available: Boolean get() = midi != null
 
-    private var device: MidiDevice? = null
-    private var port: MidiOutputPort? = null
-    private var connectedInfoId: Int? = null
-    private var connectedName: String? = null
-    private var connectGeneration = 0
-
-    private val deviceCallback = object : MidiManager.DeviceCallback() {
-        override fun onDeviceAdded(device: MidiDeviceInfo) = refreshAttached()
-        override fun onDeviceRemoved(device: MidiDeviceInfo) {
-            refreshAttached()
-            if (device.id == connectedInfoId) {
-                val name = connectedName ?: displayName(device)
-                closeConnection()
-                _state.value = ConnectionState.Lost(name)
-            }
+    /** The open device and port; closing it ends the connection. */
+    private class OpenConnection(val device: MidiDevice, val port: MidiOutputPort, val infoId: Int, val name: String) : AutoCloseable {
+        override fun close() {
+            runCatching { port.close() }
+            runCatching { device.close() }
         }
     }
+
+    // Lifecycle decisions are atomic in [lifecycle]; every state write runs on [handler], after the
+    // decision that caused it, so a late callback can never overwrite a newer state.
+    private val lifecycle = ConnectionLifecycle<OpenConnection>()
+    private val gate get() = lifecycle.gate
+
+    private val deviceCallback =
+        object : MidiManager.DeviceCallback() {
+            override fun onDeviceAdded(device: MidiDeviceInfo) = refreshAttached()
+
+            override fun onDeviceRemoved(device: MidiDeviceInfo) {
+                refreshAttached()
+                lifecycle.lost { it.infoId == device.id }?.let { _state.value = ConnectionState.Lost(it.name) }
+            }
+        }
 
     init {
         midi?.let {
@@ -115,160 +128,188 @@ class MidiInput(private val context: Context) {
 
     private fun refreshAttached() {
         val m = midi ?: return
+
         @Suppress("DEPRECATION")
-        val bytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
-            m.getDevicesForTransport(MidiManager.TRANSPORT_MIDI_BYTE_STREAM).toList() else m.devices.toList()
-        val ump = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
-            m.getDevicesForTransport(MidiManager.TRANSPORT_UNIVERSAL_MIDI_PACKETS).toList() else emptyList()
-        attached.value = (bytes.map { it to false } + ump.map { it to true })
-            .filter { (info, _) -> info.outputPortCount > 0 }
-            .map { (info, isUmp) ->
-                MidiSource(
-                    key = "midi:${info.id}:${if (isUmp) "ump" else "bytes"}",
-                    name = displayName(info) + if (isUmp) " (MIDI 2.0)" else "",
-                    kind = when (info.type) {
-                        MidiDeviceInfo.TYPE_USB -> SourceKind.USB
-                        MidiDeviceInfo.TYPE_BLUETOOTH -> SourceKind.BLUETOOTH
-                        else -> SourceKind.OTHER
-                    },
-                    ump = isUmp,
-                    info = info,
-                )
+        val bytes =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                m.getDevicesForTransport(MidiManager.TRANSPORT_MIDI_BYTE_STREAM).toList()
+            } else {
+                m.devices.toList()
             }
+        val ump =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                m.getDevicesForTransport(MidiManager.TRANSPORT_UNIVERSAL_MIDI_PACKETS).toList()
+            } else {
+                emptyList()
+            }
+        attached.value =
+            (bytes.map { it to false } + ump.map { it to true })
+                .filter { (info, _) -> info.outputPortCount > 0 }
+                .map { (info, isUmp) ->
+                    MidiSource(
+                        key = "midi:${info.id}:${if (isUmp) "ump" else "bytes"}",
+                        name = displayName(info) + if (isUmp) " (MIDI 2.0)" else "",
+                        kind =
+                            when (info.type) {
+                                MidiDeviceInfo.TYPE_USB -> SourceKind.USB
+                                MidiDeviceInfo.TYPE_BLUETOOTH -> SourceKind.BLUETOOTH
+                                else -> SourceKind.OTHER
+                            },
+                        ump = isUmp,
+                        info = info,
+                    )
+                }
         publish()
     }
 
     private fun publish() {
         val a = attached.value
-        val attachedAddresses = a.mapNotNull { it.info?.properties?.getParcelable<BluetoothDevice>(MidiDeviceInfo.PROPERTY_BLUETOOTH_DEVICE)?.address }
+        val attachedAddresses =
+            a.mapNotNull {
+                it.info
+                    ?.properties
+                    ?.getParcelable<BluetoothDevice>(MidiDeviceInfo.PROPERTY_BLUETOOTH_DEVICE)
+                    ?.address
+            }
         _sources.value = a + scanned.value.filter { it.bluetooth?.address !in attachedAddresses }
     }
 
     // --- Bluetooth LE MIDI scan --------------------------------------------------------------
 
-    fun hasBluetoothPermissions(): Boolean = bluetoothPermissions().all {
-        ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
-    }
+    fun hasBluetoothPermissions(): Boolean =
+        bluetoothPermissions().all {
+            ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
+        }
 
-    private val scanCallback = object : ScanCallback() {
-        @SuppressLint("MissingPermission")
-        override fun onScanResult(callbackType: Int, result: ScanResult) {
-            val dev = result.device
-            val name = result.scanRecord?.deviceName ?: runCatching { dev.name }.getOrNull() ?: dev.address
-            scanned.update { list ->
-                if (list.any { it.bluetooth?.address == dev.address }) list
-                else list + MidiSource("ble:${dev.address}", name, SourceKind.BLUETOOTH, bluetooth = dev)
+    private val scanCallback =
+        object : ScanCallback() {
+            @SuppressLint("MissingPermission")
+            override fun onScanResult(callbackType: Int, result: ScanResult) {
+                val dev = result.device
+                val name = result.scanRecord?.deviceName ?: runCatching { dev.name }.getOrNull() ?: dev.address
+                scanned.update { list ->
+                    if (list.any { it.bluetooth?.address == dev.address }) {
+                        list
+                    } else {
+                        list + MidiSource("ble:${dev.address}", name, SourceKind.BLUETOOTH, bluetooth = dev)
+                    }
+                }
+                publish()
             }
-            publish()
-        }
 
-        override fun onScanFailed(errorCode: Int) {
-            _scanning.value = false
+            override fun onScanFailed(errorCode: Int) {
+                _scanning.value = false
+                _scanError.value = "Bluetooth scan failed (error $errorCode)"
+            }
         }
-    }
 
     @SuppressLint("MissingPermission")
     fun startBluetoothScan(): Boolean {
-        if (!hasBluetoothPermissions()) return false
-        val scanner = context.getSystemService(BluetoothManager::class.java)?.adapter?.takeIf { it.isEnabled }?.bluetoothLeScanner
-            ?: return false
+        _scanError.value = null
+        if (!hasBluetoothPermissions()) return scanFailed("Bluetooth permission was not granted")
+        val adapter =
+            context.getSystemService(BluetoothManager::class.java)?.adapter
+                ?: return scanFailed("This device has no Bluetooth")
+        if (!adapter.isEnabled) return scanFailed("Bluetooth is off. Turn it on and scan again")
+        val scanner = adapter.bluetoothLeScanner ?: return scanFailed("Bluetooth LE scanning is not available")
         scanned.value = emptyList()
         publish()
         val filter = ScanFilter.Builder().setServiceUuid(ParcelUuid(BLE_MIDI_SERVICE)).build()
         val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
-        scanner.startScan(listOf(filter), settings, scanCallback)
+        runCatching { scanner.startScan(listOf(filter), settings, scanCallback) }
+            .onFailure { return scanFailed("Bluetooth scan could not start: ${it.message}") }
         _scanning.value = true
         handler.postDelayed({ stopBluetoothScan() }, SCAN_MILLIS)
         return true
+    }
+
+    /** Reports a scan that could not run; shown in the input panel. */
+    fun scanFailed(reason: String): Boolean {
+        _scanError.value = reason
+        return false
     }
 
     @SuppressLint("MissingPermission")
     fun stopBluetoothScan() {
         if (!_scanning.value) return
         runCatching {
-            context.getSystemService(BluetoothManager::class.java)?.adapter?.bluetoothLeScanner?.stopScan(scanCallback)
+            context
+                .getSystemService(BluetoothManager::class.java)
+                ?.adapter
+                ?.bluetoothLeScanner
+                ?.stopScan(scanCallback)
         }
         _scanning.value = false
     }
 
     // --- Explicit connection -------------------------------------------------------------------
 
+    /** Opens [source] on the user's explicit choice (D5), closing any current connection. */
     @SuppressLint("MissingPermission")
     fun connect(source: MidiSource) {
         val m = midi ?: return
         stopBluetoothScan()
-        closeConnection()
-        val generation = ++connectGeneration
-        _state.value = ConnectionState.Connecting(source.name)
-        val listener = MidiManager.OnDeviceOpenedListener { opened ->
-            if (generation != connectGeneration) { opened?.close(); return@OnDeviceOpenedListener }
-            if (opened == null) {
-                _state.value = ConnectionState.Failed(source.name, "the device could not be opened")
-                return@OnDeviceOpenedListener
-            }
-            val info = opened.info
-            val portIndex = info.ports.firstOrNull { it.type == MidiDeviceInfo.PortInfo.TYPE_OUTPUT }?.portNumber ?: 0
-            val out = opened.openOutputPort(portIndex)
-            if (out == null) {
-                opened.close()
-                _state.value = ConnectionState.Failed(source.name, "the device is busy")
-                return@OnDeviceOpenedListener
-            }
-            out.connect(receiverFor(source.ump, gate.connect()))
-            device = opened
-            port = out
-            connectedInfoId = info.id
-            connectedName = source.name
-            _state.value = ConnectionState.Connected(source.name)
-        }
+        val ticket = lifecycle.request() ?: return
+        handler.post { _state.value = ConnectionState.Connecting(source.name) }
+        val listener = MidiManager.OnDeviceOpenedListener { opened -> onOpened(ticket, source, opened) }
         when {
             source.info != null -> m.openDevice(source.info, listener, handler)
-            source.bluetooth != null -> {
-                if (!hasBluetoothPermissions()) {
-                    _state.value = ConnectionState.Failed(source.name, "Bluetooth permission is missing")
-                    return
+            source.bluetooth != null ->
+                if (hasBluetoothPermissions()) {
+                    m.openBluetoothDevice(source.bluetooth, listener, handler)
+                } else {
+                    fail(ticket, source, "Bluetooth permission is missing")
                 }
-                m.openBluetoothDevice(source.bluetooth, listener, handler)
-            }
         }
+    }
+
+    /** Runs on [handler]. */
+    private fun onOpened(ticket: Int, source: MidiSource, opened: MidiDevice?) {
+        if (opened == null) return fail(ticket, source, "the device could not be opened")
+        val info = opened.info
+        val portIndex = info.ports.firstOrNull { it.type == MidiDeviceInfo.PortInfo.TYPE_OUTPUT }?.portNumber ?: 0
+        val out = opened.openOutputPort(portIndex)
+        if (out == null) {
+            opened.close()
+            return fail(ticket, source, "the device is busy")
+        }
+        val connection = lifecycle.opened(ticket, OpenConnection(opened, out, info.id, source.name)) ?: return
+        runCatching { out.connect(receiverFor(source.ump, connection)) }
+        _state.value = ConnectionState.Connected(source.name)
+    }
+
+    private fun fail(ticket: Int, source: MidiSource, reason: String) {
+        if (lifecycle.failed(ticket)) handler.post { _state.value = ConnectionState.Failed(source.name, reason) }
     }
 
     fun disconnect() {
-        connectGeneration++
-        closeConnection()
-        _state.value = ConnectionState.None
+        lifecycle.disconnect()
+        handler.post { _state.value = ConnectionState.None }
     }
 
-    private fun closeConnection() {
-        gate.disconnect()
-        runCatching { port?.close() }
-        runCatching { device?.close() }
-        port = null
-        device = null
-        connectedInfoId = null
-        connectedName = null
-    }
-
-    private fun receiverFor(ump: Boolean, connection: Int): MidiReceiver = if (ump) {
-        object : MidiReceiver() {
-            override fun onSend(msg: ByteArray, offset: Int, count: Int, timestamp: Long) {
-                UmpDecoder.decode(UmpDecoder.fromBytes(msg, offset, count), timestamp / 1_000_000)
-                    .forEach { _keys.tryEmit(ConnectionKeyEvent(connection, it)) }
+    private fun receiverFor(ump: Boolean, connection: Int): MidiReceiver =
+        if (ump) {
+            object : MidiReceiver() {
+                override fun onSend(msg: ByteArray, offset: Int, count: Int, timestamp: Long) {
+                    UmpDecoder
+                        .decode(UmpDecoder.fromBytes(msg, offset, count), timestamp / 1_000_000)
+                        .forEach { _keys.tryEmit(ConnectionKeyEvent(connection, it)) }
+                }
+            }
+        } else {
+            val decoder = Midi1Decoder()
+            object : MidiReceiver() {
+                override fun onSend(msg: ByteArray, offset: Int, count: Int, timestamp: Long) {
+                    decoder
+                        .decode(msg, offset, count, timestamp / 1_000_000)
+                        .forEach { _keys.tryEmit(ConnectionKeyEvent(connection, it)) }
+                }
             }
         }
-    } else {
-        val decoder = Midi1Decoder()
-        object : MidiReceiver() {
-            override fun onSend(msg: ByteArray, offset: Int, count: Int, timestamp: Long) {
-                decoder.decode(msg, offset, count, timestamp / 1_000_000)
-                    .forEach { _keys.tryEmit(ConnectionKeyEvent(connection, it)) }
-            }
-        }
-    }
 
     fun close() {
         stopBluetoothScan()
-        disconnect()
+        lifecycle.close()
         midi?.unregisterDeviceCallback(deviceCallback)
         handlerThread.quitSafely()
     }
@@ -279,14 +320,17 @@ class MidiInput(private val context: Context) {
         private const val SCAN_MILLIS = 15_000L
 
         fun bluetoothPermissions(): Array<String> =
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
-            else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+            } else {
+                arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION)
+            }
 
         private fun displayName(info: MidiDeviceInfo): String {
             val p = info.properties
             return p.getString(MidiDeviceInfo.PROPERTY_NAME)
-                ?: listOfNotNull(p.getString(MidiDeviceInfo.PROPERTY_MANUFACTURER), p.getString(MidiDeviceInfo.PROPERTY_PRODUCT)).joinToString(" ")
+                ?: listOfNotNull(p.getString(MidiDeviceInfo.PROPERTY_MANUFACTURER), p.getString(MidiDeviceInfo.PROPERTY_PRODUCT))
+                    .joinToString(" ")
                     .ifEmpty { "MIDI device ${info.id}" }
         }
     }

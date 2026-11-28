@@ -1,19 +1,18 @@
 package io.github.lingshf.pianocoach
 
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.caverock.androidsvg.SVG
 import io.github.lingshf.pianocoach.ui.PianoKeyboard
 import io.github.lingshf.pianocoach.ui.ReportBody
-import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -26,6 +25,7 @@ import pianocoach.practice.PassSummary
 import pianocoach.practice.PracticeReport
 import pianocoach.practice.WrongNote
 import pianocoach.score.ExpectedEventBuilder
+import java.io.File
 
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [34])
@@ -41,18 +41,33 @@ class UiTest {
         val pitches = ExpectedEventBuilder.parsePitchMap(File(fixtures, "verovio/twinkle.pitches.json").readText())
         val firstId = pitches.keys.first()
         assertTrue("note $firstId in SVG", text.contains("id=\"$firstId\""))
-        svg.renderToPicture(com.caverock.androidsvg.RenderOptions().css(io.github.lingshf.pianocoach.ui.highlightCss(listOf(firstId), emptyList(), emptyList())))
+        svg.renderToPicture(
+            com.caverock.androidsvg
+                .RenderOptions()
+                .css(
+                    io.github.lingshf.pianocoach.ui
+                        .highlightCss(listOf(firstId), emptyList(), emptyList()),
+                ),
+        )
     }
 
     @Test
     fun reportShowsAccuracyMistakesAndWrongNotes() {
-        val report = PracticeReport(
-            totalEvents = 10, completedEvents = 10, firstTryEvents = 9, accuracy = 0.9, wrongNoteCount = 1,
-            elapsedMs = 65_000, streak = 0, goalReached = false, finished = false,
-            passes = listOf(PassSummary(1, false)),
-            wrongNotes = listOf(WrongNote(1, 3, 2, 1.0, listOf(64), 65)),
-            measureErrors = listOf(MeasureErrors(2, 1)),
-        )
+        val report =
+            PracticeReport(
+                totalEvents = 10,
+                completedEvents = 10,
+                firstTryEvents = 9,
+                accuracy = 0.9,
+                wrongNoteCount = 1,
+                elapsedMs = 65_000,
+                streak = 0,
+                goalReached = false,
+                finished = false,
+                passes = listOf(PassSummary(1, false)),
+                wrongNotes = listOf(WrongNote(1, 3, 2, 1.0, listOf(64), 65)),
+                measureErrors = listOf(MeasureErrors(2, 1)),
+            )
         compose.setContent { ReportBody(report) }
         compose.onNodeWithText("Accuracy 90% (9/10 first try)").assertIsDisplayed()
         compose.onNodeWithText("Measure 2: 1").assertIsDisplayed()
@@ -64,11 +79,20 @@ class UiTest {
     fun onScreenKeyboardReportsPressAndRelease() {
         val keys = mutableListOf<Pair<Int, Boolean>>()
         compose.setContent {
-            PianoKeyboard(60..71, emptySet(), emptySet(), null, { p, d -> keys += p to d },
-                Modifier.fillMaxWidth().height(120.dp))
+            PianoKeyboard(
+                60..71,
+                emptySet(),
+                emptySet(),
+                null,
+                { p, d -> keys += p to d },
+                Modifier.fillMaxWidth().height(120.dp),
+            )
         }
         compose.onNodeWithTag("keyboard").performTouchInput {
-            down(androidx.compose.ui.geometry.Offset(width / 14f, height - 5f))
+            down(
+                androidx.compose.ui.geometry
+                    .Offset(width / 14f, height - 5f),
+            )
             up()
         }
         assertEquals(listOf(60 to true, 60 to false), keys)

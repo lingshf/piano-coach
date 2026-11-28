@@ -14,7 +14,6 @@ import java.io.File
 
 /** R1 against the Verovio output and the expected events in the shared fixtures. */
 class ExpectedEventBuilderFixtureTest {
-
     private val fixtures = File(System.getProperty("fixtures.dir") ?: "../../../fixtures")
 
     private fun scoreNames(): List<String> =
@@ -32,8 +31,10 @@ class ExpectedEventBuilderFixtureTest {
             for (hands in HandSelection.entries) {
                 val key = hands.name.lowercase()
                 val want = expected.getValue(key).jsonArray.map { it.jsonObject.toEvent() }
-                val got = ExpectedEventBuilder.build(ExpectedEventBuilder.parseTimemap(timemap), mei, hands) { pitches[it] }
-                    .map { it.copy(noteIds = emptyList()) }
+                val got =
+                    ExpectedEventBuilder
+                        .build(ExpectedEventBuilder.parseTimemap(timemap), mei, hands) { pitches[it] }
+                        .map { it.copy(noteIds = emptyList()) }
                 assertEquals("$name/$key", want, got)
             }
         }
@@ -43,18 +44,20 @@ class ExpectedEventBuilderFixtureTest {
     fun keepsNoteIdsForHighlighting() {
         val name = scoreNames().first()
         val pitches = ExpectedEventBuilder.parsePitchMap(File(fixtures, "verovio/$name.pitches.json").readText())
-        val events = ExpectedEventBuilder.build(
-            File(fixtures, "verovio/$name.timemap.json").readText(),
-            File(fixtures, "verovio/$name.mei").readText(),
-            HandSelection.BOTH,
-        ) { pitches[it] }
+        val events =
+            ExpectedEventBuilder.build(
+                File(fixtures, "verovio/$name.timemap.json").readText(),
+                File(fixtures, "verovio/$name.mei").readText(),
+                HandSelection.BOTH,
+            ) { pitches[it] }
         assertTrue(events.all { e -> e.noteIds.isNotEmpty() && e.noteIds.all { it in pitches } })
     }
 
-    private fun JsonObject.toEvent() = ExpectedEvent(
-        measure = getValue("measure").jsonPrimitive.int,
-        beat = getValue("beat").jsonPrimitive.double,
-        pitches = getValue("pitches").jsonArray.map { it.jsonPrimitive.int },
-        quarter = getValue("quarter").jsonPrimitive.double,
-    )
+    private fun JsonObject.toEvent() =
+        ExpectedEvent(
+            measure = getValue("measure").jsonPrimitive.int,
+            beat = getValue("beat").jsonPrimitive.double,
+            pitches = getValue("pitches").jsonArray.map { it.jsonPrimitive.int },
+            quarter = getValue("quarter").jsonPrimitive.double,
+        )
 }

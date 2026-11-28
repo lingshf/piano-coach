@@ -1,0 +1,7 @@
+# Style for our own native code only (synth.cpp, verovio_jni.cpp); Verovio sources are never formatted.
+BasedOnStyle: LLVM
+IndentWidth: 4
+ColumnLimit: 120
+AllowShortFunctionsOnASingleLine: Inline
+AllowShortIfStatementsOnASingleLine: WithoutElse
+PointerAlignment: Right

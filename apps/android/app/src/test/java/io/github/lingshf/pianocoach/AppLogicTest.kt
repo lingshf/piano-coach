@@ -1,13 +1,12 @@
 package io.github.lingshf.pianocoach
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import io.github.lingshf.pianocoach.playback.DemoSchedule
 import io.github.lingshf.pianocoach.practice.PracticeController
 import io.github.lingshf.pianocoach.ui.KeyboardLayout
 import io.github.lingshf.pianocoach.ui.highlightCss
 import io.github.lingshf.pianocoach.ui.keyboardRangeFor
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -16,26 +15,30 @@ import pianocoach.input.KeyEvent
 import pianocoach.practice.NoteResult
 import pianocoach.score.ExpectedEventBuilder
 import pianocoach.score.HandSelection
+import java.io.File
 
 class AppLogicTest {
     private val fixtures = File(System.getProperty("fixtures.dir") ?: "../../../fixtures")
     private val scores = listOf("c-major-scale", "minuet-in-g", "ode-to-joy", "twinkle")
 
-    private fun load(name: String) = Triple(
-        ExpectedEventBuilder.parseTimemap(File(fixtures, "verovio/$name.timemap.json").readText()),
-        ExpectedEventBuilder.parseMei(File(fixtures, "verovio/$name.mei").readText()),
-        ExpectedEventBuilder.parsePitchMap(File(fixtures, "verovio/$name.pitches.json").readText()),
-    )
+    private fun load(name: String) =
+        Triple(
+            ExpectedEventBuilder.parseTimemap(File(fixtures, "verovio/$name.timemap.json").readText()),
+            ExpectedEventBuilder.parseMei(File(fixtures, "verovio/$name.mei").readText()),
+            ExpectedEventBuilder.parsePitchMap(File(fixtures, "verovio/$name.pitches.json").readText()),
+        )
 
     @Test
     fun demoStrikesExactlyTheExpectedEventsForEveryHandSelection() {
-        for (name in scores) for (hands in HandSelection.entries) {
-            val (timemap, mei, pitches) = load(name)
-            val expected = ExpectedEventBuilder.build(timemap, mei, hands, pitches::get).map { it.pitches.sorted() }
-            val steps = DemoSchedule.build(timemap, mei, pitches, hands)
-            val struck = steps.filter { it.on.isNotEmpty() }.map { it.on.sorted() }
-            assertEquals("$name $hands", expected, struck)
-            assertTrue("$name $hands ends silent", steps.last().sounding.isEmpty())
+        for (name in scores) {
+            for (hands in HandSelection.entries) {
+                val (timemap, mei, pitches) = load(name)
+                val expected = ExpectedEventBuilder.build(timemap, mei, hands, pitches::get).map { it.pitches.sorted() }
+                val steps = DemoSchedule.build(timemap, mei, pitches, hands)
+                val struck = steps.filter { it.on.isNotEmpty() }.map { it.on.sorted() }
+                assertEquals("$name $hands", expected, struck)
+                assertTrue("$name $hands ends silent", steps.last().sounding.isEmpty())
+            }
         }
     }
 

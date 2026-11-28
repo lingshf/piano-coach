@@ -8,7 +8,6 @@ import pianocoach.score.ExpectedEvent
 
 /** Platform-specific cases not covered by the shared fixtures (R3 record cap, R4.3 pass limit, R5 restart). */
 class PracticeSessionTest {
-
     private val oneNote = listOf(ExpectedEvent(1, 1.0, listOf(60)))
 
     @Test
@@ -51,7 +50,8 @@ class PracticeSessionTest {
     @Test
     fun pauseBeforeFirstNoteDoesNotStartClock() {
         val s = PracticeSession(oneNote)
-        s.pause(0); s.resume(500)
+        s.pause(0)
+        s.resume(500)
         assertEquals(0, s.report(1000).elapsedMs)
     }
 }

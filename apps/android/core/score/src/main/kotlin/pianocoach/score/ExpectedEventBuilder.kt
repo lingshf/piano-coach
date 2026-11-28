@@ -19,7 +19,6 @@ import javax.xml.parsers.DocumentBuilderFactory
  * `xmlIdSeed: 1`. This class has no Verovio or Android dependency.
  */
 object ExpectedEventBuilder {
-
     /** Facts about one MEI note that R1 needs. */
     data class MeiNote(val staff: Int, val measureId: String, val measureNumber: Int, val tieEnd: Boolean)
 
@@ -79,22 +78,24 @@ object ExpectedEventBuilder {
             }
             val first = note ?: continue
             val start = measureStart[first.measureId] ?: entry.qstamp
-            events += ExpectedEvent(
-                measure = first.measureNumber,
-                beat = entry.qstamp - start + 1.0,
-                pitches = pitches.toList(),
-                quarter = entry.qstamp,
-                noteIds = ids,
-            )
+            events +=
+                ExpectedEvent(
+                    measure = first.measureNumber,
+                    beat = entry.qstamp - start + 1.0,
+                    pitches = pitches.toList(),
+                    quarter = entry.qstamp,
+                    noteIds = ids,
+                )
         }
         return events
     }
 
     fun parseMei(mei: String): MeiIndex {
-        val factory = DocumentBuilderFactory.newInstance().apply {
-            isNamespaceAware = true
-            setFeatureSafe("http://apache.org/xml/features/nonvalidating/load-external-dtd", false)
-        }
+        val factory =
+            DocumentBuilderFactory.newInstance().apply {
+                isNamespaceAware = true
+                setFeatureSafe("http://apache.org/xml/features/nonvalidating/load-external-dtd", false)
+            }
         val doc = factory.newDocumentBuilder().parse(ByteArrayInputStream(mei.toByteArray(Charsets.UTF_8)))
         val notes = HashMap<String, MeiNote>()
         val tieEnds = HashSet<String>()
@@ -112,11 +113,17 @@ object ExpectedEventBuilder {
                         mN = node.getAttribute("n").toIntOrNull() ?: measureIndex
                     }
                     "staff" -> s = node.getAttribute("n").toIntOrNull() ?: 0
-                    "tie" -> node.getAttribute("endid").removePrefix("#").takeIf { it.isNotEmpty() }?.let { tieEnds += it }
-                    "note" -> node.xmlId()?.let { id ->
-                        val tieAttr = node.getAttribute("tie")
-                        notes[id] = MeiNote(s, mId, mN, tieAttr == "t" || tieAttr == "m")
-                    }
+                    "tie" ->
+                        node
+                            .getAttribute("endid")
+                            .removePrefix("#")
+                            .takeIf { it.isNotEmpty() }
+                            ?.let { tieEnds += it }
+                    "note" ->
+                        node.xmlId()?.let { id ->
+                            val tieAttr = node.getAttribute("tie")
+                            notes[id] = MeiNote(s, mId, mN, tieAttr == "t" || tieAttr == "m")
+                        }
                 }
             }
             var child = node.firstChild
@@ -134,10 +141,16 @@ object ExpectedEventBuilder {
         getAttributeNS("http://www.w3.org/XML/1998/namespace", "id").ifEmpty { getAttribute("xml:id") }.ifEmpty { null }
 
     private fun DocumentBuilderFactory.setFeatureSafe(name: String, value: Boolean) {
-        try { setFeature(name, value) } catch (_: Exception) { }
+        try {
+            setFeature(name, value)
+        } catch (_: Exception) {
+        }
     }
 
     /** Parses a `{ "noteId": midiPitch }` map, as exported in the fixtures' `verovio/<score>.pitches.json`. */
     fun parsePitchMap(json: String): Map<String, Int> =
-        (Json.parseToJsonElement(json) as JsonObject).mapValues { it.value.jsonPrimitive.content.toInt() }
+        (Json.parseToJsonElement(json) as JsonObject).mapValues {
+            it.value.jsonPrimitive.content
+                .toInt()
+        }
 }

@@ -60,9 +60,21 @@ class PracticeController(private val clockMs: () -> Long = { System.nanoTime() /
         return result
     }
 
-    @Synchronized fun pause() { session?.pause(clockMs()); publish() }
-    @Synchronized fun resume() { session?.resume(clockMs()); publish() }
-    @Synchronized fun restart() { session?.restart(); publish(null, null) }
+    @Synchronized fun pause() {
+        session?.pause(clockMs())
+        publish()
+    }
+
+    @Synchronized fun resume() {
+        session?.resume(clockMs())
+        publish()
+    }
+
+    @Synchronized fun restart() {
+        session?.restart()
+        publish(null, null)
+    }
+
     @Synchronized fun report(): PracticeReport? = session?.report(clockMs())
 
     private fun publish(
@@ -72,20 +84,21 @@ class PracticeController(private val clockMs: () -> Long = { System.nanoTime() /
     ) {
         val s = session ?: return
         if (graded) seq++
-        _view.value = PracticeView(
-            totalEvents = s.events.size,
-            cursor = s.cursor,
-            current = s.currentEvent,
-            matchedPitches = s.matchedPitches.toSet(),
-            passNumber = s.passNumber,
-            streak = s.streak,
-            goal = s.goal,
-            paused = s.paused,
-            finished = s.finished,
-            goalReached = s.goalReached,
-            lastResult = result,
-            lastPlayed = played,
-            feedbackSeq = seq,
-        )
+        _view.value =
+            PracticeView(
+                totalEvents = s.events.size,
+                cursor = s.cursor,
+                current = s.currentEvent,
+                matchedPitches = s.matchedPitches.toSet(),
+                passNumber = s.passNumber,
+                streak = s.streak,
+                goal = s.goal,
+                paused = s.paused,
+                finished = s.finished,
+                goalReached = s.goalReached,
+                lastResult = result,
+                lastPlayed = played,
+                feedbackSeq = seq,
+            )
     }
 }

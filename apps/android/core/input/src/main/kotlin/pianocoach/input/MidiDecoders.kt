@@ -29,10 +29,20 @@ class Midi1Decoder {
             val b = bytes[i].toInt() and 0xFF
             when {
                 b >= 0xF8 -> Unit // real-time, may appear anywhere
-                b == 0xF0 -> { inSysex = true; status = 0 }
+                b == 0xF0 -> {
+                    inSysex = true
+                    status = 0
+                }
                 b == 0xF7 -> inSysex = false
-                b >= 0xF0 -> { status = 0; inSysex = false } // system common cancels running status
-                b >= 0x80 -> { status = b; count = 0; inSysex = false }
+                b >= 0xF0 -> {
+                    status = 0
+                    inSysex = false
+                } // system common cancels running status
+                b >= 0x80 -> {
+                    status = b
+                    count = 0
+                    inSysex = false
+                }
                 inSysex || status == 0 -> Unit
                 else -> {
                     data[count++] = b
@@ -49,10 +59,11 @@ class Midi1Decoder {
         return out
     }
 
-    private fun dataLength(status: Int) = when (status and 0xF0) {
-        0xC0, 0xD0 -> 1
-        else -> 2
-    }
+    private fun dataLength(status: Int) =
+        when (status and 0xF0) {
+            0xC0, 0xD0 -> 1
+            else -> 2
+        }
 }
 
 /** Decodes Universal MIDI Packets (MIDI 2.0 transport, Android 13+) into [KeyEvent]s (R2.1). */
@@ -64,12 +75,13 @@ object UmpDecoder {
         while (i < words.size) {
             val w0 = words[i]
             val mt = (w0 ushr 28) and 0xF
-            val size = when (mt) {
-                0x0, 0x1, 0x2, 0x6, 0x7 -> 1
-                0x3, 0x4, 0x8, 0x9, 0xA -> 2
-                0xB, 0xC -> 3
-                else -> 4
-            }
+            val size =
+                when (mt) {
+                    0x0, 0x1, 0x2, 0x6, 0x7 -> 1
+                    0x3, 0x4, 0x8, 0x9, 0xA -> 2
+                    0xB, 0xC -> 3
+                    else -> 4
+                }
             val opcode = (w0 ushr 20) and 0xF
             val note = (w0 ushr 8) and 0x7F
             when (mt) {
@@ -80,13 +92,14 @@ object UmpDecoder {
                         0x8 -> out += KeyEvent.Released(note, timeMs)
                     }
                 }
-                0x4 -> if (i + 1 < words.size) {
-                    val velocity16 = (words[i + 1] ushr 16) and 0xFFFF
-                    when (opcode) {
-                        0x9 -> out += if (velocity16 > 0) KeyEvent.Played(note, maxOf(1, velocity16 ushr 9), timeMs) else KeyEvent.Released(note, timeMs)
-                        0x8 -> out += KeyEvent.Released(note, timeMs)
+                0x4 ->
+                    if (i + 1 < words.size) {
+                        val velocity16 = (words[i + 1] ushr 16) and 0xFFFF
+                        when (opcode) {
+                            0x9 -> out += if (velocity16 > 0) KeyEvent.Played(note, maxOf(1, velocity16 ushr 9), timeMs) else KeyEvent.Released(note, timeMs)
+                            0x8 -> out += KeyEvent.Released(note, timeMs)
+                        }
                     }
-                }
             }
             i += size
         }

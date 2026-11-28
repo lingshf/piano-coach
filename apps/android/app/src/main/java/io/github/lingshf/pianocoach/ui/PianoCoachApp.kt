@@ -30,19 +30,24 @@ import pianocoach.practice.NoteResult
 
 /** Root screen. Tablet-first: a side panel at ≥ 840 dp, stacked controls on phones. */
 @Composable
-fun PianoCoachApp(vm: AppViewModel, requestBluetooth: (onGranted: () -> Unit) -> Unit) {
+fun PianoCoachApp(
+    vm: AppViewModel,
+    requestBluetooth: (onGranted: () -> Unit) -> Unit,
+) {
     val state by vm.ui.collectAsState()
     val view by vm.practice.view.collectAsState()
     val sources by vm.midi.sources.collectAsState()
     val connection by vm.midi.state.collectAsState()
     val scanning by vm.midi.scanning.collectAsState()
+    val scanError by vm.midi.scanError.collectAsState()
 
     val current = view?.current
     val currentIds = if (state.demoPlaying) emptyList() else current?.noteIds.orEmpty()
     val matchedIds = currentIds.filter { state.pitches[it] in view?.matchedPitches.orEmpty() }
-    val css = remember(currentIds, matchedIds, state.demoHighlight) {
-        highlightCss(currentIds - matchedIds.toSet(), matchedIds, state.demoHighlight)
-    }
+    val css =
+        remember(currentIds, matchedIds, state.demoHighlight) {
+            highlightCss(currentIds - matchedIds.toSet(), matchedIds, state.demoHighlight)
+        }
     val allPitches = remember(state.pitches) { state.pitches.values.toSet() }
     val demoPitches = state.demoHighlight.mapNotNull { state.pitches[it] }.toSet()
     val wrong = view?.takeIf { it.lastResult == NoteResult.WRONG && !state.demoPlaying }?.lastPlayed
@@ -56,26 +61,42 @@ fun PianoCoachApp(vm: AppViewModel, requestBluetooth: (onGranted: () -> Unit) ->
                 val keyboardRange = keyboardRangeFor(allPitches, if (wide) 4 else 2)
                 val controls = @Composable { m: Modifier ->
                     PracticeControls(
-                        state, view,
-                        onScore = vm::selectScore, onHands = vm::setHands, onSection = vm::setSection,
-                        onGoal = vm::setGoal, onDemo = vm::toggleDemo, onTempo = vm::setDemoTempo,
-                        onPause = vm::togglePause, onRestart = vm::restartPractice, onReport = vm::showReport,
+                        state,
+                        view,
+                        onScore = vm::selectScore,
+                        onHands = vm::setHands,
+                        onSection = vm::setSection,
+                        onGoal = vm::setGoal,
+                        onDemo = vm::toggleDemo,
+                        onTempo = vm::setDemoTempo,
+                        onPause = vm::togglePause,
+                        onRestart = vm::restartPractice,
+                        onReport = vm::showReport,
                         modifier = m,
                     )
                 }
                 val input = @Composable { m: Modifier ->
                     InputSourcePanel(
-                        sources, connection, scanning, vm.midi.available,
-                        onConnect = vm::connect, onDisconnect = vm::disconnect,
+                        sources,
+                        connection,
+                        scanning,
+                        scanError,
+                        vm.midi.available,
+                        onConnect = vm::connect,
+                        onDisconnect = vm::disconnect,
                         onScan = { requestBluetooth { vm.scanBluetooth() } },
                         modifier = m,
                     )
                 }
                 val score = @Composable { m: Modifier ->
                     Box(m) {
-                        ScoreView(state.pages, css, state.currentPage,
+                        ScoreView(
+                            state.pages,
+                            css,
+                            state.currentPage,
                             onViewport = { w, h -> vm.setViewport(w, h, verovioScaleFor(widthDp)) },
-                            modifier = Modifier.fillMaxSize())
+                            modifier = Modifier.fillMaxSize(),
+                        )
                         if (state.loading) CircularProgressIndicator(Modifier.align(Alignment.Center))
                     }
                 }
@@ -84,7 +105,11 @@ fun PianoCoachApp(vm: AppViewModel, requestBluetooth: (onGranted: () -> Unit) ->
                         Row(Modifier.weight(1f)) {
                             score(Modifier.weight(1f).fillMaxHeight())
                             Column(
-                                Modifier.width(360.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(12.dp),
+                                Modifier
+                                    .width(360.dp)
+                                    .fillMaxHeight()
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 controls(Modifier.fillMaxWidth())
@@ -98,6 +123,7 @@ fun PianoCoachApp(vm: AppViewModel, requestBluetooth: (onGranted: () -> Unit) ->
                             input(Modifier.fillMaxWidth())
                         }
                     }
+                    state.audioError?.let { Text(it, color = Color(0xFFC62828), modifier = Modifier.padding(horizontal = 12.dp)) }
                     state.error?.let { Text(it, color = Color(0xFFC62828), modifier = Modifier.padding(horizontal = 12.dp)) }
                     PracticeStatus(view, state.demoPlaying, Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
                     PianoKeyboard(

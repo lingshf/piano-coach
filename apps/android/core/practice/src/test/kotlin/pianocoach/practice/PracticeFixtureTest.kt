@@ -23,7 +23,6 @@ import java.io.File
  * MIDI 1.0 bytes → [Midi1Decoder] (Input, R2) → [PracticeSession] (Practice, R3–R5).
  */
 class PracticeFixtureTest {
-
     private val fixtures = File(System.getProperty("fixtures.dir") ?: "../../../fixtures")
 
     @Test
@@ -35,10 +34,11 @@ class PracticeFixtureTest {
 
     private fun run(file: File) {
         val fx = Json.parseToJsonElement(file.readText()).jsonObject
-        val events = fx.getValue("expected").jsonArray.map {
-            val o = it.jsonObject
-            ExpectedEvent(o.int("measure"), o.double("beat"), o.getValue("pitches").jsonArray.map { p -> p.jsonPrimitive.int })
-        }
+        val events =
+            fx.getValue("expected").jsonArray.map {
+                val o = it.jsonObject
+                ExpectedEvent(o.int("measure"), o.double("beat"), o.getValue("pitches").jsonArray.map { p -> p.jsonPrimitive.int })
+            }
         val section = fx["section"]?.jsonObject?.let { Section(it.int("from"), it.int("to")) }
         val session = PracticeSession(events, section, goal = fx["goal"]?.jsonPrimitive?.int ?: PracticeSession.DEFAULT_GOAL)
         val decoder = Midi1Decoder()
@@ -52,8 +52,12 @@ class PracticeFixtureTest {
                 "resume" -> session.resume(t)
                 "on", "off" -> {
                     val pitch = step.int("pitch")
-                    val bytes = if (type == "on") byteArrayOf(0x90.toByte(), pitch.toByte(), step.int("velocity").toByte())
-                    else byteArrayOf(0x80.toByte(), pitch.toByte(), 0)
+                    val bytes =
+                        if (type == "on") {
+                            byteArrayOf(0x90.toByte(), pitch.toByte(), step.int("velocity").toByte())
+                        } else {
+                            byteArrayOf(0x80.toByte(), pitch.toByte(), 0)
+                        }
                     val key = decoder.decode(bytes, timeMs = t).single()
                     val result = (key as? KeyEvent.Played)?.let { session.play(it.pitch, it.timeMs) }
                     assertEquals(where, step["result"]?.jsonPrimitive?.content, result?.wire)
@@ -74,17 +78,40 @@ class PracticeFixtureTest {
         assertEquals(name, want.int("streak"), got.streak)
         assertEquals(name, want.getValue("goalReached").jsonPrimitive.boolean, got.goalReached)
         assertEquals(name, want.getValue("finished").jsonPrimitive.boolean, got.finished)
-        assertEquals(name, want.getValue("passes").jsonArray.map {
-            PassSummary(it.jsonObject.int("wrongNotes"), it.jsonObject.getValue("clean").jsonPrimitive.boolean)
-        }, got.passes)
-        assertEquals(name, want.getValue("wrongNotes").jsonArray.map {
-            val o = it.jsonObject
-            WrongNote(o.int("pass"), o.int("event"), o.int("measure"), o.double("beat"),
-                o.getValue("expected").jsonArray.map { p -> p.jsonPrimitive.int }, o.int("played"))
-        }, got.wrongNotes)
-        assertEquals(name, want.getValue("measureErrors").jsonArray.map {
-            MeasureErrors(it.jsonObject.int("measure"), it.jsonObject.int("errors"))
-        }, got.measureErrors)
+        assertEquals(
+            name,
+            want.getValue("passes").jsonArray.map {
+                PassSummary(
+                    it.jsonObject.int("wrongNotes"),
+                    it.jsonObject
+                        .getValue("clean")
+                        .jsonPrimitive.boolean,
+                )
+            },
+            got.passes,
+        )
+        assertEquals(
+            name,
+            want.getValue("wrongNotes").jsonArray.map {
+                val o = it.jsonObject
+                WrongNote(
+                    o.int("pass"),
+                    o.int("event"),
+                    o.int("measure"),
+                    o.double("beat"),
+                    o.getValue("expected").jsonArray.map { p -> p.jsonPrimitive.int },
+                    o.int("played"),
+                )
+            },
+            got.wrongNotes,
+        )
+        assertEquals(
+            name,
+            want.getValue("measureErrors").jsonArray.map {
+                MeasureErrors(it.jsonObject.int("measure"), it.jsonObject.int("errors"))
+            },
+            got.measureErrors,
+        )
     }
 
     @Test
@@ -94,5 +121,6 @@ class PracticeFixtureTest {
     }
 
     private fun JsonObject.int(k: String) = getValue(k).jsonPrimitive.int
+
     private fun JsonObject.double(k: String) = getValue(k).jsonPrimitive.double
 }

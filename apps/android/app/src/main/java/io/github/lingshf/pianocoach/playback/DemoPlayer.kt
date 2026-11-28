@@ -41,22 +41,25 @@ object DemoSchedule {
             val onIds = e.on.filter(::keep)
             sounding.removeAll(offIds.toSet())
             sounding.addAll(onIds)
-            steps += DemoStep(
-                atMs = ((e.tstampMs - start) / tempoFactor).toLong(),
-                // Tie continuations sound on but are not struck again.
-                on = onIds.filter { mei.notes[it]?.tieEnd != true }.mapNotNull { pitches[it] },
-                // A tie continues the sound: do not release a pitch whose tie continuation starts now.
-                off = offIds.filter { id -> onIds.none { mei.notes[it]?.tieEnd == true && pitches[it] == pitches[id] } }
-                    .mapNotNull { pitches[it] },
-                sounding = sounding.toSet(),
-            )
+            steps +=
+                DemoStep(
+                    atMs = ((e.tstampMs - start) / tempoFactor).toLong(),
+                    // Tie continuations sound on but are not struck again.
+                    on = onIds.filter { mei.notes[it]?.tieEnd != true }.mapNotNull { pitches[it] },
+                    // A tie continues the sound: do not release a pitch whose tie continuation starts now.
+                    off =
+                        offIds
+                            .filter { id -> onIds.none { mei.notes[it]?.tieEnd == true && pitches[it] == pitches[id] } }
+                            .mapNotNull { pitches[it] },
+                    sounding = sounding.toSet(),
+                )
         }
         return steps
     }
 }
 
-/** Plays a [DemoStep] list through [NativeSynth]; cancel the coroutine to stop. */
-class DemoPlayer(private val synth: NativeSynth = NativeSynth) {
+/** Plays a [DemoStep] list through [synth]; cancel the coroutine to stop. */
+class DemoPlayer(private val synth: Synth) {
     suspend fun play(steps: List<DemoStep>, onHighlight: (Set<String>) -> Unit) {
         val t0 = System.nanoTime()
         try {

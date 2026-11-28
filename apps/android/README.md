@@ -45,11 +45,17 @@ cd apps/android
 ./gradlew :core:score:test :core:input:test :core:practice:test   # shared fixtures, plain JVM
 ./gradlew :app:testDebugUnitTest                                   # app logic + Robolectric UI
 ./gradlew :app:assembleDebug                                       # APK, builds Verovio (slow first time)
+./gradlew ktlintCheck :app:lintDebug                               # Kotlin format + Android lint (ktlintFormat fixes)
+"$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/<host>/bin/clang-format" \
+  --dry-run --Werror app/src/main/cpp/synth.cpp app/src/main/cpp/verovio_jni.cpp
 ```
+
+Our own C++ is compiled with `-Wall -Wextra -Werror`; Verovio's sources are not reformatted or linted.
 
 The first build downloads Verovio 6.4.1 into `apps/android/.verovio/` and compiles it (10–20 min).
 CI: [`.github/workflows/android.yml`](../../.github/workflows/android.yml) caches the NDK, the
-Verovio source and the native build, runs all tests and uploads the APK.
+Verovio source and the native build, runs the format/lint gates and all tests, and uploads the
+APK together with `THIRD_PARTY.md` and `licenses/`.
 
 ## Architecture
 
@@ -64,4 +70,5 @@ Verovio source and the native build, runs all tests and uploads the APK.
 MIDI keys and on-screen keys go through the same `PracticeController.onKey` (D1); the UI only
 shows Practice's results. Native libraries: `libverovio.so` (Verovio, LGPL, separate),
 `libpianocoach_score.so` (thin JNI over Verovio's C API), `libpianocoach_audio.so` (Oboe synth).
-Licenses and how to relink Verovio: [THIRD_PARTY.md](THIRD_PARTY.md).
+Licenses and how to relink Verovio: [THIRD_PARTY.md](THIRD_PARTY.md); full license texts in
+[`licenses/`](licenses/), also packed into the APK at `assets/licenses/`.

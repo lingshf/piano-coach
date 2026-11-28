@@ -20,7 +20,9 @@ val fetchVerovio by tasks.registering {
         val archive = verovioRoot.file("verovio-$verovioVersion.tar.gz").asFile
         archive.parentFile.mkdirs()
         URI("https://github.com/rism-digital/verovio/archive/refs/tags/version-$verovioVersion.tar.gz")
-            .toURL().openStream().use { input -> archive.outputStream().use { input.copyTo(it) } }
+            .toURL()
+            .openStream()
+            .use { input -> archive.outputStream().use { input.copyTo(it) } }
         project.copy {
             from(project.tarTree(project.resources.gzip(archive)))
             into(verovioRoot)
@@ -55,6 +57,15 @@ val zipVerovioData by tasks.registering(Zip::class) {
     isReproducibleFileOrder = true
 }
 
+// License texts and notices shipped inside the APK (assets/licenses/), as LGPL-3.0 section 4 and
+// the other licenses require; the CI artifact carries the same folder next to the APK.
+val generatedLicenseAssets = layout.buildDirectory.dir("generated/license-assets")
+val licenseAssets by tasks.registering(Sync::class) {
+    from(rootProject.file("licenses"))
+    from(rootProject.file("THIRD_PARTY.md"))
+    into(generatedLicenseAssets.map { it.dir("licenses") })
+}
+
 android {
     namespace = "io.github.lingshf.pianocoach"
     compileSdk = 35
@@ -70,10 +81,11 @@ android {
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         externalNativeBuild {
             cmake {
-                arguments += listOf(
-                    "-DANDROID_STL=c++_shared",
-                    "-DVEROVIO_SRC=${verovioSrc.asFile.absolutePath.replace('\\', '/')}",
-                )
+                arguments +=
+                    listOf(
+                        "-DANDROID_STL=c++_shared",
+                        "-DVEROVIO_SRC=${verovioSrc.asFile.absolutePath.replace('\\', '/')}",
+                    )
             }
         }
     }
@@ -85,7 +97,7 @@ android {
         }
     }
 
-    sourceSets["main"].assets.srcDirs(generatedAssets, generatedVerovioAssets)
+    sourceSets["main"].assets.srcDirs(generatedAssets, generatedVerovioAssets, generatedLicenseAssets)
 
     buildFeatures {
         compose = true
@@ -101,6 +113,14 @@ android {
         unitTests.isIncludeAndroidResources = true
     }
 
+    lint {
+        // Android lint gate in CI (:app:lintDebug): errors fail the build; no baseline.
+        abortOnError = true
+        checkDependencies = false
+        xmlReport = true
+        htmlReport = true
+    }
+
     packaging {
         jniLibs { useLegacyPackaging = false }
     }
@@ -108,7 +128,7 @@ android {
 
 kotlin { jvmToolchain(17) }
 
-tasks.named("preBuild") { dependsOn(syncAssets, zipVerovioData) }
+tasks.named("preBuild") { dependsOn(syncAssets, zipVerovioData, licenseAssets) }
 tasks.configureEach {
     if (name.startsWith("configureCMake") || name.startsWith("buildCMake")) dependsOn(fetchVerovio)
 }
