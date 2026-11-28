@@ -68,7 +68,12 @@ final class FakePianoUITests: XCTestCase {
 
     private func tap(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(element.waitForExistence(timeout: 15), "missing \(element)", file: file, line: line)
-        element.tap()
+        if element.isHittable {
+            element.tap()
+        } else {
+            // SwiftUI Menu labels can refuse the scroll-to-visible step of tap(); they are already on screen.
+            element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
     }
 
     private func snapshot(_ name: String) {
