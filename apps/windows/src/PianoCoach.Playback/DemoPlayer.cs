@@ -30,6 +30,9 @@ public sealed class DemoPlayer(Func<Task<IDemoOutput>> openOutput, Action<Action
     public event Action<DemoAction>? ActionPlayed;
     public event Action? Stopped;
 
+    /// <summary>The current run's output failed; raised right before <see cref="Stopped"/>.</summary>
+    public event Action<Exception>? Failed;
+
     public bool Active
     {
         get
@@ -65,18 +68,34 @@ public sealed class DemoPlayer(Func<Task<IDemoOutput>> openOutput, Action<Action
             previous = CancelRun();
         }
         await previous.ConfigureAwait(false);
+        Task<IDemoOutput> opening;
+        lock (_lock)
+        {
+            if (revision != _revision || _disposed)
+            {
+                return false;
+            }
+            opening = Output();
+        }
         IDemoOutput output;
         try
         {
-            output = await Output().ConfigureAwait(false);
+            output = await opening.ConfigureAwait(false);
         }
         catch
         {
             lock (_lock)
             {
-                _output = null;
+                if (_output == opening)
+                {
+                    _output = null;
+                }
+                if (revision != _revision || _disposed)
+                {
+                    return false;
+                }
             }
-            post(() => Finish(revision));
+            post(() => Finish(revision, null));
             throw;
         }
         lock (_lock)
@@ -98,6 +117,7 @@ public sealed class DemoPlayer(Func<Task<IDemoOutput>> openOutput, Action<Action
     {
         int revision;
         Task previous;
+        Run? cancelled;
         lock (_lock)
         {
             if (!_active || _disposed)
@@ -105,9 +125,11 @@ public sealed class DemoPlayer(Func<Task<IDemoOutput>> openOutput, Action<Action
                 return;
             }
             revision = ++_revision;
+            cancelled = _run;
             previous = CancelRun();
         }
-        previous.ContinueWith(_ => post(() => Finish(revision)), TaskScheduler.Default);
+        // A release failure of the stopped run is still reported: its notes may still sound.
+        previous.ContinueWith(_ => post(() => Finish(revision, cancelled?.Failure)), TaskScheduler.Default);
     }
 
     /// <summary>Cancels the current run; returns when the last started run has released its notes.</summary>
@@ -121,12 +143,17 @@ public sealed class DemoPlayer(Func<Task<IDemoOutput>> openOutput, Action<Action
         return _lastRunDone;
     }
 
+    /// <summary>
+    /// Never throws: a failing output ends the run, every note it still holds gets a release attempt, the run is
+    /// always settled, and the failure is reported through <see cref="Failed"/> if the run is still current.
+    /// </summary>
     private void Play(DemoPlan plan, IDemoOutput output, Run run)
     {
         var sounding = new HashSet<int>();
-        var clock = Stopwatch.StartNew();
+        Exception? failure = null;
         try
         {
+            var clock = Stopwatch.StartNew();
             while (!run.Cancel.IsCancellationRequested && !plan.Done)
             {
                 foreach (var action in plan.Due(clock.Elapsed.TotalMilliseconds))
@@ -148,14 +175,26 @@ public sealed class DemoPlayer(Func<Task<IDemoOutput>> openOutput, Action<Action
                 Thread.Sleep(2);
             }
         }
+        catch (Exception ex)
+        {
+            failure = ex;
+        }
         finally
         {
             foreach (var pitch in sounding)
             {
-                output.NoteOff(pitch);
+                try
+                {
+                    output.NoteOff(pitch);
+                }
+                catch (Exception ex)
+                {
+                    failure ??= ex;
+                }
             }
-            run.Done.SetResult();
-            post(() => Finish(run.Revision));
+            run.Failure = failure;
+            run.Done.TrySetResult();
+            post(() => Finish(run.Revision, failure));
         }
     }
 
@@ -175,7 +214,7 @@ public sealed class DemoPlayer(Func<Task<IDemoOutput>> openOutput, Action<Action
         }
     }
 
-    private void Finish(int revision)
+    private void Finish(int revision, Exception? failure)
     {
         lock (_lock)
         {
@@ -185,6 +224,10 @@ public sealed class DemoPlayer(Func<Task<IDemoOutput>> openOutput, Action<Action
             }
             _active = false;
             _run = null;
+        }
+        if (failure is not null)
+        {
+            Failed?.Invoke(failure);
         }
         Stopped?.Invoke();
     }
@@ -223,5 +266,8 @@ public sealed class DemoPlayer(Func<Task<IDemoOutput>> openOutput, Action<Action
         public int Revision { get; } = revision;
         public CancellationTokenSource Cancel { get; } = new();
         public TaskCompletionSource Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <summary>Set before <see cref="Done"/> completes.</summary>
+        public Exception? Failure { get; set; }
     }
 }

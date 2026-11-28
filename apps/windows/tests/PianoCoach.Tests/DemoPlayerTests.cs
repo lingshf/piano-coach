@@ -113,4 +113,109 @@ public class DemoPlayerTests
         Assert.Equal(["on60", "off60", "on60"], output.Log);
         Assert.True(player.Active);
     }
+
+    private sealed class FailingOutput(bool failOn, bool failOff) : IDemoOutput
+    {
+        private int _offs;
+        private int _ons;
+
+        public int Offs => Volatile.Read(ref _offs);
+
+        public int Ons => Volatile.Read(ref _ons);
+
+        public void NoteOn(int pitch)
+        {
+            if (failOn)
+            {
+                throw new InvalidOperationException("note-on failed");
+            }
+            Interlocked.Increment(ref _ons);
+        }
+
+        public void NoteOff(int pitch)
+        {
+            Interlocked.Increment(ref _offs);
+            if (failOff)
+            {
+                throw new InvalidOperationException("note-off failed");
+            }
+        }
+    }
+
+    [Fact]
+    public async Task AnOutputThatFailsAfterStopOnlyCancelsTheStaleStart()
+    {
+        var open = new TaskCompletionSource<IDemoOutput>();
+        using var player = new DemoPlayer(() => open.Task, a => a());
+        var failed = 0;
+        player.Failed += _ => Interlocked.Increment(ref failed);
+
+        var start = player.StartAsync(Plan(60, 20));
+        player.Stop();
+        WaitUntil(() => !player.Active);
+        open.SetException(new InvalidOperationException("late output-open failure"));
+
+        Assert.False(await start);
+        Assert.Equal(0, Volatile.Read(ref failed));
+    }
+
+    [Fact]
+    public async Task ACurrentOutputOpenFailureIsStillThrown()
+    {
+        var stopped = 0;
+        using var player = new DemoPlayer(() => Task.FromException<IDemoOutput>(new InvalidOperationException("no synth")), a => a());
+        player.Stopped += () => Interlocked.Increment(ref stopped);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => player.StartAsync(Plan(60, 20)));
+        WaitUntil(() => Volatile.Read(ref stopped) == 1);
+        Assert.False(player.Active);
+    }
+
+    [Theory]
+    [InlineData(true, false, "note-on failed")]
+    [InlineData(false, true, "note-off failed")]
+    public async Task AFailingOutputEndsTheRunAndReportsIt(bool failOn, bool failOff, string message)
+    {
+        var output = new FailingOutput(failOn, failOff);
+        using var player = new DemoPlayer(() => Task.FromResult<IDemoOutput>(output), a => a());
+        var events = new List<string>();
+        player.Failed += ex =>
+        {
+            lock (events)
+            {
+                events.Add(ex.Message);
+            }
+        };
+        player.Stopped += () =>
+        {
+            lock (events)
+            {
+                events.Add("stopped");
+            }
+        };
+
+        // Two notes: the run ends at the first failure, and every note still held gets a release attempt.
+        var plan = new DemoPlan([new PlaybackNote(0, 5000, 60, 1, ["a"]), new PlaybackNote(0, 5000, 64, 1, ["b"])]);
+        Assert.True(await player.StartAsync(plan));
+        if (failOff)
+        {
+            WaitUntil(() => output.Ons == 2);
+            player.Stop();
+        }
+        WaitUntil(() =>
+        {
+            lock (events)
+            {
+                return events.Count == 2;
+            }
+        });
+
+        lock (events)
+        {
+            Assert.Equal([message, "stopped"], events);
+        }
+        Assert.False(player.Active);
+        Assert.Equal(failOn ? 1 : 2, output.Offs);
+        Assert.True(await player.StartAsync(Plan(67, 5)));
+    }
 }

@@ -43,6 +43,7 @@ public sealed partial class MainWindow : Window
         _demo = new DemoPlayer(SynthOutput.OpenAsync, action => DispatcherQueue.TryEnqueue(() => action()));
         _demo.ActionPlayed += OnDemoAction;
         _demo.Stopped += OnDemoStopped;
+        _demo.Failed += ex => Show(InfoBarSeverity.Error, "Demo stopped", ex.Message);
         _ = _demo.WarmUp();
         _input.NoteReceived += (connection, n) => DispatcherQueue.TryEnqueue(() => OnMidiNote(connection, n));
         _input.ConnectionLost += d => DispatcherQueue.TryEnqueue(() => OnDeviceLost(d));
@@ -369,7 +370,7 @@ public sealed partial class MainWindow : Window
                 LastResultText.Text = "Demo playing. Practice waits until it stops.";
             }
         }
-        catch (InvalidOperationException ex)
+        catch (Exception ex) when (ex is InvalidOperationException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
         {
             Show(InfoBarSeverity.Error, "Demo unavailable", ex.Message);
         }

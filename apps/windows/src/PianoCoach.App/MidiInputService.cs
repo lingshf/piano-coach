@@ -6,6 +6,7 @@ using Windows.Devices.Bluetooth.Advertisement;
 using Windows.Devices.Bluetooth.GenericAttributeProfile;
 using Windows.Devices.Enumeration;
 using Windows.Devices.Midi;
+using Windows.Foundation;
 
 namespace PianoCoach.App;
 
@@ -165,16 +166,19 @@ public sealed class MidiInputService : IDisposable
         link.UsbPort = await MidiInPort.FromIdAsync(device.Id)
             ?? throw new InvalidOperationException($"Could not open {device.Name}. Another app may be using it.");
         EnsureCurrent(link);
-        link.UsbPort.MessageReceived += (_, a) => Emit(link.Connection, a.Message.RawData.ToArray());
+        link.UsbMessage = (_, a) => Emit(link.Connection, a.Message.RawData.ToArray());
+        link.UsbPort.MessageReceived += link.UsbMessage;
         link.UsbWatcher = DeviceInformation.CreateWatcher(MidiInPort.GetDeviceSelector());
-        link.UsbWatcher.Added += (_, _) => { };
-        link.UsbWatcher.Removed += (_, u) =>
+        link.UsbAdded = (_, _) => { };
+        link.UsbRemoved = (_, u) =>
         {
             if (u.Id == device.Id)
             {
                 Lost(link.Connection);
             }
         };
+        link.UsbWatcher.Added += link.UsbAdded;
+        link.UsbWatcher.Removed += link.UsbRemoved;
         link.UsbWatcher.Start();
     }
 
@@ -189,6 +193,11 @@ public sealed class MidiInputService : IDisposable
         link.BleSession.MaintainConnection = true;
 
         var services = await link.BleDevice.GetGattServicesForUuidAsync(BleMidiParser.ServiceUuid, BluetoothCacheMode.Uncached);
+        // Every service object handed out is ours to dispose, used or not, whatever happens next.
+        foreach (var service in services.Services)
+        {
+            link.BleServices.Add(service);
+        }
         EnsureCurrent(link);
         if (services.Status != GattCommunicationStatus.Success || services.Services.Count == 0)
         {
@@ -204,7 +213,7 @@ public sealed class MidiInputService : IDisposable
         var characteristic = characteristics.Characteristics[0];
         var parser = new BleMidiParser();
         link.BleCharacteristic = characteristic;
-        characteristic.ValueChanged += (_, a) =>
+        link.BleValueChanged = (_, a) =>
         {
             List<byte[]> messages;
             lock (parser)
@@ -216,19 +225,21 @@ public sealed class MidiInputService : IDisposable
                 Emit(link.Connection, message);
             }
         };
+        characteristic.ValueChanged += link.BleValueChanged;
         var status = await characteristic.WriteClientCharacteristicConfigurationDescriptorAsync(GattClientCharacteristicConfigurationDescriptorValue.Notify);
         EnsureCurrent(link);
         if (status != GattCommunicationStatus.Success)
         {
             throw new InvalidOperationException($"{device.Name} refused MIDI notifications ({status}).");
         }
-        link.BleDevice.ConnectionStatusChanged += (d, _) =>
+        link.BleStatusChanged = (d, _) =>
         {
             if (d.ConnectionStatus == BluetoothConnectionStatus.Disconnected)
             {
                 Lost(link.Connection);
             }
         };
+        link.BleDevice.ConnectionStatusChanged += link.BleStatusChanged;
     }
 
     private void Lost(int connection)
@@ -271,25 +282,69 @@ public sealed class MidiInputService : IDisposable
         }
     }
 
-    /// <summary>The resources of one connection; released together.</summary>
+    /// <summary>The resources and callbacks of one connection; released together, at most once.</summary>
     private sealed class Link(MidiDeviceEntry device, int connection) : IDisposable
     {
+        private bool _disposed;
+
         public MidiDeviceEntry Device { get; } = device;
         public int Connection { get; } = connection;
         public MidiInPort? UsbPort { get; set; }
+        public TypedEventHandler<MidiInPort, MidiMessageReceivedEventArgs>? UsbMessage { get; set; }
         public DeviceWatcher? UsbWatcher { get; set; }
+        public TypedEventHandler<DeviceWatcher, DeviceInformation>? UsbAdded { get; set; }
+        public TypedEventHandler<DeviceWatcher, DeviceInformationUpdate>? UsbRemoved { get; set; }
         public BluetoothLEDevice? BleDevice { get; set; }
+        public TypedEventHandler<BluetoothLEDevice, object>? BleStatusChanged { get; set; }
         public GattSession? BleSession { get; set; }
+        public List<GattDeviceService> BleServices { get; } = [];
         public GattCharacteristic? BleCharacteristic { get; set; }
+        public TypedEventHandler<GattCharacteristic, GattValueChangedEventArgs>? BleValueChanged { get; set; }
 
         public void Dispose()
         {
-            if (UsbWatcher is { Status: DeviceWatcherStatus.Started or DeviceWatcherStatus.EnumerationCompleted })
+            if (_disposed)
             {
-                UsbWatcher.Stop();
+                return;
             }
-            UsbPort?.Dispose();
+            _disposed = true;
+            if (UsbWatcher is not null)
+            {
+                if (UsbAdded is not null)
+                {
+                    UsbWatcher.Added -= UsbAdded;
+                }
+                if (UsbRemoved is not null)
+                {
+                    UsbWatcher.Removed -= UsbRemoved;
+                }
+                if (UsbWatcher.Status is DeviceWatcherStatus.Started or DeviceWatcherStatus.EnumerationCompleted)
+                {
+                    UsbWatcher.Stop();
+                }
+            }
+            if (UsbPort is not null)
+            {
+                if (UsbMessage is not null)
+                {
+                    UsbPort.MessageReceived -= UsbMessage;
+                }
+                UsbPort.Dispose();
+            }
+            if (BleCharacteristic is not null && BleValueChanged is not null)
+            {
+                BleCharacteristic.ValueChanged -= BleValueChanged;
+            }
             BleCharacteristic = null;
+            if (BleDevice is not null && BleStatusChanged is not null)
+            {
+                BleDevice.ConnectionStatusChanged -= BleStatusChanged;
+            }
+            foreach (var service in BleServices)
+            {
+                service.Dispose();
+            }
+            BleServices.Clear();
             BleSession?.Dispose();
             BleDevice?.Dispose();
         }
