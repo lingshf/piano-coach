@@ -90,4 +90,5 @@ MIDI keys and on-screen keys go through the same `PracticeController.onKey` (D1)
 shows Practice's results. Native libraries: `libverovio.so` (Verovio, LGPL, separate),
 `libpianocoach_score.so` (thin JNI over Verovio's C API), `libpianocoach_audio.so` (Oboe synth).
 Licenses and how to relink Verovio: [THIRD_PARTY.md](THIRD_PARTY.md); full license texts in
-[`licenses/`](licenses/), also packed into the APK at `assets/licenses/`.
+[`licenses/`](licenses/), also packed into the APK at `assets/licenses/` and shown in the app under
+**Licenses**.
