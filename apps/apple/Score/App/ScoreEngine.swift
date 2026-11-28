@@ -84,7 +84,7 @@ actor ScoreEngine {
         var title = file.title
         switch file.format {
         case .musicXML:
-            let text = String(decoding: data, as: UTF8.self)
+            let text = try ScoreImport.decodeMusicXML(data)
             loaded = vrvToolkit_loadData(tk, text)
             title = ScoreImport.title(ofMusicXML: text) ?? title
         case .compressed:
@@ -150,7 +150,7 @@ struct ScoreFile: Identifiable, Hashable, Sendable {
             urls
             .map { url in
                 let id = url.deletingPathExtension().lastPathComponent
-                let text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+                let text = (try? Data(contentsOf: url)).flatMap { try? ScoreImport.decodeMusicXML($0) } ?? ""
                 return ScoreFile(
                     id: id, url: url, title: ScoreImport.title(ofMusicXML: text) ?? id, format: .musicXML,
                     isImported: false)

@@ -25,6 +25,41 @@ struct ScoreImportTests {
         }
     }
 
+    /// The text handed to Verovio must be the same whatever the file's Unicode encoding (A9 review).
+    @Test func utf16AndBOMScoresDecodeToTheSameText() throws {
+        let data = try Fixtures.data("scores/\(Fixtures.scores[0]).musicxml")
+        let utf8 = try ScoreImport.decodeMusicXML(data)
+        #expect(utf8.contains("<score-partwise"))
+        let body = try #require(String(data: data, encoding: .utf8))
+        let le = Data([0xFF, 0xFE]) + (body.data(using: .utf16LittleEndian) ?? Data())
+        let be = Data([0xFE, 0xFF]) + (body.data(using: .utf16BigEndian) ?? Data())
+        let bom = Data([0xEF, 0xBB, 0xBF]) + data
+        for variant in [le, be, bom] {
+            let text = try ScoreImport.decodeMusicXML(variant)
+            #expect(!text.contains("\u{0}"))
+            #expect(text == utf8)
+            #expect(try ScoreImport.format(of: variant) == .musicXML)
+        }
+        let declared =
+            Data([0xFF, 0xFE]) + #"<?xml version="1.0" encoding="UTF-16"?><score-partwise/>"#.data(
+                using: .utf16LittleEndian)!
+        #expect(try ScoreImport.decodeMusicXML(declared) == #"<?xml version="1.0" encoding="UTF-8"?><score-partwise/>"#)
+        #expect(throws: ScoreImportError.notMusicXML) {
+            try ScoreImport.decodeMusicXML(Data([0x3C, 0x73, 0xFF, 0xFE, 0x3E]))
+        }
+        #expect(throws: ScoreImportError.notMusicXML) {
+            try ScoreImport.format(of: Data("<score-partwise/>".utf16.flatMap { [UInt8($0), 0] }))
+        }
+    }
+
+    @Test func boundedReadStopsAtTheLimit() throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: "bounded-\(UUID().uuidString).bin")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try Data(count: 1025).write(to: url)
+        #expect(throws: ScoreImportError.tooLarge) { try ScoreImport.readBounded(from: url, limit: 1024) }
+        #expect(try ScoreImport.readBounded(from: url, limit: 1025).count == 1025)
+    }
+
     @Test func storedNamesAreSafeAndUnique() {
         #expect(ScoreImport.storedName(original: "Bach.xml", format: .musicXML, existing: []) == "Bach.musicxml")
         #expect(

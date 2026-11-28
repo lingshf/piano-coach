@@ -26,16 +26,71 @@ public enum ScoreImport {
         if data.starts(with: [0x50, 0x4B, 0x03, 0x04]) {
             return .compressed
         }
-        let head = data.prefix(8192)
-        let isUTF16 = head.starts(with: [0xFF, 0xFE]) || head.starts(with: [0xFE, 0xFF])
-        let text =
-            isUTF16
-            ? (String(data: head.prefix(head.count & ~1), encoding: .utf16) ?? "")
-            : String(decoding: head, as: UTF8.self)
+        let text: String
+        do {
+            text = try decodeMusicXML(data)
+        } catch {
+            throw ScoreImportError.notMusicXML
+        }
         if text.contains("<score-partwise") || text.contains("<score-timewise") {
             return .musicXML
         }
         throw ScoreImportError.notMusicXML
+    }
+
+    /// The one decoder for uncompressed MusicXML, used by the import check, the loader and the list:
+    /// UTF-8 (with or without BOM) or UTF-16 with a BOM, strictly. The XML declaration is rewritten to
+    /// UTF-8 because the text is handed to Verovio as a UTF-8 C string.
+    public static func decodeMusicXML(_ data: Data) throws -> String {
+        let text: String?
+        if data.starts(with: [0xFF, 0xFE]) {
+            text = String(data: data.dropFirst(2), encoding: .utf16LittleEndian)
+        } else if data.starts(with: [0xFE, 0xFF]) {
+            text = String(data: data.dropFirst(2), encoding: .utf16BigEndian)
+        } else if data.starts(with: [0xEF, 0xBB, 0xBF]) {
+            text = String(data: data.dropFirst(3), encoding: .utf8)
+        } else {
+            text = String(data: data, encoding: .utf8)
+        }
+        guard let text, !text.contains("\u{0}") else {
+            throw ScoreImportError.notMusicXML
+        }
+        return utf8Declaration(text)
+    }
+
+    /// The start of a file, decoded leniently, to show a title without reading the whole file.
+    public static func headText(_ data: Data) -> String {
+        if data.starts(with: [0xFF, 0xFE]) {
+            return String(data: data.dropFirst(2).prefix((data.count - 2) & ~1), encoding: .utf16LittleEndian) ?? ""
+        }
+        if data.starts(with: [0xFE, 0xFF]) {
+            return String(data: data.dropFirst(2).prefix((data.count - 2) & ~1), encoding: .utf16BigEndian) ?? ""
+        }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    /// Reads at most `maxBytes` from `url`, throwing `tooLarge` as soon as more is available,
+    /// so a huge file is never loaded into memory.
+    public static func readBounded(from url: URL, limit: Int = maxBytes) throws -> Data {
+        let handle = try FileHandle(forReadingFrom: url)
+        defer {
+            try? handle.close()
+        }
+        let data = try handle.read(upToCount: limit + 1) ?? Data()
+        guard data.count <= limit else {
+            throw ScoreImportError.tooLarge
+        }
+        return data
+    }
+
+    private static func utf8Declaration(_ text: String) -> String {
+        guard text.hasPrefix("<?xml"), let end = text.range(of: "?>") else {
+            return text
+        }
+        let declaration = String(text[..<end.upperBound])
+        let fixed = declaration.replacingOccurrences(
+            of: #"encoding\s*=\s*["'][^"']*["']"#, with: #"encoding="UTF-8""#, options: .regularExpression)
+        return fixed + text[end.upperBound...]
     }
 
     /// A safe file name for the sandbox copy: the original base name without path or control

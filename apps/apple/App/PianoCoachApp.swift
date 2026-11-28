@@ -45,6 +45,7 @@ struct RootView: View {
     @State private var showDevices = false
     @State private var showImporter = false
     @State private var importError: String?
+    @State private var importing = false
 
     var body: some View {
         NavigationSplitView {
@@ -63,10 +64,14 @@ struct RootView: View {
                         }
                     }
                     .onDelete(perform: deleteImported)
-                    Button {
-                        showImporter = true
-                    } label: {
-                        Label("Import from Files…", systemImage: "square.and.arrow.down")
+                    if importing {
+                        ProgressView("Importing…")
+                    } else {
+                        Button {
+                            showImporter = true
+                        } label: {
+                            Label("Import from Files…", systemImage: "square.and.arrow.down")
+                        }
                     }
                 } header: {
                     Text("My scores")
@@ -118,36 +123,46 @@ struct RootView: View {
         .compactMap { $0 }
 
     private func importFiles(_ result: Result<[URL], Error>) {
+        let urls: [URL]
         do {
+            urls = try result.get()
+        } catch {
+            importError = error.localizedDescription
+            return
+        }
+        importing = true
+        Task {
             var failures: [String] = []
             var last: ScoreFile?
-            for url in try result.get() {
+            for url in urls {
                 do {
-                    last = try library.importFile(at: url)
+                    last = try await library.importFile(at: url)
                 } catch {
                     failures.append("\(url.lastPathComponent): \(error.localizedDescription)")
                 }
             }
+            importing = false
             if let last {
                 selection = last
             }
             if !failures.isEmpty {
                 importError = failures.joined(separator: "\n")
             }
-        } catch {
-            importError = error.localizedDescription
         }
     }
 
     private func deleteImported(at offsets: IndexSet) {
-        for file in offsets.map({ library.imported[$0] }) {
-            if selection == file {
-                selection = nil
-            }
-            do {
-                try library.delete(file)
-            } catch {
-                importError = error.localizedDescription
+        let files = offsets.map { library.imported[$0] }
+        if let selection, files.contains(selection) {
+            self.selection = nil
+        }
+        Task {
+            for file in files {
+                do {
+                    try await library.delete(file)
+                } catch {
+                    importError = error.localizedDescription
+                }
             }
         }
     }
