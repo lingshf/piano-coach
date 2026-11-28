@@ -41,7 +41,7 @@ compile() {
 }
 export -f compile
 
-find "$SRC/src" "$SRC/libmei/dist" "$SRC/libmei/addons" -name '*.cpp' -print0 \
+find "$SRC/src" "$SRC/libmei/dist" "$SRC/libmei/addons" \( -name '*.cpp' -o -name '*.cc' \) -print0 \
   | cat - <(printf '%s\0' "$SRC/tools/c_wrapper.cpp") \
   | xargs -0 -n 1 -P "$(sysctl -n hw.ncpu)" bash -c 'compile "$0"'
 
