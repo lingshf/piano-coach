@@ -1,4 +1,4 @@
-# XcodeGen spec for the iPhone/iPad app. Generate with `xcodegen` in this folder (the .xcodeproj is not committed).
+# XcodeGen spec for the iPhone/iPad app, also built for Mac via Mac Catalyst. Generate with `xcodegen` in this folder (the .xcodeproj is not committed).
 # The four core folders are the same sources as Package.swift, built here as frameworks so the app imports
 # them by the same module names. Verovio.framework comes from Verovio/build-framework.sh.
 name: PianoCoach
@@ -27,6 +27,7 @@ targetTemplates:
         GENERATE_INFOPLIST_FILE: "YES"
         SKIP_INSTALL: "YES"
         BUILD_LIBRARY_FOR_DISTRIBUTION: "NO"
+        SUPPORTS_MACCATALYST: "YES"
 
 targets:
   Practice:
@@ -67,6 +68,11 @@ targets:
       - path: Verovio/build/VerovioData
         type: folder
         buildPhase: resources
+      - path: SoundFont/build/PianoSound
+        type: folder
+        buildPhase: resources
+      - path: Resources
+        buildPhase: resources
     dependencies:
       - target: Practice
       - target: ScoreCore
@@ -100,9 +106,9 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.lingshf.pianocoach
         TARGETED_DEVICE_FAMILY: "1,2"
-        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks"
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks @executable_path/../Frameworks"
         ASSETCATALOG_COMPILER_APPICON_NAME: ""
-        SUPPORTS_MACCATALYST: "NO"
+        SUPPORTS_MACCATALYST: "YES"
 
 schemes:
   PianoCoach:

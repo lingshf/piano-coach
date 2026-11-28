@@ -14,7 +14,7 @@ The single entry point for how the apps are designed, built and used.
 
 | Part | Where | Status |
 | --- | --- | --- |
-| Apple app (iPhone, iPad; Mac later) | [`apps/apple`](../apps/apple/README.md) | In progress |
+| Apple app (iPhone, iPad, Mac via Catalyst) | [`apps/apple`](../apps/apple/README.md) | In progress |
 | Windows app | [`apps/windows`](../apps/windows/README.md) | In progress |
 | Android app (tablets, phones) | [`apps/android`](../apps/android/README.md) | In progress |
 | Web prototype (TypeScript) | Branch `lingshf-m0-score-practice-design`, `web/` | Frozen reference |
@@ -27,7 +27,7 @@ Build and test commands are in each app's README.
   through the shared rules and fixtures (D6), not shared code.
 - **Verovio for engraving.** Best open-source layout quality and runs everywhere. It is LGPL-3.0, so
   the Apple app links it as a separate dynamic framework built from unmodified source; see the
-  Apple README for relinking. The Android app ships it as a separate `libverovio.so` behind a thin
+  Apple README for relinking; the Apple app's About screen shows all licences and notices. The Android app ships it as a separate `libverovio.so` behind a thin
   JNI library; see [Android THIRD_PARTY.md](../apps/android/THIRD_PARTY.md).
 - **No Mac.** Apple builds run on GitHub Actions macOS runners. The app is installed unsigned via
   Sideloadly with a free Apple ID (re-sign every 7 days).
@@ -35,6 +35,7 @@ Build and test commands are in each app's README.
 ## Usage
 
 - Install on iPhone/iPad: [Apple README → Install](../apps/apple/README.md#install-with-sideloadly).
+- Install on a Mac: [Apple README → Install on a Mac](../apps/apple/README.md#install-on-a-mac-apple-silicon-macos-14).
 - Connect the Roland FP-10: [Apple README → Connect the piano](../apps/apple/README.md#connect-the-piano).
 - Install on Android: [Android README → Install](../apps/android/README.md#install-sideload);
   connect the FP-10: [Android README → Connect the piano](../apps/android/README.md#connect-the-piano-roland-fp-10).
