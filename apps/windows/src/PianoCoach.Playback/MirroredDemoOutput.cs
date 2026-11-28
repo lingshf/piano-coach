@@ -27,3 +27,15 @@ public sealed class FakePianoDemoOutput(FakePiano piano) : IDemoOutput
 
     public void NoteOff(int pitch) => piano.Receive([0x80, (byte)pitch, 0]);
 }
+
+/// <summary>A demo sink that makes no sound (fake-piano test mode); counts what it was asked to play.</summary>
+public sealed class SilentDemoOutput : IDemoOutput
+{
+    private int _messages;
+
+    public int Messages => Volatile.Read(ref _messages);
+
+    public void NoteOn(int pitch) => Interlocked.Increment(ref _messages);
+
+    public void NoteOff(int pitch) => Interlocked.Increment(ref _messages);
+}

@@ -13,39 +13,82 @@ namespace PianoCoach.Tests;
 /// </summary>
 public class FakePianoTests
 {
-    /// <summary>The app's wiring around one connection, without WinUI: gate check, MIDI parse, grade, report loss.</summary>
-    private sealed class Rig
+    /// <summary>
+    /// The app's input wiring without WinUI: the same <see cref="InputConnections{TDevice, TLink}"/> and
+    /// <see cref="FakePianoLink"/> the app uses, and the app's rule of grading a note only if its connection is still
+    /// current. With <see cref="Queued"/>, notes wait in a queue like the UI dispatcher until <see cref="Drain"/>.
+    /// </summary>
+    private sealed class Rig : IDisposable
     {
-        public readonly ConnectionGate Gate = new();
-        public readonly List<GradeResult> Results = [];
-        public int Lost;
-        public long Now;
+        private readonly Queue<(int Connection, NoteMessage Note)> _queue = new();
+        private Task _playing = Task.CompletedTask;
 
-        public async Task PlayAsync(FakePiano piano, PracticeSession session)
+        public Rig(PracticeSession session)
         {
-            var connection = Gate.Connect();
-            piano.MessageSent += bytes =>
+            Session = session;
+            Input.NoteReceived += (connection, note) =>
             {
-                if (Gate.IsCurrent(connection) && MidiParser.ParseMidi1(bytes) is { IsPlayedNote: true } note)
+                lock (_queue)
                 {
-                    Results.Add(session.Play(note.Pitch, Now));
+                    _queue.Enqueue((connection, note));
+                }
+                if (!Queued)
+                {
+                    Drain();
                 }
             };
-            piano.ConnectionLost += () =>
+            Input.ConnectionLost += device =>
             {
-                if (Gate.Lose(connection))
+                lock (Lost)
                 {
-                    Lost++;
+                    Lost.Add(device);
                 }
             };
-            await piano.PlayAsync(CancellationToken.None);
         }
+
+        public InputConnections<string, FakePianoLink> Input { get; } = new();
+        public PracticeSession Session { get; }
+        public List<GradeResult> Results { get; } = [];
+        public List<string> Lost { get; } = [];
+        public bool Queued { get; set; }
+        public long Now { get; private set; }
 
         public FakePiano Piano(IReadOnlyList<FakeStep> script) => new(script, (ms, _) =>
         {
             Now += ms;
             return Task.CompletedTask;
         });
+
+        /// <summary>Connects <paramref name="piano"/> as the app does and lets it play its script to the end.</summary>
+        public async Task<FakePianoLink> ConnectAndPlayAsync(string name, FakePiano piano)
+        {
+            Assert.True(await Input.ConnectAsync(name, attempt => new FakePianoLink(piano, attempt), _ => Task.CompletedTask, link => _playing = link.Start()));
+            var link = Input.ConnectedLink!;
+            await _playing;
+            return link;
+        }
+
+        /// <summary>Grades queued notes like MainWindow.OnMidiNote: notes from a connection that is no longer current are dropped.</summary>
+        public void Drain()
+        {
+            while (true)
+            {
+                (int Connection, NoteMessage Note) item;
+                lock (_queue)
+                {
+                    if (!_queue.TryDequeue(out item))
+                    {
+                        return;
+                    }
+                }
+                if (Input.IsCurrent(item.Connection) && item.Note.IsPlayedNote)
+                {
+                    Results.Add(Session.Play(item.Note.Pitch, Now));
+                }
+            }
+        }
+
+        public void Dispose() => Input.Dispose();
     }
 
     /// <summary>Practice fixtures without pause/resume, which are UI commands rather than something a piano sends.</summary>
@@ -76,8 +119,8 @@ public class FakePianoTests
             last = t;
         }
 
-        var rig = new Rig();
-        await rig.PlayAsync(rig.Piano(script), session);
+        using var rig = new Rig(session);
+        await rig.ConnectAndPlayAsync("fake", rig.Piano(script));
 
         var want = inputs.Select(i => i!["result"]?.GetValue<string>()).OfType<string>();
         Assert.Equal(want, rig.Results.Select(r => char.ToLowerInvariant(r.ToString()[0]) + r.ToString()[1..]));
@@ -91,19 +134,48 @@ public class FakePianoTests
         var session = new PracticeSession([.. events.Select(e => new PracticeEvent(e.Measure, e.Beat, e.Pitches))], goal: 2);
         var chords = session.Events.Select(e => e.Pitches).ToList();
         Assert.Contains(chords, c => c.Count > 1);
-        var rig = new Rig();
-        var script = FakePiano.PlayThrough(chords, passes: 3, wrongAtEvent: 1, wrongPitch: 30, loseAtEnd: true)
-            .Append(new FakeStep(100, FakeStepKind.NoteOn, chords[0][0], 80)).ToList();
+        using var rig = new Rig(session);
 
-        await rig.PlayAsync(rig.Piano(script), session);
+        var link = await rig.ConnectAndPlayAsync("fake-drops", rig.Piano(FakePiano.PlayThrough(chords, passes: 3, wrongAtEvent: 1, wrongPitch: 30, loseAtEnd: true)));
 
         var report = session.Report(rig.Now);
         Assert.True(report.GoalReached);
         Assert.Equal([new PassSummary(1, false), new PassSummary(0, true), new PassSummary(0, true)], report.Passes);
         var wrong = Assert.Single(report.WrongNotes);
         Assert.Equal((1, 1, 30), (wrong.Pass, wrong.Event, wrong.Played));
-        Assert.Equal(1, rig.Lost);
-        Assert.Equal(GradeResult.GoalReached, rig.Results[^1]); // the note after the drop was not graded
+        Assert.Equal(["fake-drops"], rig.Lost);
+        Assert.Null(rig.Input.Connected);
+
+        // A device callback still in flight after the loss is ignored, and a second loss report is not raised again.
+        var graded = rig.Results.Count;
+        link.Attempt.Emit([0x90, (byte)chords[0][0], 80]);
+        link.Attempt.Lost();
+        Assert.Equal(graded, rig.Results.Count);
+        Assert.Single(rig.Lost);
+        Assert.Throws<OperationCanceledException>(link.Attempt.EnsureCurrent);
+    }
+
+    [Fact]
+    public async Task AfterReconnectingTheSamePianoOnlyNotesOfTheNewConnectionAreGraded()
+    {
+        var session = new PracticeSession([new PracticeEvent(1, 1, [60]), new PracticeEvent(1, 2, [62])]);
+        using var rig = new Rig(session) { Queued = true };
+        var piano = rig.Piano([new FakeStep(10, FakeStepKind.NoteOn, 60, 80), new FakeStep(10, FakeStepKind.NoteOff, 60)]);
+
+        var first = await rig.ConnectAndPlayAsync("fake", piano); // its note waits in the queue, not yet graded
+        var second = await rig.ConnectAndPlayAsync("fake", piano); // the same piano again: the first link is closed
+        first.Attempt.Emit([0x90, 62, 80]); // a late callback of the first connection
+        rig.Drain();
+
+        Assert.NotEqual(first.Attempt.Connection, second.Attempt.Connection);
+        Assert.Equal([GradeResult.EventCompleted], rig.Results); // only the replayed note of the second connection
+        Assert.Equal(1, session.Report(rig.Now).CompletedEvents);
+        Assert.Empty(rig.Lost);
+
+        rig.Input.Disconnect();
+        second.Attempt.Emit([0x90, 62, 80]);
+        rig.Drain();
+        Assert.Single(rig.Results);
     }
 
     [Fact]

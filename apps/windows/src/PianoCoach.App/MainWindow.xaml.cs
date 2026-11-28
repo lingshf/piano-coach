@@ -42,7 +42,9 @@ public sealed partial class MainWindow : Window
         InitializeComponent();
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1400, 900));
         _demo = new DemoPlayer(
-            async () => new MirroredDemoOutput(await SynthOutput.OpenAsync(), () => _input.ConnectedFakePiano is { } fake ? new FakePianoDemoOutput(fake) : null),
+            async () => new MirroredDemoOutput(
+                MidiInputService.FakePianoEnabled ? new SilentDemoOutput() : await SynthOutput.OpenAsync(),
+                () => _input.ConnectedFakePiano is { } fake ? new FakePianoDemoOutput(fake) : null),
             action => DispatcherQueue.TryEnqueue(() => action()));
         _demo.ActionPlayed += OnDemoAction;
         _demo.Stopped += OnDemoStopped;
@@ -442,16 +444,19 @@ public sealed partial class MainWindow : Window
     private async void OnRefreshDevices(object sender, RoutedEventArgs e)
     {
         RefreshButton.IsEnabled = false;
+        if (MidiInputService.FakePianoEnabled)
+        {
+            DeviceBox.ItemsSource = MidiInputService.FakeDevices();
+            DeviceStatus.Text = "Test mode: fake pianos only (no USB/Bluetooth scan; the demo is silent). Pick one and press Connect.";
+            RefreshButton.IsEnabled = true;
+            return;
+        }
         DeviceStatus.Text = "Looking for USB and Bluetooth MIDI devices…";
         try
         {
             var usb = MidiInputService.FindUsbAsync();
             var ble = MidiInputService.ScanBluetoothAsync(TimeSpan.FromSeconds(5));
             var found = new List<MidiDeviceEntry>(await usb);
-            if (MidiInputService.FakePianoEnabled)
-            {
-                found.AddRange(MidiInputService.FakeDevices());
-            }
             try { found.AddRange(await ble); }
             catch (Exception ex) when (ex is InvalidOperationException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
             {
