@@ -2,6 +2,7 @@ import CoreMIDI
 import Foundation
 import InputCore
 import Observation
+import os
 
 /// A simulated piano for testing without the FP-10 (Devices ▸ Testing, or launch with `-fakePiano YES`).
 ///
@@ -35,9 +36,23 @@ final class FakePiano {
     @ObservationIgnored private var source = MIDIEndpointRef()
     @ObservationIgnored private var destination = MIDIEndpointRef()
     @ObservationIgnored private var playTask: Task<Void, Never>?
+    /// Bumped on plug-in, unplug and clear; destination messages read while an older value was current
+    /// are dropped, so nothing queued before a clear or a replug is recorded.
+    @ObservationIgnored private let recordGeneration = OSAllocatedUnfairLock(initialState: 0)
 
     var receivedNoteOns: Int {
         received.count(where: { if case .on = $0 { true } else { false } })
+    }
+
+    /// What the app sent, in order: `+60` note-on, `-60` note-off.
+    var receivedLog: String {
+        received.map {
+            switch $0 {
+            case .on(let pitch, let velocity): velocity > 0 ? "+\(pitch)" : "-\(pitch)"
+            case .off(let pitch): "-\(pitch)"
+            }
+        }
+        .joined(separator: " ")
     }
 
     func plugIn() {
@@ -49,6 +64,8 @@ final class FakePiano {
                 return
             }
         }
+        bumpRecordGeneration()
+        let generationLock = recordGeneration
         var status = MIDISourceCreateWithProtocol(client, Self.sourceName as CFString, ._1_0, &source)
         if status == noErr {
             MIDIObjectSetIntegerProperty(source, kMIDIPropertyUniqueID, Self.sourceID)
@@ -57,8 +74,9 @@ final class FakePiano {
             ) { @Sendable [weak self] list, _ in
                 let messages = MIDIManager.decode(list)
                 guard !messages.isEmpty else { return }
+                let generation = generationLock.withLock { $0 }
                 DispatchQueue.main.async {
-                    MainActor.assumeIsolated { self?.received += messages }
+                    MainActor.assumeIsolated { self?.record(messages, generation: generation) }
                 }
             }
         }
@@ -76,6 +94,7 @@ final class FakePiano {
     /// Simulates pulling the cable: both endpoints disappear.
     func unplug() {
         stop()
+        bumpRecordGeneration()
         disposeEndpoints()
         isPlugged = false
         onTopologyChange?()
@@ -107,7 +126,17 @@ final class FakePiano {
     }
 
     func clearReceived() {
+        bumpRecordGeneration()
         received.removeAll()
+    }
+
+    private func record(_ messages: [NoteMessage], generation: Int) {
+        guard isPlugged, generation == recordGeneration.withLock({ $0 }) else { return }
+        received += messages
+    }
+
+    private func bumpRecordGeneration() {
+        recordGeneration.withLock { $0 += 1 }
     }
 
     private func perform(_ action: FakePianoScript.Action) {
@@ -142,15 +171,14 @@ final class FakePiano {
         destination = 0
     }
 
-    /// Scripts from the bundled `fixtures/practice` and `fixtures/tempo` folders.
-    static func fixtureScripts() -> [FakePianoScript] {
-        ["practice", "tempo"].flatMap { folder in
-            (Bundle.main.urls(forResourcesWithExtension: "json", subdirectory: folder) ?? [])
-                .sorted { $0.lastPathComponent < $1.lastPathComponent }
-                .compactMap { url in
-                    let name = "\(folder)/\(url.deletingPathExtension().lastPathComponent)"
-                    return (try? Data(contentsOf: url)).flatMap { try? FakePianoScript(name: name, fixtureJSON: $0) }
-                }
-        }
+    /// The input of each bundled fixture in `folder` (`practice` or `tempo`), as raw MIDI. Played into
+    /// the open score, not the fixture's own expected events, so this is not a fixture replay.
+    static func fixtureScripts(folder: String) -> [FakePianoScript] {
+        (Bundle.main.urls(forResourcesWithExtension: "json", subdirectory: folder) ?? [])
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+            .compactMap { url in
+                let name = "\(folder)/\(url.deletingPathExtension().lastPathComponent)"
+                return (try? Data(contentsOf: url)).flatMap { try? FakePianoScript(name: name, fixtureJSON: $0) }
+            }
     }
 }

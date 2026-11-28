@@ -100,7 +100,7 @@ targets:
         UIApplicationSupportsIndirectInputEvents: true
         UIRequiresFullScreen: false
         # iOS only lets apps with the audio background mode create virtual MIDI endpoints (the fake piano);
-        # it also lets the demo keep sounding when the app goes to the background.
+        # the app still pauses and silences everything when it goes to the background (ScoreScreen).
         UIBackgroundModes: [audio]
         NSBluetoothAlwaysUsageDescription: Piano Coach uses Bluetooth to connect to your digital piano over Bluetooth MIDI.
         UISupportedInterfaceOrientations:

@@ -18,6 +18,7 @@ struct ScoreScreen: View {
     @Environment(MIDIManager.self) private var midi
     @Environment(AppSettings.self) private var settings
     @Environment(FakePiano.self) private var fakePiano
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var score: LoadedScore?
     @State private var loadError: String?
@@ -116,8 +117,16 @@ struct ScoreScreen: View {
                 demo.pause()
             }
         }
+        .onChange(of: midi.connection) { _, _ in
+            // A script belongs to the input it was started on.
+            fakePiano.stop()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { enterBackground() }
+        }
         .onAppear(perform: attachMIDI)
         .onDisappear {
+            fakePiano.stop()
             demo.stop()
             midi.onNote = nil
             midi.onConnectionLost = nil
@@ -339,11 +348,12 @@ struct ScoreScreen: View {
             Menu {
                 Button("Play this piece (1 wrong note)") { playFakePiece(wrongNote: true) }
                 Button("Play this piece") { playFakePiece(wrongNote: false) }
-                Menu("Fixture scripts") {
+                Menu("Practice fixture MIDI (raw, into this score)") {
                     ForEach(fakeScripts, id: \.name) { script in
                         Button(script.name) { fakePiano.play(script) }
                     }
                 }
+                Button("Clear demo-out log", action: fakePiano.clearReceived)
                 Divider()
                 if fakePiano.playing != nil {
                     Button("Stop script", systemImage: "stop", action: fakePiano.stop)
@@ -362,13 +372,18 @@ struct ScoreScreen: View {
                 .monospacedDigit()
                 .foregroundStyle(fakePiano.error == nil ? Color.secondary : Color.red)
                 .accessibilityIdentifier("fakePianoStatus")
+            Text("log")
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+                .accessibilityLabel(Text(verbatim: fakePiano.receivedLog))
+                .accessibilityIdentifier("fakePianoLog")
             Spacer(minLength: 0)
         }
         .padding(.horizontal)
         .padding(.vertical, 4)
         .background(.yellow.opacity(0.15))
         .task {
-            if fakeScripts.isEmpty { fakeScripts = FakePiano.fixtureScripts() }
+            if fakeScripts.isEmpty { fakeScripts = FakePiano.fixtureScripts(folder: "practice") }
         }
     }
 
@@ -404,6 +419,15 @@ struct ScoreScreen: View {
     }
 
     // MARK: - Actions
+
+    /// Nothing plays or counts in the background: the audio background mode is only there so CoreMIDI
+    /// virtual endpoints (the fake piano) can be created.
+    private func enterBackground() {
+        fakePiano.stop()
+        demo.pause()
+        practice.pause()
+        sampler.suspend()
+    }
 
     private var demoRoute: DemoRoute {
         DemoRoute(selected: settings.demoDestination, available: midi.destinations.map(\.id))
