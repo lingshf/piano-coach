@@ -34,21 +34,44 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import io.github.lingshf.pianocoach.input.FakePiano
+import io.github.lingshf.pianocoach.input.MidiInput
 import pianocoach.practice.NoteResult
 
-/** Root screen. Tablet-first: a side panel at ≥ 840 dp, stacked controls on phones. */
+/** Root screen bound to the app's [AppViewModel]. */
 @Composable
 fun PianoCoachApp(
     vm: AppViewModel,
     requestBluetooth: (onGranted: () -> Unit) -> Unit,
 ) {
-    val state by vm.ui.collectAsState()
-    val view by vm.practice.view.collectAsState()
-    val sources by vm.midi.sources.collectAsState()
-    val connection by vm.midi.state.collectAsState()
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::importScore) }
-    val scanning by vm.midi.scanning.collectAsState()
-    val scanError by vm.midi.scanError.collectAsState()
+    PianoCoachScreen(
+        vm.core,
+        vm.midi,
+        vm.fakePiano,
+        onImport = { importer.launch(ScoreImportTypes) },
+        onScan = { requestBluetooth { vm.scanBluetooth() } },
+    )
+}
+
+/**
+ * The practice screen. Tablet-first: a side panel at ≥ 840 dp, stacked controls on phones.
+ * [fakePiano] (debug builds and tests) adds a panel that plays the simulated piano.
+ */
+@Composable
+fun PianoCoachScreen(
+    core: AppCore,
+    midi: MidiInput,
+    fakePiano: FakePiano?,
+    onImport: () -> Unit,
+    onScan: () -> Unit,
+) {
+    val state by core.ui.collectAsState()
+    val view by core.practice.view.collectAsState()
+    val sources by midi.sources.collectAsState()
+    val connection by midi.state.collectAsState()
+    val scanning by midi.scanning.collectAsState()
+    val scanError by midi.scanError.collectAsState()
 
     val current = view?.current
     val currentIds = if (state.demoPlaying) emptyList() else current?.noteIds.orEmpty()
@@ -77,18 +100,18 @@ fun PianoCoachApp(
                     PracticeControls(
                         state,
                         view,
-                        onScore = vm::selectScore,
-                        onImport = { importer.launch(ScoreImportTypes) },
-                        onDelete = vm::deleteScore,
-                        onDismissImportError = vm::dismissImportError,
-                        onHands = vm::setHands,
-                        onSection = vm::setSection,
-                        onGoal = vm::setGoal,
-                        onDemo = vm::toggleDemo,
-                        onTempo = vm::setDemoTempo,
-                        onPause = vm::togglePause,
-                        onRestart = vm::restartPractice,
-                        onReport = vm::showReport,
+                        onScore = core::selectScore,
+                        onImport = onImport,
+                        onDelete = core::deleteScore,
+                        onDismissImportError = core::dismissImportError,
+                        onHands = core::setHands,
+                        onSection = core::setSection,
+                        onGoal = core::setGoal,
+                        onDemo = core::toggleDemo,
+                        onTempo = core::setDemoTempo,
+                        onPause = core::togglePause,
+                        onRestart = core::restartPractice,
+                        onReport = core::showReport,
                         modifier = m,
                     )
                 }
@@ -98,12 +121,15 @@ fun PianoCoachApp(
                         connection,
                         scanning,
                         scanError,
-                        vm.midi.available,
-                        onConnect = vm::connect,
-                        onDisconnect = vm::disconnect,
-                        onScan = { requestBluetooth { vm.scanBluetooth() } },
+                        midi.available,
+                        onConnect = midi::connect,
+                        onDisconnect = midi::disconnect,
+                        onScan = onScan,
                         modifier = m,
                     )
+                }
+                val fake = @Composable { m: Modifier ->
+                    fakePiano?.let { FakePianoPanel(it, core, m) }
                 }
                 val about = @Composable {
                     TextButton(onClick = { showLicenses = true }, modifier = Modifier.testTag("openLicenses")) { Text("Licenses") }
@@ -114,7 +140,7 @@ fun PianoCoachApp(
                             state.pages,
                             css,
                             state.currentPage,
-                            onViewport = { w, h -> vm.setViewport(w, h, verovioScaleFor(widthDp)) },
+                            onViewport = { w, h -> core.setViewport(w, h, verovioScaleFor(widthDp)) },
                             modifier = Modifier.fillMaxSize(),
                         )
                         if (state.loading) CircularProgressIndicator(Modifier.align(Alignment.Center))
@@ -134,6 +160,7 @@ fun PianoCoachApp(
                             ) {
                                 controls(Modifier.fillMaxWidth())
                                 input(Modifier.fillMaxWidth())
+                                fake(Modifier.fillMaxWidth())
                                 about()
                             }
                         }
@@ -142,6 +169,7 @@ fun PianoCoachApp(
                             score(Modifier.fillMaxWidth().height(scoreHeight))
                             controls(Modifier.fillMaxWidth())
                             input(Modifier.fillMaxWidth())
+                            fake(Modifier.fillMaxWidth())
                             about()
                         }
                     }
@@ -153,12 +181,12 @@ fun PianoCoachApp(
                         expected = if (state.demoPlaying) demoPitches else current?.pitches?.toSet().orEmpty(),
                         matched = view?.matchedPitches.orEmpty(),
                         wrong = wrong,
-                        onKey = vm::onScreenKey,
+                        onKey = core::onScreenKey,
                         modifier = Modifier.fillMaxWidth().height(if (wide) 180.dp else 130.dp),
                     )
                 }
             }
-            state.report?.let { r -> ReportDialog(r, onRestart = vm::restartPractice, onDismiss = vm::dismissReport) }
+            state.report?.let { r -> ReportDialog(r, onRestart = core::restartPractice, onDismiss = core::dismissReport) }
         }
     }
 }

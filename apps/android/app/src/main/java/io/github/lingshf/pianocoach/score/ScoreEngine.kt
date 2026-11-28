@@ -23,17 +23,17 @@ import java.util.zip.ZipInputStream
 /** A bundled score ([asset] in the APK) or one the user imported ([asset] in app storage). */
 data class ScoreInfo(val asset: String, val title: String, val imported: Boolean = false)
 
-/** A loaded score: everything Practice and Playback need, independent of layout. */
-class LoadedScore(
+/** A loaded score: everything Practice and Playback need, independent of layout. Open for test scores. */
+open class LoadedScore(
     val info: ScoreInfo,
     val timemap: List<ExpectedEventBuilder.TimemapEntry>,
     val mei: ExpectedEventBuilder.MeiIndex,
     val pitches: Map<String, Int>,
 ) {
-    fun events(hands: HandSelection): List<ExpectedEvent> =
+    open fun events(hands: HandSelection): List<ExpectedEvent> =
         ExpectedEventBuilder.build(timemap, mei, hands) { pitches[it] }
 
-    val measures: IntRange
+    open val measures: IntRange
         get() = mei.notes.values.minOf { it.measureNumber }..mei.notes.values.maxOf { it.measureNumber }
 }
 
