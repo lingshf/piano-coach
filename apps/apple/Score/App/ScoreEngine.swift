@@ -1,0 +1,160 @@
+import Foundation
+import Practice
+import ScoreCore
+import Verovio
+
+/// A built-in score laid out by Verovio, with everything Practice and Playback need.
+struct LoadedScore: Sendable {
+    let id: String
+    let title: String
+    let pages: [ScorePage]
+    let timemap: [TimemapEntry]
+    let mei: MEIIndex
+    let pitches: [String: UInt8]
+    let layoutWidth: Int
+
+    func events(for hands: HandSelection) -> [ExpectedEvent] {
+        ExpectedEventBuilder.build(timemap: timemap, mei: mei, pitches: pitches, hands: hands)
+    }
+
+    var measureRange: ClosedRange<Int> {
+        let numbers = mei.measureNumberByID.values
+        return (numbers.min() ?? 1)...(numbers.max() ?? 1)
+    }
+}
+
+enum ScoreLoadError: LocalizedError {
+    case resourcesMissing
+    case loadFailed(String)
+    case noNotes
+
+    var errorDescription: String? {
+        switch self {
+        case .resourcesMissing: "Verovio resources are missing from the app bundle."
+        case .loadFailed(let log): "Verovio could not read the score. \(log)"
+        case .noNotes: "The score has no notes to play."
+        }
+    }
+}
+
+/// Owns the Verovio toolkit. Verovio is not thread-safe, so all calls go through this actor.
+actor ScoreEngine {
+    static let shared = ScoreEngine()
+
+    private var toolkit: UnsafeMutableRawPointer?
+
+    /// About two layout units per point keeps a staff roughly 36 pt tall on any screen.
+    nonisolated static func layoutWidth(forViewWidth points: Double) -> Int {
+        Int(min(2800, max(800, points * 2)) / 100) * 100
+    }
+
+    /// Same options as fixtures/tools/export_verovio.py, so note ids match the shared fixtures.
+    private static func layoutOptions(width: Int) -> String {
+        """
+        {"xmlIdSeed": 1, "pageWidth": \(width), "pageHeight": 60000, "adjustPageHeight": true,
+         "header": "none", "footer": "none", "svgViewBox": true, "breaks": "auto"}
+        """
+    }
+
+    private func handle() throws -> UnsafeMutableRawPointer {
+        if let toolkit { return toolkit }
+        guard let data = Bundle.main.url(forResource: "VerovioData", withExtension: nil) else {
+            throw ScoreLoadError.resourcesMissing
+        }
+        enableLog(false)
+        guard let created = vrvToolkit_constructorResourcePath(data.path) else {
+            throw ScoreLoadError.resourcesMissing
+        }
+        toolkit = created
+        return created
+    }
+
+    func version() throws -> String {
+        String(cString: vrvToolkit_getVersion(try handle()))
+    }
+
+    /// - Parameter width: Verovio page width in layout units. Callers derive it from the view width
+    ///   (see `ScoreEngine.layoutWidth`) so systems break to fit the screen.
+    func load(_ file: ScoreFile, width: Int) throws -> LoadedScore {
+        let data = try Data(contentsOf: file.url)
+        let tk = try handle()
+        vrvToolkit_resetOptions(tk)
+        _ = vrvToolkit_setOptions(tk, Self.layoutOptions(width: width))
+        let loaded: Bool
+        var title = file.title
+        switch file.format {
+        case .musicXML:
+            let text = try ScoreImport.decodeMusicXML(data)
+            loaded = vrvToolkit_loadData(tk, text)
+            title = ScoreImport.title(ofMusicXML: text) ?? title
+        case .compressed:
+            loaded = data.withUnsafeBytes { buffer in
+                vrvToolkit_loadZipDataBuffer(
+                    tk, buffer.bindMemory(to: UInt8.self).baseAddress, Int32(buffer.count))
+            }
+        }
+        guard loaded else {
+            throw ScoreLoadError.loadFailed(String(cString: vrvToolkit_getLog(tk)))
+        }
+        let timemapJSON = String(
+            cString: vrvToolkit_renderToTimemap(tk, #"{"includeMeasures": true, "includeRests": false}"#))
+        let timemap = try TimemapEntry.decode(Data(timemapJSON.utf8))
+        guard timemap.contains(where: { !($0.on ?? []).isEmpty }) else {
+            throw ScoreLoadError.noNotes
+        }
+        let mei = try MEIIndex(mei: Data(String(cString: vrvToolkit_getMEI(tk, "{}")).utf8))
+
+        var pitches: [String: UInt8] = [:]
+        for id in Set(timemap.flatMap { $0.on ?? [] }) {
+            let json = String(cString: vrvToolkit_getMIDIValuesForElement(tk, id))
+            if let object = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any],
+                let pitch = (object["pitch"] as? NSNumber)?.intValue, (0...127).contains(pitch)
+            {
+                pitches[id] = UInt8(pitch)
+            }
+        }
+
+        var pages: [ScorePage] = []
+        let count = vrvToolkit_getPageCount(tk)
+        if count > 0 {
+            for page in 1...count {
+                pages.append(
+                    try ScorePage(svg: Data(String(cString: vrvToolkit_renderToSVG(tk, Int32(page), false)).utf8)))
+            }
+        }
+        return LoadedScore(
+            id: file.id,
+            title: title,
+            pages: pages,
+            timemap: timemap,
+            mei: mei,
+            pitches: pitches,
+            layoutWidth: width
+        )
+    }
+}
+
+/// A score in the list: bundled with the app (public domain, from fixtures/scores) or imported by
+/// the user into the app sandbox. Imported files never go into the repo, CI or the IPA.
+struct ScoreFile: Identifiable, Hashable, Sendable {
+    let id: String
+    let url: URL
+    let title: String
+    let format: ScoreFormat
+    let isImported: Bool
+
+    static func bundled() -> [ScoreFile] {
+        let urls = Bundle.main.urls(forResourcesWithExtension: "musicxml", subdirectory: "scores") ?? []
+        let order = ["c-major-scale", "twinkle", "ode-to-joy", "minuet-in-g"]
+        return
+            urls
+            .map { url in
+                let id = url.deletingPathExtension().lastPathComponent
+                let text = (try? Data(contentsOf: url)).flatMap { try? ScoreImport.decodeMusicXML($0) } ?? ""
+                return ScoreFile(
+                    id: id, url: url, title: ScoreImport.title(ofMusicXML: text) ?? id, format: .musicXML,
+                    isImported: false)
+            }
+            .sorted { (order.firstIndex(of: $0.id) ?? .max, $0.id) < (order.firstIndex(of: $1.id) ?? .max, $1.id) }
+    }
+}

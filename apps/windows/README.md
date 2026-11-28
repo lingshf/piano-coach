@@ -1,0 +1,79 @@
+# Windows app
+
+Native Windows 10/11 app: C# 14 / .NET 10, WinUI 3 (Windows App SDK 2.7), Win2D for drawing.
+It passes the shared [fixtures](../../fixtures/README.md) for the [matching rules](../../spec/matching-rules.md).
+
+## Layout (one project per domain context)
+
+| Project | Context | Depends on |
+| --- | --- | --- |
+| `src/PianoCoach.Score` | Verovio (P/Invoke to `verovio.dll`), R1 expected events, tie-merged playback notes, SVG for Direct2D | — |
+| `src/PianoCoach.Input` | MIDI 1.0 / UMP decoding to played notes (R2), BLE-MIDI packet decoder, `ConnectionGate` (R2.3: notes from an old, switched or lost connection are dropped) | — |
+| `src/PianoCoach.Practice` | Wait mode, sections, passes, goal, report (R3–R5). The only judge (D1); plain .NET, no WinUI/WinRT | — |
+| `src/PianoCoach.Playback` | Demo schedule (`DemoPlan`) and `DemoPlayer` (lifetime: a pending start can be cancelled, a new run starts only after the old one released its notes) behind `IDemoOutput` | Score |
+| `src/PianoCoach.App` | WinUI 3 UI, device connection (`MidiInputService`), demo audio (`SynthOutput`, Windows GS synth), score and keyboard views | all |
+| `tests/PianoCoach.Tests` | xUnit: every shared fixture, unit tests, and real-Verovio tests (when `VEROVIO_DIR` is set) | Score, Input, Practice, Playback |
+
+## Build, test, run
+
+Needs the .NET 10 SDK and Visual Studio 2022 Build Tools (MSVC, CMake) for Verovio.
+
+```powershell
+cd apps\windows
+.\native\build-verovio.ps1                        # once: builds native\out\verovio.dll (about 10 min)
+$env:VEROVIO_DIR = (Resolve-Path native\out).Path # optional: also run the real-Verovio tests
+dotnet test tests\PianoCoach.Tests
+dotnet build src\PianoCoach.App -p:Platform=x64
+.\src\PianoCoach.App\bin\x64\Debug\net10.0-windows10.0.26100.0\win-x64\PianoCoach.exe
+```
+
+CI (`.github/workflows/windows.yml`) builds Verovio (cached), checks `dotnet format --verify-no-changes` and builds with
+code-style and recommended analyzers as errors (`.editorconfig`: braces required, file-scoped namespaces), runs all tests with the real DLL, publishes
+the app and uploads it as the `PianoCoach-win-x64` artifact: unzip and run `PianoCoach.exe`
+(unpackaged, self-contained; no installer yet, MSIX later).
+
+## Use
+
+1. Pick a score (the four built-in fixture scores), hands, optional section (measures From–To) and the clean-pass goal.
+   Changing any of these starts a new practice.
+2. **Piano:** press **Find devices** (lists USB/OS MIDI inputs and scans 5 s for Bluetooth LE MIDI), pick one, press
+   **Connect**. Nothing is opened automatically. If the piano disconnects, the app says so and waits for you to pick
+   and connect again; it never switches device by itself (D5). The on-screen keyboard always works.
+3. Play. The current event is blue in the score and on the keyboard; matched keys turn green, a wrong note red.
+   The score waits until the whole event is played. The report (accuracy, passes, errors by measure, last wrong
+   notes) updates as you play. **Pause**/**Resume** stops the clock; **Restart** starts the section again.
+4. **Demo** plays the selected hands at the chosen speed and highlights notes in orange. It never counts as a pass;
+   practice input is ignored while it plays.
+
+### Roland FP-10
+
+- **USB:** connect the piano's USB-B (computer) port to the PC; it appears in the list as a USB device (named like `FP-10`).
+- **Bluetooth:** make sure the piano's Bluetooth is on (see Roland's FP-10 manual), then **Find devices**.
+  The app connects over GATT directly (BLE-MIDI service `03B80E5A-…`); no Windows pairing step is needed.
+
+## Design notes
+
+- **Score drawing.** Verovio renders SVG; `SvgForDirect2D` rewrites it to what Direct2D draws (no CSS, no
+  `<text>`, one root `<svg>`), keeping element ids. Win2D `CanvasSvgDocument` draws it, and notes are highlighted
+  by setting `fill`/`stroke` on the note's element. Text (titles, measure numbers, tempo) is dropped for now.
+- **Demo audio** uses the built-in Microsoft GS Wavetable Synth via WinRT `MidiSynthesizer`, which needs no samples
+  (chosen over NAudio for slice 1). It takes a few seconds to open, so the app opens it at start-up.
+- **USB MIDI** uses WinRT `Windows.Devices.Midi`; Windows MIDI Services (MIDI 2.0) comes later.
+  A device watcher reports removal of the connected port.
+- Expected events come from Verovio's own timemap and MEI with `xmlIdSeed: 1`, so note ids match the fixtures;
+  tests check the app's layout options do not change them.
+
+## Verovio and LGPL-3.0
+
+Verovio is LGPL-3.0-or-later. The app meets the dynamic-linking terms this way:
+
+- `verovio.dll` is built from **unmodified** upstream source (tag `version-6.4.1`,
+  <https://github.com/rism-digital/verovio>) by `native/build-verovio.ps1`, and shipped as a **separate DLL** in the
+  `verovio\` folder next to `PianoCoach.exe`. The app calls it only through Verovio's public C API
+  (`tools/c_wrapper.h`) and loads it at run time.
+- The LGPL and GPL texts (`verovio-COPYING.LESSER`, `verovio-COPYING`) and the source location
+  (`verovio-source.txt`) ship in the same folder.
+- **Replacing it:** build any compatible Verovio (e.g. `.\native\build-verovio.ps1 -Repo <your fork> -Tag <branch>`)
+  and copy `native\out\*` over the app's `verovio\` folder. No app rebuild is needed.
+- Before any public binary release (MSIX/Store, not in slice 1), add an "About / open-source licenses" screen with
+  the Verovio notice, and keep the matching source (tag link above) available.
