@@ -4,5 +4,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\PianoCoach.Score\PianoCoach.Score.csproj" />
+    <ProjectReference Include="..\PianoCoach.Input\PianoCoach.Input.csproj" />
   </ItemGroup>
 </Project>

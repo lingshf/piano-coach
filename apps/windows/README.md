@@ -44,12 +44,37 @@ the app and uploads it as the `PianoCoach-win-x64` artifact: unzip and run `Pian
    notes) updates as you play. **Pause**/**Resume** stops the clock; **Restart** starts the section again.
 4. **Demo** plays the selected hands at the chosen speed and highlights notes in orange. It never counts as a pass;
    practice input is ignored while it plays.
+5. **Import…** adds your own MusicXML (`.musicxml`, `.xml`) or compressed `.mxl` score, up to 20 MB. The app checks
+   it strictly (UTF-8 or UTF-16 with a BOM, a `score-partwise`/`score-timewise` root, the `.mxl` rootfile from
+   `META-INF/container.xml`, at most 1000 ZIP entries and 20 MB unpacked), test-loads it with Verovio and keeps a copy
+   in `%LOCALAPPDATA%\PianoCoach\Scores` (written to a temporary file and renamed into place, so a failed write leaves
+   nothing behind). **Delete** removes an imported copy; the original file is never touched. While a score loads
+   (file read and Verovio run off the UI thread, one at a time), the current score stays, notes are not graded and the
+   practice settings wait; if it fails, the previous score stays selected.
 
 ### Roland FP-10
 
 - **USB:** connect the piano's USB-B (computer) port to the PC; it appears in the list as a USB device (named like `FP-10`).
 - **Bluetooth:** make sure the piano's Bluetooth is on (see Roland's FP-10 manual), then **Find devices**.
   The app connects over GATT directly (BLE-MIDI service `03B80E5A-…`); no Windows pairing step is needed.
+
+### Fake piano (testing without hardware)
+
+Start the app with `PIANOCOACH_FAKE_PIANO=1` set for a silent test mode: **Find devices** lists only **Fake piano
+(test)** and **Fake piano, drops after playing (test)** (no USB/Bluetooth scan), and the demo makes no sound. On
+Connect the fake piano plays the current section as raw MIDI through the same input path as a real piano: the first
+pass has one wrong note, then clean passes up to the goal; the second one then drops the connection. A demo while it
+is connected is sent to it, and the activity line shows how many messages it received.
+
+- `FakePianoTests` (CI) drive the same `InputConnections`/`FakePianoLink` code the app uses: the practice fixtures,
+  a score to the goal with a drop, a reconnect where a late note of the old connection is not graded, demo mirroring.
+- `tests/ui/FakePianoE2E.ps1` drives the published app with UI Automation (find, practise to the goal, demo-out
+  count from the score, lost notice, reconnect, Import… of a bad file and of an `.mxl` through the real file picker,
+  Delete, About with the Verovio notices) and saves screenshots; CI runs it after publishing and uploads `ui-screenshots`. The picker is hosted by
+  `PickerHost.exe`, which UI Automation cannot drive across processes, so the script types into it with window messages;
+  it only touches a dialog owned by the app's window (in-process or from a PickerHost started after the click). In test
+  mode `PIANOCOACH_SCORES_DIR` redirects imported scores, so the script uses a scratch folder and never the user's scores.
+  Locally: `pwsh tests/ui/FakePianoE2E.ps1 -App <publish dir>\PianoCoach.exe -Shots <dir>`.
 
 ## Design notes
 
@@ -72,8 +97,19 @@ Verovio is LGPL-3.0-or-later. The app meets the dynamic-linking terms this way:
   `verovio\` folder next to `PianoCoach.exe`. The app calls it only through Verovio's public C API
   (`tools/c_wrapper.h`) and loads it at run time.
 - The LGPL and GPL texts (`verovio-COPYING.LESSER`, `verovio-COPYING`) and the source location
-  (`verovio-source.txt`) ship in the same folder.
+  (`verovio-source.txt`) ship in the same folder, with `verovio-third-party-notices.txt`
+  (from `native/verovio-third-party-notices.txt`): the notices of the code compiled into this build of
+  `verovio.dll` — midifile, pugixml, jsonxx, miniz-cpp, tuning-library, CRC routines, dirent — and of its SIL OFL
+  font data. Humdrum support (humlib) is switched off and not included. The list follows the version-6.4.1
+  `cmake/CMakeLists.txt` with `NO_HUMDRUM_SUPPORT` plus the headers its sources include; update it when the tag or
+  build options change. This is our reading of the notices, not a legal review.
 - **Replacing it:** build any compatible Verovio (e.g. `.\native\build-verovio.ps1 -Repo <your fork> -Tag <branch>`)
   and copy `native\out\*` over the app's `verovio\` folder. No app rebuild is needed.
-- Before any public binary release (MSIX/Store, not in slice 1), add an "About / open-source licenses" screen with
-  the Verovio notice, and keep the matching source (tag link above) available.
+- **About and open-source licenses** (link under the report panel) lists each component the app uses directly with
+  its version, license and source link (`ThirdPartyNotices.cs`). For Verovio it shows the source-tag link, the
+  replacement steps, `verovio-source.txt`, the shipped notices of the components inside Verovio (expandable), and
+  opens the bundled license files. `NoticesTests` checks the listed versions against the csproj package references,
+  the Verovio tag against `build-verovio.ps1`, the license files in the built `verovio\` folder, that the notices
+  file covers each bundled component (and no humlib) and is shipped by the app project, and — where
+  `native\build\verovio-src` exists — that it quotes the upstream license texts verbatim. CI compares the published
+  copy with the committed file, and the UIA run reads it in About.

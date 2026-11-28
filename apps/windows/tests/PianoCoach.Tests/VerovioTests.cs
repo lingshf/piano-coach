@@ -66,4 +66,24 @@ public class VerovioTests
             Assert.Contains($"id=\"{id}\"", doc.Pages[p].Svg);
         }
     }
+
+    [Fact]
+    public async Task LoaderRunsLoadsOneAtATimeOffTheCallerAndThenDisposes()
+    {
+        if (!Init.Value)
+        {
+            return;
+        }
+
+        var names = Directory.GetFiles(Path.Combine(FixtureTests.FixturesDir, "scores"), "*.musicxml").Select(p => Path.GetFileNameWithoutExtension(p)).ToList();
+        var loader = new ScoreLoader(new VerovioToolkit(Path.Combine(Dir!, "data")));
+        var docs = await Task.WhenAll(names.Select(n => loader.LoadAsync(File.ReadAllText(Path.Combine(FixtureTests.FixturesDir, "scores", n + ".musicxml")))));
+        for (var i = 0; i < names.Count; i++)
+        {
+            Assert.Equal(FixtureTests.LoadTimeline(names[i]).ExpectedEvents(Hands.Both).Select(e => (e.Measure, e.Beat, string.Join(",", e.Pitches))), docs[i].Timeline.ExpectedEvents(Hands.Both).Select(e => (e.Measure, e.Beat, string.Join(",", e.Pitches))));
+        }
+
+        loader.Dispose();
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => loader.LoadAsync("<score-partwise/>"));
+    }
 }

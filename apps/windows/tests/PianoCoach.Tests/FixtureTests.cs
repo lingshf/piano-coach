@@ -145,7 +145,7 @@ public class FixtureTests
         }
     }
 
-    private static void AssertReport(JsonNode want, PracticeReport got, string file)
+    internal static void AssertReport(JsonNode want, PracticeReport got, string file)
     {
         Assert.Equal(want["totalEvents"]!.GetValue<int>(), got.TotalEvents);
         Assert.Equal(want["completedEvents"]!.GetValue<int>(), got.CompletedEvents);

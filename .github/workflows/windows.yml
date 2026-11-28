@@ -60,6 +60,21 @@ jobs:
           foreach ($f in 'PianoCoach.exe', 'PianoCoach.pri', 'MainWindow.xbf', 'App.xbf', 'verovio/verovio.dll') {
             if (-not (Test-Path "${{ github.workspace }}/out/PianoCoach/$f")) { throw "Published app is missing $f" }
           }
+          $notices = 'verovio/verovio-third-party-notices.txt'
+          if ((Get-FileHash "${{ github.workspace }}/out/PianoCoach/$notices").Hash -ne (Get-FileHash "native/$((Split-Path $notices -Leaf))").Hash) {
+            throw "Published $notices differs from native/verovio-third-party-notices.txt"
+          }
+
+      - name: UI end-to-end with the fake piano and score import (UI Automation)
+        run: ./tests/ui/FakePianoE2E.ps1 -App "${{ github.workspace }}/out/PianoCoach/PianoCoach.exe" -Shots "${{ github.workspace }}/out/ui-shots"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-screenshots
+          path: out/ui-shots
+          if-no-files-found: ignore
+          retention-days: 14
 
       - uses: actions/upload-artifact@v4
         with:
