@@ -1,6 +1,8 @@
 package io.github.lingshf.pianocoach.ui
 
 import android.app.Application
+import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.lingshf.pianocoach.input.MidiInput
@@ -21,6 +23,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val ui: StateFlow<AppUiState> get() = core.ui
 
     fun selectScore(info: ScoreInfo) = core.selectScore(info)
+
+    /** A document the user picked with the system file picker (AN9); it is copied into app storage. */
+    fun importScore(uri: Uri) {
+        val resolver = getApplication<Application>().contentResolver
+        // Both run on the IO dispatcher: a provider's metadata query can block like its stream.
+        val name = {
+            runCatching {
+                resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) c.getString(0) else null
+                }
+            }.getOrNull() ?: uri.lastPathSegment ?: "Score"
+        }
+        core.importScore(name) { resolver.openInputStream(uri) ?: error("The file could not be opened") }
+    }
+
+    fun deleteScore(info: ScoreInfo) = core.deleteScore(info)
+
+    fun dismissImportError() = core.dismissImportError()
 
     fun setViewport(
         widthDp: Int,

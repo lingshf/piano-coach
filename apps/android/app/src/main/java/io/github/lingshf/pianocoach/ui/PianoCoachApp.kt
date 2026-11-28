@@ -1,5 +1,7 @@
 package io.github.lingshf.pianocoach.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -44,6 +46,7 @@ fun PianoCoachApp(
     val view by vm.practice.view.collectAsState()
     val sources by vm.midi.sources.collectAsState()
     val connection by vm.midi.state.collectAsState()
+    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::importScore) }
     val scanning by vm.midi.scanning.collectAsState()
     val scanError by vm.midi.scanError.collectAsState()
 
@@ -75,6 +78,9 @@ fun PianoCoachApp(
                         state,
                         view,
                         onScore = vm::selectScore,
+                        onImport = { importer.launch(ScoreImportTypes) },
+                        onDelete = vm::deleteScore,
+                        onDismissImportError = vm::dismissImportError,
                         onHands = vm::setHands,
                         onSection = vm::setSection,
                         onGoal = vm::setGoal,
@@ -156,3 +162,14 @@ fun PianoCoachApp(
         }
     }
 }
+
+/** MIME types the system picker may report for MusicXML and MXL files. */
+private val ScoreImportTypes =
+    arrayOf(
+        "application/vnd.recordare.musicxml+xml",
+        "application/vnd.recordare.musicxml",
+        "application/xml",
+        "text/xml",
+        "application/zip",
+        "application/octet-stream",
+    )

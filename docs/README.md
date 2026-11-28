@@ -27,7 +27,7 @@ Build and test commands are in each app's README.
   through the shared rules and fixtures (D6), not shared code.
 - **Verovio for engraving.** Best open-source layout quality and runs everywhere. It is LGPL-3.0, so
   the Apple app links it as a separate dynamic framework built from unmodified source; see the
-  Apple README for relinking. The Android app ships it as a separate `libverovio.so` behind a thin
+  Apple README for relinking; the Apple app's About screen shows all licences and notices. The Android app ships it as a separate `libverovio.so` behind a thin
   JNI library; see [Android THIRD_PARTY.md](../apps/android/THIRD_PARTY.md).
 - **No Mac.** Apple builds run on GitHub Actions macOS runners. The app is installed unsigned via
   Sideloadly with a free Apple ID (re-sign every 7 days).
