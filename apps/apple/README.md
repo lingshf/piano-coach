@@ -24,10 +24,18 @@ same folders as frameworks plus the app. The `.xcodeproj` is generated, not comm
 - Format and lint (CI gate, config in `.swift-format` and `fixtures/tools/ruff.toml`):
   `swift format --in-place --recursive App Input Playback Practice Score Tests UI Package.swift`
   (CI runs `swift format lint --strict` with Swift 6.4.3), and `ruff format fixtures/tools && ruff check fixtures/tools`.
-- iOS app (macOS + Xcode 16.4): `Verovio/build-framework.sh Verovio/build`, then `xcodegen generate`
-  and open `PianoCoach.xcodeproj`.
-- CI: `.github/workflows/apple.yml` on `ios-native` runs the core tests on Linux, then builds an
-  unsigned `PianoCoach.ipa` on macOS (Verovio and XcodeGen cached) and uploads it as an artifact.
+- iOS app (macOS + Xcode 16.4): `Verovio/build-framework.sh Verovio/build`,
+  `SoundFont/fetch-soundfont.sh SoundFont/build`, then `xcodegen generate` and open `PianoCoach.xcodeproj`.
+- CI: `.github/workflows/apple.yml` on `ios-native` and `apple-*` pushes runs lint and the core tests on
+  Linux, then builds an unsigned `PianoCoach.ipa` on macOS (Verovio, SoundFont and XcodeGen cached) and
+  uploads it as an artifact. Pull requests to `main` run lint and core tests only.
+
+## Piano sound
+
+The demo plays FreePats "Upright Piano KW" (small SF2, 2019-07-03, about 9 MB), dedicated to the public
+domain under CC0 1.0. It is not committed: `SoundFont/fetch-soundfont.sh` downloads it, checks a pinned
+SHA-256 and puts `Piano.sf2` with its CC0 text and readme in `PianoSound/` inside the app. If it is
+missing or fails to load, the sampler's default tone plays and the score screen says so.
 
 ## Verovio and the LGPL
 
@@ -87,5 +95,4 @@ CI or the IPA, so keep your own transcriptions in a private folder or repo and i
 
 ## Known gaps
 
-- No piano SoundFont is bundled yet; the demo uses the sampler's default tone (Backlog A8).
 - Not yet tried on a real device or with the FP-10 (Backlog A7).

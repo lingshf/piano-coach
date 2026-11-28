@@ -12,13 +12,16 @@ protocol NoteOutput: AnyObject {
     func allNotesOff()
 }
 
-/// AVAudioEngine + AVAudioUnitSampler. Loads `Piano.sf2` from the bundle when present; otherwise
-/// the sampler's built-in tone is used (no SoundFont is bundled yet, see docs/backlog.md).
+/// AVAudioEngine + AVAudioUnitSampler playing `PianoSound/Piano.sf2`, the CC0 FreePats
+/// "Upright Piano KW" fetched by `SoundFont/fetch-soundfont.sh`. If it is missing or can't be
+/// loaded, the sampler's built-in tone is used and the reason is shown.
 @MainActor
 @Observable
 final class SamplerOutput: NoteOutput {
     /// Why the speaker can't play, shown in the UI; `nil` when sound works.
     private(set) var lastError: String?
+    /// Why the piano sound isn't used (the default tone plays instead); `nil` when it loaded.
+    private(set) var soundWarning: String?
     @ObservationIgnored private let engine = AVAudioEngine()
     @ObservationIgnored private let sampler = AVAudioUnitSampler()
     @ObservationIgnored private var started = false
@@ -27,17 +30,20 @@ final class SamplerOutput: NoteOutput {
     init() {
         engine.attach(sampler)
         engine.connect(sampler, to: engine.mainMixerNode, format: nil)
-        if let soundFont = Bundle.main.url(forResource: "Piano", withExtension: "sf2") {
-            do {
-                try sampler.loadSoundBankInstrument(
-                    at: soundFont,
-                    program: 0,
-                    bankMSB: UInt8(kAUSampler_DefaultMelodicBankMSB),
-                    bankLSB: UInt8(kAUSampler_DefaultBankLSB)
-                )
-            } catch {
-                lastError = String(localized: "The piano sound could not be loaded; using the default tone.")
-            }
+        guard let soundFont = Bundle.main.url(forResource: "Piano", withExtension: "sf2", subdirectory: "PianoSound")
+        else {
+            soundWarning = String(localized: "The piano sound is missing from this build; using the default tone.")
+            return
+        }
+        do {
+            try sampler.loadSoundBankInstrument(
+                at: soundFont,
+                program: 0,
+                bankMSB: UInt8(kAUSampler_DefaultMelodicBankMSB),
+                bankLSB: UInt8(kAUSampler_DefaultBankLSB)
+            )
+        } catch {
+            soundWarning = String(localized: "The piano sound could not be loaded; using the default tone.")
         }
     }
 

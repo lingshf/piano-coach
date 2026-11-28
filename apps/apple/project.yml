@@ -67,6 +67,9 @@ targets:
       - path: Verovio/build/VerovioData
         type: folder
         buildPhase: resources
+      - path: SoundFont/build/PianoSound
+        type: folder
+        buildPhase: resources
     dependencies:
       - target: Practice
       - target: ScoreCore
