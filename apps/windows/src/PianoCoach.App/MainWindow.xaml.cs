@@ -32,9 +32,13 @@ public sealed partial class MainWindow : Window
     private readonly Dictionary<PracticeEvent, ExpectedEvent> _drawn = new(ReferenceEqualityComparer.Instance);
 
     private readonly ScoreSelection<ScoreDocument> _selection = new();
+    private readonly Metronome _metronome = new(silent: MidiInputService.FakePianoEnabled);
+    private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _tempoTimer;
     private ScoreLoader? _loader;
     private ScoreDocument? _score;
     private PracticeSession? _session;
+    private TempoSession? _tempo;
+    private int _nextClick;
     private int? _lastWrong;
     private int _receivedNotes;
     private bool _pausedForDemo;
@@ -52,15 +56,25 @@ public sealed partial class MainWindow : Window
         _demo.Stopped += OnDemoStopped;
         _demo.Failed += ex => Show(InfoBarSeverity.Error, "Demo stopped", ex.Message);
         _ = _demo.WarmUp();
-        _input.NoteReceived += (connection, n) => DispatcherQueue.TryEnqueue(() => OnMidiNote(connection, n));
+        _tempoTimer = DispatcherQueue.CreateTimer();
+        _tempoTimer.Interval = TimeSpan.FromMilliseconds(10);
+        _tempoTimer.Tick += (_, _) => OnTempoTick();
+        // A note's time is taken when it arrives, before it waits for the UI thread (tempo mode grades timing).
+        _input.NoteReceived += (connection, n) =>
+        {
+            var time = Now;
+            DispatcherQueue.TryEnqueue(() => OnMidiNote(connection, n, time));
+        };
         _input.ConnectionLost += d => DispatcherQueue.TryEnqueue(() => OnDeviceLost(d));
-        Keyboard.NotePressed += OnPlayed;
+        Keyboard.NotePressed += pitch => OnPlayed(pitch, Now);
         _input.FakeScript = FakeScript;
         Closed += (_, _) =>
         {
+            _tempoTimer.Stop();
             _selection.Close();
             _demo.Dispose();
             _input.Dispose();
+            _metronome.Dispose();
             _loader?.Dispose();
         };
         LoadScoreList();
@@ -272,12 +286,13 @@ public sealed partial class MainWindow : Window
     /// <summary>While another score loads, notes are not graded and practice settings cannot change.</summary>
     private void SetLoading(bool loading)
     {
-        foreach (var control in new Control[] { HandsBox, SectionCheck, FromBox, ToBox, GoalBox, RestartButton, DemoButton })
+        foreach (var control in new Control[] { HandsBox, SectionCheck, FromBox, ToBox, GoalBox, RestartButton, DemoButton, ModeBox, TempoBox })
         {
             control.IsEnabled = !loading;
         }
 
         PauseButton.IsEnabled = !loading && !_demo.Active;
+        StartButton.IsEnabled = !loading && !_demo.Active && _tempo is { Started: false };
         if (loading)
         {
             ProgressText.Text = $"Loading {(_selection.PendingKey as ScoreEntry)?.Title}…";
@@ -301,6 +316,8 @@ public sealed partial class MainWindow : Window
 
     private const string NothingToPractice = "Nothing to practice";
 
+    private bool TempoMode => ModeBox.SelectedIndex == 1;
+
     private void NewSession()
     {
         if (_score is null)
@@ -308,11 +325,14 @@ public sealed partial class MainWindow : Window
             return;
         }
 
+        _tempoTimer.Stop();
+        _session = null;
+        _tempo = null;
         _drawn.Clear();
         var events = new List<PracticeEvent>();
         foreach (var ev in _score.Timeline.ExpectedEvents(SelectedHands))
         {
-            var pe = new PracticeEvent(ev.Measure, ev.Beat, ev.Pitches);
+            var pe = new PracticeEvent(ev.Measure, ev.Beat, ev.Pitches, ev.Quarter);
             _drawn[pe] = ev;
             events.Add(pe);
         }
@@ -322,7 +342,18 @@ public sealed partial class MainWindow : Window
         var goal = double.IsNaN(GoalBox.Value) ? PracticeSession.DefaultGoal : (int)GoalBox.Value;
         try
         {
-            _session = new PracticeSession(events, section, goal);
+            if (TempoMode)
+            {
+                var percent = double.IsNaN(TempoBox.Value) ? 100 : (int)Math.Round(TempoBox.Value);
+                var firstMeasure = events.FirstOrDefault(e => section is null || (e.Measure >= section.From && e.Measure <= section.To))?.Measure ?? 0;
+                _tempo = new TempoSession(events, section, _score.Timeline.Tempo, percent,
+                    TempoSession.DefaultCountIn(_score.Timeline.MeasureQuarters(firstMeasure)));
+            }
+            else
+            {
+                _session = new PracticeSession(events, section, goal);
+            }
+
             if (Notice.Title == NothingToPractice)
             {
                 Notice.IsOpen = false;
@@ -330,14 +361,22 @@ public sealed partial class MainWindow : Window
         }
         catch (ArgumentException ex)
         {
-            _session = null;
             Show(InfoBarSeverity.Warning, NothingToPractice, ex.Message);
         }
+
+        GoalBox.Visibility = TempoMode ? Visibility.Collapsed : Visibility.Visible;
+        StartButton.Visibility = MetronomeCheck.Visibility = TempoBox.Visibility = TempoMode ? Visibility.Visible : Visibility.Collapsed;
         ResetPracticeView();
     }
 
     private void OnRestart(object sender, RoutedEventArgs e)
     {
+        if (_tempo is not null)
+        {
+            NewSession(); // a tempo run is played once; restarting sets up a new one
+            return;
+        }
+
         _session?.Restart();
         ResetPracticeView();
     }
@@ -346,55 +385,76 @@ public sealed partial class MainWindow : Window
     {
         _lastWrong = null;
         _pausedForDemo = false;
+        _nextClick = 0;
+        _metronome.ResetCount();
         PauseButton.IsChecked = false;
         PauseButton.Content = "Pause";
-        LastResultText.Text = "";
+        LastResultText.Text = _tempo is null ? "" : "Press Start, then play along after the count-in.";
         HoldForDemo();
         Refresh();
     }
 
-    /// <summary>While a demo is starting or playing, practice ignores notes and its active time does not run.</summary>
+    private bool HasPractice => _session is not null || _tempo is not null;
+
+    private bool PracticePaused => _session?.Paused ?? _tempo?.Paused ?? false;
+
+    private void PausePractice(long time)
+    {
+        _session?.Pause(time);
+        _tempo?.Pause(time);
+    }
+
+    private void ResumePractice(long time)
+    {
+        _session?.Resume(time);
+        _tempo?.Resume(time);
+    }
+
+    /// <summary>While a demo is starting or playing, practice ignores notes and its active time (or song time) does not run.</summary>
     private void HoldForDemo()
     {
-        if (_demo.Active && _session is { Paused: false } s)
+        if (_demo.Active && HasPractice && !PracticePaused)
         {
-            s.Pause(Now);
+            PausePractice(Now);
             _pausedForDemo = true;
         }
         PauseButton.IsEnabled = !_demo.Active;
+        StartButton.IsEnabled = !_demo.Active && _tempo is { Started: false };
     }
 
     private void ReleaseFromDemo()
     {
         if (_pausedForDemo)
         {
-            _session?.Resume(Now);
+            ResumePractice(Now);
             _pausedForDemo = false;
         }
         PauseButton.IsEnabled = true;
+        StartButton.IsEnabled = _tempo is { Started: false };
     }
 
     private void OnPause(object sender, RoutedEventArgs e)
     {
-        if (_session is null)
+        if (!HasPractice)
         {
             return;
         }
 
         if (PauseButton.IsChecked == true)
         {
-            _session.Pause(Now);
+            PausePractice(Now);
         }
         else
         {
-            _session.Resume(Now);
+            ResumePractice(Now);
         }
 
-        PauseButton.Content = _session.Paused ? "Resume" : "Pause";
+        PauseButton.IsChecked = PracticePaused;
+        PauseButton.Content = PracticePaused ? "Resume" : "Pause";
         Refresh();
     }
 
-    private void OnMidiNote(int connection, NoteMessage note)
+    private void OnMidiNote(int connection, NoteMessage note, long time)
     {
         if (!_input.IsCurrent(connection))
         {
@@ -405,19 +465,30 @@ public sealed partial class MainWindow : Window
         {
             _receivedNotes++;
             MidiActivity.Text = $"Receiving: {_receivedNotes} note{(_receivedNotes == 1 ? "" : "s")}, last {NoteName(note.Pitch)} (velocity {note.Velocity})";
-            OnPlayed(note.Pitch);
+            OnPlayed(note.Pitch, time);
         }
     }
 
-    /// <summary>One played note from the piano or the on-screen keyboard: the same path for both (D1).</summary>
-    private void OnPlayed(int pitch)
+    /// <summary>One played note from the piano or the on-screen keyboard at <paramref name="time"/>: the same path for both (D1).</summary>
+    private void OnPlayed(int pitch, long time)
     {
-        if (_session is null || _demo.Active || _selection.Loading)
+        if (_demo.Active || _selection.Loading)
         {
             return;
         }
 
-        var result = _session.Play(pitch, Now);
+        if (_tempo is not null)
+        {
+            OnTempoPlayed(_tempo, pitch, time);
+            return;
+        }
+
+        if (_session is null)
+        {
+            return;
+        }
+
+        var result = _session.Play(pitch, time);
         _lastWrong = result == GradeResult.Wrong ? pitch : null;
         LastResultText.Text = result switch
         {
@@ -439,6 +510,13 @@ public sealed partial class MainWindow : Window
     private void Refresh()
     {
         UpdateHighlights();
+        TempoInfo.Text = "";
+        if (_tempo is { } tempo)
+        {
+            RefreshTempo(tempo);
+            return;
+        }
+
         if (_session is null)
         {
             ProgressText.Text = "";
@@ -470,29 +548,38 @@ public sealed partial class MainWindow : Window
         }
         else if (_session is { Finished: false } s)
         {
-            var ev = _drawn[s.CurrentEvent];
-            foreach (var id in ev.NoteIds)
-            {
-                notes[id] = CurrentColor;
-            }
-
-            foreach (var p in ev.Pitches)
-            {
-                keys[p] = s.MatchedPitches.Contains(p) ? MatchedKey : ExpectedKey;
-            }
-
-            if (_lastWrong is { } w)
-            {
-                keys[w] = WrongKey;
-            }
-
-            if (_score is not null && ev.NoteIds.Count > 0)
-            {
-                Score.ShowPage(_score.PageOf(ev.NoteIds[0]));
-            }
+            HighlightEvent(s.CurrentEvent, s.MatchedPitches, notes, keys);
+        }
+        else if (_tempo is { Finished: false, NextEvent: >= 0 and var next } tempo)
+        {
+            HighlightEvent(tempo.Events[next], [.. tempo.MatchedPitches(next)], notes, keys);
         }
         Score.SetColors(notes);
         Keyboard.SetColors(keys);
+    }
+
+    private void HighlightEvent(PracticeEvent current, IReadOnlyCollection<int> matched, Dictionary<string, Color> notes, Dictionary<int, Color> keys)
+    {
+        var ev = _drawn[current];
+        foreach (var id in ev.NoteIds)
+        {
+            notes[id] = CurrentColor;
+        }
+
+        foreach (var p in ev.Pitches)
+        {
+            keys[p] = matched.Contains(p) ? MatchedKey : ExpectedKey;
+        }
+
+        if (_lastWrong is { } w)
+        {
+            keys[w] = WrongKey;
+        }
+
+        if (_score is not null && ev.NoteIds.Count > 0)
+        {
+            Score.ShowPage(_score.PageOf(ev.NoteIds[0]));
+        }
     }
 
     private static string FormatReport(PracticeReport r)
@@ -533,6 +620,184 @@ public sealed partial class MainWindow : Window
     }
 
     private static readonly string[] Names = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+
+    // ---- Tempo mode (R6) ----
+
+    private async void OnStart(object sender, RoutedEventArgs e)
+    {
+        if (_tempo is not { Started: false } tempo)
+        {
+            return;
+        }
+
+        StartButton.IsEnabled = false;
+        if (await _metronome.OpenAsync() is { } problem)
+        {
+            Show(InfoBarSeverity.Warning, "Metronome", problem);
+        }
+
+        if (ReferenceEquals(tempo, _tempo) && !_demo.Active && !_selection.Loading)
+        {
+            StartTempo(tempo);
+        }
+        else
+        {
+            StartButton.IsEnabled = _tempo is { Started: false } && !_demo.Active;
+        }
+    }
+
+    private void StartTempo(TempoSession tempo)
+    {
+        tempo.Start(Now);
+        _nextClick = 0;
+        _metronome.ResetCount();
+        StartButton.IsEnabled = false;
+        LastResultText.Text = "Count-in…";
+        _tempoTimer.Start();
+        OnTempoTick();
+    }
+
+    /// <summary>Gives count-in and metronome clicks on the beat grid of song time and closes missed windows.</summary>
+    private void OnTempoTick()
+    {
+        if (_tempo is not { Started: true } tempo || tempo.Finished)
+        {
+            _tempoTimer.Stop();
+            return;
+        }
+
+        var now = Now;
+        var song = tempo.SongTime(now);
+        var changed = false;
+        if (song - (_nextClick * tempo.BeatMs) > tempo.BeatMs)
+        {
+            _nextClick = (int)Math.Floor(song / tempo.BeatMs); // the UI thread was held up: skip late clicks rather than burst them
+        }
+
+        while (_nextClick * tempo.BeatMs <= song)
+        {
+            if (_nextClick < tempo.CountInBeats || MetronomeCheck.IsChecked == true)
+            {
+                _metronome.Click(accent: _nextClick % tempo.CountInBeats == 0);
+            }
+
+            _nextClick++;
+            changed = true;
+        }
+
+        if (tempo.Update(now) && tempo.LastGrade is { Grade: TempoGrade.Missed } missed)
+        {
+            _lastWrong = null;
+            LastResultText.Text = $"Missed: measure {missed.Measure}, beat {missed.Beat:0.##}";
+            changed = true;
+        }
+
+        if (tempo.Finished)
+        {
+            OnTempoFinished(tempo);
+        }
+        else if (changed)
+        {
+            Refresh();
+        }
+    }
+
+    private void OnTempoPlayed(TempoSession tempo, int pitch, long time)
+    {
+        var result = tempo.Play(pitch, time);
+        _lastWrong = result == TempoResult.Wrong ? pitch : null;
+        LastResultText.Text = result switch
+        {
+            TempoResult.Wrong => $"Wrong note: {NoteName(pitch)}",
+            TempoResult.OnTime or TempoResult.Early or TempoResult.Late when tempo.LastGrade is { } g =>
+                $"{GradeName(g.Grade)} ({g.OffsetMs:+0;-0;0} ms) · measure {g.Measure}, beat {g.Beat:0.##}",
+            TempoResult.Ignored when !tempo.Started => "Press Start first.",
+            TempoResult.Ignored when tempo.Paused => "Paused.",
+            _ => LastResultText.Text,
+        };
+        if (tempo.Finished)
+        {
+            OnTempoFinished(tempo);
+            return;
+        }
+
+        Refresh();
+    }
+
+    private void OnTempoFinished(TempoSession tempo)
+    {
+        _tempoTimer.Stop();
+        var t = tempo.Report(Now).Timing;
+        LastResultText.Text = $"Finished: {t.OnTime} on time, {t.Early} early, {t.Late} late, {t.Missed} missed.";
+        Refresh();
+    }
+
+    private void RefreshTempo(TempoSession tempo)
+    {
+        var now = Now;
+        var song = tempo.SongTime(now);
+        var countIn = tempo.CountInBeats * tempo.BeatMs;
+        var state = !tempo.Started ? $"ready, press Start for a {tempo.CountInBeats}-beat count-in"
+            : tempo.Finished ? "finished"
+            : song < countIn ? $"count-in {Math.Clamp(_nextClick, 1, tempo.CountInBeats)}/{tempo.CountInBeats}"
+            : "playing";
+        var next = tempo.Finished ? -1 : tempo.NextEvent;
+        ProgressText.Text = $"Tempo ♩ = {tempo.Bpm:0.#} ({tempo.TempoPercent}% of {tempo.MarkedBpm:0.#}) · {state}" +
+            (next < 0 ? "" : $" · next: measure {tempo.Events[next].Measure}, beat {tempo.Events[next].Beat:0.##}: {string.Join(" ", tempo.Events[next].Pitches.Select(NoteName))}") +
+            (tempo.Paused ? " · paused" : "");
+        TempoInfo.Text = $"Count-in {tempo.CountInBeats} beats · metronome {(MetronomeCheck.IsChecked == true ? "on" : "off")} · " +
+            $"{_metronome.Clicks} click{(_metronome.Clicks == 1 ? "" : "s")}{(MidiInputService.FakePianoEnabled ? " (silent in test mode)" : "")}";
+        ReportText.Text = FormatTempoReport(tempo.Report(now));
+    }
+
+    private static string GradeName(TempoGrade grade) => grade switch
+    {
+        TempoGrade.OnTime => "On time",
+        TempoGrade.Early => "Early",
+        TempoGrade.Late => "Late",
+        _ => "Missed",
+    };
+
+    private static string FormatTempoReport(TempoReport r)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine(CultureInfo.CurrentCulture, $"Events     {r.CompletedEvents} played, {r.FirstTryEvents} first try (of {r.TotalEvents})");
+        sb.AppendLine(CultureInfo.CurrentCulture, $"Accuracy   {r.Accuracy:P0}");
+        sb.AppendLine(CultureInfo.CurrentCulture, $"Wrong      {r.WrongNoteCount}");
+        sb.AppendLine(CultureInfo.CurrentCulture, $"Time       {TimeSpan.FromMilliseconds(r.ElapsedMs):m\\:ss}");
+        var t = r.Timing;
+        sb.AppendLine(CultureInfo.CurrentCulture, $"Timing     {t.OnTime} on time, {t.Early} early, {t.Late} late, {t.Missed} missed");
+        sb.AppendLine(CultureInfo.CurrentCulture, $"Offset     mean {t.MeanOffsetMs:+0;-0;0} ms, mean size {t.MeanAbsOffsetMs:0} ms");
+        var off = r.Grades.Where(g => g.Grade != TempoGrade.OnTime).ToList();
+        if (off.Count > 0)
+        {
+            sb.AppendLine().AppendLine("Not on time");
+            foreach (var g in off.TakeLast(15))
+            {
+                sb.AppendLine(CultureInfo.CurrentCulture, $"  m{g.Measure} b{g.Beat:0.##}: {GradeName(g.Grade).ToLowerInvariant()}{(g.OffsetMs is { } o ? $" {o:+0;-0;0} ms" : "")}");
+            }
+        }
+
+        if (r.MeasureErrors.Count > 0)
+        {
+            sb.AppendLine().AppendLine("Errors by measure");
+            foreach (var m in r.MeasureErrors.OrderByDescending(m => m.Errors).ThenBy(m => m.Measure))
+            {
+                sb.AppendLine(CultureInfo.CurrentCulture, $"  m{m.Measure,-4} {new string('■', Math.Min(m.Errors, 20))} {m.Errors}");
+            }
+        }
+
+        if (r.WrongNotes.Count > 0)
+        {
+            sb.AppendLine().AppendLine("Last wrong notes");
+            foreach (var w in r.WrongNotes.TakeLast(15).Reverse())
+            {
+                sb.AppendLine(CultureInfo.CurrentCulture, $"  m{w.Measure} b{w.Beat:0.##}: played {NoteName(w.Played)}, wanted {string.Join(" ", w.Expected.Select(NoteName))}");
+            }
+        }
+
+        return sb.ToString();
+    }
 
     private static string NoteName(int pitch) => Names[pitch % 12] + (pitch / 12 - 1);
 
@@ -604,9 +869,26 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    /// <summary>What a fake piano plays: the current session's events for every pass to the goal, with one wrong note in the first pass.</summary>
+    /// <summary>
+    /// What a fake piano plays (called on the UI thread when it connects). Wait mode: the session's events for every pass
+    /// to the goal, with one wrong note in the first pass. Tempo mode: it starts a new run and plays it in time with one of
+    /// each grade (<see cref="FakePiano.InTempo"/>).
+    /// </summary>
     private IReadOnlyList<FakeStep> FakeScript(bool loseAtEnd)
     {
+        if (_tempo is not null && !_demo.Active && !_selection.Loading)
+        {
+            NewSession();
+            if (_tempo is { } tempo)
+            {
+                StartTempo(tempo);
+                var pitches = tempo.Events.Select(ev => ev.Pitches).ToList();
+                var wrongTempo = Enumerable.Range(1, 24).Select(d => pitches[Math.Min(1, pitches.Count - 1)].Max() + d)
+                    .FirstOrDefault(p => p <= 108 && !pitches.Any(c => c.Contains(p)), 21);
+                return FakePiano.InTempo([.. Enumerable.Range(0, pitches.Count).Select(tempo.Due)], pitches, wrongTempo, loseAtEnd);
+            }
+        }
+
         if (_session is null || _session.Events.Count == 0)
         {
             return loseAtEnd ? [new FakeStep(1000, FakeStepKind.Lose)] : [];

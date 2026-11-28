@@ -91,18 +91,19 @@ function Click([string]$Id) {
     Wait-Until { $e.Current.IsEnabled } 15 "$Id enabled" | Out-Null
     $e.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
 }
-function Select-Device([string]$Name) {
-    $box = Find 'DeviceBox'
+function Select-Item([string]$Id, [string]$Name) {
+    $box = Find $Id
     $expand = $box.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
     $expand.Expand()
     $item = Wait-Until {
         $box.FindAll('Descendants', (New-Object $PC ($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem))) |
             Where-Object { $_.Current.Name -eq $Name } | Select-Object -First 1
-    } 10 "device '$Name' in the list"
+    } 10 "'$Name' in $Id"
     $item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
     $expand.Collapse()
     Start-Sleep -Milliseconds 800
 }
+function Select-Device([string]$Name) { Select-Item 'DeviceBox' $Name }
 function Shot([string]$Name) {
     $h = [IntPtr]$script:Window.Current.NativeWindowHandle
     $r = New-Object PcWin+RECT
@@ -260,6 +261,24 @@ try {
     Check (-not $missing) "About shows the shipped notices of every component compiled into Verovio (missing: $missing)"
     Shot '7-about'
     Click 'CloseButton'
+
+    # 7. Tempo mode at 80%: the fake piano plays in time with one early, one late and one missed event and one wrong note.
+    Select-Item 'ModeBox' 'Tempo'
+    $tempoBox = Wait-Until { Find 'TempoBox' } 15 'the Tempo % box'
+    $tempoBox.GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern).SetValue(80)
+    Wait-Until { (Text 'ProgressText') -like 'Tempo*(80% of*ready*' } 15 'tempo mode at 80%' | Out-Null
+    Select-Device 'Fake piano (test)'
+    Click 'ConnectButton'
+    Wait-Until { (Text 'ProgressText') -like '*· playing*' } 30 'the tempo run to start after the count-in' | Out-Null
+    Shot '8-tempo-playing'
+    Wait-Until { (Text 'ProgressText') -like '*· finished*' } 180 'the tempo run to finish' | Out-Null
+    $report = Text 'ReportText'
+    Check ($report -match 'Timing\s+\d+ on time, 1 early, 1 late, 1 missed') "tempo report grades one early, one late and one missed event`n$report"
+    Check ($report -match 'Wrong\s+1\b') 'tempo report counts the one wrong note'
+    $clicks = if ((Text 'TempoInfo') -match '(\d+) clicks') { [int]$Matches[1] } else { 0 }
+    Check ($clicks -gt 0) "the (silent) metronome clicked $clicks times"
+    Shot '9-tempo-report'
+    Click 'DisconnectButton'
     Write-Host 'Fake piano end-to-end: all checks passed.'
 }
 catch {

@@ -1,7 +1,7 @@
 namespace PianoCoach.Practice;
 
-/// <summary>An expected event as Practice sees it (rule R1 output, without drawing data).</summary>
-public sealed record PracticeEvent(int Measure, double Beat, IReadOnlyList<int> Pitches);
+/// <summary>An expected event as Practice sees it (rule R1 output, without drawing data). <paramref name="Quarter"/> is the R1 onset in quarter notes (tempo mode).</summary>
+public sealed record PracticeEvent(int Measure, double Beat, IReadOnlyList<int> Pitches, double Quarter = 0);
 
 /// <summary>Measures <see cref="From"/>–<see cref="To"/>, inclusive (R4.1).</summary>
 public sealed record Section(int From, int To);

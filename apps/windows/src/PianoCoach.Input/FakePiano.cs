@@ -13,6 +13,7 @@ public readonly record struct FakeStep(int DelayMs, FakeStepKind Kind, int Pitch
 public sealed class FakePiano(IReadOnlyList<FakeStep> script, Func<int, CancellationToken, Task>? delay = null)
 {
     private readonly Func<int, CancellationToken, Task> _delay = delay ?? ((ms, token) => Task.Delay(ms, token));
+    private readonly bool _injectedDelay = delay is not null;
     private readonly List<byte[]> _received = [];
 
     /// <summary>A MIDI message from the piano to the app.</summary>
@@ -33,14 +34,21 @@ public sealed class FakePiano(IReadOnlyList<FakeStep> script, Func<int, Cancella
         }
     }
 
-    /// <summary>Plays the script until it ends, the piano is lost, or <paramref name="token"/> is cancelled.</summary>
+    /// <summary>
+    /// Plays the script until it ends, the piano is lost, or <paramref name="token"/> is cancelled. With the real clock each
+    /// step is scheduled against the start of the script, so timer slack does not add up (tempo mode grades timing).
+    /// </summary>
     public async Task PlayAsync(CancellationToken token)
     {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        long at = 0;
         foreach (var step in script)
         {
-            if (step.DelayMs > 0)
+            at += step.DelayMs;
+            var wait = _injectedDelay ? step.DelayMs : (int)Math.Max(0, at - clock.ElapsedMilliseconds);
+            if (wait > 0)
             {
-                await _delay(step.DelayMs, token).ConfigureAwait(false);
+                await _delay(wait, token).ConfigureAwait(false);
             }
 
             token.ThrowIfCancellationRequested();
@@ -117,6 +125,65 @@ public sealed class FakePiano(IReadOnlyList<FakeStep> script, Func<int, Cancella
         {
             wait += gapMs;
             Add(FakeStepKind.Lose);
+        }
+
+        return steps;
+    }
+
+    /// <summary>How <see cref="InTempo"/> plays each event, in order; events after these are played on time.</summary>
+    public static readonly IReadOnlyList<string> TempoPlan = ["on time", "wrong note, then on time", "early", "late", "skipped"];
+
+    /// <summary>Offset of the early and late notes in <see cref="InTempo"/>, in milliseconds.</summary>
+    public const int TempoOffsetMs = 175;
+
+    /// <summary>
+    /// A tempo-mode script (R6) for events due at <paramref name="dueMs"/> (milliseconds after the script starts) with
+    /// pitches <paramref name="events"/>, played as <see cref="TempoPlan"/> says. A chord's notes are pressed 20 ms apart so
+    /// the latest one lands on the target time. <paramref name="wrongPitch"/> is played 120 ms before the second event.
+    /// </summary>
+    public static IReadOnlyList<FakeStep> InTempo(
+        IReadOnlyList<double> dueMs, IReadOnlyList<IReadOnlyList<int>> events, int wrongPitch, bool loseAtEnd = false)
+    {
+        ArgumentNullException.ThrowIfNull(dueMs);
+        ArgumentNullException.ThrowIfNull(events);
+        var timed = new List<(double At, FakeStep Step)>();
+        void Press(double at, IReadOnlyList<int> chord, int velocity)
+        {
+            for (var n = 0; n < chord.Count; n++)
+            {
+                var on = at - 20 * (chord.Count - 1 - n);
+                timed.Add((on, new FakeStep(0, FakeStepKind.NoteOn, chord[chord.Count - 1 - n], velocity)));
+                timed.Add((on + 80, new FakeStep(0, FakeStepKind.NoteOff, chord[chord.Count - 1 - n])));
+            }
+        }
+
+        for (var i = 0; i < events.Count; i++)
+        {
+            switch (i)
+            {
+                case 1:
+                    Press(dueMs[i] - 120, [wrongPitch], 70);
+                    Press(dueMs[i], events[i], 80);
+                    break;
+                case 2: Press(dueMs[i] - TempoOffsetMs, events[i], 80); break;
+                case 3: Press(dueMs[i] + TempoOffsetMs, events[i], 80); break;
+                case 4: break;
+                default: Press(dueMs[i], events[i], 80); break;
+            }
+        }
+
+        if (loseAtEnd)
+        {
+            timed.Add(((dueMs.Count > 0 ? dueMs[^1] : 0) + 1000, new FakeStep(0, FakeStepKind.Lose)));
+        }
+
+        var steps = new List<FakeStep>();
+        long last = 0;
+        foreach (var (at, step) in timed.Select((t, order) => (t, order)).OrderBy(x => x.t.At).ThenBy(x => x.order).Select(x => x.t))
+        {
+            var time = Math.Max((long)Math.Round(at), last);
+            steps.Add(step with { DelayMs = (int)(time - last) });
+            last = time;
         }
 
         return steps;

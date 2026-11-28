@@ -67,7 +67,19 @@
                 <TextBlock x:Name="MidiActivity" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
 
                 <TextBlock Style="{ThemeResource SubtitleTextBlockStyle}" Text="Practice" Margin="0,12,0,0" />
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <ComboBox x:Name="ModeBox" Header="Mode" SelectedIndex="0" SelectionChanged="OnSettingsChanged" ToolTipService.ToolTip="Wait: the score waits for each note. Tempo: play along with a count-in, graded on time, early, late or missed.">
+                        <x:String>Wait</x:String>
+                        <x:String>Tempo</x:String>
+                    </ComboBox>
+                    <NumberBox x:Name="TempoBox" Header="Tempo %" Value="100" Minimum="50" Maximum="120" SmallChange="5" LargeChange="10" SpinButtonPlacementMode="Compact" ValueChanged="OnSettingsChanged" ToolTipService.ToolTip="Percent of the score's marked tempo (50–120)" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <CheckBox x:Name="MetronomeCheck" Content="Metronome" IsChecked="True" />
+                    <Button x:Name="StartButton" Content="▶ Start" Style="{ThemeResource AccentButtonStyle}" Click="OnStart" ToolTipService.ToolTip="Start tempo practice with a one-measure count-in" />
+                </StackPanel>
                 <TextBlock x:Name="ProgressText" TextWrapping="Wrap" />
+                <TextBlock x:Name="TempoInfo" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 <TextBlock x:Name="LastResultText" TextWrapping="Wrap" />
 
                 <TextBlock Style="{ThemeResource SubtitleTextBlockStyle}" Text="Report" Margin="0,12,0,0" />
