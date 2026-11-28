@@ -120,7 +120,7 @@ final class FakePianoUITests: XCTestCase {
 
         // Reconnect the same fake piano mid-script (a slow script, so UI steps land inside it).
         playFromMenu("Play this piece slowly")
-        XCTAssertTrue(statusContains("playing"))
+        XCTAssertTrue(statusContains("playing"), app.staticTexts["fakePianoStatus"].label)
         playFromMenu("Unplug")
         playFromMenu("Plug in")
         tap(app.buttons["Reconnect"])
@@ -136,7 +136,7 @@ final class FakePianoUITests: XCTestCase {
 
         // Leave the score mid-script and practise another one.
         playFromMenu("Play this piece slowly")
-        XCTAssertTrue(statusContains("playing"))
+        XCTAssertTrue(statusContains("playing"), app.staticTexts["fakePianoStatus"].label)
         app.navigationBars.buttons.element(boundBy: 0).tap()
         openScore("C Major Scale")
         tap(app.buttons["Right"])
@@ -150,8 +150,11 @@ final class FakePianoUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Play the highlighted notes"].exists, "old script notes reached the new score")
     }
 
-    private func statusContains(_ text: String) -> Bool {
-        app.staticTexts["fakePianoStatus"].label.contains(text)
+    private func statusContains(_ text: String, timeout: TimeInterval = 5) -> Bool {
+        let status = app.staticTexts["fakePianoStatus"]
+        let predicate = NSPredicate(format: "label CONTAINS %@", text)
+        return XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: predicate, object: status)], timeout: timeout)
+            == .completed
     }
 
     /// Kept identical to `FakePianoScriptTests.scaleDemoLog`.
