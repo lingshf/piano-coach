@@ -37,6 +37,7 @@ The reviewer records the verdict in the last column.
 | W5 | Playback: demo via Windows GS synth with highlight, speed, hands | Glossary: demo never counts as a pass | — | review | |
 | W6 | Delivery: CI (Verovio cached, all tests with real DLL, unpackaged app artifact); MSIX later | — | — | review | |
 | W7 | On-device check with the FP-10 (USB and Bluetooth) | D5 | — | blocked (needs the user) | |
+| W8 | Import own MusicXML/MXL via file picker, copied into the app's local data folder; user scores never in repo or CI artifacts; bundled samples stay public domain | R1 | — | todo (after review fixes) | |
 
 ## Android (branch `android-native`)
 
