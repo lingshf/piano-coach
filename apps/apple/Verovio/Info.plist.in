@@ -20,7 +20,7 @@
     <string>@VERSION@</string>
     <key>CFBundleSupportedPlatforms</key>
     <array>
-        <string>iPhoneOS</string>
+        <string>@PLATFORM@</string>
     </array>
     <key>MinimumOSVersion</key>
     <string>@MIN_IOS@</string>
