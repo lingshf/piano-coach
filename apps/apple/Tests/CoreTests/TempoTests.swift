@@ -129,7 +129,7 @@ struct TempoSetupTests {
         ]
         let slow = try TempoSession(events: events, markedBpm: 100, tempoPercent: 10)
         #expect(slow.tempoPercent == 50 && slow.bpm == 50 && slow.countInBeats == 3)
-        #expect(slow.due == [3 * 1200, 6 * 1200])
+        #expect(slow.due == [3600.0, 7200.0])
         #expect(slow.countInClicks == [0, 1200, 2400])
         #expect(try TempoSession(events: events, tempoPercent: 500).tempoPercent == 120)
     }
