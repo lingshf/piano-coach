@@ -1,5 +1,8 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/PianoCoach.App/PianoCoach.App.csproj">
+      <Platform Project="x64" />
+    </Project>
     <Project Path="src/PianoCoach.Input/PianoCoach.Input.csproj" />
     <Project Path="src/PianoCoach.Playback/PianoCoach.Playback.csproj" />
     <Project Path="src/PianoCoach.Practice/PianoCoach.Practice.csproj" />

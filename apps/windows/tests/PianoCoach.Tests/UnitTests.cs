@@ -156,4 +156,17 @@ public class UnitTests
         var ev = FixtureTests.LoadTimeline("twinkle").ExpectedEvents(Hands.Both)[0];
         Assert.Equal(3, ev.NoteIds.Count);
     }
+
+    [Fact]
+    public void NormalizedFixturePageKeepsEveryNoteAndDropsWhatDirect2DCannotDraw()
+    {
+        var svg = File.ReadAllText(Path.Combine(FixtureTests.FixturesDir, "verovio", "twinkle.page1.svg"));
+        var page = SvgForDirect2D.Normalize(svg);
+        Assert.True(page.Width > 0 && page.Height > 0);
+        foreach (var id in FixtureTests.LoadTimeline("twinkle").ExpectedEvents(Hands.Both).SelectMany(e => e.NoteIds))
+            Assert.Contains($"id=\"{id}\"", page.Svg);
+        Assert.DoesNotContain("<style", page.Svg);
+        Assert.DoesNotContain("<text", page.Svg);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(page.Svg, "<svg"));
+    }
 }

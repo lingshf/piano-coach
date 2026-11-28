@@ -45,3 +45,12 @@ jobs:
         run: |
           $env:VEROVIO_DIR = (Resolve-Path native/out).Path
           dotnet test tests/PianoCoach.Tests -c Release
+
+      - name: Publish app (unpackaged, self-contained, x64)
+        run: dotnet publish src/PianoCoach.App -c Release -p:Platform=x64 -r win-x64 -o ${{ github.workspace }}/out/PianoCoach
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PianoCoach-win-x64
+          path: out/PianoCoach
+          retention-days: 14

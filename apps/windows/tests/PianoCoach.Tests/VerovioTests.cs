@@ -36,4 +36,22 @@ public class VerovioTests
         var page = SvgForDirect2D.Normalize(tk.RenderToSvg(1));
         Assert.Contains($"id=\"{live.ExpectedEvents(Hands.Both)[0].NoteIds[0]}\"", page.Svg);
     }
+
+    [Theory]
+    [MemberData(nameof(FixtureTests.Scores), MemberType = typeof(FixtureTests))]
+    public void AppLayoutKeepsExpectedEventsAndFindsEveryNote(string name)
+    {
+        if (!Init.Value) return;
+        using var tk = new VerovioToolkit(Path.Combine(Dir!, "data"));
+        var doc = ScoreDocument.Load(tk, File.ReadAllText(Path.Combine(FixtureTests.FixturesDir, "scores", name + ".musicxml")));
+        var exported = FixtureTests.LoadTimeline(name);
+        Assert.Equal(exported.ExpectedEvents(Hands.Both).SelectMany(e => e.NoteIds), doc.Timeline.ExpectedEvents(Hands.Both).SelectMany(e => e.NoteIds));
+        Assert.NotEmpty(doc.Pages);
+        foreach (var id in doc.Timeline.ExpectedEvents(Hands.Both).SelectMany(e => e.NoteIds))
+        {
+            var p = doc.PageOf(id);
+            Assert.InRange(p, 0, doc.Pages.Count - 1);
+            Assert.Contains($"id=\"{id}\"", doc.Pages[p].Svg);
+        }
+    }
 }

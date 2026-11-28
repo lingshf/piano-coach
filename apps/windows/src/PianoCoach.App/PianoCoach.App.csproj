@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
+    <RootNamespace>PianoCoach.App</RootNamespace>
+    <AssemblyName>PianoCoach</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Platforms>x64;ARM64</Platforms>
+    <Platform Condition="'$(Platform)' == '' or '$(Platform)' == 'AnyCPU'">x64</Platform>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">win-$(Platform.ToLowerInvariant())</RuntimeIdentifier>
+    <UseWinUI>true</UseWinUI>
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <SelfContained>true</SelfContained>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.0" />
+    <PackageReference Include="Microsoft.Graphics.Win2D" Version="1.4.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PianoCoach.Score\PianoCoach.Score.csproj" />
+    <ProjectReference Include="..\PianoCoach.Practice\PianoCoach.Practice.csproj" />
+    <ProjectReference Include="..\PianoCoach.Input\PianoCoach.Input.csproj" />
+    <ProjectReference Include="..\PianoCoach.Playback\PianoCoach.Playback.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Bundled slice-1 scores: the shared fixture scores. -->
+    <Content Include="..\..\..\..\fixtures\scores\*.musicxml" Link="Scores\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <!-- verovio.dll (LGPL-3.0), its data/ and license texts, built by native\build-verovio.ps1. Shipped as a separate, replaceable DLL. -->
+    <Content Include="..\..\native\out\**\*" Link="verovio\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <Target Name="WarnMissingVerovio" BeforeTargets="Build" Condition="!Exists('..\..\native\out\verovio.dll')">
+    <Warning Text="native\out\verovio.dll not found; run native\build-verovio.ps1. The app cannot draw scores without it." />
+  </Target>
+</Project>

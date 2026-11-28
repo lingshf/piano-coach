@@ -20,6 +20,12 @@ public static class SvgForDirect2D
         var root = doc.Root ?? throw new FormatException("Empty SVG.");
         var width = Px(root.Attribute("width"));
         var height = Px(root.Attribute("height"));
+        // With svgViewBox=true Verovio writes only a viewBox on the root.
+        if ((width <= 0 || height <= 0) && ((string?)root.Attribute("viewBox"))?.Split(' ', StringSplitOptions.RemoveEmptyEntries) is [_, _, var vw, var vh])
+        {
+            width = double.Parse(vw, CultureInfo.InvariantCulture);
+            height = double.Parse(vh, CultureInfo.InvariantCulture);
+        }
 
         foreach (var e in root.Descendants().Where(e => e.Name == Svg + "style" || e.Name == Svg + "desc" || e.Name == Svg + "title" || e.Name == Svg + "text").ToList())
             e.Remove();
