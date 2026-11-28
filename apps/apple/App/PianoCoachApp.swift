@@ -98,9 +98,9 @@ struct RootView: View {
                 }
                 ToolbarItem(placement: .secondaryAction) {
                     NavigationLink {
-                        LicensesView()
+                        AboutView()
                     } label: {
-                        Label("Licenses", systemImage: "doc.text")
+                        Label("About", systemImage: "info.circle")
                     }
                 }
             }

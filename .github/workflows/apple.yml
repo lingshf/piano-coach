@@ -121,6 +121,9 @@ jobs:
           ls Payload/PianoCoach.app/Frameworks
           test -s Payload/PianoCoach.app/PianoSound/Piano.sf2
           test -s Payload/PianoCoach.app/PianoSound/LICENSE-CC0.txt
+          grep -q 'expressed or implied by its publication or distribution.' Payload/PianoCoach.app/ThirdPartyNotices.txt
+          grep -q 'OTHER DEALINGS IN THE FONT SOFTWARE.' Payload/PianoCoach.app/ThirdPartyNotices.txt
+          test -s Payload/PianoCoach.app/VerovioData/COPYING.LESSER
           zip -qry PianoCoach.ipa Payload
           ls -lh PianoCoach.ipa
       - uses: actions/upload-artifact@v4

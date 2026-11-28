@@ -70,6 +70,8 @@ targets:
       - path: SoundFont/build/PianoSound
         type: folder
         buildPhase: resources
+      - path: Resources
+        buildPhase: resources
     dependencies:
       - target: Practice
       - target: ScoreCore
