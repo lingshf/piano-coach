@@ -1,0 +1,493 @@
+using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
+using System.Text;
+using Microsoft.UI;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using PianoCoach.Input;
+using PianoCoach.Playback;
+using PianoCoach.Practice;
+using PianoCoach.Score;
+using Windows.UI;
+
+namespace PianoCoach.App;
+
+/// <summary>UI context: shows state and sends commands. All judging is done by <see cref="PracticeSession"/> (D1).</summary>
+[SuppressMessage("Design", "CA1001", Justification = "A WinUI window is not disposed; its Closed handler disposes these fields.")]
+public sealed partial class MainWindow : Window
+{
+    private static readonly Color CurrentColor = Color.FromArgb(255, 0, 120, 215);
+    private static readonly Color DemoColor = Colors.DarkOrange;
+    private static readonly Color MatchedKey = Colors.LightGreen;
+    private static readonly Color ExpectedKey = Color.FromArgb(255, 150, 200, 255);
+    private static readonly Color WrongKey = Color.FromArgb(255, 235, 80, 80);
+
+    private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private readonly MidiInputService _input = new();
+    private readonly DemoPlayer _demo;
+    private readonly HashSet<string> _demoNotes = [];
+    private readonly HashSet<int> _demoPitches = [];
+    private readonly Dictionary<PracticeEvent, ExpectedEvent> _drawn = new(ReferenceEqualityComparer.Instance);
+
+    private VerovioToolkit? _verovio;
+    private ScoreDocument? _score;
+    private PracticeSession? _session;
+    private int? _lastWrong;
+    private bool _pausedForDemo;
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        AppWindow.Resize(new Windows.Graphics.SizeInt32(1400, 900));
+        _demo = new DemoPlayer(SynthOutput.OpenAsync, action => DispatcherQueue.TryEnqueue(() => action()));
+        _demo.ActionPlayed += OnDemoAction;
+        _demo.Stopped += OnDemoStopped;
+        _demo.Failed += ex => Show(InfoBarSeverity.Error, "Demo stopped", ex.Message);
+        _ = _demo.WarmUp();
+        _input.NoteReceived += (connection, n) => DispatcherQueue.TryEnqueue(() => OnMidiNote(connection, n));
+        _input.ConnectionLost += d => DispatcherQueue.TryEnqueue(() => OnDeviceLost(d));
+        Keyboard.NotePressed += OnPlayed;
+        Closed += (_, _) =>
+        {
+            _demo.Dispose();
+            _input.Dispose();
+            _verovio?.Dispose();
+        };
+        LoadScoreList();
+    }
+
+    private long Now => _clock.ElapsedMilliseconds;
+
+    // ---- Score ----
+
+    private void LoadScoreList()
+    {
+        var verovioDir = Path.Combine(AppContext.BaseDirectory, "verovio");
+        try
+        {
+            VerovioToolkit.UseLibraryFrom(verovioDir);
+            _verovio = new VerovioToolkit(Path.Combine(verovioDir, "data"));
+        }
+        catch (Exception e) when (e is DllNotFoundException or InvalidOperationException or EntryPointNotFoundException)
+        {
+            Show(InfoBarSeverity.Error, "Verovio is missing", $"verovio.dll was not found in {verovioDir}. Build it with native\\build-verovio.ps1.");
+            return;
+        }
+        var dir = Path.Combine(AppContext.BaseDirectory, "Scores");
+        foreach (var file in Directory.EnumerateFiles(dir, "*.musicxml").Order())
+        {
+            ScoreBox.Items.Add(Path.GetFileNameWithoutExtension(file));
+        }
+
+        if (ScoreBox.Items.Count > 0)
+        {
+            ScoreBox.SelectedIndex = 0;
+        }
+    }
+
+    private void OnScoreChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_verovio is null || ScoreBox.SelectedItem is not string name)
+        {
+            return;
+        }
+
+        _demo.Stop();
+        try
+        {
+            var xml = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Scores", name + ".musicxml"));
+            _score = ScoreDocument.Load(_verovio, xml);
+        }
+        catch (FormatException ex)
+        {
+            Show(InfoBarSeverity.Error, "Could not load the score", ex.Message);
+            return;
+        }
+        Score.SetPages(_score.Pages);
+        var last = _score.Timeline.ExpectedEvents(Hands.Both).Max(ev => ev.Measure);
+        FromBox.Maximum = ToBox.Maximum = last;
+        ToBox.Value = last;
+        FromBox.Value = 1;
+        NewSession();
+    }
+
+    // ---- Practice ----
+
+    private Hands SelectedHands => HandsBox.SelectedIndex switch { 1 => Hands.Right, 2 => Hands.Left, _ => Hands.Both };
+
+    private void OnSettingsChanged(object sender, object e) => NewSession();
+
+    private void NewSession()
+    {
+        if (_score is null)
+        {
+            return;
+        }
+
+        _drawn.Clear();
+        var events = new List<PracticeEvent>();
+        foreach (var ev in _score.Timeline.ExpectedEvents(SelectedHands))
+        {
+            var pe = new PracticeEvent(ev.Measure, ev.Beat, ev.Pitches);
+            _drawn[pe] = ev;
+            events.Add(pe);
+        }
+        var section = SectionCheck.IsChecked == true && !double.IsNaN(FromBox.Value) && !double.IsNaN(ToBox.Value)
+            ? new Section((int)FromBox.Value, (int)ToBox.Value)
+            : null;
+        var goal = double.IsNaN(GoalBox.Value) ? PracticeSession.DefaultGoal : (int)GoalBox.Value;
+        try
+        {
+            _session = new PracticeSession(events, section, goal);
+            Notice.IsOpen = false;
+        }
+        catch (ArgumentException ex)
+        {
+            _session = null;
+            Show(InfoBarSeverity.Warning, "Nothing to practice", ex.Message);
+        }
+        ResetPracticeView();
+    }
+
+    private void OnRestart(object sender, RoutedEventArgs e)
+    {
+        _session?.Restart();
+        ResetPracticeView();
+    }
+
+    private void ResetPracticeView()
+    {
+        _lastWrong = null;
+        _pausedForDemo = false;
+        PauseButton.IsChecked = false;
+        PauseButton.Content = "Pause";
+        LastResultText.Text = "";
+        HoldForDemo();
+        Refresh();
+    }
+
+    /// <summary>While a demo is starting or playing, practice ignores notes and its active time does not run.</summary>
+    private void HoldForDemo()
+    {
+        if (_demo.Active && _session is { Paused: false } s)
+        {
+            s.Pause(Now);
+            _pausedForDemo = true;
+        }
+        PauseButton.IsEnabled = !_demo.Active;
+    }
+
+    private void ReleaseFromDemo()
+    {
+        if (_pausedForDemo)
+        {
+            _session?.Resume(Now);
+            _pausedForDemo = false;
+        }
+        PauseButton.IsEnabled = true;
+    }
+
+    private void OnPause(object sender, RoutedEventArgs e)
+    {
+        if (_session is null)
+        {
+            return;
+        }
+
+        if (PauseButton.IsChecked == true)
+        {
+            _session.Pause(Now);
+        }
+        else
+        {
+            _session.Resume(Now);
+        }
+
+        PauseButton.Content = _session.Paused ? "Resume" : "Pause";
+        Refresh();
+    }
+
+    private void OnMidiNote(int connection, NoteMessage note)
+    {
+        if (!_input.IsCurrent(connection))
+        {
+            return; // R2.3: queued from a connection that was closed, switched or lost
+        }
+        Keyboard.SetDown(note.Pitch, note.IsPlayedNote);
+        if (note.IsPlayedNote)
+        {
+            OnPlayed(note.Pitch);
+        }
+    }
+
+    /// <summary>One played note from the piano or the on-screen keyboard: the same path for both (D1).</summary>
+    private void OnPlayed(int pitch)
+    {
+        if (_session is null || _demo.Active)
+        {
+            return;
+        }
+
+        var result = _session.Play(pitch, Now);
+        _lastWrong = result == GradeResult.Wrong ? pitch : null;
+        LastResultText.Text = result switch
+        {
+            GradeResult.Wrong => $"Wrong note: {NoteName(pitch)}",
+            GradeResult.PassCompleted => "Pass done. Back to the start of the section.",
+            GradeResult.GoalReached => $"Goal reached: {_session.Goal} clean passes in a row!",
+            GradeResult.PassLimitReached => $"Stopped after {PracticeSession.PassLimit} passes.",
+            GradeResult.Ignored => _session.Paused ? "Paused." : LastResultText.Text,
+            _ => "",
+        };
+        if (result is GradeResult.GoalReached)
+        {
+            Show(InfoBarSeverity.Success, "Goal reached", LastResultText.Text);
+        }
+
+        Refresh();
+    }
+
+    private void Refresh()
+    {
+        UpdateHighlights();
+        if (_session is null)
+        {
+            ProgressText.Text = "";
+            ReportText.Text = "";
+            return;
+        }
+        var cur = _session.Finished ? null : _session.CurrentEvent;
+        ProgressText.Text = $"Pass {_session.Pass} · clean streak {_session.Streak}/{_session.Goal}" +
+            (cur is null ? " · finished" : $" · measure {cur.Measure}, beat {cur.Beat:0.##}: {string.Join(" ", cur.Pitches.Select(NoteName))}") +
+            (_session.Paused ? " · paused" : "");
+        ReportText.Text = FormatReport(_session.Report(Now));
+    }
+
+    private void UpdateHighlights()
+    {
+        var notes = new Dictionary<string, Color>();
+        var keys = new Dictionary<int, Color>();
+        if (_demo.Active)
+        {
+            foreach (var id in _demoNotes)
+            {
+                notes[id] = DemoColor;
+            }
+
+            foreach (var p in _demoPitches)
+            {
+                keys[p] = DemoColor;
+            }
+        }
+        else if (_session is { Finished: false } s)
+        {
+            var ev = _drawn[s.CurrentEvent];
+            foreach (var id in ev.NoteIds)
+            {
+                notes[id] = CurrentColor;
+            }
+
+            foreach (var p in ev.Pitches)
+            {
+                keys[p] = s.MatchedPitches.Contains(p) ? MatchedKey : ExpectedKey;
+            }
+
+            if (_lastWrong is { } w)
+            {
+                keys[w] = WrongKey;
+            }
+
+            if (_score is not null && ev.NoteIds.Count > 0)
+            {
+                Score.ShowPage(_score.PageOf(ev.NoteIds[0]));
+            }
+        }
+        Score.SetColors(notes);
+        Keyboard.SetColors(keys);
+    }
+
+    private static string FormatReport(PracticeReport r)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine(CultureInfo.CurrentCulture, $"Events     {r.CompletedEvents} done, {r.FirstTryEvents} first try (of {r.TotalEvents} per pass)");
+        sb.AppendLine(CultureInfo.CurrentCulture, $"Accuracy   {r.Accuracy:P0}");
+        sb.AppendLine(CultureInfo.CurrentCulture, $"Wrong      {r.WrongNoteCount}");
+        sb.AppendLine(CultureInfo.CurrentCulture, $"Time       {TimeSpan.FromMilliseconds(r.ElapsedMs):m\\:ss}");
+        sb.AppendLine(CultureInfo.CurrentCulture, $"Streak     {r.Streak}{(r.GoalReached ? " (goal reached)" : "")}");
+        if (r.Passes.Count > 0)
+        {
+            sb.AppendLine("Passes     " + string.Join(" ", r.Passes.Select(p => p.Clean ? "✓" : $"✗{p.WrongNotes}")));
+        }
+
+        if (r.MeasureErrors.Count > 0)
+        {
+            sb.AppendLine().AppendLine("Errors by measure");
+            foreach (var m in r.MeasureErrors.OrderByDescending(m => m.Errors).ThenBy(m => m.Measure))
+            {
+                sb.AppendLine(CultureInfo.CurrentCulture, $"  m{m.Measure,-4} {new string('■', Math.Min(m.Errors, 20))} {m.Errors}");
+            }
+        }
+        if (r.WrongNotes.Count > 0)
+        {
+            sb.AppendLine().AppendLine("Last wrong notes");
+            foreach (var w in r.WrongNotes.TakeLast(15).Reverse())
+            {
+                sb.AppendLine(CultureInfo.CurrentCulture, $"  pass {w.Pass} m{w.Measure} b{w.Beat:0.##}: played {NoteName(w.Played)}, wanted {string.Join(" ", w.Expected.Select(NoteName))}");
+            }
+        }
+        return sb.ToString();
+    }
+
+    private static readonly string[] Names = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+
+    private static string NoteName(int pitch) => Names[pitch % 12] + (pitch / 12 - 1);
+
+    // ---- Demo playback ----
+
+    private async void OnDemo(object sender, RoutedEventArgs e)
+    {
+        if (_demo.Active)
+        {
+            _demo.Stop();
+            return;
+        }
+        if (_score is null)
+        {
+            return;
+        }
+        var speed = SpeedBox.SelectedIndex switch { 0 => 0.5, 1 => 0.75, _ => 1.0 };
+        var start = _demo.StartAsync(new DemoPlan(_score.Timeline.PlaybackNotes(), speed, SelectedHands));
+        DemoButton.Content = "■ Cancel demo";
+        LastResultText.Text = "Starting the demo… Practice waits until it stops.";
+        HoldForDemo();
+        Refresh();
+        try
+        {
+            if (await start && _demo.Active)
+            {
+                DemoButton.Content = "■ Stop demo";
+                LastResultText.Text = "Demo playing. Practice waits until it stops.";
+            }
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
+        {
+            Show(InfoBarSeverity.Error, "Demo unavailable", ex.Message);
+        }
+    }
+
+    private void OnDemoAction(DemoAction a)
+    {
+        switch (a.Kind)
+        {
+            case DemoActionKind.NoteOn:
+                _demoNotes.UnionWith(a.NoteIds);
+                _demoPitches.Add(a.Pitch);
+                if (_score is not null && a.NoteIds.Count > 0)
+                {
+                    Score.ShowPage(_score.PageOf(a.NoteIds[0]));
+                }
+
+                break;
+            case DemoActionKind.NoteOff:
+                _demoNotes.ExceptWith(a.NoteIds);
+                _demoPitches.Remove(a.Pitch);
+                break;
+        }
+        UpdateHighlights();
+    }
+
+    private void OnDemoStopped()
+    {
+        _demoNotes.Clear();
+        _demoPitches.Clear();
+        DemoButton.Content = "▶ Demo";
+        LastResultText.Text = "";
+        ReleaseFromDemo();
+        Refresh();
+    }
+
+    // ---- Input devices (D5: explicit choice, lost devices are reported, never swapped) ----
+
+    private async void OnRefreshDevices(object sender, RoutedEventArgs e)
+    {
+        RefreshButton.IsEnabled = false;
+        DeviceStatus.Text = "Looking for USB and Bluetooth MIDI devices…";
+        try
+        {
+            var usb = MidiInputService.FindUsbAsync();
+            var ble = MidiInputService.ScanBluetoothAsync(TimeSpan.FromSeconds(5));
+            var found = new List<MidiDeviceEntry>(await usb);
+            try { found.AddRange(await ble); }
+            catch (Exception ex) when (ex is InvalidOperationException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
+            {
+                DeviceStatus.Text = "Bluetooth scan failed: " + ex.Message;
+            }
+            DeviceBox.ItemsSource = found;
+            if (found.Count == 0)
+            {
+                DeviceStatus.Text = "No MIDI devices found. Check the cable or turn on Bluetooth on the piano.";
+            }
+            else if (_input.Connected is null)
+            {
+                DeviceStatus.Text = $"{found.Count} device(s) found. Pick one and press Connect.";
+            }
+        }
+        finally
+        {
+            RefreshButton.IsEnabled = true;
+        }
+    }
+
+    private async void OnConnect(object sender, RoutedEventArgs e)
+    {
+        if (DeviceBox.SelectedItem is not MidiDeviceEntry device)
+        {
+            DeviceStatus.Text = "Pick a device first.";
+            return;
+        }
+        ConnectButton.IsEnabled = false;
+        DeviceStatus.Text = $"Connecting to {device}…";
+        try
+        {
+            if (!await _input.ConnectAsync(device))
+            {
+                return; // replaced by a later connect, a disconnect or closing the window
+            }
+            DeviceStatus.Text = $"Connected: {device}";
+            DisconnectButton.IsEnabled = true;
+            Notice.IsOpen = false;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
+        {
+            DeviceStatus.Text = "Could not connect: " + ex.Message;
+        }
+        finally
+        {
+            ConnectButton.IsEnabled = true;
+        }
+    }
+
+    private void OnDisconnect(object sender, RoutedEventArgs e)
+    {
+        _input.Disconnect();
+        DisconnectButton.IsEnabled = false;
+        DeviceStatus.Text = "Not connected. The on-screen keyboard works without a device.";
+    }
+
+    private void OnDeviceLost(MidiDeviceEntry device)
+    {
+        DisconnectButton.IsEnabled = false;
+        DeviceStatus.Text = $"Lost connection to {device}.";
+        Show(InfoBarSeverity.Warning, "Piano disconnected",
+            $"{device} is no longer connected. Pick a device and press Connect to continue. The on-screen keyboard still works.");
+    }
+
+    private void Show(InfoBarSeverity severity, string title, string message)
+    {
+        Notice.Severity = severity;
+        Notice.Title = title;
+        Notice.Message = message;
+        Notice.IsOpen = true;
+    }
+}

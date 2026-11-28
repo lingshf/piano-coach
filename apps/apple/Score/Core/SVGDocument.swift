@@ -1,0 +1,342 @@
+import Foundation
+
+#if canImport(FoundationXML)
+    import FoundationXML
+#endif
+
+/// One drawable shape or text run, in document coordinates (the root `viewBox`).
+public struct DisplayItem: Sendable, Equatable {
+    public enum Content: Sendable, Equatable {
+        /// Filled with the non-zero rule unless `fill` is false; stroked when `strokeWidth > 0`.
+        case shape(path: [PathElement], fill: Bool, strokeWidth: Double)
+        case text(String, position: Point, fontSize: Double, anchor: TextAnchor, italic: Bool, bold: Bool)
+    }
+
+    public enum TextAnchor: String, Sendable {
+        case start, middle, end
+    }
+
+    public var content: Content
+    /// Nearest enclosing engraved note (`g.note`), used for highlighting.
+    public var noteID: String?
+    public var bounds: Rect?
+}
+
+/// A Verovio SVG page reduced to a flat display list.
+public struct ScorePage: Sendable {
+    public var viewBox: Rect
+    public var items: [DisplayItem]
+    /// Bounding box of every engraved note, for scrolling to the cursor.
+    public var noteBounds: [String: Rect]
+
+    public init(svg: Data) throws {
+        let parser = SVGParser()
+        self = try parser.parse(svg)
+    }
+
+    init(viewBox: Rect, items: [DisplayItem], noteBounds: [String: Rect]) {
+        self.viewBox = viewBox
+        self.items = items
+        self.noteBounds = noteBounds
+    }
+}
+
+public enum SVGError: Error {
+    case invalidDocument(String)
+}
+
+/// Parses the SVG subset Verovio emits: nested `svg` with `viewBox`, `g`, `defs`, `use`, `path`,
+/// `rect`, `polygon`, `polyline`, `line`, `circle`, `ellipse` and `text`/`tspan`.
+final class SVGParser {
+    private final class Node {
+        let name: String
+        let attributes: [String: String]
+        var children: [Node] = []
+        var text = ""
+
+        init(name: String, attributes: [String: String]) {
+            self.name = name
+            self.attributes = attributes
+        }
+    }
+
+    private final class TreeBuilder: NSObject, XMLParserDelegate {
+        var root: Node?
+        private var stack: [Node] = []
+
+        func parser(
+            _ parser: XMLParser,
+            didStartElement name: String,
+            namespaceURI: String?,
+            qualifiedName: String?,
+            attributes: [String: String]
+        ) {
+            let node = Node(name: name, attributes: attributes)
+            stack.last?.children.append(node)
+            if root == nil { root = node }
+            stack.append(node)
+        }
+
+        func parser(_ parser: XMLParser, foundCharacters string: String) {
+            stack.last?.text += string
+        }
+
+        func parser(_ parser: XMLParser, didEndElement name: String, namespaceURI: String?, qualifiedName: String?) {
+            stack.removeLast()
+        }
+    }
+
+    private var definitions: [String: Node] = [:]
+    private var items: [DisplayItem] = []
+    private var noteBounds: [String: Rect] = [:]
+
+    func parse(_ data: Data) throws -> ScorePage {
+        let builder = TreeBuilder()
+        let xml = XMLParser(data: data)
+        xml.delegate = builder
+        guard xml.parse(), let root = builder.root, root.name == "svg" else {
+            throw SVGError.invalidDocument(xml.parserError?.localizedDescription ?? "not an SVG document")
+        }
+        collectDefinitions(root)
+        let viewBox = Self.viewBox(root) ?? Rect(x: 0, y: 0, width: 0, height: 0)
+        let base = Transform.translate(-viewBox.minX, -viewBox.minY)
+        for child in root.children {
+            visit(child, transform: base, viewport: viewBox, noteID: nil, style: TextStyle())
+        }
+        return ScorePage(
+            viewBox: Rect(x: 0, y: 0, width: viewBox.width, height: viewBox.height), items: items,
+            noteBounds: noteBounds)
+    }
+
+    private struct TextStyle {
+        var italic = false
+        var bold = false
+    }
+
+    private func collectDefinitions(_ node: Node) {
+        if let id = node.attributes["id"] {
+            definitions[id] = node
+        }
+        node.children.forEach(collectDefinitions)
+    }
+
+    private func visit(_ node: Node, transform parent: Transform, viewport: Rect, noteID: String?, style: TextStyle) {
+        let classes = Set((node.attributes["class"] ?? "").split(separator: " ").map(String.init))
+        if classes.contains("placeholder") || node.attributes["visibility"] == "hidden"
+            || node.attributes["display"] == "none"
+        {
+            return
+        }
+        var transform = parent.concatenating(Self.parseTransform(node.attributes["transform"] ?? ""))
+        var noteID = noteID
+        if classes.contains("note"), let id = node.attributes["id"] {
+            noteID = id
+        }
+        var style = style
+        if classes.contains("tempo") || classes.contains("reh") || classes.contains("fing") { style.bold = true }
+        if classes.contains("dynam") || classes.contains("dir") || classes.contains("mNum") { style.italic = true }
+
+        switch node.name {
+        case "defs", "style", "desc", "title", "symbol", "clipPath", "mask":
+            return
+        case "svg":
+            var viewport = viewport
+            if let box = Self.viewBox(node) {
+                let width = Self.length(node.attributes["width"], relativeTo: viewport.width)
+                let height = Self.length(node.attributes["height"], relativeTo: viewport.height)
+                let x = Self.number(node.attributes["x"])
+                let y = Self.number(node.attributes["y"])
+                transform =
+                    transform
+                    .concatenating(.translate(x, y))
+                    .concatenating(.scale(width / box.width, height / box.height))
+                    .concatenating(.translate(-box.minX, -box.minY))
+                viewport = box
+            }
+            for child in node.children {
+                visit(child, transform: transform, viewport: viewport, noteID: noteID, style: style)
+            }
+        case "g":
+            for child in node.children {
+                visit(child, transform: transform, viewport: viewport, noteID: noteID, style: style)
+            }
+        case "use":
+            let href = node.attributes["xlink:href"] ?? node.attributes["href"] ?? ""
+            guard href.hasPrefix("#"), let target = definitions[String(href.dropFirst())] else { return }
+            let offset = Transform.translate(Self.number(node.attributes["x"]), Self.number(node.attributes["y"]))
+            let useTransform = transform.concatenating(offset)
+            if target.name == "g" || target.name == "symbol" {
+                for child in target.children {
+                    visit(child, transform: useTransform, viewport: viewport, noteID: noteID, style: style)
+                }
+            } else {
+                visit(target, transform: useTransform, viewport: viewport, noteID: noteID, style: style)
+            }
+        case "text":
+            addText(node, transform: transform, noteID: noteID, style: style)
+        default:
+            guard let path = Self.shapePath(node) else { return }
+            let fill = node.attributes["fill"] != "none" && node.name != "line" && node.name != "polyline"
+            let stroke = node.attributes["stroke"] == "none" ? 0 : Self.number(node.attributes["stroke-width"])
+            add(path: path, fill: fill, strokeWidth: stroke, transform: transform, noteID: noteID)
+        }
+    }
+
+    private func add(path: [PathElement], fill: Bool, strokeWidth: Double, transform: Transform, noteID: String?) {
+        let absolute = path.map { $0.transformed(by: transform) }
+        let width = strokeWidth * transform.scaleFactor
+        var bounds = Rect.bounding(absolute.flatMap(\.points))
+        if let box = bounds, width > 0 {
+            bounds = Rect(
+                x: box.minX - width / 2, y: box.minY - width / 2, width: box.width + width, height: box.height + width)
+        }
+        items.append(
+            DisplayItem(content: .shape(path: absolute, fill: fill, strokeWidth: width), noteID: noteID, bounds: bounds)
+        )
+        record(bounds, for: noteID)
+    }
+
+    private func addText(_ node: Node, transform: Transform, noteID: String?, style: TextStyle) {
+        var fontSize = Self.number(node.attributes["font-size"])
+        var content = ""
+        func collect(_ n: Node) {
+            if let size = n.attributes["font-size"], Self.number(size) > 0 {
+                fontSize = Self.number(size)
+            }
+            content += n.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            n.children.forEach(collect)
+        }
+        node.children.forEach(collect)
+        content = (node.text.trimmingCharacters(in: .whitespacesAndNewlines)) + content
+        guard !content.isEmpty, fontSize > 0 else { return }
+        let anchor = DisplayItem.TextAnchor(rawValue: node.attributes["text-anchor"] ?? "start") ?? .start
+        let position = transform.apply(Point(Self.number(node.attributes["x"]), Self.number(node.attributes["y"])))
+        let size = fontSize * transform.scaleFactor
+        let italic = style.italic || node.attributes["font-style"] == "italic"
+        let bold = style.bold || node.attributes["font-weight"] == "bold"
+        items.append(
+            DisplayItem(
+                content: .text(content, position: position, fontSize: size, anchor: anchor, italic: italic, bold: bold),
+                noteID: noteID,
+                bounds: nil
+            )
+        )
+    }
+
+    private func record(_ bounds: Rect?, for noteID: String?) {
+        guard let noteID, let bounds else { return }
+        noteBounds[noteID] = noteBounds[noteID].map { $0.union(bounds) } ?? bounds
+    }
+
+    // MARK: - Attribute helpers
+
+    static func number(_ value: String?) -> Double {
+        guard let value else { return 0 }
+        var scanner = NumberScanner(value)
+        return scanner.number() ?? 0
+    }
+
+    static func length(_ value: String?, relativeTo base: Double) -> Double {
+        guard let value, !value.isEmpty else { return base }
+        if value.hasSuffix("%") {
+            return base * number(String(value.dropLast())) / 100
+        }
+        return number(value)
+    }
+
+    private static func viewBox(_ node: Node) -> Rect? {
+        guard let text = node.attributes["viewBox"] else { return nil }
+        var scanner = NumberScanner(text)
+        let values = scanner.numbers()
+        guard values.count == 4, values[2] > 0, values[3] > 0 else { return nil }
+        return Rect(x: values[0], y: values[1], width: values[2], height: values[3])
+    }
+
+    static func parseTransform(_ text: String) -> Transform {
+        var result = Transform.identity
+        var rest = Substring(text)
+        while let open = rest.firstIndex(of: "("), let close = rest[open...].firstIndex(of: ")") {
+            let name = rest[..<open].trimmingCharacters(
+                in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: ",")))
+            var scanner = NumberScanner(String(rest[rest.index(after: open)..<close]))
+            let v = scanner.numbers()
+            let t: Transform
+            switch name {
+            case "translate" where !v.isEmpty:
+                t = .translate(v[0], v.count > 1 ? v[1] : 0)
+            case "scale" where !v.isEmpty:
+                t = .scale(v[0], v.count > 1 ? v[1] : v[0])
+            case "matrix" where v.count == 6:
+                t = Transform(a: v[0], b: v[1], c: v[2], d: v[3], e: v[4], f: v[5])
+            case "rotate" where !v.isEmpty:
+                let angle = v[0] * .pi / 180
+                let rotation = Transform(a: cos(angle), b: sin(angle), c: -sin(angle), d: cos(angle))
+                if v.count == 3 {
+                    t = Transform.translate(v[1], v[2]).concatenating(rotation).concatenating(.translate(-v[1], -v[2]))
+                } else {
+                    t = rotation
+                }
+            case "skewX" where !v.isEmpty:
+                t = Transform(c: tan(v[0] * .pi / 180))
+            case "skewY" where !v.isEmpty:
+                t = Transform(b: tan(v[0] * .pi / 180))
+            default:
+                t = .identity
+            }
+            result = result.concatenating(t)
+            rest = rest[rest.index(after: close)...]
+        }
+        return result
+    }
+
+    private static func shapePath(_ node: Node) -> [PathElement]? {
+        let a = node.attributes
+        switch node.name {
+        case "path":
+            return PathDataParser.parse(a["d"] ?? "")
+        case "rect":
+            let x = number(a["x"])
+            let y = number(a["y"])
+            let w = number(a["width"])
+            let h = number(a["height"])
+            guard w > 0, h > 0 else { return nil }
+            return [
+                .move(Point(x, y)), .line(Point(x + w, y)), .line(Point(x + w, y + h)), .line(Point(x, y + h)), .close,
+            ]
+        case "line":
+            return [.move(Point(number(a["x1"]), number(a["y1"]))), .line(Point(number(a["x2"]), number(a["y2"])))]
+        case "polygon", "polyline":
+            var scanner = NumberScanner(a["points"] ?? "")
+            let v = scanner.numbers()
+            guard v.count >= 4 else { return nil }
+            var path: [PathElement] = [.move(Point(v[0], v[1]))]
+            for i in stride(from: 2, to: v.count - 1, by: 2) {
+                path.append(.line(Point(v[i], v[i + 1])))
+            }
+            if node.name == "polygon" { path.append(.close) }
+            return path
+        case "circle":
+            let r = number(a["r"])
+            return ellipse(cx: number(a["cx"]), cy: number(a["cy"]), rx: r, ry: r)
+        case "ellipse":
+            return ellipse(cx: number(a["cx"]), cy: number(a["cy"]), rx: number(a["rx"]), ry: number(a["ry"]))
+        default:
+            return nil
+        }
+    }
+
+    private static func ellipse(cx: Double, cy: Double, rx: Double, ry: Double) -> [PathElement]? {
+        guard rx > 0, ry > 0 else { return nil }
+        let k = 0.5522847498
+        let ox = rx * k
+        let oy = ry * k
+        return [
+            .move(Point(cx + rx, cy)),
+            .cubic(Point(cx, cy + ry), control1: Point(cx + rx, cy + oy), control2: Point(cx + ox, cy + ry)),
+            .cubic(Point(cx - rx, cy), control1: Point(cx - ox, cy + ry), control2: Point(cx - rx, cy + oy)),
+            .cubic(Point(cx, cy - ry), control1: Point(cx - rx, cy - oy), control2: Point(cx - ox, cy - ry)),
+            .cubic(Point(cx + rx, cy), control1: Point(cx + ox, cy - ry), control2: Point(cx + rx, cy - oy)),
+            .close,
+        ]
+    }
+}

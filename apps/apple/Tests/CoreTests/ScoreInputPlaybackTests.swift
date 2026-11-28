@@ -1,0 +1,152 @@
+import Foundation
+import InputCore
+import PlaybackCore
+import ScoreCore
+import Testing
+
+@testable import Practice
+
+@Suite("MIDI decoding")
+struct MIDIDecoderTests {
+    @Test func midi1ChannelVoiceUMP() {
+        let on = MIDIEncoder.noteOn(pitch: 60, velocity: 100, channel: 3, group: 1)
+        #expect(MIDIDecoder.decode(words: [on]) == [.on(pitch: 60, velocity: 100)])
+        #expect(MIDIDecoder.decode(words: [MIDIEncoder.noteOff(pitch: 60)]) == [.off(pitch: 60)])
+        #expect(MIDIDecoder.decode(words: [MIDIEncoder.noteOn(pitch: 60, velocity: 0)]) == [.off(pitch: 60)])
+    }
+
+    @Test func midi2NoteOnWithMixedPackets() {
+        // Utility (1 word), MIDI 2.0 note on (2 words), SysEx7 (2 words), MIDI 2.0 note on with velocity 0.
+        let words: [UInt32] = [
+            0x0000_0000,
+            0x4091_4000, 0xFFFF_0000,
+            0x3016_0102, 0x0304_0506,
+            0x4090_4100, 0x0000_0000,
+            0x4081_4000, 0x8000_0000,
+        ]
+        #expect(
+            MIDIDecoder.decode(words: words) == [
+                .on(pitch: 64, velocity: 127),
+                .off(pitch: 65),
+                .off(pitch: 64),
+            ])
+        #expect(MIDIDecoder.decode(packet: [0x4090_3C00, 0x0001_0000]) == .on(pitch: 60, velocity: 1))
+    }
+
+    @Test func midi1BytesWithRunningStatusAndRealtime() {
+        let bytes: [UInt8] = [0x90, 60, 90, 0xF8, 62, 80, 64, 0, 0xC0, 5, 0x83, 60, 10]
+        #expect(
+            MIDIDecoder.decode(bytes: bytes) == [
+                .on(pitch: 60, velocity: 90),
+                .on(pitch: 62, velocity: 80),
+                .off(pitch: 64),
+                .off(pitch: 60),
+            ])
+    }
+}
+
+@Suite("Verovio SVG")
+struct SVGTests {
+    @Test func parsesTwinklePage() throws {
+        let page = try ScorePage(svg: Fixtures.data("verovio/twinkle.page1.svg"))
+        let (timemap, _, _) = try Fixtures.verovio("twinkle")
+        #expect(page.viewBox.width == 1600)
+        #expect(page.items.count > 100)
+        let onsets = Set(timemap.flatMap { $0.on ?? [] })
+        #expect(!onsets.isEmpty)
+        for id in onsets {
+            let box = try #require(page.noteBounds[id], "missing bounds for \(id)")
+            #expect(box.minX >= 0 && box.maxX <= page.viewBox.width && box.minY >= 0 && box.maxY <= page.viewBox.height)
+            #expect(box.width > 5 && box.width < 200, "\(id) \(box)")
+        }
+        let texts = page.items.compactMap { item -> String? in
+            if case .text(let text, _, _, _, _, _) = item.content { return text }
+            return nil
+        }
+        #expect(texts.contains("Piano"))
+    }
+
+    @Test func pathDataCommands() {
+        let path = PathDataParser.parse("M10 20l5-5h10v10Q1 2 3 4t5 6C1 1 2 2 3 3s4 4 5 5z")
+        #expect(path.first == .move(Point(10, 20)))
+        #expect(path[1] == .line(Point(15, 15)))
+        #expect(path[2] == .line(Point(25, 15)))
+        #expect(path[3] == .line(Point(25, 25)))
+        #expect(path[5] == .quad(Point(8, 10), control: Point(5, 6)))
+        #expect(path[7] == .cubic(Point(8, 8), control1: Point(4, 4), control2: Point(7, 7)))
+        #expect(path.last == .close)
+        #expect(
+            PathDataParser.parse("M0,0 10,10 1e1-5") == [
+                .move(Point(0, 0)), .line(Point(10, 10)), .line(Point(10, -5)),
+            ])
+    }
+
+    @Test func nestedViewBoxAndUse() throws {
+        let svg = """
+            <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 100 50">
+              <defs><g id="glyph"><path d="M0 0 L10 0 L10 10 Z"/></g></defs>
+              <svg viewBox="0 0 1000 500">
+                <g transform="translate(100,200)">
+                  <g class="note" id="n1"><use xlink:href="#glyph" transform="translate(10,0) scale(2)"/></g>
+                  <path d="M0 0 L100 0" stroke-width="20"/>
+                  <g class="placeholder"><ellipse cx="1" cy="1" rx="1" ry="1"/></g>
+                </g>
+              </svg>
+            </svg>
+            """
+        let page = try ScorePage(svg: Data(svg.utf8))
+        #expect(page.items.count == 2)
+        let box = try #require(page.noteBounds["n1"])
+        #expect(
+            abs(box.minX - 11) < 1e-9 && abs(box.minY - 20) < 1e-9 && abs(box.width - 2) < 1e-9
+                && abs(box.height - 2) < 1e-9)
+        guard case .shape(_, _, let width) = page.items[1].content else {
+            Issue.record("expected shape")
+            return
+        }
+        #expect(abs(width - 2) < 1e-9)
+    }
+}
+
+@Suite("Demo playback")
+struct PlaybackTests {
+    @Test(arguments: Fixtures.scores)
+    func tiesSoundOnceAndFramesAreOrdered(score: String) throws {
+        let (timemap, mei, pitches) = try Fixtures.verovio(score)
+        let schedule = PlaybackSchedule(timemap: timemap, mei: mei, pitches: pitches)
+        let events = ExpectedEventBuilder.build(timemap: timemap, mei: mei, pitches: pitches, hands: .both)
+        #expect(schedule.notes.count == events.reduce(0) { $0 + $1.noteIDs.count })
+        #expect(schedule.notes.allSatisfy { $0.endMs > $0.startMs })
+        #expect(schedule.notes.allSatisfy { !mei.tieEnds.contains($0.noteID) })
+        #expect(zip(schedule.frames, schedule.frames.dropFirst()).allSatisfy { $0.timeMs < $1.timeMs })
+        #expect(schedule.durationMs >= schedule.notes.map(\.endMs).max() ?? 0)
+        for (start, end) in mei.tieTargets {
+            let note = try #require(schedule.notes.first { $0.noteID == start })
+            let tieEndOff = timemap.first { ($0.off ?? []).contains(end) }?.tstamp
+            #expect(note.endMs == tieEndOff)
+        }
+        if let first = schedule.frames.first {
+            #expect(schedule.frameIndex(at: first.timeMs - 1) == nil)
+            #expect(schedule.frameIndex(at: first.timeMs) == 0)
+            #expect(schedule.frameIndex(at: .infinity) == schedule.frames.count - 1)
+        }
+    }
+
+    @Test func handSelectionFiltersNotes() throws {
+        let (timemap, mei, pitches) = try Fixtures.verovio("minuet-in-g")
+        let right = PlaybackSchedule(timemap: timemap, mei: mei, pitches: pitches, hands: .right)
+        #expect(!right.notes.isEmpty)
+        #expect(right.notes.allSatisfy { mei.staffOfNote[$0.noteID] == 1 })
+    }
+
+    @Test func soundingNotesForResume() throws {
+        let (timemap, mei, pitches) = try Fixtures.verovio("minuet-in-g")
+        let schedule = PlaybackSchedule(timemap: timemap, mei: mei, pitches: pitches)
+        let note = try #require(schedule.notes.first { $0.endMs - $0.startMs > 2 })
+        let middle = (note.startMs + note.endMs) / 2
+        #expect(schedule.notesSounding(at: middle).contains(note))
+        #expect(!schedule.notesSounding(at: note.startMs).contains(note))
+        #expect(!schedule.notesSounding(at: note.endMs).contains(note))
+        #expect(schedule.notesSounding(at: middle).allSatisfy { $0.startMs < middle && $0.endMs > middle })
+    }
+}

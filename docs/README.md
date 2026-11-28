@@ -15,7 +15,7 @@ The single entry point for how the apps are designed, built and used.
 | Part | Where | Status |
 | --- | --- | --- |
 | Apple app (iPhone, iPad; Mac later) | [`apps/apple`](../apps/apple/README.md) | In progress |
-| Windows app | [`apps/windows`](../apps/windows/README.md) | Not started |
+| Windows app | [`apps/windows`](../apps/windows/README.md) | In progress |
 | Android app (tablets, phones) | [`apps/android`](../apps/android/README.md) | In progress |
 | Web prototype (TypeScript) | Branch `lingshf-m0-score-practice-design`, `web/` | Frozen reference |
 
@@ -39,6 +39,7 @@ Build and test commands are in each app's README.
 - Install on Android: [Android README → Install](../apps/android/README.md#install-sideload);
   connect the FP-10: [Android README → Connect the piano](../apps/android/README.md#connect-the-piano-roland-fp-10).
 - Practise: pick a score, choose hands, press **Practice** and play; the report appears at the end.
+- Your own scores: [Apple README → Your own scores](../apps/apple/README.md#your-own-scores) (kept on the device only).
 
 ## Team
 
