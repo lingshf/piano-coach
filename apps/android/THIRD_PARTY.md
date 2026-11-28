@@ -38,6 +38,7 @@
      `assets/licenses/` of every build (look inside the APK with any zip tool).
    - **In the CI artifact:** the `piano-coach-debug-apk` artifact holds `app-debug.apk` plus the
      same `licenses/` folder and this file.
-   - An in-app "About / licenses" screen that shows them is backlog item AN8.
+   - **In the app:** the **Licenses** button (below the input panel) lists this summary and every
+     text in `assets/licenses/` and shows each in full.
 5. **No restrictions.** We do not forbid reverse engineering for debugging such modifications, and
    the APK is distributed unsigned-for-store (debug key) for sideloading.

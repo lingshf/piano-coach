@@ -18,13 +18,19 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import pianocoach.practice.NoteResult
 
@@ -51,6 +57,11 @@ fun PianoCoachApp(
     val allPitches = remember(state.pitches) { state.pitches.values.toSet() }
     val demoPitches = state.demoHighlight.mapNotNull { state.pitches[it] }.toSet()
     val wrong = view?.takeIf { it.lastResult == NoteResult.WRONG && !state.demoPlaying }?.lastPlayed
+
+    val context = LocalContext.current
+    val licenseDocs = remember(context) { LicenseDocs(context.assets) }
+    var showLicenses by rememberSaveable { mutableStateOf(false) }
+    if (showLicenses) LicensesScreen(licenseDocs, onClose = { showLicenses = false })
 
     MaterialTheme {
         Surface(Modifier.fillMaxSize()) {
@@ -88,6 +99,9 @@ fun PianoCoachApp(
                         modifier = m,
                     )
                 }
+                val about = @Composable {
+                    TextButton(onClick = { showLicenses = true }, modifier = Modifier.testTag("openLicenses")) { Text("Licenses") }
+                }
                 val score = @Composable { m: Modifier ->
                     Box(m) {
                         ScoreView(
@@ -114,6 +128,7 @@ fun PianoCoachApp(
                             ) {
                                 controls(Modifier.fillMaxWidth())
                                 input(Modifier.fillMaxWidth())
+                                about()
                             }
                         }
                     } else {
@@ -121,6 +136,7 @@ fun PianoCoachApp(
                             score(Modifier.fillMaxWidth().height(scoreHeight))
                             controls(Modifier.fillMaxWidth())
                             input(Modifier.fillMaxWidth())
+                            about()
                         }
                     }
                     state.audioError?.let { Text(it, color = Color(0xFFC62828), modifier = Modifier.padding(horizontal = 12.dp)) }
