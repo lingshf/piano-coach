@@ -1,0 +1,98 @@
+import Practice
+import SwiftUI
+
+/// Tempo-mode report (R6): totals, timing stats, each event's grade and the wrong notes.
+struct TempoReportView: View {
+    let report: TempoReport
+    var onRestart: () -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                SwiftUI.Section {
+                    LabeledContent("Accuracy", value: report.accuracy.formatted(.percent.precision(.fractionLength(0))))
+                    LabeledContent("Events played", value: "\(report.completedEvents) of \(report.totalEvents)")
+                    LabeledContent("Right first time", value: "\(report.firstTryEvents)")
+                    LabeledContent("Wrong notes", value: "\(report.wrongNoteCount)")
+                    LabeledContent(
+                        "Practice time",
+                        value: Duration.milliseconds(Int64(report.elapsedMs)).formatted(.time(pattern: .minuteSecond)))
+                }
+                SwiftUI.Section("Timing") {
+                    LabeledContent("On time", value: "\(report.timing.onTime)")
+                    LabeledContent("Early", value: "\(report.timing.early)")
+                    LabeledContent("Late", value: "\(report.timing.late)")
+                    LabeledContent("Missed", value: "\(report.timing.missed)")
+                    LabeledContent("Average offset", value: Self.ms(report.timing.meanOffsetMs, signed: true))
+                    LabeledContent("Average distance from the beat", value: Self.ms(report.timing.meanAbsOffsetMs))
+                }
+                .accessibilityIdentifier("tempoTiming")
+                if !report.measureErrors.isEmpty {
+                    SwiftUI.Section("Errors by measure") {
+                        ForEach(report.measureErrors.sorted { $0.errors > $1.errors }, id: \.measure) { item in
+                            LabeledContent("Measure \(item.measure)", value: "\(item.errors)")
+                        }
+                    }
+                }
+                let notOnTime = report.grades.filter { $0.grade != .onTime }
+                if !notOnTime.isEmpty {
+                    SwiftUI.Section("Not on time") {
+                        ForEach(notOnTime, id: \.event) { grade in
+                            LabeledContent("Measure \(grade.measure), beat \(Self.beat(grade.beat))") {
+                                Text(TempoGradeLabel.text(grade.grade, offsetMs: grade.offsetMs))
+                            }
+                        }
+                    }
+                }
+                if !report.wrongNotes.isEmpty {
+                    SwiftUI.Section("Wrong notes") {
+                        ForEach(Array(report.wrongNotes.enumerated()), id: \.offset) { _, note in
+                            VStack(alignment: .leading) {
+                                Text("Measure \(note.measure), beat \(Self.beat(note.beat))")
+                                Text(
+                                    "Played \(KeyboardView.name(of: note.played)), expected \(note.expected.map(KeyboardView.name(of:)).joined(separator: " "))"
+                                )
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Tempo report")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Practise again") {
+                        onRestart()
+                        dismiss()
+                    }
+                }
+            }
+        }
+    }
+
+    private static func beat(_ beat: Double) -> String {
+        beat.formatted(.number.precision(.fractionLength(0...2)))
+    }
+
+    static func ms(_ value: Double, signed: Bool = false) -> String {
+        let number = Int(value.rounded())
+        return signed && number > 0 ? "+\(number) ms" : "\(number) ms"
+    }
+}
+
+enum TempoGradeLabel {
+    static func text(_ grade: TempoSession.Grade, offsetMs: Double?) -> String {
+        let offset = offsetMs.map { " (\(TempoReportView.ms($0, signed: true)))" } ?? ""
+        switch grade {
+        case .onTime: return String(localized: "On time\(offset)")
+        case .early: return String(localized: "Early\(offset)")
+        case .late: return String(localized: "Late\(offset)")
+        case .missed: return String(localized: "Missed")
+        }
+    }
+}

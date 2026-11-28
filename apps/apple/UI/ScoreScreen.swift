@@ -23,6 +23,8 @@ struct ScoreScreen: View {
     @State private var loadError: String?
     @State private var mode: Mode = .practice
     @State private var practice = PracticeController()
+    @State private var tempo = TempoController()
+    @State private var showTempoReport = false
     @State private var demo = DemoPlayer()
     @State private var sampler = SamplerOutput()
     @State private var showKeyboard = true
@@ -46,8 +48,8 @@ struct ScoreScreen: View {
                     if let score {
                         ScoreView(
                             score: score,
-                            highlighted: mode == .practice ? practice.currentNoteIDs : demo.highlighted,
-                            matched: mode == .practice ? practice.matchedNoteIDs : []
+                            highlighted: mode == .practice ? practiceHighlight : demo.highlighted,
+                            matched: mode == .practice && !tempo.isActive ? practice.matchedNoteIDs : []
                         )
                         .padding(.horizontal, 8)
                     } else if let loadError {
@@ -66,7 +68,8 @@ struct ScoreScreen: View {
             if showKeyboard {
                 Divider()
                 KeyboardView(
-                    expected: mode == .practice ? practice.expectedPitches : [],
+                    expected: mode == .practice
+                        ? (tempo.isActive ? tempo.expectedPitches : practice.expectedPitches) : [],
                     onPress: keyboardPressed,
                     onRelease: { sampler.noteOff(pitch: $0) }
                 )
@@ -99,6 +102,7 @@ struct ScoreScreen: View {
                 demo.stop()
             } else {
                 practice.pause()
+                tempo.pause()
             }
         }
         .onChange(of: practice.lastResult) { _, result in
@@ -116,9 +120,13 @@ struct ScoreScreen: View {
                 demo.pause()
             }
         }
+        .onChange(of: tempo.session?.isFinished) { _, finished in
+            if finished == true { showTempoReport = true }
+        }
         .onAppear(perform: attachMIDI)
         .onDisappear {
             demo.stop()
+            tempo.stop()
             midi.onNote = nil
             midi.onConnectionLost = nil
             fakePiano.onControl = nil
@@ -126,6 +134,11 @@ struct ScoreScreen: View {
         .sheet(isPresented: $showReport, onDismiss: practice.clearEndedReport) {
             if let report = practice.endedReport ?? practice.report {
                 ReportView(report: report, onRestart: practiseAgain)
+            }
+        }
+        .sheet(isPresented: $showTempoReport, onDismiss: tempo.clearEndedReport) {
+            if let report = tempo.endedReport ?? tempo.liveReport {
+                TempoReportView(report: report, onRestart: practiseAgain)
             }
         }
     }
@@ -142,7 +155,9 @@ struct ScoreScreen: View {
 
     @ViewBuilder
     private var practiceControls: some View {
-        if let session = practice.session {
+        if let session = tempo.session {
+            tempoControls(session)
+        } else if let session = practice.session {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Pass \(session.passNumber) · Clean in a row \(session.streak)/\(session.goal)")
@@ -186,15 +201,23 @@ struct ScoreScreen: View {
             Label(sectionTitle, systemImage: "rectangle.split.3x1")
         }
         .popover(isPresented: $showSection) { sectionEditor }
-        Stepper("Goal: \(practice.goal) clean in a row", value: $practice.goal, in: 1...10)
+        Toggle("In tempo", isOn: $tempo.enabled)
             .fixedSize()
-        Spacer(minLength: 0)
-        Button("Start", systemImage: "play.fill") {
-            if let score { practice.start(score: score) }
+            .accessibilityIdentifier("tempoToggle")
+        if tempo.enabled {
+            Stepper(tempoTitle, value: $tempo.tempoPercent, in: TempoSession.tempoPercentRange, step: 5)
+                .fixedSize()
+            Toggle("Metronome", isOn: $tempo.metronome)
+                .fixedSize()
+        } else {
+            Stepper("Goal: \(practice.goal) clean in a row", value: $practice.goal, in: 1...10)
+                .fixedSize()
         }
-        .buttonStyle(.borderedProminent)
-        .disabled(score == nil)
-        if let error = practice.setupError {
+        Spacer(minLength: 0)
+        Button("Start", systemImage: "play.fill", action: startPractice)
+            .buttonStyle(.borderedProminent)
+            .disabled(score == nil)
+        if let error = tempo.enabled ? tempo.setupError : practice.setupError {
             Text(error).foregroundStyle(.red).font(.callout)
         }
         if case .none = midi.connection {
@@ -270,6 +293,79 @@ struct ScoreScreen: View {
         }
     }
 
+    private var tempoTitle: String {
+        let bpm = score.map { TempoController.markedBpm($0) * Double(tempo.tempoPercent) / 100 }
+        let beat = bpm.map { " · ♩=\(Int($0.rounded()))" } ?? ""
+        return String(localized: "Tempo \(tempo.tempoPercent)%\(beat)")
+    }
+
+    private var practiceHighlight: Set<String> {
+        tempo.isActive ? tempo.currentNoteIDs : practice.currentNoteIDs
+    }
+
+    private func tempoControls(_ session: TempoSession) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(tempoHeadline(session))
+                    .font(.headline)
+                    .monospacedDigit()
+                    .accessibilityIdentifier("tempoStatus")
+                tempoResultText
+            }
+            Spacer()
+            if session.isFinished {
+                Button("Report") { showTempoReport = true }
+                    .buttonStyle(.borderedProminent)
+            } else if session.isPaused {
+                Button("Resume", systemImage: "play.fill", action: tempo.resume)
+                    .buttonStyle(.borderedProminent)
+            } else {
+                Button("Pause", systemImage: "pause.fill", action: tempo.pause)
+            }
+            if tempo.pausedForDeviceLoss {
+                Button("Reconnect", systemImage: "cable.connector") { showDevices = true }
+            }
+            Button("Restart", systemImage: "arrow.counterclockwise", action: tempo.restart)
+            Button("End", systemImage: "xmark") {
+                showTempoReport = tempo.end()
+            }
+        }
+        .labelStyle(.iconOnly)
+        .controlSize(.large)
+    }
+
+    private func tempoHeadline(_ session: TempoSession) -> String {
+        let graded = session.grades.compactMap { $0 }
+        let count = { (grade: TempoSession.Grade) in graded.count { $0.grade == grade } }
+        return String(
+            localized:
+                "♩=\(Int(session.bpm.rounded())) · On time \(count(.onTime)) · Early \(count(.early)) · Late \(count(.late)) · Missed \(count(.missed))"
+        )
+    }
+
+    @ViewBuilder
+    private var tempoResultText: some View {
+        if tempo.pausedForDeviceLoss {
+            Label("Piano disconnected – practice paused", systemImage: "exclamationmark.triangle")
+                .foregroundStyle(.orange)
+        } else if tempo.session?.isPaused == true {
+            Text("Paused").foregroundStyle(.secondary)
+        } else if let beat = tempo.countInBeat {
+            Text("Count-in \(beat)…").foregroundStyle(.blue)
+        } else if tempo.session?.isFinished == true {
+            Label("Finished", systemImage: "flag.checkered")
+        } else {
+            switch tempo.lastResult {
+            case .wrong: Label("Wrong note", systemImage: "xmark.circle.fill").foregroundStyle(.red)
+            case .match: Label("Good – keep going", systemImage: "checkmark.circle").foregroundStyle(.green)
+            case .onTime: Label("On time", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+            case .early: Label("Early", systemImage: "arrow.left.circle.fill").foregroundStyle(.orange)
+            case .late: Label("Late", systemImage: "arrow.right.circle.fill").foregroundStyle(.orange)
+            case .ignored, .none: Text("Play the highlighted notes in time").foregroundStyle(.secondary)
+            }
+        }
+    }
+
     /// One row on wide screens; transport and speed on separate rows when they don't fit (iPhone portrait).
     private var demoControls: some View {
         ViewThatFits(in: .horizontal) {
@@ -339,6 +435,9 @@ struct ScoreScreen: View {
             Menu {
                 Button("Play this piece (1 wrong note)") { playFakePiece(wrongNote: true) }
                 Button("Play this piece") { playFakePiece(wrongNote: false) }
+                if tempo.enabled {
+                    Button("Play this piece in time (1 wrong note)") { playFakePieceInTime() }
+                }
                 Menu("Fixture scripts") {
                     ForEach(fakeScripts, id: \.name) { script in
                         Button(script.name) { fakePiano.play(script) }
@@ -394,11 +493,30 @@ struct ScoreScreen: View {
             .playAlong(name: "this piece", chords: chords, wrongBefore: wrongNote ? min(1, chords.count - 1) : nil))
     }
 
+    /// Starts tempo practice from the script's `start` step and plays every event at its due time.
+    private func playFakePieceInTime() {
+        guard let score,
+            let plan = TempoController.plan(
+                score: score, hands: practice.hands, section: practice.section, tempoPercent: tempo.tempoPercent)
+        else { return }
+        let chords = plan.events.map(\.pitches)
+        fakePiano.play(
+            .inTime(name: "this piece in time", chords: chords, dueMs: plan.due, wrongBefore: min(1, chords.count - 1)))
+    }
+
     private func handleFakeControl(_ action: FakePianoScript.Action) {
         switch action {
-        case .start: if practice.session == nil, let score { practice.start(score: score) }
-        case .pause: practice.pause()
-        case .resume: practice.resume()
+        case .start:
+            if tempo.enabled {
+                startPractice()
+            } else if practice.session == nil, let score {
+                practice.start(score: score)
+            }
+        case .pause:
+            tempo.pause()
+            practice.pause()
+        case .resume:
+            if tempo.isActive { tempo.resume() } else { practice.resume() }
         case .noteOn, .noteOff: break
         }
     }
@@ -433,8 +551,21 @@ struct ScoreScreen: View {
         demo.play(through: output)
     }
 
+    private func startPractice() {
+        guard let score else { return }
+        if tempo.enabled {
+            practice.stop()
+            tempo.clickOutput = sampler
+            tempo.start(score: score, hands: practice.hands, section: practice.section)
+        } else {
+            practice.start(score: score)
+        }
+    }
+
     private func practiseAgain() {
-        if practice.session == nil, let score {
+        if tempo.enabled {
+            if tempo.isActive { tempo.restart() } else { startPractice() }
+        } else if practice.session == nil, let score {
             practice.start(score: score)
         } else {
             practice.restart()
@@ -444,15 +575,26 @@ struct ScoreScreen: View {
     private func keyboardPressed(_ pitch: UInt8) {
         sampler.noteOn(pitch: pitch, velocity: 90)
         if mode == .practice {
-            practice.handle(.on(pitch: pitch, velocity: 90))
+            routeNote(.on(pitch: pitch, velocity: 90))
+        }
+    }
+
+    private func routeNote(_ message: NoteMessage) {
+        if tempo.isActive {
+            tempo.handle(message)
+        } else {
+            practice.handle(message)
         }
     }
 
     private func attachMIDI() {
         midi.onNote = { message in
-            if mode == .practice { practice.handle(message) }
+            if mode == .practice { routeNote(message) }
         }
-        midi.onConnectionLost = { practice.deviceLost() }
+        midi.onConnectionLost = {
+            practice.deviceLost()
+            tempo.deviceLost()
+        }
         fakePiano.onControl = handleFakeControl
     }
 

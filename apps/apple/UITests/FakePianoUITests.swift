@@ -63,6 +63,42 @@ final class FakePianoUITests: XCTestCase {
         tap(app.buttons["Stop"])
     }
 
+    /// Tempo mode (R6): the fake piano starts the session, plays every event on its beat plus one wrong
+    /// note, and the report shows the timing stats.
+    func testTempoModeWithFakePiano() {
+        continueAfterFailure = false
+        app = XCUIApplication()
+        app.launchArguments = ["-fakePiano", "YES"]
+        app.launch()
+
+        let scale = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'C Major Scale'")).firstMatch
+        XCTAssertTrue(scale.waitForExistence(timeout: 30))
+        scale.tap()
+        tap(app.buttons["Connect piano"])
+        tap(app.buttons["source.Fake Piano"])
+        tap(app.buttons["Done"])
+        tap(app.buttons["Right"])
+
+        let toggle = app.switches["tempoToggle"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 10))
+        // The switch sits at the trailing end; tapping the label does not flip it.
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        XCTAssertEqual(toggle.value as? String, "1", "tempo mode did not turn on")
+
+        playFromMenu("Play this piece in time (1 wrong note)")
+        let status = app.staticTexts["tempoStatus"]
+        XCTAssertTrue(status.waitForExistence(timeout: 10))
+        sleep(4)
+        snapshot("5-tempo-practice")
+
+        let report = app.navigationBars["Tempo report"]
+        XCTAssertTrue(report.waitForExistence(timeout: 60), "tempo practice did not finish: \(status.label)")
+        snapshot("6-tempo-report")
+        XCTAssertTrue(app.staticTexts["Missed"].exists)
+        let wrong = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Wrong notes'"))
+        XCTAssertTrue(wrong.firstMatch.exists)
+    }
+
     private func playFromMenu(_ item: String) {
         tap(app.buttons["fakePianoMenu"])
         tap(app.buttons[item])
