@@ -9,6 +9,7 @@ using PianoCoach.Input;
 using PianoCoach.Playback;
 using PianoCoach.Practice;
 using PianoCoach.Score;
+using Windows.Storage.Pickers;
 using Windows.UI;
 
 namespace PianoCoach.App;
@@ -35,6 +36,7 @@ public sealed partial class MainWindow : Window
     private PracticeSession? _session;
     private int? _lastWrong;
     private int _receivedNotes;
+    private int _scoreLoad;
     private bool _pausedForDemo;
 
     public MainWindow()
@@ -83,33 +85,180 @@ public sealed partial class MainWindow : Window
         var dir = Path.Combine(AppContext.BaseDirectory, "Scores");
         foreach (var file in Directory.EnumerateFiles(dir, "*.musicxml").Order())
         {
-            ScoreBox.Items.Add(Path.GetFileNameWithoutExtension(file));
+            ScoreBox.Items.Add(new ScoreEntry(Path.GetFileNameWithoutExtension(file), file, false));
         }
 
         if (ScoreBox.Items.Count > 0)
         {
             ScoreBox.SelectedIndex = 0;
         }
+
+        ImportButton.IsEnabled = true;
+        _ = AddImportedScoresAsync();
     }
 
-    private void OnScoreChanged(object sender, SelectionChangedEventArgs e)
+    /// <summary>A score in the picker: bundled with the app, or imported by the user into <see cref="ImportedScoresDir"/>.</summary>
+    private sealed record ScoreEntry(string Title, string Path, bool Imported)
     {
-        if (_verovio is null || ScoreBox.SelectedItem is not string name)
+        public override string ToString() => Imported ? $"{Title} (imported)" : Title;
+    }
+
+    private static string ImportedScoresDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PianoCoach", "Scores");
+
+    private async Task AddImportedScoresAsync()
+    {
+        try
+        {
+            var files = await Task.Run(() => Directory.Exists(ImportedScoresDir)
+                ? Directory.EnumerateFiles(ImportedScoresDir, "*." + ScoreImport.Extension).Order(StringComparer.OrdinalIgnoreCase).ToList()
+                : []);
+            foreach (var file in files)
+            {
+                ScoreBox.Items.Add(new ScoreEntry(Path.GetFileNameWithoutExtension(file), file, true));
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Show(InfoBarSeverity.Warning, "Could not list your imported scores", e.Message);
+        }
+    }
+
+    private async void OnImport(object sender, RoutedEventArgs e)
+    {
+        if (_verovio is null)
+        {
+            return;
+        }
+
+        var picker = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.DocumentsLibrary };
+        foreach (var type in new[] { ".musicxml", ".xml", ".mxl" })
+        {
+            picker.FileTypeFilter.Add(type);
+        }
+
+        WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
+        var file = await picker.PickSingleFileAsync();
+        if (file is null)
+        {
+            return;
+        }
+
+        ImportButton.IsEnabled = false;
+        try
+        {
+            var text = await Task.Run(async () =>
+            {
+                using var stream = await file.OpenStreamForReadAsync();
+                return ScoreImport.MusicXml(ScoreImport.ReadBounded(stream));
+            });
+
+            // Check that Verovio can read it and that it has notes to practise before keeping a copy.
+            var check = ScoreDocument.Load(_verovio, text);
+            if (!check.Timeline.ExpectedEvents(Hands.Both).Any())
+            {
+                throw new FormatException("The score has no notes to practise.");
+            }
+
+            var path = await Task.Run(() =>
+            {
+                Directory.CreateDirectory(ImportedScoresDir);
+                var name = ScoreImport.StoredName(file.Name, Directory.EnumerateFiles(ImportedScoresDir).Select(f => Path.GetFileName(f)));
+                var target = Path.Combine(ImportedScoresDir, name);
+                using var output = new FileStream(target, FileMode.CreateNew, FileAccess.Write);
+                using var writer = new StreamWriter(output, new UTF8Encoding(false));
+                writer.Write(text);
+                return target;
+            });
+            var entry = new ScoreEntry(Path.GetFileNameWithoutExtension(path), path, true);
+            ScoreBox.Items.Add(entry);
+            ScoreBox.SelectedItem = entry;
+            Show(InfoBarSeverity.Success, "Score imported", $"\"{file.Name}\" is now in the score list.");
+        }
+        catch (Exception ex) when (ex is ScoreImportException or FormatException or IOException or UnauthorizedAccessException)
+        {
+            Show(InfoBarSeverity.Error, $"Could not import \"{file.Name}\"", ex.Message);
+        }
+        finally
+        {
+            ImportButton.IsEnabled = true;
+        }
+    }
+
+    private async void OnDeleteScore(object sender, RoutedEventArgs e)
+    {
+        if (ScoreBox.SelectedItem is not ScoreEntry { Imported: true } entry)
+        {
+            return;
+        }
+
+        var confirm = new ContentDialog
+        {
+            XamlRoot = Content.XamlRoot,
+            Title = $"Delete \"{entry.Title}\"?",
+            Content = "This removes your imported copy from Piano Coach. The original file is not touched.",
+            PrimaryButtonText = "Delete",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Close,
+        };
+        if (await confirm.ShowAsync() != ContentDialogResult.Primary)
+        {
+            return;
+        }
+
+        try
+        {
+            await Task.Run(() => File.Delete(entry.Path));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Show(InfoBarSeverity.Error, $"Could not delete \"{entry.Title}\"", ex.Message);
+            return;
+        }
+
+        ScoreBox.Items.Remove(entry);
+        if (ScoreBox.SelectedItem is null && ScoreBox.Items.Count > 0)
+        {
+            ScoreBox.SelectedIndex = 0;
+        }
+    }
+
+    private async void OnScoreChanged(object sender, SelectionChangedEventArgs e)
+    {
+        var entry = ScoreBox.SelectedItem as ScoreEntry;
+        DeleteScoreButton.IsEnabled = entry?.Imported == true;
+        if (_verovio is null || entry is null)
         {
             return;
         }
 
         _demo.Stop();
+        var load = ++_scoreLoad;
+        ScoreDocument score;
         try
         {
-            var xml = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Scores", name + ".musicxml"));
-            _score = ScoreDocument.Load(_verovio, xml);
+            var xml = await Task.Run(() => File.ReadAllText(entry.Path));
+            if (load != _scoreLoad)
+            {
+                return;
+            }
+
+            score = ScoreDocument.Load(_verovio, xml);
+            if (!score.Timeline.ExpectedEvents(Hands.Both).Any())
+            {
+                throw new FormatException("The score has no notes to practise.");
+            }
         }
-        catch (FormatException ex)
+        catch (Exception ex) when (ex is FormatException or IOException or UnauthorizedAccessException)
         {
-            Show(InfoBarSeverity.Error, "Could not load the score", ex.Message);
+            if (load == _scoreLoad)
+            {
+                Show(InfoBarSeverity.Error, "Could not load the score", ex.Message);
+            }
+
             return;
         }
+
+        _score = score;
         Score.SetPages(_score.Pages);
         var last = _score.Timeline.ExpectedEvents(Hands.Both).Max(ev => ev.Measure);
         FromBox.Maximum = ToBox.Maximum = last;
