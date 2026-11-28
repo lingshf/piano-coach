@@ -1,0 +1,40 @@
+{
+ "description": "Marked 80 BPM at 75% (60 BPM), 3-beat count-in. Notes before start and while paused are ignored; pause stops song time, so later notes are graded in song time. The report is taken mid-run.",
+ "markedBpm": 80,
+ "tempoPercent": 75,
+ "countInBeats": 3,
+ "expected": [
+  {"quarter": 0.0, "measure": 1, "beat": 1.0, "pitches": [60]},
+  {"quarter": 1.0, "measure": 1, "beat": 2.0, "pitches": [62]},
+  {"quarter": 2.0, "measure": 1, "beat": 3.0, "pitches": [64]},
+  {"quarter": 3.0, "measure": 2, "beat": 1.0, "pitches": [65]}
+ ],
+ "input": [
+  {"t": 100, "type": "on", "pitch": 60, "velocity": 64, "result": "ignored"},
+  {"t": 500, "type": "start"},
+  {"t": 3580, "type": "on", "pitch": 60, "velocity": 64, "result": "onTime"},
+  {"t": 4000, "type": "pause"},
+  {"t": 4100, "type": "on", "pitch": 62, "velocity": 64, "result": "ignored"},
+  {"t": 5000, "type": "resume"},
+  {"t": 5600, "type": "on", "pitch": 62, "velocity": 64, "result": "onTime"},
+  {"t": 6400, "type": "on", "pitch": 64, "velocity": 64, "result": "onTime"}
+ ],
+ "reportAt": 7000,
+ "report": {
+  "totalEvents": 4,
+  "completedEvents": 3,
+  "firstTryEvents": 3,
+  "accuracy": 1.0,
+  "wrongNoteCount": 0,
+  "elapsedMs": 5500.0,
+  "finished": false,
+  "grades": [
+   {"event": 0, "measure": 1, "beat": 1.0, "grade": "onTime", "offsetMs": 80.0},
+   {"event": 1, "measure": 1, "beat": 2.0, "grade": "onTime", "offsetMs": 100.0},
+   {"event": 2, "measure": 1, "beat": 3.0, "grade": "onTime", "offsetMs": -100.0}
+  ],
+  "timing": {"onTime": 3, "early": 0, "late": 0, "missed": 0, "meanOffsetMs": 26.666667, "meanAbsOffsetMs": 93.333333},
+  "wrongNotes": [],
+  "measureErrors": []
+ }
+}

@@ -17,6 +17,11 @@ This document defines what the app's words mean and which rules every platform m
 | Match | A played note that equals a pitch the current expected event still needs. | |
 | Wrong note | A played note that matches no pitch the current expected event still needs. | "mistake" |
 | Wait mode | The score does not advance until the current expected event is fully matched. | |
+| Tempo mode | The score advances on its own at a chosen tempo after a count-in, and each expected event is graded by timing. | "play-along" for this mode |
+| Tempo percent | The chosen tempo as a whole percentage of the score's marked tempo, 50–120. | |
+| Count-in | Metronome clicks before the first expected event in tempo mode. | |
+| Metronome | Clicks on every quarter note at the chosen tempo. It is Playback and never grades. | |
+| Timing grade | How a tempo-mode event was played: `onTime`, `early`, `late` or `missed`. | "score" |
 | Section | A continuous range of measures chosen for practice. | |
 | Pass | One play-through of a section from its first to its last expected event. A pass ends when the last event is completed, and the cursor then returns to the section's start automatically. | |
 | Clean pass | A pass with zero wrong notes. | |
@@ -44,7 +49,7 @@ Data flows one way only: Score and Input feed Practice, and Practice feeds the U
 5. **Explicit devices.** The app never opens a MIDI device by itself. The user picks it, and a lost device is reported and is never silently swapped.
 6. **Same results everywhere.** For the same score and the same input, every platform must produce exactly the expected JSON in `fixtures/`. A rule change edits this document and `spec/matching-rules.md` first, then the fixtures, then each platform.
 
-Time windows, early and late notes, and tempo mode are not in slice 1; they will be added to `spec/matching-rules.md` with new fixtures when they are introduced.
+7. **Tempo mode grades timing.** In tempo mode the score advances at the chosen tempo whether or not the player keeps up. Each expected event gets one timing grade from the time of its latest matched note (a chord is graded by its last note): within ±100 ms is `onTime`, up to 250 ms early or late is `early` or `late`, and an event not completed within 250 ms after its time is `missed`. Wrong notes are still recorded (D3). The report adds timing counts and offsets. Wait mode (D2) is unchanged.
 
 ## Where it lives in code
 

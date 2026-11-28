@@ -1,0 +1,44 @@
+{
+ "description": "Marked 100 BPM at 120% (120 BPM), 2-beat count-in. A chord is graded by its latest note; a repeated pitch is ignored; an unfinished chord is missed; a wrong note is recorded against the nearest event.",
+ "markedBpm": 100,
+ "tempoPercent": 120,
+ "countInBeats": 2,
+ "expected": [
+  {"quarter": 0.0, "measure": 1, "beat": 1.0, "pitches": [60, 64, 67]},
+  {"quarter": 2.0, "measure": 1, "beat": 3.0, "pitches": [62]},
+  {"quarter": 4.0, "measure": 2, "beat": 1.0, "pitches": [59, 62, 67]}
+ ],
+ "input": [
+  {"t": 0, "type": "start"},
+  {"t": 950, "type": "on", "pitch": 60, "velocity": 64, "result": "match"},
+  {"t": 1000, "type": "on", "pitch": 64, "velocity": 64, "result": "match"},
+  {"t": 1180, "type": "on", "pitch": 67, "velocity": 64, "result": "late"},
+  {"t": 1190, "type": "on", "pitch": 64, "velocity": 64, "result": "ignored"},
+  {"t": 1980, "type": "on", "pitch": 62, "velocity": 64, "result": "onTime"},
+  {"t": 2800, "type": "on", "pitch": 59, "velocity": 64, "result": "match"},
+  {"t": 2900, "type": "on", "pitch": 62, "velocity": 64, "result": "match"},
+  {"t": 3000, "type": "on", "pitch": 65, "velocity": 64, "result": "wrong"}
+ ],
+ "reportAt": 3500,
+ "report": {
+  "totalEvents": 3,
+  "completedEvents": 2,
+  "firstTryEvents": 2,
+  "accuracy": 1.0,
+  "wrongNoteCount": 1,
+  "elapsedMs": 3250.0,
+  "finished": true,
+  "grades": [
+   {"event": 0, "measure": 1, "beat": 1.0, "grade": "late", "offsetMs": 180.0},
+   {"event": 1, "measure": 1, "beat": 3.0, "grade": "onTime", "offsetMs": -20.0},
+   {"event": 2, "measure": 2, "beat": 1.0, "grade": "missed", "offsetMs": null}
+  ],
+  "timing": {"onTime": 1, "early": 0, "late": 1, "missed": 1, "meanOffsetMs": 80.0, "meanAbsOffsetMs": 100.0},
+  "wrongNotes": [
+   {"event": 2, "measure": 2, "beat": 1.0, "expected": [59, 62, 67], "played": 65}
+  ],
+  "measureErrors": [
+   {"measure": 2, "errors": 1}
+  ]
+ }
+}
