@@ -11,6 +11,7 @@ import pianocoach.score.ExpectedEvent
 import pianocoach.score.ExpectedEventBuilder
 import pianocoach.score.HandSelection
 import java.io.File
+import java.util.zip.ZipInputStream
 import java.util.concurrent.Executors
 
 data class ScoreInfo(val asset: String, val title: String)
@@ -83,26 +84,25 @@ class ScoreEngine(private val context: Context) {
         val marker = File(dir, ".complete")
         if (marker.exists()) return dir
         dir.deleteRecursively()
-        copyAssetDir(ASSET_DATA_DIR, dir)
+        dir.mkdirs()
+        val root = dir.canonicalFile
+        ZipInputStream(context.assets.open(DATA_ZIP).buffered()).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                val out = File(dir, entry.name).canonicalFile
+                require(out.path.startsWith(root.path + File.separator)) { "Bad entry ${entry.name}" }
+                if (entry.isDirectory) out.mkdirs()
+                else { out.parentFile?.mkdirs(); out.outputStream().use { zip.copyTo(it) } }
+            }
+        }
         marker.writeText("ok")
         return dir
-    }
-
-    private fun copyAssetDir(assetPath: String, target: File) {
-        val children = context.assets.list(assetPath).orEmpty()
-        if (children.isEmpty()) {
-            target.parentFile?.mkdirs()
-            context.assets.open(assetPath).use { input -> target.outputStream().use { input.copyTo(it) } }
-            return
-        }
-        target.mkdirs()
-        children.forEach { copyAssetDir("$assetPath/$it", File(target, it)) }
     }
 
     companion object {
         const val VEROVIO_VERSION = "6.4.1"
         private const val SCORES_DIR = "scores"
-        private const val ASSET_DATA_DIR = "verovio"
+        private const val DATA_ZIP = "verovio-data.zip"
         private const val TIMEMAP_OPTIONS = """{"includeMeasures": true, "includeRests": false}"""
 
         fun titleOf(musicXml: String): String? =

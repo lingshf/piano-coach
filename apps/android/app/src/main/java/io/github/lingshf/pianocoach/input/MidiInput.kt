@@ -20,13 +20,16 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.ParcelUuid
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import pianocoach.input.ConnectionGate
+import pianocoach.input.ConnectionKeyEvent
 import pianocoach.input.KeyEvent
 import pianocoach.input.Midi1Decoder
 import pianocoach.input.UmpDecoder
@@ -73,8 +76,11 @@ class MidiInput(private val context: Context) {
     private val _scanning = MutableStateFlow(false)
     val scanning: StateFlow<Boolean> = _scanning.asStateFlow()
 
-    private val _keys = MutableSharedFlow<KeyEvent>(extraBufferCapacity = 512)
-    val keys: SharedFlow<KeyEvent> = _keys.asSharedFlow()
+    private val gate = ConnectionGate()
+    private val _keys = MutableSharedFlow<ConnectionKeyEvent>(extraBufferCapacity = 512)
+
+    /** Played/released keys from the open connection only; checked when consumed, so queued notes from an old connection are dropped (R2.3). */
+    val keys: Flow<KeyEvent> = _keys.filter { gate.accepts(it.connection) }.map { it.event }
 
     val available: Boolean get() = midi != null
 
@@ -208,7 +214,7 @@ class MidiInput(private val context: Context) {
                 _state.value = ConnectionState.Failed(source.name, "the device is busy")
                 return@OnDeviceOpenedListener
             }
-            out.connect(receiverFor(source.ump))
+            out.connect(receiverFor(source.ump, gate.connect()))
             device = opened
             port = out
             connectedInfoId = info.id
@@ -234,6 +240,7 @@ class MidiInput(private val context: Context) {
     }
 
     private fun closeConnection() {
+        gate.disconnect()
         runCatching { port?.close() }
         runCatching { device?.close() }
         port = null
@@ -242,17 +249,19 @@ class MidiInput(private val context: Context) {
         connectedName = null
     }
 
-    private fun receiverFor(ump: Boolean): MidiReceiver = if (ump) {
+    private fun receiverFor(ump: Boolean, connection: Int): MidiReceiver = if (ump) {
         object : MidiReceiver() {
             override fun onSend(msg: ByteArray, offset: Int, count: Int, timestamp: Long) {
-                UmpDecoder.decode(UmpDecoder.fromBytes(msg, offset, count), timestamp / 1_000_000).forEach { _keys.tryEmit(it) }
+                UmpDecoder.decode(UmpDecoder.fromBytes(msg, offset, count), timestamp / 1_000_000)
+                    .forEach { _keys.tryEmit(ConnectionKeyEvent(connection, it)) }
             }
         }
     } else {
         val decoder = Midi1Decoder()
         object : MidiReceiver() {
             override fun onSend(msg: ByteArray, offset: Int, count: Int, timestamp: Long) {
-                decoder.decode(msg, offset, count, timestamp / 1_000_000).forEach { _keys.tryEmit(it) }
+                decoder.decode(msg, offset, count, timestamp / 1_000_000)
+                    .forEach { _keys.tryEmit(ConnectionKeyEvent(connection, it)) }
             }
         }
     }

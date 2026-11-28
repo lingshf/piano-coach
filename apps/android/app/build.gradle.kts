@@ -30,19 +30,29 @@ val fetchVerovio by tasks.registering {
 }
 
 val generatedAssets = layout.buildDirectory.dir("generated/pianocoach-assets")
+val generatedVerovioAssets = layout.buildDirectory.dir("generated/verovio-assets")
 
-// Bundles the shared example scores and the Verovio resource data as assets.
+// Bundles the shared example scores as assets.
 val syncAssets by tasks.registering(Sync::class) {
-    dependsOn(fetchVerovio)
     from(rootProject.file("../../fixtures/scores")) {
         include("*.musicxml")
         into("scores")
     }
+    into(generatedAssets)
+}
+
+// Verovio resource data as one zip (unpacked once on first launch). Only the fonts Verovio
+// loads at start-up are kept: Bravura (glyph table), Leipzig (default) and the text fonts.
+val zipVerovioData by tasks.registering(Zip::class) {
+    dependsOn(fetchVerovio)
     from(verovioSrc.dir("data")) {
         include("**/*.xml", "**/*.svg", "**/*.css", "**/*.json")
-        into("verovio")
+        exclude("Gootville*/**", "Gootville*", "Leland*/**", "Leland*", "Petaluma*/**", "Petaluma*")
     }
-    into(generatedAssets)
+    archiveFileName.set("verovio-data.zip")
+    destinationDirectory.set(generatedVerovioAssets)
+    isPreserveFileTimestamps = false
+    isReproducibleFileOrder = true
 }
 
 android {
@@ -75,7 +85,7 @@ android {
         }
     }
 
-    sourceSets["main"].assets.srcDir(generatedAssets)
+    sourceSets["main"].assets.srcDirs(generatedAssets, generatedVerovioAssets)
 
     buildFeatures {
         compose = true
@@ -98,7 +108,7 @@ android {
 
 kotlin { jvmToolchain(17) }
 
-tasks.named("preBuild") { dependsOn(syncAssets) }
+tasks.named("preBuild") { dependsOn(syncAssets, zipVerovioData) }
 tasks.configureEach {
     if (name.startsWith("configureCMake") || name.startsWith("buildCMake")) dependsOn(fetchVerovio)
 }

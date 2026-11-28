@@ -15,32 +15,109 @@ DUR = {"w": 16, "h": 8, "q": 4, "e": 2, "s": 1}
 TYPE = {"w": "whole", "h": "half", "q": "quarter", "e": "eighth", "s": "16th"}
 
 SCORES = {
-    "c-major-scale": dict(
-        title="C 大调音阶 / C Major Scale", composer="Exercise", tempo=80, beats=4, fifths=0,
-        rh=["C4:q D4:q E4:q F4:q", "G4:q A4:q B4:q C5:q", "C5:q B4:q A4:q G4:q", "F4:q E4:q D4:q C4:q"],
-        lh=["C3:w", "G2:w", "F2:h G2:h", "C3:w"],
-    ),
-    "twinkle": dict(
-        title="小星星 / Twinkle, Twinkle, Little Star", composer="Traditional", tempo=100, beats=4, fifths=0,
-        rh=["C4:q C4:q G4:q G4:q", "A4:q A4:q G4:h", "F4:q F4:q E4:q E4:q", "D4:q D4:q C4:h",
-            "G4:q G4:q F4:q F4:q", "E4:q E4:q D4:h", "G4:q G4:q F4:q F4:q", "E4:q E4:q D4:h",
-            "C4:q C4:q G4:q G4:q", "A4:q A4:q G4:h", "F4:q F4:q E4:q E4:q", "D4:q D4:q C4:h"],
-        lh=["C3+G3:w", "F3+A3:h C3+G3:h", "F3+A3:h C3+G3:h", "G2+G3:h C3+G3:h",
-            "C3+E3:h F3+A3:h", "C3+G3:h G2+G3:h", "C3+E3:h F3+A3:h", "C3+G3:h G2+G3:h",
-            "C3+G3:w", "F3+A3:h C3+G3:h", "F3+A3:h C3+G3:h", "G2+G3:h C3+G3:h"],
-    ),
-    "ode-to-joy": dict(
-        title="欢乐颂 / Ode to Joy", composer="L. van Beethoven", tempo=100, beats=4, fifths=0,
-        rh=["E4:q E4:q F4:q G4:q", "G4:q F4:q E4:q D4:q", "C4:q C4:q D4:q E4:q", "E4:q. D4:e D4:h",
-            "E4:q E4:q F4:q G4:q", "G4:q F4:q E4:q D4:q", "C4:q C4:q D4:q E4:q", "D4:q. C4:e C4:h"],
-        lh=["C3:w", "G2:w", "A2:h F2:h", "G2:w~", "G2:h C3:h", "G2:w", "A2:h F2:h", "G2:h C3:h"],
-    ),
-    "minuet-in-g": dict(
-        title="G 大调小步舞曲 / Minuet in G", composer="C. Petzold", tempo=110, beats=3, fifths=1,
-        rh=["D5:q G4:e A4:e B4:e C5:e", "D5:q G4:q G4:q", "E5:q C5:e D5:e E5:e F#5:e", "G5:q G4:q G4:q",
-            "C5:q D5:e C5:e B4:e A4:e", "B4:q C5:e B4:e A4:e G4:e", "F#4:q G4:e A4:e B4:e G4:e", "A4:h."],
-        lh=["G3+B3:h A3:q", "B3:h.", "C4:h.", "B3:h.", "A3:h.", "G3:h.", "D3:h B2:q", "D3:h F#3:q"],
-    ),
+    "c-major-scale": {
+        "title": "C 大调音阶 / C Major Scale",
+        "composer": "Exercise",
+        "tempo": 80,
+        "beats": 4,
+        "fifths": 0,
+        "rh": [
+            "C4:q D4:q E4:q F4:q",
+            "G4:q A4:q B4:q C5:q",
+            "C5:q B4:q A4:q G4:q",
+            "F4:q E4:q D4:q C4:q",
+        ],
+        "lh": ["C3:w", "G2:w", "F2:h G2:h", "C3:w"],
+    },
+    "twinkle": {
+        "title": "小星星 / Twinkle, Twinkle, Little Star",
+        "composer": "Traditional",
+        "tempo": 100,
+        "beats": 4,
+        "fifths": 0,
+        "rh": [
+            "C4:q C4:q G4:q G4:q",
+            "A4:q A4:q G4:h",
+            "F4:q F4:q E4:q E4:q",
+            "D4:q D4:q C4:h",
+            "G4:q G4:q F4:q F4:q",
+            "E4:q E4:q D4:h",
+            "G4:q G4:q F4:q F4:q",
+            "E4:q E4:q D4:h",
+            "C4:q C4:q G4:q G4:q",
+            "A4:q A4:q G4:h",
+            "F4:q F4:q E4:q E4:q",
+            "D4:q D4:q C4:h",
+        ],
+        "lh": [
+            "C3+G3:w",
+            "F3+A3:h C3+G3:h",
+            "F3+A3:h C3+G3:h",
+            "G2+G3:h C3+G3:h",
+            "C3+E3:h F3+A3:h",
+            "C3+G3:h G2+G3:h",
+            "C3+E3:h F3+A3:h",
+            "C3+G3:h G2+G3:h",
+            "C3+G3:w",
+            "F3+A3:h C3+G3:h",
+            "F3+A3:h C3+G3:h",
+            "G2+G3:h C3+G3:h",
+        ],
+    },
+    "ode-to-joy": {
+        "title": "欢乐颂 / Ode to Joy",
+        "composer": "L. van Beethoven",
+        "tempo": 100,
+        "beats": 4,
+        "fifths": 0,
+        "rh": [
+            "E4:q E4:q F4:q G4:q",
+            "G4:q F4:q E4:q D4:q",
+            "C4:q C4:q D4:q E4:q",
+            "E4:q. D4:e D4:h",
+            "E4:q E4:q F4:q G4:q",
+            "G4:q F4:q E4:q D4:q",
+            "C4:q C4:q D4:q E4:q",
+            "D4:q. C4:e C4:h",
+        ],
+        "lh": [
+            "C3:w",
+            "G2:w",
+            "A2:h F2:h",
+            "G2:w~",
+            "G2:h C3:h",
+            "G2:w",
+            "A2:h F2:h",
+            "G2:h C3:h",
+        ],
+    },
+    "minuet-in-g": {
+        "title": "G 大调小步舞曲 / Minuet in G",
+        "composer": "C. Petzold",
+        "tempo": 110,
+        "beats": 3,
+        "fifths": 1,
+        "rh": [
+            "D5:q G4:e A4:e B4:e C5:e",
+            "D5:q G4:q G4:q",
+            "E5:q C5:e D5:e E5:e F#5:e",
+            "G5:q G4:q G4:q",
+            "C5:q D5:e C5:e B4:e A4:e",
+            "B4:q C5:e B4:e A4:e G4:e",
+            "F#4:q G4:e A4:e B4:e G4:e",
+            "A4:h.",
+        ],
+        "lh": [
+            "G3+B3:h A3:q",
+            "B3:h.",
+            "C4:h.",
+            "B3:h.",
+            "A3:h.",
+            "G3:h.",
+            "D3:h B2:q",
+            "D3:h F#3:q",
+        ],
+    },
 }
 
 STEPS = "CDEFGAB"
@@ -83,10 +160,16 @@ def hand_onsets(measures: list[str], measure_len: int) -> Onsets:
             tie = dur.endswith("~")
             base = dur.rstrip("~").rstrip(".")
             length = DUR[base] * 3 // 2 if dur.rstrip("~").endswith(".") else DUR[base]
-            struck = {midi_number(x) for x in pitches.split("+") if x != "r" and x not in carry}
+            struck = {
+                midi_number(x)
+                for x in pitches.split("+")
+                if x != "r" and x not in carry
+            }
             if struck:
                 beat = (position - index * measure_len) / DIVISIONS + 1
-                onsets.setdefault((position / DIVISIONS, index + 1, beat), set()).update(struck)
+                onsets.setdefault(
+                    (position / DIVISIONS, index + 1, beat), set()
+                ).update(struck)
             carry = set(pitches.split("+")) if tie else set()
             position += length
     return onsets
@@ -103,11 +186,21 @@ def expected_steps(s: dict) -> dict:
 
     def as_list(onsets: dict) -> list[dict]:
         return [
-            {"quarter": q, "measure": m, "beat": b, "pitches": sorted(onsets[(q, m, b)])}
+            {
+                "quarter": q,
+                "measure": m,
+                "beat": b,
+                "pitches": sorted(onsets[(q, m, b)]),
+            }
             for q, m, b in sorted(onsets)
         ]
 
-    return {"tempo": s["tempo"], "both": as_list(both), "right": as_list(right), "left": as_list(left)}
+    return {
+        "tempo": s["tempo"],
+        "both": as_list(both),
+        "right": as_list(right),
+        "left": as_list(left),
+    }
 
 
 def notes_xml(tokens: str, staff: int, voice: int, carry_tie: set) -> tuple[str, int]:
@@ -136,7 +229,9 @@ def notes_xml(tokens: str, staff: int, voice: int, carry_tie: set) -> tuple[str,
                 parts.append("<dot/>")
             parts.append(f"<staff>{staff}</staff>")
             if stop or tie:
-                tied = ('<tied type="stop"/>' if stop else "") + ('<tied type="start"/>' if tie else "")
+                tied = ('<tied type="stop"/>' if stop else "") + (
+                    '<tied type="start"/>' if tie else ""
+                )
                 parts.append(f"<notations>{tied}</notations>")
             parts.append("</note>")
             out.append("".join(parts))
@@ -153,7 +248,12 @@ def score_xml(s: dict) -> str:
     for i, (rh, lh) in enumerate(zip(s["rh"], s["lh"], strict=True)):
         rh_xml, rh_len = notes_xml(rh, 1, 1, rh_tie)
         lh_xml, lh_len = notes_xml(lh, 2, 5, lh_tie)
-        assert rh_len == measure_len and lh_len == measure_len, (s["title"], i, rh_len, lh_len)
+        assert rh_len == measure_len and lh_len == measure_len, (
+            s["title"],
+            i,
+            rh_len,
+            lh_len,
+        )
         head = ""
         if i == 0:
             head = (
@@ -161,7 +261,7 @@ def score_xml(s: dict) -> str:
                 f"<time><beats>{s['beats']}</beats><beat-type>4</beat-type></time><staves>2</staves>"
                 '<clef number="1"><sign>G</sign><line>2</line></clef>'
                 '<clef number="2"><sign>F</sign><line>4</line></clef></attributes>\n      '
-                f"<sound tempo=\"{s['tempo']}\"/>\n      "
+                f'<sound tempo="{s["tempo"]}"/>\n      '
             )
         measures.append(
             f'    <measure number="{i + 1}">\n      {head}{rh_xml}\n      '
@@ -171,8 +271,8 @@ def score_xml(s: dict) -> str:
     return f"""<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">
 <score-partwise version="4.0">
-  <work><work-title>{escape(s['title'])}</work-title></work>
-  <identification><creator type="composer">{escape(s['composer'])}</creator></identification>
+  <work><work-title>{escape(s["title"])}</work-title></work>
+  <identification><creator type="composer">{escape(s["composer"])}</creator></identification>
   <part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
   <part id="P1">
 {body}
@@ -184,13 +284,24 @@ def score_xml(s: dict) -> str:
 def main() -> None:
     root = Path(__file__).resolve().parent.parent
     for name, s in SCORES.items():
-        (root / "scores" / f"{name}.musicxml").write_text(score_xml(s), encoding="utf-8", newline="\n")
+        (root / "scores" / f"{name}.musicxml").write_text(
+            score_xml(s), encoding="utf-8", newline="\n"
+        )
         expected = expected_steps(s)
-        text = "{\n" + f' "tempo": {expected["tempo"]},\n' + ",\n".join(
-            f' "{hand}": [\n  ' + ",\n  ".join(json.dumps(step) for step in expected[hand]) + "\n ]"
-            for hand in ("both", "right", "left")
-        ) + "\n}"
-        (root / "expected" / f"{name}.expected-events.json").write_text(text + "\n", encoding="utf-8", newline="\n")
+        text = (
+            "{\n"
+            + f' "tempo": {expected["tempo"]},\n'
+            + ",\n".join(
+                f' "{hand}": [\n  '
+                + ",\n  ".join(json.dumps(step) for step in expected[hand])
+                + "\n ]"
+                for hand in ("both", "right", "left")
+            )
+            + "\n}"
+        )
+        (root / "expected" / f"{name}.expected-events.json").write_text(
+            text + "\n", encoding="utf-8", newline="\n"
+        )
         print("wrote", name)
 
 

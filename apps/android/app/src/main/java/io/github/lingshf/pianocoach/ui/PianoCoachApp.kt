@@ -45,7 +45,7 @@ fun PianoCoachApp(vm: AppViewModel, requestBluetooth: (onGranted: () -> Unit) ->
     }
     val allPitches = remember(state.pitches) { state.pitches.values.toSet() }
     val demoPitches = state.demoHighlight.mapNotNull { state.pitches[it] }.toSet()
-    val wrong = view?.takeIf { it.lastResult == NoteResult.WRONG }?.lastPlayed
+    val wrong = view?.takeIf { it.lastResult == NoteResult.WRONG && !state.demoPlaying }?.lastPlayed
 
     MaterialTheme {
         Surface(Modifier.fillMaxSize()) {

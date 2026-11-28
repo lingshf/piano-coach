@@ -25,6 +25,8 @@ import io.github.lingshf.pianocoach.score.ScorePage
 
 /** CSS that colours engraved notes by id; the ids come from Verovio (`xmlIdSeed: 1`). */
 fun highlightCss(current: Collection<String>, matched: Collection<String>, demo: Collection<String>): String = buildString {
+    // Verovio hides placeholders through an id-scoped rule that AndroidSVG does not apply.
+    append(".placeholder { display: none; }\n")
     fun rule(ids: Collection<String>, color: String) {
         if (ids.isEmpty()) return
         append(ids.joinToString(", ") { "#$it, #$it *" })

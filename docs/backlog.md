@@ -36,13 +36,14 @@ The reviewer records the verdict in the last column.
 | # | Item | Rules | Fixtures | Status | Review/QA |
 | --- | --- | --- | --- | --- | --- |
 | AN1 | Practice core (pure JVM): expected events from Verovio output, wait mode, sections, passes, report | D1–D4, R1, R3–R5 | `fixtures/expected/*`, `fixtures/verovio/*`, `fixtures/practice/*` | review | |
-| AN2 | Input: MIDI 1.0/UMP decoding, `MidiManager` USB, BLE scan + `openBluetoothDevice`, explicit selection, lost-device notice | D5, R2 | `fixtures/practice/chord-and-wrong-notes.json` (velocity 0) | review | |
+| AN2 | Input: MIDI 1.0/UMP decoding, `MidiManager` USB, BLE scan + `openBluetoothDevice`, explicit selection, lost-device notice, old-connection notes dropped | D5, R2 | `fixtures/practice/chord-and-wrong-notes.json` (velocity 0), `fixtures/input/connection-switch.json` (R2.3) | review | |
 | AN3 | Score: Verovio 6.4.1 as separate `libverovio.so` + thin JNI, SVG pages via AndroidSVG, current/matched highlight, page follow | R1 | `fixtures/verovio/twinkle.page1.svg` | review | |
 | AN4 | UI: tablet side panel / phone stacked layout, score, hands, section, goal, on-screen keyboard, status, report | D1 | — | review | |
 | AN5 | Playback: demo through Oboe synth with highlight and tempo; never a pass | Glossary | `fixtures/verovio/*` (schedule = expected events) | review | |
 | AN6 | Delivery: CI (fixtures + app tests, cached NDK/Verovio, debug APK artifact), sideload guide, LGPL notes | — | — | review | |
 | AN7 | On-device check with the FP-10 (USB OTG and Bluetooth) | D5 | — | blocked (needs the user and a device) | |
 | AN8 | In-app licenses screen (Verovio LGPL notice, Oboe, AndroidSVG) | — | — | todo | |
+| AN9 | Import own MusicXML/MXL via SAF (`ACTION_OPEN_DOCUMENT`), copied into app storage; user scores never in the repo or CI artifacts | — | — | todo (after review fixes) | |
 
 ## Later
 
