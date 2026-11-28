@@ -2,17 +2,16 @@ import XCTest
 
 /// End-to-end practice, disconnect/reconnect and demo-out, driven by the fake piano (no hardware).
 /// Screenshots are kept as test attachments; CI exports them as an artifact.
+@MainActor
 final class FakePianoUITests: XCTestCase {
     private var app: XCUIApplication!
 
-    override func setUp() {
+    func testPracticeDisconnectAndDemoWithFakePiano() {
         continueAfterFailure = false
         app = XCUIApplication()
         app.launchArguments = ["-fakePiano", "YES"]
         app.launch()
-    }
 
-    func testPracticeDisconnectAndDemoWithFakePiano() {
         let scale = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'C Major Scale'")).firstMatch
         XCTAssertTrue(scale.waitForExistence(timeout: 30))
         scale.tap()
