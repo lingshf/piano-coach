@@ -38,10 +38,14 @@ same folders as frameworks plus the app. The `.xcodeproj` is generated, not comm
 Devices ▸ Testing ▸ **Fake piano** (or launch with `-fakePiano YES`) adds a simulated piano: CoreMIDI
 virtual endpoints "Fake Piano" (input) and "Fake Piano (demo out)" (output), connected through the same
 path as a real device. A yellow bar on the score screen plays the current piece (optionally with one wrong
-note) or any bundled `fixtures/practice` / `fixtures/tempo` script, unplugs and plugs it back in, and
-counts the notes the demo sends to it. iOS allows virtual MIDI endpoints only for apps with the `audio`
-background mode, so the app declares it (the demo can also keep sounding in the background). `UITests/FakePianoUITests.swift` drives practice, disconnect and
-reconnect, and the demo through it.
+note), or the raw MIDI input of a bundled `fixtures/practice` case into the open score (not a fixture
+replay: the score's own notes are expected), unplugs and plugs it back in, and records the notes the demo
+sends to it. A script stops when its score screen closes, the input connection changes or the app goes to
+the background. iOS allows virtual MIDI endpoints only for apps with the `audio` background mode, so the
+app declares it; it is not used to play in the background: on backgrounding the app pauses the demo and
+practice, releases all notes and stops audio. `UITests/FakePianoUITests.swift` drives practice,
+disconnect and reconnect, the exact demo note-on/off sequence through the fake piano, stop and background
+release, demo-mode input exclusion, the final report, and scripts stopping on navigation.
 
 ## Piano sound
 

@@ -1,5 +1,7 @@
 import Foundation
 import InputCore
+import PlaybackCore
+import ScoreCore
 import Testing
 
 @testable import Practice
@@ -72,6 +74,42 @@ struct FakePianoScriptTests {
         #expect(session.report(atMs: script.durationMs).passes == [PassSummary(wrongNotes: 1, clean: false)])
         #expect(script.steps.filter { if case .noteOff = $0.action { true } else { false } }.count == 5)
     }
+
+    /// The numbers `FakePianoUITests` expects from the app: the c-major-scale right hand played on the
+    /// fake piano once with one wrong note and once clean, and the demo's exact note-on/off sequence.
+    @Test func e2eJourneyExpectations() throws {
+        let (timemap, mei, pitches) = try Fixtures.verovio("c-major-scale")
+        let events = ExpectedEventBuilder.build(timemap: timemap, mei: mei, pitches: pitches, hands: .right)
+        var session = try PracticeSession(events: events)
+        var time: Int64 = 0
+        for wrongBefore in [1, nil] {
+            let script = FakePianoScript.playAlong(
+                name: "piece", chords: events.map(\.pitches), wrongBefore: wrongBefore)
+            for step in script.steps {
+                for case .on(let pitch, _) in MIDIDecoder.decode(words: step.action.midiWords) {
+                    _ = session.play(pitch: pitch, atMs: time + step.atMs)
+                }
+            }
+            time += script.durationMs + 1
+        }
+        let report = session.report(atMs: time)
+        #expect(report.completedEvents == 32 && report.firstTryEvents == 31 && report.wrongNoteCount == 1)
+        #expect(report.streak == 1 && report.passes.map(\.clean) == [false, true])
+
+        var cursor = DemoCursor(
+            schedule: PlaybackSchedule(timemap: timemap, mei: mei, pitches: pitches, hands: .right))
+        let log = cursor.advance(to: .infinity).map {
+            switch $0 {
+            case .on(let pitch): "+\(pitch)"
+            case .off(let pitch): "-\(pitch)"
+            }
+        }
+        #expect(log.joined(separator: " ") == FakePianoScriptTests.scaleDemoLog)
+    }
+
+    /// Kept identical to `FakePianoUITests.scaleDemoLog`.
+    static let scaleDemoLog = [60, 62, 64, 65, 67, 69, 71, 72, 72, 71, 69, 67, 65, 64, 62, 60]
+        .map { "+\($0) -\($0)" }.joined(separator: " ")
 
     @Test func rejectsUnknownSteps() {
         let json = Data(#"{"input": [{"t": 0, "type": "tap"}]}"#.utf8)

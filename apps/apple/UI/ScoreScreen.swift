@@ -18,6 +18,7 @@ struct ScoreScreen: View {
     @Environment(MIDIManager.self) private var midi
     @Environment(AppSettings.self) private var settings
     @Environment(FakePiano.self) private var fakePiano
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var score: LoadedScore?
     @State private var loadError: String?
@@ -123,8 +124,16 @@ struct ScoreScreen: View {
         .onChange(of: tempo.session?.isFinished) { _, finished in
             if finished == true { showTempoReport = true }
         }
+        .onChange(of: midi.connection) { _, _ in
+            // A script belongs to the input it was started on.
+            fakePiano.stop()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { enterBackground() }
+        }
         .onAppear(perform: attachMIDI)
         .onDisappear {
+            fakePiano.stop()
             demo.stop()
             tempo.stop()
             midi.onNote = nil
@@ -438,11 +447,13 @@ struct ScoreScreen: View {
                 if tempo.enabled {
                     Button("Play this piece in time (1 wrong note)") { playFakePieceInTime() }
                 }
-                Menu("Fixture scripts") {
+                Button("Play this piece slowly") { playFakePiece(wrongNote: false, gapMs: 1500) }
+                Menu("Practice fixture MIDI (raw, into this score)") {
                     ForEach(fakeScripts, id: \.name) { script in
                         Button(script.name) { fakePiano.play(script) }
                     }
                 }
+                Button("Clear demo-out log", action: fakePiano.clearReceived)
                 Divider()
                 if fakePiano.playing != nil {
                     Button("Stop script", systemImage: "stop", action: fakePiano.stop)
@@ -461,13 +472,18 @@ struct ScoreScreen: View {
                 .monospacedDigit()
                 .foregroundStyle(fakePiano.error == nil ? Color.secondary : Color.red)
                 .accessibilityIdentifier("fakePianoStatus")
+            Text("log")
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+                .accessibilityLabel(Text(verbatim: fakePiano.receivedLog))
+                .accessibilityIdentifier("fakePianoLog")
             Spacer(minLength: 0)
         }
         .padding(.horizontal)
         .padding(.vertical, 4)
         .background(.yellow.opacity(0.15))
         .task {
-            if fakeScripts.isEmpty { fakeScripts = FakePiano.fixtureScripts() }
+            if fakeScripts.isEmpty { fakeScripts = FakePiano.fixtureScripts(folder: "practice") }
         }
     }
 
@@ -479,7 +495,7 @@ struct ScoreScreen: View {
     }
 
     /// Plays the rest of the current pass (or the whole piece for the chosen hands) on the fake piano.
-    private func playFakePiece(wrongNote: Bool) {
+    private func playFakePiece(wrongNote: Bool, gapMs: Int64 = 350) {
         let events: [ExpectedEvent]
         if let session = practice.session {
             events = Array(session.events[min(session.currentIndex, session.events.count)...])
@@ -490,7 +506,9 @@ struct ScoreScreen: View {
         }
         let chords = events.map(\.pitches)
         fakePiano.play(
-            .playAlong(name: "this piece", chords: chords, wrongBefore: wrongNote ? min(1, chords.count - 1) : nil))
+            .playAlong(
+                name: "this piece", chords: chords, gapMs: gapMs,
+                wrongBefore: wrongNote ? min(1, chords.count - 1) : nil))
     }
 
     /// Starts tempo practice from the script's `start` step and plays every event at its due time.
@@ -522,6 +540,16 @@ struct ScoreScreen: View {
     }
 
     // MARK: - Actions
+
+    /// Nothing plays or counts in the background: the audio background mode is only there so CoreMIDI
+    /// virtual endpoints (the fake piano) can be created.
+    private func enterBackground() {
+        fakePiano.stop()
+        demo.pause()
+        practice.pause()
+        tempo.pause()
+        sampler.suspend()
+    }
 
     private var demoRoute: DemoRoute {
         DemoRoute(selected: settings.demoDestination, available: midi.destinations.map(\.id))
