@@ -43,7 +43,7 @@ The reviewer records the verdict in the last column.
 | AN6 | Delivery: CI (fixtures + app tests, cached NDK/Verovio, debug APK artifact), sideload guide, LGPL notes | — | — | accepted (CI/packaging only) | e68c1fb: returned—CodeReview缺质量门、实际APK分发无GPL/LGPL/notice且README随包声明不实；QA PASS CI46118856933精确head/21tests与APK静态结构，侧载未执行。<br>2c5b4e4: accepted（CI/打包限定，质量门/随包文本已核），侧载BLOCKED。 |
 | AN7 | On-device check with the FP-10 (USB OTG and Bluetooth) | D5 | — | blocked (needs the user and a device) | e68c1fb: blocked(user/device)，非FAIL。<br>2c5b4e4: user/device blocked非FAIL。 |
 | AN8 | In-app licenses screen (Verovio LGPL notice, Oboe, AndroidSVG) | — | — | todo | e68c1fb: todo，未审/未验收。<br>2c5b4e4: todo不变。 |
-| AN9 | Import own MusicXML/MXL via SAF (`ACTION_OPEN_DOCUMENT`), copied into app storage; user scores never in the repo or CI artifacts | — | — | returned → fixes in review | e68c1fb: todo，未审/未验收。<br>2c5b4e4: todo不变。<br>d8e15b5: CodeReview returned（root/全ZIP限额/Main metadata IO/删除失败/使用文档）；QA限定原44结果PASS＋reviewer 2 case FAIL，SAF/providers/真机MXL/UI BLOCKED。<br>08fe9b5: 五项修复，CI 46171961085，待复审。 |
+| AN9 | Import own MusicXML/MXL via SAF (`ACTION_OPEN_DOCUMENT`), copied into app storage; user scores never in the repo or CI artifacts | — | — | blocked (user/device) | e68c1fb: todo，未审/未验收。<br>2c5b4e4: todo不变。<br>d8e15b5: CodeReview returned（root/全ZIP限额/Main metadata IO/删除失败/使用文档）；QA限定原44结果PASS＋reviewer 2 case FAIL，SAF/providers/真机MXL/UI BLOCKED。<br>08fe9b5: CodeReview accepted；QA bounded 46结果＋reviewer 2回归PASS（CI 46171961085），SAF/providers/真机MXL/UI BLOCKED。 |
 
 ## Later
 
