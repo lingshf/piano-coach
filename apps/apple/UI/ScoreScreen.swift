@@ -270,43 +270,66 @@ struct ScoreScreen: View {
         }
     }
 
+    /// One row on wide screens; transport and speed on separate rows when they don't fit (iPhone portrait).
     private var demoControls: some View {
-        HStack(spacing: 16) {
-            if demo.state == .playing {
-                Button("Pause", systemImage: "pause.fill", action: demo.pause)
-            } else {
-                Button("Play", systemImage: "play.fill", action: playDemo)
-                    .disabled(score == nil)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 16) {
+                demoTransport
+                demoSpeed
+                Spacer(minLength: 0)
+                demoStatus
             }
-            Button("Stop", systemImage: "stop.fill", action: demo.stop)
-                .disabled(demo.state == .stopped)
-            handsPicker
-            HStack {
-                Image(systemName: "tortoise")
-                Slider(value: $demo.speed, in: 0.5...1.25, step: 0.05)
-                    .frame(minWidth: 100, maxWidth: 240)
-                Image(systemName: "hare")
-                Text(demo.speed.formatted(.percent.precision(.fractionLength(0))))
-                    .monospacedDigit()
-                    .frame(width: 48, alignment: .trailing)
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel(Text("Speed"))
-            Spacer(minLength: 0)
-            if let error = demoError ?? sampler.lastError ?? midi.outputError {
-                Label(error, systemImage: "speaker.slash")
-                    .labelStyle(.titleAndIcon)
-                    .foregroundStyle(.red)
-                    .font(.callout)
-            } else if settings.demoDestination == nil, let warning = sampler.soundWarning {
-                Label(warning, systemImage: "exclamationmark.triangle")
-                    .labelStyle(.titleAndIcon)
-                    .foregroundStyle(.orange)
-                    .font(.callout)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 16) {
+                    demoTransport
+                    Spacer(minLength: 0)
+                }
+                demoSpeed
+                demoStatus
             }
         }
         .labelStyle(.iconOnly)
         .controlSize(.large)
+    }
+
+    @ViewBuilder private var demoTransport: some View {
+        if demo.state == .playing {
+            Button("Pause", systemImage: "pause.fill", action: demo.pause)
+        } else {
+            Button("Play", systemImage: "play.fill", action: playDemo)
+                .disabled(score == nil)
+        }
+        Button("Stop", systemImage: "stop.fill", action: demo.stop)
+            .disabled(demo.state == .stopped)
+        handsPicker
+    }
+
+    private var demoSpeed: some View {
+        HStack {
+            Image(systemName: "tortoise")
+            Slider(value: $demo.speed, in: 0.5...1.25, step: 0.05)
+                .frame(minWidth: 100, maxWidth: 240)
+            Image(systemName: "hare")
+            Text(demo.speed.formatted(.percent.precision(.fractionLength(0))))
+                .monospacedDigit()
+                .frame(width: 48, alignment: .trailing)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(Text("Speed"))
+    }
+
+    @ViewBuilder private var demoStatus: some View {
+        if let error = demoError ?? sampler.lastError ?? midi.outputError {
+            Label(error, systemImage: "speaker.slash")
+                .labelStyle(.titleAndIcon)
+                .foregroundStyle(.red)
+                .font(.callout)
+        } else if settings.demoDestination == nil, let warning = sampler.soundWarning {
+            Label(warning, systemImage: "exclamationmark.triangle")
+                .labelStyle(.titleAndIcon)
+                .foregroundStyle(.orange)
+                .font(.callout)
+        }
     }
 
     // MARK: - Fake piano (testing)

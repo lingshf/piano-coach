@@ -74,6 +74,10 @@ final class FakePianoUITests: XCTestCase {
             element.tap()
         } else {
             // SwiftUI Menu labels can refuse the scroll-to-visible step of tap(); they are already on screen.
+            let frame = element.frame
+            XCTAssertTrue(
+                app.windows.firstMatch.frame.contains(CGPoint(x: frame.midX, y: frame.midY)),
+                "off screen: \(element)", file: file, line: line)
             element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         }
     }
