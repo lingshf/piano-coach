@@ -6,6 +6,10 @@ package pianocoach.input
  * for an outdated ticket, after [disconnect] or after [close] is closed at once and never reopens
  * the gate. Every transition is atomic, so a disconnect can never fall between the ticket check
  * and the commit. Thread-safe.
+ *
+ * Each transition takes an optional callback that runs under the same lock as the decision, so
+ * state published from it is totally ordered with every other transition: a stale failure or
+ * open can never be published after a newer disconnect.
  */
 class ConnectionLifecycle<R : AutoCloseable>(val gate: ConnectionGate = ConnectionGate()) {
     private var ticket = 0
@@ -15,10 +19,11 @@ class ConnectionLifecycle<R : AutoCloseable>(val gate: ConnectionGate = Connecti
 
     /** Starts a connect request, closing any current connection. Returns its ticket, or null after [close]. */
     @Synchronized
-    fun request(): Int? {
+    fun request(onStart: () -> Unit = {}): Int? {
         if (closed) return null
         release()
         awaiting = true
+        onStart()
         return ++ticket
     }
 
@@ -30,6 +35,7 @@ class ConnectionLifecycle<R : AutoCloseable>(val gate: ConnectionGate = Connecti
     fun opened(
         ticket: Int,
         opened: R,
+        onCommit: (connection: Int) -> Unit = {},
     ): Int? {
         if (!isCurrent(ticket)) {
             runCatching { opened.close() }
@@ -37,27 +43,41 @@ class ConnectionLifecycle<R : AutoCloseable>(val gate: ConnectionGate = Connecti
         }
         awaiting = false
         resource = opened
-        return gate.connect()
+        return gate.connect().also(onCommit)
     }
 
     /** The open for [ticket] failed. Returns true when that request is still current (so the failure is shown). */
     @Synchronized
-    fun failed(ticket: Int): Boolean = isCurrent(ticket).also { if (it) awaiting = false }
+    fun failed(
+        ticket: Int,
+        onFail: () -> Unit = {},
+    ): Boolean =
+        isCurrent(ticket).also {
+            if (it) {
+                awaiting = false
+                onFail()
+            }
+        }
 
     @Synchronized
-    fun disconnect() {
+    fun disconnect(onDone: () -> Unit = {}) {
         ticket++
         awaiting = false
         release()
+        onDone()
     }
 
     /** The device behind the open resource went away. Returns that resource if [matches] held for it. */
     @Synchronized
-    fun lost(matches: (R) -> Boolean): R? {
+    fun lost(
+        onLost: (R) -> Unit = {},
+        matches: (R) -> Boolean,
+    ): R? {
         val r = resource?.takeIf(matches) ?: return null
         gate.lost()
         runCatching { r.close() }
         resource = null
+        onLost(r)
         return r
     }
 

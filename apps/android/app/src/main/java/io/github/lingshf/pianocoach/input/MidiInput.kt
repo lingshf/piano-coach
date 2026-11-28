@@ -100,8 +100,8 @@ class MidiInput(private val context: Context) {
         }
     }
 
-    // Lifecycle decisions are atomic in [lifecycle]; every state write runs on [handler], after the
-    // decision that caused it, so a late callback can never overwrite a newer state.
+    // Every connection state write runs inside the [lifecycle] transition that decided it (same
+    // lock), so a late callback can never publish over a newer state.
     private val lifecycle = ConnectionLifecycle<OpenConnection>()
     private val gate get() = lifecycle.gate
 
@@ -111,7 +111,7 @@ class MidiInput(private val context: Context) {
 
             override fun onDeviceRemoved(device: MidiDeviceInfo) {
                 refreshAttached()
-                lifecycle.lost { it.infoId == device.id }?.let { _state.value = ConnectionState.Lost(it.name) }
+                lifecycle.lost(onLost = { _state.value = ConnectionState.Lost(it.name) }) { it.infoId == device.id }
             }
         }
 
@@ -249,8 +249,7 @@ class MidiInput(private val context: Context) {
     fun connect(source: MidiSource) {
         val m = midi ?: return
         stopBluetoothScan()
-        val ticket = lifecycle.request() ?: return
-        handler.post { _state.value = ConnectionState.Connecting(source.name) }
+        val ticket = lifecycle.request { _state.value = ConnectionState.Connecting(source.name) } ?: return
         val listener = MidiManager.OnDeviceOpenedListener { opened -> onOpened(ticket, source, opened) }
         when {
             source.info != null -> m.openDevice(source.info, listener, handler)
@@ -273,18 +272,18 @@ class MidiInput(private val context: Context) {
             opened.close()
             return fail(ticket, source, "the device is busy")
         }
-        val connection = lifecycle.opened(ticket, OpenConnection(opened, out, info.id, source.name)) ?: return
-        runCatching { out.connect(receiverFor(source.ump, connection)) }
-        _state.value = ConnectionState.Connected(source.name)
+        lifecycle.opened(ticket, OpenConnection(opened, out, info.id, source.name)) { connection ->
+            runCatching { out.connect(receiverFor(source.ump, connection)) }
+            _state.value = ConnectionState.Connected(source.name)
+        }
     }
 
     private fun fail(ticket: Int, source: MidiSource, reason: String) {
-        if (lifecycle.failed(ticket)) handler.post { _state.value = ConnectionState.Failed(source.name, reason) }
+        lifecycle.failed(ticket) { _state.value = ConnectionState.Failed(source.name, reason) }
     }
 
     fun disconnect() {
-        lifecycle.disconnect()
-        handler.post { _state.value = ConnectionState.None }
+        lifecycle.disconnect { _state.value = ConnectionState.None }
     }
 
     private fun receiverFor(ump: Boolean, connection: Int): MidiReceiver =

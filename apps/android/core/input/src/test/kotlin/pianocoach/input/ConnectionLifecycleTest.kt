@@ -45,6 +45,28 @@ class ConnectionLifecycleTest {
     }
 
     @Test
+    fun publishedStateFollowsTheDecisionsUnderOneLock() {
+        val life = ConnectionLifecycle<Port>()
+        val log = mutableListOf<String>()
+        val ticket = life.request { log += "connecting" }!!
+        life.disconnect { log += "none" }
+        assertFalse(life.failed(ticket) { log += "failed" })
+        assertNull(life.opened(ticket, Port(1)) { log += "connected" })
+        assertEquals(listOf("connecting", "none"), log)
+
+        // Racing a stale failure against a disconnect always ends with the disconnect published.
+        repeat(500) {
+            var state = ""
+            val t = life.request { state = "connecting" }!!
+            val failer = Thread { life.failed(t) { state = "failed" } }
+            failer.start()
+            life.disconnect { state = "none" }
+            failer.join()
+            assertEquals("none", state)
+        }
+    }
+
+    @Test
     fun lostOnlyMatchesTheOpenDeviceAndCloseIsFinal() {
         val life = ConnectionLifecycle<Port>()
         val port = Port(7)
