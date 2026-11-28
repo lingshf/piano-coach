@@ -43,12 +43,16 @@ waiting for each note (R6):
 
 - **speed %** sets the tempo from 50% to 120% of the score's marked tempo (120 BPM if the score
   has none); the status line shows the resulting BPM.
-- **Start** plays a count-in of one measure of clicks (first click accented), then every note is
+- **Start** plays a count-in of one measure of clicks (first click accented; as many clicks as
+  quarter notes in the section's first measure, measured on the whole score), then every note is
   due on its beat. **Metronome** keeps clicking after the count-in; turn it off for count-in only.
   Clicks come from the app's synth and are never graded.
 - A note played within ±100 ms of its beat is **on time**, up to ±250 ms **early** or **late**
   (a chord counts by its last note); a note not played by 250 ms after its beat is **missed**. A
   wrong note is counted for the nearest beat and flashes red.
+- Notes are graded by the time the piano stamped them, not when they reached the app: a note that
+  arrives late (slow USB/Bluetooth delivery) is still graded at its own time, even if its beat had
+  already been marked missed; an open report updates with it.
 - **Pause** freezes the clock (nothing is missed while paused); **Restart**, changing speed,
   hands or section, and **Play demo** set the run back to the start.
 - When the last note is graded the report opens: on time / early / late / missed, mean offset

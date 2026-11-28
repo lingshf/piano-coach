@@ -88,8 +88,11 @@ class TempoSession(
     val bpm: Double = markedBpm * this.tempoPercent / 100.0
     val beatMs: Double = 60000.0 / bpm
 
-    /** Quarter clicks before the first event; by default the quarters of the section's first measure. */
-    val countInBeats: Int = (countInBeats ?: defaultCountIn(events)).coerceAtLeast(0)
+    /**
+     * Quarter clicks before the first event; by default the quarters of the section's first measure,
+     * measured on the whole score (a section never makes a measure look shorter or longer).
+     */
+    val countInBeats: Int = (countInBeats ?: defaultCountIn(allEvents, events.first().measure)).coerceAtLeast(0)
 
     /** Song time at which each event is due (R6.3). */
     val due: List<Double> = events.first().quarter.let { q0 -> events.map { (this.countInBeats + it.quarter - q0) * beatMs } }
@@ -244,15 +247,33 @@ class TempoSession(
         const val MAX_WRONG_RECORDS = 1000
 
         /**
-         * Quarters in the first measure, estimated from the events: the start of the next measure
-         * minus the start of the first (4 if the section is one measure).
+         * Quarters in [measure] (default: the first one), estimated from all the score's events when
+         * the app has no measure lengths: the start of the next measure minus its start; for the last
+         * measure the length of the one before; 4 if the score has one measure.
          */
-        fun defaultCountIn(events: List<ExpectedEvent>): Int {
-            val first = events.first()
-            val start = first.quarter - (first.beat - 1.0)
-            val next = events.firstOrNull { it.measure != first.measure } ?: return 4
-            val nextStart = next.quarter - (next.beat - 1.0)
-            return Math.round(nextStart - start).toInt().coerceIn(1, 12)
+        fun defaultCountIn(
+            events: List<ExpectedEvent>,
+            measure: Int = events.first().measure,
+        ): Int {
+            fun start(e: ExpectedEvent) = e.quarter - (e.beat - 1.0)
+            val starts =
+                events
+                    .groupBy { it.measure }
+                    .mapValues { (_, es) -> start(es.first()) }
+                    .entries
+                    .sortedBy { it.value }
+            val i = starts.indexOfFirst { it.key == measure }
+            val length =
+                when {
+                    i < 0 -> return 4
+                    i + 1 < starts.size -> starts[i + 1].value - starts[i].value
+                    i > 0 -> starts[i].value - starts[i - 1].value
+                    else -> return 4
+                }
+            return countInFromQuarters(length)
         }
+
+        /** A measure of [quarters] quarter notes as whole count-in clicks (1–12). */
+        fun countInFromQuarters(quarters: Double): Int = Math.round(quarters).toInt().coerceIn(1, 12)
     }
 }

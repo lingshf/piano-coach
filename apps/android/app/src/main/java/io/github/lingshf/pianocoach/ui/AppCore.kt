@@ -169,8 +169,18 @@ class AppCore(
             }
         }
         scope.launch {
-            tempo.view.map { it?.finished == true }.distinctUntilChanged().collect { finished ->
-                if (finished) _ui.update { it.copy(tempoReport = tempo.report()) }
+            // Opens the report once when a run finishes; an open report follows late regrades.
+            var opened = false
+            tempo.view.collect { v ->
+                if (v?.finished != true) {
+                    opened = false
+                } else if (!opened) {
+                    opened = true
+                    _ui.update { it.copy(tempoReport = tempo.report()) }
+                } else if (_ui.value.tempoReport != null) {
+                    val r = tempo.report()
+                    _ui.update { if (it.tempoReport != null) it.copy(tempoReport = r) else it }
+                }
             }
         }
         scope.launch {
@@ -364,7 +374,8 @@ class AppCore(
         _ui.update { it.copy(error = null) }
         if (s.mode == PracticeMode.TEMPO) {
             practice.stop()
-            tempo.prepare(events, s.section, ExpectedEventBuilder.markedBpm(score.timemap), s.tempoPercent)
+            val countIn = score.measureQuarters[inSection.first().measure]?.let(TempoSession::countInFromQuarters)
+            tempo.prepare(events, s.section, ExpectedEventBuilder.markedBpm(score.timemap), s.tempoPercent, countIn)
         } else {
             practice.start(events, s.section, s.goal)
         }

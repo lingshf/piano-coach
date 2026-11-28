@@ -45,6 +45,26 @@ object ExpectedEventBuilder {
     fun markedBpm(timemap: List<TimemapEntry>): Double =
         timemap.sortedBy { it.qstamp }.firstNotNullOfOrNull { e -> e.tempo?.takeIf { it > 0 } } ?: 120.0
 
+    /**
+     * Length in quarters of each measure (by measure number) from the timemap's measure starts; the
+     * last measure ends at the timemap's last time. Measures without notes in [mei] are left out.
+     */
+    fun measureQuarters(
+        timemap: List<TimemapEntry>,
+        mei: MeiIndex,
+    ): Map<Int, Double> {
+        val numberOf = mei.notes.values.associate { it.measureId to it.measureNumber }
+        val starts = timemap.filter { it.measureOn != null }.distinctBy { it.measureOn }.sortedBy { it.qstamp }
+        val end = timemap.maxOfOrNull { it.qstamp } ?: return emptyMap()
+        return starts
+            .withIndex()
+            .mapNotNull { (i, e) ->
+                val number = numberOf[e.measureOn] ?: return@mapNotNull null
+                val next = starts.getOrNull(i + 1)?.qstamp ?: end
+                (number to next - e.qstamp).takeIf { it.second > 0 }
+            }.toMap()
+    }
+
     fun parseTimemap(json: String): List<TimemapEntry> =
         Json.parseToJsonElement(json).jsonArray.map { e ->
             val o = e as JsonObject

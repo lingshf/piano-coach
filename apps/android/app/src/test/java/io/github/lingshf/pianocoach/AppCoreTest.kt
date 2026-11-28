@@ -433,9 +433,9 @@ class AppCoreTest {
             assertEquals(pianocoach.practice.TempoResult.EARLY, h.tempoView().lastResult)
             playAt(h, h.tempoView().nextDueMs!! + 200, listOf(1))
             assertEquals(pianocoach.practice.TempoResult.WRONG, h.tempoView().lastResult)
-            // Nothing correct inside the window: the clock grades the third note missed, allowing for
-            // keys stamped in the window but still being delivered.
-            advanceTimeBy(90)
+            // Nothing correct inside the window: the clock grades the third note missed once its
+            // window closes 250 ms after the beat (a late-delivered key is regraded by its stamp).
+            advanceTimeBy(40)
             runCurrent()
             assertEquals(2, h.tempoView().next)
             advanceTimeBy(20)
