@@ -97,6 +97,32 @@ struct DemoCursorTests {
         #expect(ons >= schedule.notes.count)
     }
 
+    @Test func resumeAtAPlayedOnsetStrikesItAgain() throws {
+        let schedule = try schedule()
+        let start = schedule.notes[0].startMs
+        let first = Set(schedule.notes.filter { $0.startMs == start && $0.endMs > start }.map(\.pitch))
+        var cursor = DemoCursor(schedule: schedule)
+        var output = FakeOutput()
+
+        output.apply(cursor.advance(to: start))
+        #expect(output.sounding == first)
+        output.apply(cursor.silence())
+        output.apply(cursor.resume())
+        #expect(output.sounding == first)
+        #expect(output.log.count == first.count * 3)
+    }
+
+    @Test func resumeBeforeAnOnsetLeavesItToAdvance() throws {
+        let schedule = try schedule()
+        let start = schedule.notes[0].startMs
+        var cursor = DemoCursor(schedule: schedule)
+        _ = cursor.seek(to: start)
+        #expect(cursor.resume().isEmpty)
+        let ons = cursor.advance(to: start)
+        #expect(Set(ons).count == ons.count)
+        #expect(!ons.isEmpty)
+    }
+
     @Test func seekReleasesAndRestartsFromThere() throws {
         let schedule = try schedule()
         var cursor = DemoCursor(schedule: schedule)
@@ -108,5 +134,15 @@ struct DemoCursorTests {
         let first = schedule.notes.filter { $0.startMs == schedule.notes[0].startMs }
         output.apply(cursor.advance(to: schedule.notes[0].startMs))
         #expect(output.sounding == Set(first.map(\.pitch)))
+    }
+}
+
+@Suite("Demo route")
+struct DemoRouteTests {
+    @Test func speakerOnlyWhenChosen() {
+        #expect(DemoRoute(selected: nil, available: [7]) == .speaker)
+        #expect(DemoRoute(selected: 7, available: [3, 7]) == .device(7))
+        #expect(DemoRoute(selected: 7, available: []) == .unavailable(7))
+        #expect(DemoRoute(selected: 7, available: [3]) == .unavailable(7))
     }
 }

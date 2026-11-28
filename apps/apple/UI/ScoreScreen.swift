@@ -297,19 +297,26 @@ struct ScoreScreen: View {
 
     // MARK: - Actions
 
-    private var demoOutput: NoteOutput {
-        if let id = settings.demoDestination, let destination = midi.destinations.first(where: { $0.id == id }) {
-            return MIDIDeviceOutput(midi: midi, destination: destination)
+    private var demoRoute: DemoRoute {
+        DemoRoute(selected: settings.demoDestination, available: midi.destinations.map(\.id))
+    }
+
+    private var demoOutput: NoteOutput? {
+        switch demoRoute {
+        case .speaker:
+            return sampler
+        case .device(let id):
+            return midi.destinations.first { $0.id == id }.map { MIDIDeviceOutput(midi: midi, destination: $0) }
+        case .unavailable:
+            return nil
         }
-        return sampler
     }
 
     private func playDemo() {
-        let output = demoOutput
-        guard output.prepare() else {
+        guard let output = demoOutput, output.prepare() else {
             demo.pause()
             demoError =
-                output is SamplerOutput
+                demoRoute == .speaker
                 ? (sampler.lastError ?? String(localized: "Sound is unavailable."))
                 : String(localized: "The piano is not connected for output. Choose another output in Piano connection.")
             return

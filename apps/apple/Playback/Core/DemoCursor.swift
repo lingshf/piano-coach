@@ -1,5 +1,5 @@
 /// A note to start or stop on a `NoteOutput`.
-public enum NoteAction: Sendable, Equatable {
+public enum NoteAction: Sendable, Hashable {
     case on(pitch: UInt8)
     case off(pitch: UInt8)
 }
@@ -59,10 +59,15 @@ public struct DemoCursor: Sendable {
     }
 
     /// Strikes again the notes that are held at the current position, e.g. after a pause.
-    /// Notes starting exactly here are left to `advance`.
+    /// Notes starting exactly here are struck again only if `advance` already played their onset;
+    /// otherwise the next `advance` plays them, so they never sound twice.
     public mutating func resume() -> [NoteAction] {
+        let onsetPlayed = cues[..<nextCue].contains { $0.isOn && $0.timeMs == positionMs }
+        let held = schedule.notes.filter {
+            $0.endMs > positionMs && ($0.startMs < positionMs || (onsetPlayed && $0.startMs == positionMs))
+        }
         var actions: [NoteAction] = []
-        for note in schedule.notesSounding(at: positionMs) where !sounding.contains(note.pitch) {
+        for note in held where !sounding.contains(note.pitch) {
             actions.append(.on(pitch: note.pitch))
             sounding.insert(note.pitch)
         }
