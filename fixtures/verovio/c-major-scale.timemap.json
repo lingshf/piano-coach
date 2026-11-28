@@ -1,0 +1,181 @@
+[
+ {
+  "measureOn": "yv3lqdm",
+  "on": [
+   "leeh8fz",
+   "qhghzyb"
+  ],
+  "qstamp": 0,
+  "tempo": 80,
+  "tstamp": 0
+ },
+ {
+  "off": [
+   "leeh8fz"
+  ],
+  "on": [
+   "m5odh2d"
+  ],
+  "qstamp": 1,
+  "tstamp": 750
+ },
+ {
+  "off": [
+   "m5odh2d"
+  ],
+  "on": [
+   "n16gprxv"
+  ],
+  "qstamp": 2,
+  "tstamp": 1500
+ },
+ {
+  "off": [
+   "n16gprxv"
+  ],
+  "on": [
+   "o1w2vfrn"
+  ],
+  "qstamp": 3,
+  "tstamp": 2250
+ },
+ {
+  "measureOn": "rgx8bjh",
+  "off": [
+   "o1w2vfrn",
+   "qhghzyb"
+  ],
+  "on": [
+   "d1eyoooy",
+   "izv1mc9"
+  ],
+  "qstamp": 4,
+  "tstamp": 3000
+ },
+ {
+  "off": [
+   "d1eyoooy"
+  ],
+  "on": [
+   "ewtw03u"
+  ],
+  "qstamp": 5,
+  "tstamp": 3750
+ },
+ {
+  "off": [
+   "ewtw03u"
+  ],
+  "on": [
+   "f12ecyql"
+  ],
+  "qstamp": 6,
+  "tstamp": 4500
+ },
+ {
+  "off": [
+   "f12ecyql"
+  ],
+  "on": [
+   "gjwwkjn"
+  ],
+  "qstamp": 7,
+  "tstamp": 5250
+ },
+ {
+  "measureOn": "j14qhuvu",
+  "off": [
+   "gjwwkjn",
+   "izv1mc9"
+  ],
+  "on": [
+   "v1bpmbr1",
+   "a1n0fw13"
+  ],
+  "qstamp": 8,
+  "tstamp": 6000
+ },
+ {
+  "off": [
+   "v1bpmbr1"
+  ],
+  "on": [
+   "w1m11mph"
+  ],
+  "qstamp": 9,
+  "tstamp": 6750
+ },
+ {
+  "off": [
+   "w1m11mph",
+   "a1n0fw13"
+  ],
+  "on": [
+   "x1oxd4nf",
+   "b13viyd2"
+  ],
+  "qstamp": 10,
+  "tstamp": 7500
+ },
+ {
+  "off": [
+   "x1oxd4nf"
+  ],
+  "on": [
+   "y23h8om"
+  ],
+  "qstamp": 11,
+  "tstamp": 8250
+ },
+ {
+  "measureOn": "c1yevvwh",
+  "off": [
+   "y23h8om",
+   "b13viyd2"
+  ],
+  "on": [
+   "o1hn97h8",
+   "t1ajik95"
+  ],
+  "qstamp": 12,
+  "tstamp": 9000
+ },
+ {
+  "off": [
+   "o1hn97h8"
+  ],
+  "on": [
+   "pmwmthe"
+  ],
+  "qstamp": 13,
+  "tstamp": 9750
+ },
+ {
+  "off": [
+   "pmwmthe"
+  ],
+  "on": [
+   "q14fmeoc"
+  ],
+  "qstamp": 14,
+  "tstamp": 10500
+ },
+ {
+  "off": [
+   "q14fmeoc"
+  ],
+  "on": [
+   "rivwb27"
+  ],
+  "qstamp": 15,
+  "tstamp": 11250
+ },
+ {
+  "off": [
+   "rivwb27",
+   "t1ajik95"
+  ],
+  "qstamp": 16,
+  "tstamp": 12000
+ }
+]

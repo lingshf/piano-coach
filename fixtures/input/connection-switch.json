@@ -1,0 +1,21 @@
+{
+  "rule": "R2.3",
+  "description": "Notes queued from an old connection are dropped after disconnect, switch or loss.",
+  "steps": [
+    { "op": "connect", "device": "FP-10 Bluetooth" },
+    { "op": "note", "connection": 1, "pitch": 60, "delivered": true },
+    { "op": "disconnect" },
+    { "op": "note", "connection": 1, "pitch": 62, "delivered": false },
+    { "op": "connect", "device": "FP-10 USB" },
+    { "op": "note", "connection": 1, "pitch": 64, "delivered": false },
+    { "op": "note", "connection": 2, "pitch": 65, "delivered": true },
+    { "op": "connect", "device": "FP-10 Bluetooth" },
+    { "op": "note", "connection": 2, "pitch": 67, "delivered": false },
+    { "op": "note", "connection": 3, "pitch": 69, "delivered": true },
+    { "op": "lost" },
+    { "op": "note", "connection": 3, "pitch": 71, "delivered": false },
+    { "op": "connect", "device": "FP-10 Bluetooth" },
+    { "op": "note", "connection": 3, "pitch": 72, "delivered": false },
+    { "op": "note", "connection": 4, "pitch": 74, "delivered": true }
+  ]
+}

@@ -1,0 +1,7 @@
+.build/
+*.xcodeproj/
+App/Info.plist
+Verovio/build/
+Verovio/src/
+DerivedData/
+*.ipa
