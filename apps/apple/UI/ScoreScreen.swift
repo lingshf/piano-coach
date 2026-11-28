@@ -289,6 +289,11 @@ struct ScoreScreen: View {
                     .labelStyle(.titleAndIcon)
                     .foregroundStyle(.red)
                     .font(.callout)
+            } else if settings.demoDestination == nil, let warning = sampler.soundWarning {
+                Label(warning, systemImage: "exclamationmark.triangle")
+                    .labelStyle(.titleAndIcon)
+                    .foregroundStyle(.orange)
+                    .font(.callout)
             }
         }
         .labelStyle(.iconOnly)

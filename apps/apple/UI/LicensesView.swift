@@ -31,6 +31,22 @@ struct LicensesView: View {
                     License 1.1.
                     """)
             }
+            SwiftUI.Section("Piano sound") {
+                Text(
+                    """
+                    Demo sound: "Upright Piano KW" (small, 2019-07-03) from the FreePats project \
+                    (https://freepats.zenvoid.org), recorded by Gonzalo and Roberto from a Kawai upright piano. \
+                    Dedicated to the public domain under Creative Commons CC0 1.0.
+                    """)
+                if let url = Bundle.main.url(
+                    forResource: "LICENSE-CC0", withExtension: "txt", subdirectory: "PianoSound"),
+                    let text = try? String(contentsOf: url, encoding: .utf8)
+                {
+                    DisclosureGroup("CC0 1.0 Universal") {
+                        Text(text).font(.caption.monospaced())
+                    }
+                }
+            }
             SwiftUI.Section("Scores") {
                 Text("The built-in pieces are public-domain melodies arranged for this app.")
             }
