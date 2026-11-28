@@ -18,6 +18,23 @@ permissions:
   contents: read
 
 jobs:
+  lint:
+    name: Format and lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    container: swift:6.4.3
+    steps:
+      - uses: actions/checkout@v4
+      - name: swift format lint
+        working-directory: apps/apple
+        run: swift format lint --strict --recursive --parallel App Input Playback Practice Score Tests UI Package.swift
+      - name: ruff (fixture tools)
+        run: |
+          apt-get update -qq && apt-get install -y -qq python3-venv >/dev/null
+          python3 -m venv /tmp/ruff && /tmp/ruff/bin/pip install -q ruff==0.17.*
+          /tmp/ruff/bin/ruff format --check fixtures/tools
+          /tmp/ruff/bin/ruff check fixtures/tools
+
   core-tests:
     name: Core tests (Linux)
     runs-on: ubuntu-latest

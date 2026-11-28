@@ -69,7 +69,7 @@ public enum PathDataParser {
                 lastControl = c
             case "A":
                 guard scanner.number() != nil, scanner.number() != nil, scanner.number() != nil,
-                      scanner.number() != nil, scanner.number() != nil, let p = point()
+                    scanner.number() != nil, scanner.number() != nil, let p = point()
                 else { return elements }
                 elements.append(.line(p))
                 current = p

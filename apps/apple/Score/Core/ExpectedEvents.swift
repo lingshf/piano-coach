@@ -1,8 +1,9 @@
 import Foundation
-#if canImport(FoundationXML)
-import FoundationXML
-#endif
 import Practice
+
+#if canImport(FoundationXML)
+    import FoundationXML
+#endif
 
 /// One entry of Verovio's `renderToTimemap` output.
 public struct TimemapEntry: Sendable, Decodable, Equatable {
@@ -68,7 +69,8 @@ public struct MEIIndex: Sendable {
                 }
             case "tie":
                 if let start = attributes["startid"].map(Self.reference),
-                   let end = attributes["endid"].map(Self.reference) {
+                    let end = attributes["endid"].map(Self.reference)
+                {
                     index.tieEnds.insert(end)
                     index.tieTargets[start] = end
                 }

@@ -1,7 +1,8 @@
 import Foundation
 import InputCore
-@testable import Practice
 import ScoreCore
+
+@testable import Practice
 
 /// Locates the shared cross-platform `fixtures/` folder at the repository root.
 enum Fixtures {

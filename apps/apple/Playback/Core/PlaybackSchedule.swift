@@ -35,7 +35,9 @@ public struct PlaybackSchedule: Sendable {
             }
         }
         for (id, start) in onTime where !mei.tieEnds.contains(id) {
-            guard let pitch = pitches[id], let staff = mei.staffOfNote[id], hands.staves.contains(staff) else { continue }
+            guard let pitch = pitches[id], let staff = mei.staffOfNote[id], hands.staves.contains(staff) else {
+                continue
+            }
             var last = id
             var seen: Set<String> = [id]
             while let next = mei.tieTargets[last], seen.insert(next).inserted {
@@ -63,5 +65,9 @@ public struct PlaybackSchedule: Sendable {
         }
         return found
     }
-}
 
+    /// Notes already started and still held at `timeMs`, to re-sound them when playback resumes.
+    public func notesSounding(at timeMs: Double) -> [ScheduledNote] {
+        notes.filter { $0.startMs < timeMs && $0.endMs > timeMs }
+    }
+}

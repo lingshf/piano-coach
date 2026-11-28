@@ -121,7 +121,9 @@ public struct PracticeSession: Sendable {
             finished: isFinished,
             passes: passes,
             wrongNotes: wrongNotes,
-            measureErrors: errorsByMeasure.keys.sorted().map { MeasureErrors(measure: $0, errors: errorsByMeasure[$0]!) }
+            measureErrors: errorsByMeasure.keys.sorted().map {
+                MeasureErrors(measure: $0, errors: errorsByMeasure[$0]!)
+            }
         )
     }
 

@@ -1,7 +1,7 @@
 import CoreMIDI
 import InputCore
-import Practice
 import PlaybackCore
+import Practice
 import SwiftUI
 
 /// One piece: notation with the cursor, practice (wait mode) or demo, and the on-screen keyboard.
@@ -28,6 +28,7 @@ struct ScoreScreen: View {
     @State private var showReport = false
     @State private var showSection = false
     @State private var layoutWidth = 0
+    @State private var demoError: String?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -45,7 +46,9 @@ struct ScoreScreen: View {
                         )
                         .padding(.horizontal, 8)
                     } else if let loadError {
-                        ContentUnavailableView("Can't show this score", systemImage: "exclamationmark.triangle", description: Text(loadError))
+                        ContentUnavailableView(
+                            "Can't show this score", systemImage: "exclamationmark.triangle",
+                            description: Text(loadError))
                     } else {
                         ProgressView()
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -68,7 +71,7 @@ struct ScoreScreen: View {
         }
         .navigationTitle(score?.title ?? file.title)
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
+            .navigationBarTitleDisplayMode(.inline)
         #endif
         .toolbar {
             ToolbarItem(placement: .principal) {
@@ -98,15 +101,25 @@ struct ScoreScreen: View {
                 showReport = true
             }
         }
+        .onChange(of: midi.outputError) { _, error in
+            if error != nil, settings.demoDestination != nil {
+                demo.pause()
+            }
+        }
+        .onChange(of: sampler.lastError) { _, error in
+            if error != nil, settings.demoDestination == nil {
+                demo.pause()
+            }
+        }
         .onAppear(perform: attachMIDI)
         .onDisappear {
             demo.stop()
             midi.onNote = nil
             midi.onConnectionLost = nil
         }
-        .sheet(isPresented: $showReport) {
-            if let report = practice.report {
-                ReportView(report: report, onRestart: practice.restart)
+        .sheet(isPresented: $showReport, onDismiss: practice.clearEndedReport) {
+            if let report = practice.endedReport ?? practice.report {
+                ReportView(report: report, onRestart: practiseAgain)
             }
         }
     }
@@ -142,8 +155,7 @@ struct ScoreScreen: View {
                 }
                 Button("Restart", systemImage: "arrow.counterclockwise", action: practice.restart)
                 Button("End", systemImage: "xmark") {
-                    showReport = (practice.report?.completedEvents ?? 0) > 0
-                    if !showReport { practice.stop() }
+                    showReport = practice.end()
                 }
             }
             .labelStyle(.iconOnly)
@@ -190,7 +202,11 @@ struct ScoreScreen: View {
         .pickerStyle(.segmented)
         .fixedSize()
         .onChange(of: practice.hands) { _, _ in
-            if let score { demo.load(PlaybackSchedule(timemap: score.timemap, mei: score.mei, pitches: score.pitches, hands: practice.hands)) }
+            if let score {
+                demo.load(
+                    PlaybackSchedule(
+                        timemap: score.timemap, mei: score.mei, pitches: score.pitches, hands: practice.hands))
+            }
         }
     }
 
@@ -203,11 +219,15 @@ struct ScoreScreen: View {
         let range = score?.measureRange ?? 1...1
         let from = Binding(
             get: { practice.section?.from ?? range.lowerBound },
-            set: { practice.section = Practice.Section(from: $0, to: max($0, practice.section?.to ?? range.upperBound)) }
+            set: {
+                practice.section = Practice.Section(from: $0, to: max($0, practice.section?.to ?? range.upperBound))
+            }
         )
         let to = Binding(
             get: { practice.section?.to ?? range.upperBound },
-            set: { practice.section = Practice.Section(from: min($0, practice.section?.from ?? range.lowerBound), to: $0) }
+            set: {
+                practice.section = Practice.Section(from: min($0, practice.section?.from ?? range.lowerBound), to: $0)
+            }
         )
         return VStack(alignment: .leading, spacing: 12) {
             Text("Practise a section").font(.headline)
@@ -232,7 +252,8 @@ struct ScoreScreen: View {
             case .wrong: Label("Wrong note", systemImage: "xmark.circle.fill").foregroundStyle(.red)
             case .match: Label("Good – keep going", systemImage: "checkmark.circle").foregroundStyle(.green)
             case .eventCompleted: Label("Right", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
-            case .passCompleted: Label("Pass complete – again from the start", systemImage: "repeat").foregroundStyle(.blue)
+            case .passCompleted:
+                Label("Pass complete – again from the start", systemImage: "repeat").foregroundStyle(.blue)
             case .goalReached: Label("Goal reached!", systemImage: "star.fill").foregroundStyle(.yellow)
             case .passLimitReached: Label("Pass limit reached", systemImage: "flag.checkered")
             case .ignored, .none: Text("Play the highlighted notes").foregroundStyle(.secondary)
@@ -245,7 +266,7 @@ struct ScoreScreen: View {
             if demo.state == .playing {
                 Button("Pause", systemImage: "pause.fill", action: demo.pause)
             } else {
-                Button("Play", systemImage: "play.fill") { demo.play(through: demoOutput) }
+                Button("Play", systemImage: "play.fill", action: playDemo)
                     .disabled(score == nil)
             }
             Button("Stop", systemImage: "stop.fill", action: demo.stop)
@@ -263,6 +284,12 @@ struct ScoreScreen: View {
             .accessibilityElement(children: .combine)
             .accessibilityLabel(Text("Speed"))
             Spacer(minLength: 0)
+            if let error = demoError ?? sampler.lastError ?? midi.outputError {
+                Label(error, systemImage: "speaker.slash")
+                    .labelStyle(.titleAndIcon)
+                    .foregroundStyle(.red)
+                    .font(.callout)
+            }
         }
         .labelStyle(.iconOnly)
         .controlSize(.large)
@@ -275,6 +302,28 @@ struct ScoreScreen: View {
             return MIDIDeviceOutput(midi: midi, destination: destination)
         }
         return sampler
+    }
+
+    private func playDemo() {
+        let output = demoOutput
+        guard output.prepare() else {
+            demo.pause()
+            demoError =
+                output is SamplerOutput
+                ? (sampler.lastError ?? String(localized: "Sound is unavailable."))
+                : String(localized: "The piano is not connected for output. Choose another output in Piano connection.")
+            return
+        }
+        demoError = nil
+        demo.play(through: output)
+    }
+
+    private func practiseAgain() {
+        if practice.session == nil, let score {
+            practice.start(score: score)
+        } else {
+            practice.restart()
+        }
     }
 
     private func keyboardPressed(_ pitch: UInt8) {
@@ -303,7 +352,9 @@ struct ScoreScreen: View {
             loadError = nil
             practice.noteIDPitch = loaded.pitches
             if !sessionRunning {
-                demo.load(PlaybackSchedule(timemap: loaded.timemap, mei: loaded.mei, pitches: loaded.pitches, hands: practice.hands))
+                demo.load(
+                    PlaybackSchedule(
+                        timemap: loaded.timemap, mei: loaded.mei, pitches: loaded.pitches, hands: practice.hands))
             }
         } catch {
             loadError = error.localizedDescription

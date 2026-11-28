@@ -1,9 +1,10 @@
 import Foundation
 import InputCore
-@testable import Practice
 import PlaybackCore
 import ScoreCore
 import Testing
+
+@testable import Practice
 
 @Suite("MIDI decoding")
 struct MIDIDecoderTests {
@@ -23,22 +24,24 @@ struct MIDIDecoderTests {
             0x4090_4100, 0x0000_0000,
             0x4081_4000, 0x8000_0000,
         ]
-        #expect(MIDIDecoder.decode(words: words) == [
-            .on(pitch: 64, velocity: 127),
-            .off(pitch: 65),
-            .off(pitch: 64),
-        ])
+        #expect(
+            MIDIDecoder.decode(words: words) == [
+                .on(pitch: 64, velocity: 127),
+                .off(pitch: 65),
+                .off(pitch: 64),
+            ])
         #expect(MIDIDecoder.decode(packet: [0x4090_3C00, 0x0001_0000]) == .on(pitch: 60, velocity: 1))
     }
 
     @Test func midi1BytesWithRunningStatusAndRealtime() {
         let bytes: [UInt8] = [0x90, 60, 90, 0xF8, 62, 80, 64, 0, 0xC0, 5, 0x83, 60, 10]
-        #expect(MIDIDecoder.decode(bytes: bytes) == [
-            .on(pitch: 60, velocity: 90),
-            .on(pitch: 62, velocity: 80),
-            .off(pitch: 64),
-            .off(pitch: 60),
-        ])
+        #expect(
+            MIDIDecoder.decode(bytes: bytes) == [
+                .on(pitch: 60, velocity: 90),
+                .on(pitch: 62, velocity: 80),
+                .off(pitch: 64),
+                .off(pitch: 60),
+            ])
     }
 }
 
@@ -72,26 +75,31 @@ struct SVGTests {
         #expect(path[5] == .quad(Point(8, 10), control: Point(5, 6)))
         #expect(path[7] == .cubic(Point(8, 8), control1: Point(4, 4), control2: Point(7, 7)))
         #expect(path.last == .close)
-        #expect(PathDataParser.parse("M0,0 10,10 1e1-5") == [.move(Point(0, 0)), .line(Point(10, 10)), .line(Point(10, -5))])
+        #expect(
+            PathDataParser.parse("M0,0 10,10 1e1-5") == [
+                .move(Point(0, 0)), .line(Point(10, 10)), .line(Point(10, -5)),
+            ])
     }
 
     @Test func nestedViewBoxAndUse() throws {
         let svg = """
-        <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 100 50">
-          <defs><g id="glyph"><path d="M0 0 L10 0 L10 10 Z"/></g></defs>
-          <svg viewBox="0 0 1000 500">
-            <g transform="translate(100,200)">
-              <g class="note" id="n1"><use xlink:href="#glyph" transform="translate(10,0) scale(2)"/></g>
-              <path d="M0 0 L100 0" stroke-width="20"/>
-              <g class="placeholder"><ellipse cx="1" cy="1" rx="1" ry="1"/></g>
-            </g>
-          </svg>
-        </svg>
-        """
+            <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 100 50">
+              <defs><g id="glyph"><path d="M0 0 L10 0 L10 10 Z"/></g></defs>
+              <svg viewBox="0 0 1000 500">
+                <g transform="translate(100,200)">
+                  <g class="note" id="n1"><use xlink:href="#glyph" transform="translate(10,0) scale(2)"/></g>
+                  <path d="M0 0 L100 0" stroke-width="20"/>
+                  <g class="placeholder"><ellipse cx="1" cy="1" rx="1" ry="1"/></g>
+                </g>
+              </svg>
+            </svg>
+            """
         let page = try ScorePage(svg: Data(svg.utf8))
         #expect(page.items.count == 2)
         let box = try #require(page.noteBounds["n1"])
-        #expect(abs(box.minX - 11) < 1e-9 && abs(box.minY - 20) < 1e-9 && abs(box.width - 2) < 1e-9 && abs(box.height - 2) < 1e-9)
+        #expect(
+            abs(box.minX - 11) < 1e-9 && abs(box.minY - 20) < 1e-9 && abs(box.width - 2) < 1e-9
+                && abs(box.height - 2) < 1e-9)
         guard case .shape(_, _, let width) = page.items[1].content else {
             Issue.record("expected shape")
             return
@@ -129,5 +137,16 @@ struct PlaybackTests {
         let right = PlaybackSchedule(timemap: timemap, mei: mei, pitches: pitches, hands: .right)
         #expect(!right.notes.isEmpty)
         #expect(right.notes.allSatisfy { mei.staffOfNote[$0.noteID] == 1 })
+    }
+
+    @Test func soundingNotesForResume() throws {
+        let (timemap, mei, pitches) = try Fixtures.verovio("minuet-in-g")
+        let schedule = PlaybackSchedule(timemap: timemap, mei: mei, pitches: pitches)
+        let note = try #require(schedule.notes.first { $0.endMs - $0.startMs > 2 })
+        let middle = (note.startMs + note.endMs) / 2
+        #expect(schedule.notesSounding(at: middle).contains(note))
+        #expect(!schedule.notesSounding(at: note.startMs).contains(note))
+        #expect(!schedule.notesSounding(at: note.endMs).contains(note))
+        #expect(schedule.notesSounding(at: middle).allSatisfy { $0.startMs < middle && $0.endMs > middle })
     }
 }

@@ -1,6 +1,7 @@
 import Foundation
+
 #if canImport(FoundationXML)
-import FoundationXML
+    import FoundationXML
 #endif
 
 /// One drawable shape or text run, in document coordinates (the root `viewBox`).
@@ -102,7 +103,9 @@ final class SVGParser {
         for child in root.children {
             visit(child, transform: base, viewport: viewBox, noteID: nil, style: TextStyle())
         }
-        return ScorePage(viewBox: Rect(x: 0, y: 0, width: viewBox.width, height: viewBox.height), items: items, noteBounds: noteBounds)
+        return ScorePage(
+            viewBox: Rect(x: 0, y: 0, width: viewBox.width, height: viewBox.height), items: items,
+            noteBounds: noteBounds)
     }
 
     private struct TextStyle {
@@ -119,7 +122,9 @@ final class SVGParser {
 
     private func visit(_ node: Node, transform parent: Transform, viewport: Rect, noteID: String?, style: TextStyle) {
         let classes = Set((node.attributes["class"] ?? "").split(separator: " ").map(String.init))
-        if classes.contains("placeholder") || node.attributes["visibility"] == "hidden" || node.attributes["display"] == "none" {
+        if classes.contains("placeholder") || node.attributes["visibility"] == "hidden"
+            || node.attributes["display"] == "none"
+        {
             return
         }
         var transform = parent.concatenating(Self.parseTransform(node.attributes["transform"] ?? ""))
@@ -141,7 +146,8 @@ final class SVGParser {
                 let height = Self.length(node.attributes["height"], relativeTo: viewport.height)
                 let x = Self.number(node.attributes["x"])
                 let y = Self.number(node.attributes["y"])
-                transform = transform
+                transform =
+                    transform
                     .concatenating(.translate(x, y))
                     .concatenating(.scale(width / box.width, height / box.height))
                     .concatenating(.translate(-box.minX, -box.minY))
@@ -181,9 +187,12 @@ final class SVGParser {
         let width = strokeWidth * transform.scaleFactor
         var bounds = Rect.bounding(absolute.flatMap(\.points))
         if let box = bounds, width > 0 {
-            bounds = Rect(x: box.minX - width / 2, y: box.minY - width / 2, width: box.width + width, height: box.height + width)
+            bounds = Rect(
+                x: box.minX - width / 2, y: box.minY - width / 2, width: box.width + width, height: box.height + width)
         }
-        items.append(DisplayItem(content: .shape(path: absolute, fill: fill, strokeWidth: width), noteID: noteID, bounds: bounds))
+        items.append(
+            DisplayItem(content: .shape(path: absolute, fill: fill, strokeWidth: width), noteID: noteID, bounds: bounds)
+        )
         record(bounds, for: noteID)
     }
 
@@ -247,7 +256,8 @@ final class SVGParser {
         var result = Transform.identity
         var rest = Substring(text)
         while let open = rest.firstIndex(of: "("), let close = rest[open...].firstIndex(of: ")") {
-            let name = rest[..<open].trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: ",")))
+            let name = rest[..<open].trimmingCharacters(
+                in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: ",")))
             var scanner = NumberScanner(String(rest[rest.index(after: open)..<close]))
             let v = scanner.numbers()
             let t: Transform
@@ -285,9 +295,14 @@ final class SVGParser {
         case "path":
             return PathDataParser.parse(a["d"] ?? "")
         case "rect":
-            let x = number(a["x"]), y = number(a["y"]), w = number(a["width"]), h = number(a["height"])
+            let x = number(a["x"])
+            let y = number(a["y"])
+            let w = number(a["width"])
+            let h = number(a["height"])
             guard w > 0, h > 0 else { return nil }
-            return [.move(Point(x, y)), .line(Point(x + w, y)), .line(Point(x + w, y + h)), .line(Point(x, y + h)), .close]
+            return [
+                .move(Point(x, y)), .line(Point(x + w, y)), .line(Point(x + w, y + h)), .line(Point(x, y + h)), .close,
+            ]
         case "line":
             return [.move(Point(number(a["x1"]), number(a["y1"]))), .line(Point(number(a["x2"]), number(a["y2"])))]
         case "polygon", "polyline":
@@ -313,7 +328,8 @@ final class SVGParser {
     private static func ellipse(cx: Double, cy: Double, rx: Double, ry: Double) -> [PathElement]? {
         guard rx > 0, ry > 0 else { return nil }
         let k = 0.5522847498
-        let ox = rx * k, oy = ry * k
+        let ox = rx * k
+        let oy = ry * k
         return [
             .move(Point(cx + rx, cy)),
             .cubic(Point(cx, cy + ry), control1: Point(cx + rx, cy + oy), control2: Point(cx + ox, cy + ry)),

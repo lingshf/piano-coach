@@ -28,8 +28,14 @@ independently of Verovio, checked against `fixtures/verovio/*`.
 1. A MIDI 1.0 or MIDI 2.0 (UMP) note-on with velocity > 0 is a played note. Note-off and
    velocity-0 note-on only end a note and are not graded. Channels are ignored.
 2. The on-screen keyboard produces the same played notes through the same path (D1).
+3. Only notes from the connection the user opened are played notes (D5). Each connect starts a new
+   connection. After a disconnect, a switch to another device or a lost device, notes still queued
+   from an older connection are dropped, even if they arrive later. Reconnecting the same device is a
+   new connection.
 
-Fixture: `fixtures/practice/chord-and-wrong-notes.json` (velocity-0 note-on at t=1600).
+Fixtures: `fixtures/practice/chord-and-wrong-notes.json` (velocity-0 note-on at t=1600);
+`fixtures/input/connection-switch.json` (R2.3: `connect`, `disconnect` and `lost` steps; each `note`
+names the connection it arrived on, numbered from 1 in connect order, and whether it is delivered).
 
 ## R3. Grading a played note (Practice context, D1–D3)
 

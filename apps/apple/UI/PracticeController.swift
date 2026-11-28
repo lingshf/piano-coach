@@ -48,6 +48,24 @@ final class PracticeController {
         pausedForDeviceLoss = false
     }
 
+    /// Report frozen when the player ends practice early; the session is gone, so later input is
+    /// not graded and the elapsed time stops.
+    private(set) var endedReport: PracticeReport?
+
+    /// Ends the session. Returns `true` when there is a report worth showing.
+    @discardableResult
+    func end() -> Bool {
+        pause()
+        let report = session?.report(atMs: monotonicMilliseconds())
+        stop()
+        endedReport = (report?.completedEvents ?? 0) > 0 ? report : nil
+        return endedReport != nil
+    }
+
+    func clearEndedReport() {
+        endedReport = nil
+    }
+
     func stop() {
         session = nil
         lastResult = nil

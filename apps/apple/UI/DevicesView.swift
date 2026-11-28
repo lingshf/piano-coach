@@ -51,15 +51,15 @@ struct DevicesView: View {
                 }
 
                 #if os(iOS)
-                SwiftUI.Section {
-                    Button {
-                        showPairing = true
-                    } label: {
-                        Label("Pair a Bluetooth MIDI device", systemImage: "dot.radiowaves.left.and.right")
+                    SwiftUI.Section {
+                        Button {
+                            showPairing = true
+                        } label: {
+                            Label("Pair a Bluetooth MIDI device", systemImage: "dot.radiowaves.left.and.right")
+                        }
+                    } footer: {
+                        Text("Turn on Bluetooth on the piano first. On the FP-10, Bluetooth MIDI is on by default.")
                     }
-                } footer: {
-                    Text("Turn on Bluetooth on the piano first. On the FP-10, Bluetooth MIDI is on by default.")
-                }
                 #endif
 
                 SwiftUI.Section("Demo plays through") {
@@ -93,9 +93,9 @@ struct DevicesView: View {
                 }
             }
             #if os(iOS)
-            .sheet(isPresented: $showPairing, onDismiss: midi.refresh) {
-                NavigationStack {
-                    BluetoothMIDIPairingView()
+                .sheet(isPresented: $showPairing, onDismiss: midi.refresh) {
+                    NavigationStack {
+                        BluetoothMIDIPairingView()
                         .navigationTitle("Bluetooth MIDI")
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar {
@@ -103,8 +103,8 @@ struct DevicesView: View {
                                 Button("Done") { showPairing = false }
                             }
                         }
+                    }
                 }
-            }
             #endif
         }
     }

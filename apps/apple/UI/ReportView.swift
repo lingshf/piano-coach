@@ -15,7 +15,9 @@ struct ReportView: View {
                     LabeledContent("Events completed", value: "\(report.completedEvents)")
                     LabeledContent("Right first time", value: "\(report.firstTryEvents)")
                     LabeledContent("Wrong notes", value: "\(report.wrongNoteCount)")
-                    LabeledContent("Practice time", value: Duration.milliseconds(report.elapsedMs).formatted(.time(pattern: .minuteSecond)))
+                    LabeledContent(
+                        "Practice time",
+                        value: Duration.milliseconds(report.elapsedMs).formatted(.time(pattern: .minuteSecond)))
                     LabeledContent("Clean passes in a row", value: "\(report.streak)")
                     if report.goalReached {
                         Label("Goal reached", systemImage: "checkmark.seal.fill").foregroundStyle(.green)
@@ -45,10 +47,14 @@ struct ReportView: View {
                     SwiftUI.Section("Wrong notes") {
                         ForEach(Array(report.wrongNotes.enumerated()), id: \.offset) { _, note in
                             VStack(alignment: .leading) {
-                                Text("Measure \(note.measure), beat \(note.beat.formatted(.number.precision(.fractionLength(0...2))))")
-                                Text("Played \(KeyboardView.name(of: note.played)), expected \(note.expected.map(KeyboardView.name(of:)).joined(separator: " "))")
-                                    .font(.callout)
-                                    .foregroundStyle(.secondary)
+                                Text(
+                                    "Measure \(note.measure), beat \(note.beat.formatted(.number.precision(.fractionLength(0...2))))"
+                                )
+                                Text(
+                                    "Played \(KeyboardView.name(of: note.played)), expected \(note.expected.map(KeyboardView.name(of:)).joined(separator: " "))"
+                                )
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
                             }
                         }
                     }

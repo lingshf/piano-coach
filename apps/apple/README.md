@@ -21,6 +21,9 @@ same folders as frameworks plus the app. The `.xcodeproj` is generated, not comm
 
 - Core tests, any OS: `cd apps/apple && swift test`. On Windows, run it inside a VS x64 developer
   prompt with `SDKROOT` set (Swift 6.2+ toolchain).
+- Format and lint (CI gate, config in `.swift-format` and `fixtures/tools/ruff.toml`):
+  `swift format --in-place --recursive App Input Playback Practice Score Tests UI Package.swift`
+  (CI runs `swift format lint --strict` with Swift 6.4.3), and `ruff format fixtures/tools && ruff check fixtures/tools`.
 - iOS app (macOS + Xcode 16.4): `Verovio/build-framework.sh Verovio/build`, then `xcodegen generate`
   and open `PianoCoach.xcodeproj`.
 - CI: `.github/workflows/apple.yml` on `ios-native` runs the core tests on Linux, then builds an

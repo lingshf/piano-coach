@@ -1,8 +1,9 @@
 import Foundation
 import InputCore
-@testable import Practice
 import ScoreCore
 import Testing
+
+@testable import Practice
 
 @Suite("R1 expected events")
 struct ExpectedEventTests {
@@ -18,7 +19,9 @@ struct ExpectedEventTests {
                 #expect(event.quarter == (row["quarter"] as! NSNumber).doubleValue, "\(score) \(hands)")
                 #expect(event.measure == row["measure"] as! Int, "\(score) \(hands) q\(event.quarter)")
                 #expect(event.beat == (row["beat"] as! NSNumber).doubleValue, "\(score) \(hands) q\(event.quarter)")
-                #expect(event.pitches == (row["pitches"] as! [Int]).map { UInt8($0) }, "\(score) \(hands) q\(event.quarter)")
+                #expect(
+                    event.pitches == (row["pitches"] as! [Int]).map { UInt8($0) }, "\(score) \(hands) q\(event.quarter)"
+                )
             }
         }
     }
@@ -115,7 +118,9 @@ struct PracticeLimitTests {
 
     @Test func restartKeepsSetup() throws {
         var session = try PracticeSession(
-            events: [ExpectedEvent(measure: 1, beat: 1, pitches: [60]), ExpectedEvent(measure: 2, beat: 1, pitches: [62])],
+            events: [
+                ExpectedEvent(measure: 1, beat: 1, pitches: [60]), ExpectedEvent(measure: 2, beat: 1, pitches: [62]),
+            ],
             section: Section(from: 2, to: 2),
             goal: 2
         )

@@ -105,12 +105,14 @@ private struct PageCanvas: View {
             var font = Font.system(size: fontSize, design: .serif)
             if italic { font = font.italic() }
             if bold { font = font.bold() }
-            let unit: UnitPoint = switch anchor {
-            case .start: .bottomLeading
-            case .middle: .bottom
-            case .end: .bottomTrailing
-            }
-            context.draw(Text(string).font(font).foregroundStyle(color), at: CGPoint(x: position.x, y: position.y), anchor: unit)
+            let unit: UnitPoint =
+                switch anchor {
+                case .start: .bottomLeading
+                case .middle: .bottom
+                case .end: .bottomTrailing
+                }
+            context.draw(
+                Text(string).font(font).foregroundStyle(color), at: CGPoint(x: position.x, y: position.y), anchor: unit)
         }
     }
 }
@@ -124,7 +126,9 @@ extension Path {
             case .line(let p): addLine(to: CGPoint(x: p.x, y: p.y))
             case .quad(let p, let c): addQuadCurve(to: CGPoint(x: p.x, y: p.y), control: CGPoint(x: c.x, y: c.y))
             case .cubic(let p, let c1, let c2):
-                addCurve(to: CGPoint(x: p.x, y: p.y), control1: CGPoint(x: c1.x, y: c1.y), control2: CGPoint(x: c2.x, y: c2.y))
+                addCurve(
+                    to: CGPoint(x: p.x, y: p.y), control1: CGPoint(x: c1.x, y: c1.y),
+                    control2: CGPoint(x: c2.x, y: c2.y))
             case .close: closeSubpath()
             }
         }

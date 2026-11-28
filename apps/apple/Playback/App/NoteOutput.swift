@@ -1,9 +1,12 @@
 import AVFoundation
 import InputCore
+import Observation
 
 /// Where demo notes and on-screen keyboard notes sound: the device speaker or the piano over MIDI.
 @MainActor
 protocol NoteOutput: AnyObject {
+    /// Makes the output ready to sound. `false` means it can't, with the reason in the UI.
+    func prepare() -> Bool
     func noteOn(pitch: UInt8, velocity: UInt8)
     func noteOff(pitch: UInt8)
     func allNotesOff()
@@ -12,36 +15,52 @@ protocol NoteOutput: AnyObject {
 /// AVAudioEngine + AVAudioUnitSampler. Loads `Piano.sf2` from the bundle when present; otherwise
 /// the sampler's built-in tone is used (no SoundFont is bundled yet, see docs/backlog.md).
 @MainActor
+@Observable
 final class SamplerOutput: NoteOutput {
-    private let engine = AVAudioEngine()
-    private let sampler = AVAudioUnitSampler()
-    private var started = false
-    private var sounding: Set<UInt8> = []
+    /// Why the speaker can't play, shown in the UI; `nil` when sound works.
+    private(set) var lastError: String?
+    @ObservationIgnored private let engine = AVAudioEngine()
+    @ObservationIgnored private let sampler = AVAudioUnitSampler()
+    @ObservationIgnored private var started = false
+    @ObservationIgnored private var sounding: Set<UInt8> = []
 
     init() {
         engine.attach(sampler)
         engine.connect(sampler, to: engine.mainMixerNode, format: nil)
         if let soundFont = Bundle.main.url(forResource: "Piano", withExtension: "sf2") {
-            try? sampler.loadSoundBankInstrument(
-                at: soundFont,
-                program: 0,
-                bankMSB: UInt8(kAUSampler_DefaultMelodicBankMSB),
-                bankLSB: UInt8(kAUSampler_DefaultBankLSB)
-            )
+            do {
+                try sampler.loadSoundBankInstrument(
+                    at: soundFont,
+                    program: 0,
+                    bankMSB: UInt8(kAUSampler_DefaultMelodicBankMSB),
+                    bankLSB: UInt8(kAUSampler_DefaultBankLSB)
+                )
+            } catch {
+                lastError = String(localized: "The piano sound could not be loaded; using the default tone.")
+            }
         }
     }
 
+    func prepare() -> Bool {
+        startIfNeeded()
+        return started
+    }
+
     private func startIfNeeded() {
-        guard !started else { return }
-        #if os(iOS)
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
-        try? AVAudioSession.sharedInstance().setActive(true)
-        #endif
+        guard !started else {
+            return
+        }
         do {
+            #if os(iOS)
+                try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
+                try AVAudioSession.sharedInstance().setActive(true)
+            #endif
             try engine.start()
             started = true
+            lastError = nil
         } catch {
             started = false
+            lastError = String(localized: "Sound is unavailable: \(error.localizedDescription)")
         }
     }
 
@@ -73,6 +92,10 @@ final class MIDIDeviceOutput: NoteOutput {
     init(midi: MIDIManager, destination: MIDIEndpointInfo) {
         self.midi = midi
         self.destination = destination
+    }
+
+    func prepare() -> Bool {
+        midi.destinations.contains { $0.id == destination.id }
     }
 
     func noteOn(pitch: UInt8, velocity: UInt8) {

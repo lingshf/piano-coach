@@ -27,6 +27,8 @@ final class MIDIManager {
     private(set) var destinations: [MIDIEndpointInfo] = []
     private(set) var connection: ConnectionState = .none
     private(set) var setupError: String?
+    /// Last failure sending to a destination (demo through the piano).
+    private(set) var outputError: String?
 
     /// Called on the main actor for every decoded note message, in arrival order.
     @ObservationIgnored var onNote: ((NoteMessage) -> Void)?
@@ -37,6 +39,8 @@ final class MIDIManager {
     @ObservationIgnored private var inputPort = MIDIPortRef()
     @ObservationIgnored private var outputPort = MIDIPortRef()
     @ObservationIgnored private var connectedEndpoint: MIDIEndpointRef?
+    /// Tags each connection so messages still queued from an old one are dropped (D5).
+    @ObservationIgnored private var gate = ConnectionGate()
 
     private static let lastSourceKey = "midi.lastSourceName"
 
@@ -45,7 +49,8 @@ final class MIDIManager {
 
     init() {
         // CoreMIDI calls these blocks on its own threads, hence @Sendable and the hop to main.
-        let status = MIDIClientCreateWithBlock("PianoCoach" as CFString, &client) { @Sendable [weak self] notification in
+        let status = MIDIClientCreateWithBlock("PianoCoach" as CFString, &client) {
+            @Sendable [weak self] notification in
             let id = notification.pointee.messageID
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
@@ -57,17 +62,26 @@ final class MIDIManager {
             setupError = "CoreMIDI is unavailable (\(status))."
             return
         }
-        MIDIInputPortCreateWithProtocol(client, "Input" as CFString, ._1_0, &inputPort) { @Sendable [weak self] list, _ in
+        let inputStatus = MIDIInputPortCreateWithProtocol(client, "Input" as CFString, ._1_0, &inputPort) {
+            @Sendable [weak self] list, refCon in
             let messages = Self.decode(list)
+            let source = Int(bitPattern: refCon)
             guard !messages.isEmpty else { return }
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
-                    guard let self else { return }
-                    messages.forEach { self.onNote?($0) }
+                    guard let self, self.gate.accepts(tag: source) else {
+                        return
+                    }
+                    for message in messages {
+                        self.onNote?(message)
+                    }
                 }
             }
         }
-        MIDIOutputPortCreate(client, "Output" as CFString, &outputPort)
+        let outputStatus = MIDIOutputPortCreate(client, "Output" as CFString, &outputPort)
+        if inputStatus != noErr || outputStatus != noErr {
+            setupError = "Could not create MIDI ports (\(inputStatus), \(outputStatus))."
+        }
         refresh()
     }
 
@@ -83,8 +97,10 @@ final class MIDIManager {
             refresh()
             return
         }
-        let status = MIDIPortConnectSource(inputPort, endpoint, nil)
+        let tag = gate.open()
+        let status = MIDIPortConnectSource(inputPort, endpoint, UnsafeMutableRawPointer(bitPattern: tag))
         guard status == noErr else {
+            gate.close()
             setupError = "Could not open \(source.name) (\(status))."
             return
         }
@@ -95,8 +111,13 @@ final class MIDIManager {
     }
 
     func disconnect() {
+        gate.close()
         if let endpoint = connectedEndpoint {
-            MIDIPortDisconnectSource(inputPort, endpoint)
+            let status = MIDIPortDisconnectSource(inputPort, endpoint)
+            // The device may already be gone; anything else is worth showing.
+            if status != noErr, status != kMIDIObjectNotFound {
+                setupError = "Could not close the MIDI input (\(status))."
+            }
         }
         connectedEndpoint = nil
         connection = .none
@@ -104,14 +125,25 @@ final class MIDIManager {
 
     /// Sends MIDI 1.0 UMP words to a destination, e.g. demo notes to the piano.
     func send(_ words: [UInt32], to destination: MIDIUniqueID) {
-        guard !words.isEmpty, let endpoint = Self.endpoint(destination, sources: false) else { return }
+        guard !words.isEmpty else { return }
+        guard let endpoint = Self.endpoint(destination, sources: false) else {
+            outputError = "The MIDI output is no longer available."
+            return
+        }
         var list = MIDIEventList()
-        withUnsafeMutablePointer(to: &list) { pointer in
+        let status = withUnsafeMutablePointer(to: &list) { pointer -> OSStatus in
             let packet: UnsafeMutablePointer<MIDIEventPacket> = MIDIEventListInit(pointer, ._1_0)
-            words.withUnsafeBufferPointer { buffer in
-                _ = MIDIEventListAdd(pointer, MemoryLayout<MIDIEventList>.size, packet, 0, buffer.count, buffer.baseAddress!)
+            let added = words.withUnsafeBufferPointer { buffer in
+                MIDIEventListAdd(
+                    pointer, MemoryLayout<MIDIEventList>.size, packet, 0, buffer.count, buffer.baseAddress!)
             }
-            _ = MIDISendEventList(outputPort, endpoint, pointer)
+            guard added != nil else { return OSStatus(kMIDIMessageSendErr) }
+            return MIDISendEventList(outputPort, endpoint, pointer)
+        }
+        if status != noErr {
+            outputError = "Could not send to the MIDI output (\(status))."
+        } else if outputError != nil {
+            outputError = nil
         }
     }
 
@@ -130,8 +162,9 @@ final class MIDIManager {
         guard case .connected(let device) = connection else { return }
         let present = sources.first { $0.id == device.id }
         if present == nil || present?.isOffline == true {
+            gate.close()
             if let endpoint = connectedEndpoint {
-                MIDIPortDisconnectSource(inputPort, endpoint)
+                _ = MIDIPortDisconnectSource(inputPort, endpoint)  // the device is gone; failure is expected
             }
             connectedEndpoint = nil
             connection = .lost(device)

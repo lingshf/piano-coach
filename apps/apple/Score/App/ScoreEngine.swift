@@ -80,7 +80,8 @@ actor ScoreEngine {
         guard vrvToolkit_loadData(tk, musicXML) else {
             throw ScoreLoadError.loadFailed(String(cString: vrvToolkit_getLog(tk)))
         }
-        let timemapJSON = String(cString: vrvToolkit_renderToTimemap(tk, #"{"includeMeasures": true, "includeRests": false}"#))
+        let timemapJSON = String(
+            cString: vrvToolkit_renderToTimemap(tk, #"{"includeMeasures": true, "includeRests": false}"#))
         let timemap = try TimemapEntry.decode(Data(timemapJSON.utf8))
         let mei = try MEIIndex(mei: Data(String(cString: vrvToolkit_getMEI(tk, "{}")).utf8))
 
@@ -88,7 +89,8 @@ actor ScoreEngine {
         for id in Set(timemap.flatMap { $0.on ?? [] }) {
             let json = String(cString: vrvToolkit_getMIDIValuesForElement(tk, id))
             if let object = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any],
-               let pitch = (object["pitch"] as? NSNumber)?.intValue, (0...127).contains(pitch) {
+                let pitch = (object["pitch"] as? NSNumber)?.intValue, (0...127).contains(pitch)
+            {
                 pitches[id] = UInt8(pitch)
             }
         }
@@ -97,7 +99,8 @@ actor ScoreEngine {
         let count = vrvToolkit_getPageCount(tk)
         if count > 0 {
             for page in 1...count {
-                pages.append(try ScorePage(svg: Data(String(cString: vrvToolkit_renderToSVG(tk, Int32(page), false)).utf8)))
+                pages.append(
+                    try ScorePage(svg: Data(String(cString: vrvToolkit_renderToSVG(tk, Int32(page), false)).utf8)))
             }
         }
         return LoadedScore(
@@ -113,7 +116,9 @@ actor ScoreEngine {
 
     private static func title(of musicXML: String) -> String? {
         for tag in ["work-title", "movement-title"] {
-            if let start = musicXML.range(of: "<\(tag)>"), let end = musicXML.range(of: "</\(tag)>", range: start.upperBound..<musicXML.endIndex) {
+            if let start = musicXML.range(of: "<\(tag)>"),
+                let end = musicXML.range(of: "</\(tag)>", range: start.upperBound..<musicXML.endIndex)
+            {
                 let title = musicXML[start.upperBound..<end.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
                 if !title.isEmpty { return title }
             }
@@ -131,15 +136,17 @@ struct ScoreFile: Identifiable, Hashable, Sendable {
     static func bundled() -> [ScoreFile] {
         let urls = Bundle.main.urls(forResourcesWithExtension: "musicxml", subdirectory: "scores") ?? []
         let order = ["c-major-scale", "twinkle", "ode-to-joy", "minuet-in-g"]
-        return urls
+        return
+            urls
             .map { url in
                 let id = url.deletingPathExtension().lastPathComponent
                 let text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
-                let title = text.range(of: "<work-title>").flatMap { start in
-                    text.range(of: "</work-title>", range: start.upperBound..<text.endIndex).map {
-                        String(text[start.upperBound..<$0.lowerBound])
-                    }
-                } ?? id
+                let title =
+                    text.range(of: "<work-title>").flatMap { start in
+                        text.range(of: "</work-title>", range: start.upperBound..<text.endIndex).map {
+                            String(text[start.upperBound..<$0.lowerBound])
+                        }
+                    } ?? id
                 return ScoreFile(id: id, url: url, title: title)
             }
             .sorted { (order.firstIndex(of: $0.id) ?? .max, $0.id) < (order.firstIndex(of: $1.id) ?? .max, $1.id) }
