@@ -14,7 +14,11 @@ public static class MidiParser
     /// <summary>Parses one complete MIDI 1.0 channel message (status byte first). Returns null for non-note messages.</summary>
     public static NoteMessage? ParseMidi1(ReadOnlySpan<byte> message)
     {
-        if (message.Length < 3) return null;
+        if (message.Length < 3)
+        {
+            return null;
+        }
+
         var status = message[0];
         var channel = status & 0x0F;
         var pitch = message[1] & 0x7F;
@@ -34,7 +38,11 @@ public static class MidiParser
     /// </summary>
     public static NoteMessage? ParseUmp(ReadOnlySpan<uint> words)
     {
-        if (words.Length == 0) return null;
+        if (words.Length == 0)
+        {
+            return null;
+        }
+
         var w0 = words[0];
         var type = (int)(w0 >> 28);
         var opcode = (int)(w0 >> 20) & 0xF;

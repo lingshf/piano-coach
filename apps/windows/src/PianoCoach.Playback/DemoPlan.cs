@@ -18,7 +18,8 @@ public sealed class DemoPlan
     /// <param name="speed">1 = score tempo, 0.5 = half speed.</param>
     public DemoPlan(IEnumerable<PlaybackNote> notes, double speed = 1.0, Hands hands = Hands.Both)
     {
-        if (speed <= 0) throw new ArgumentOutOfRangeException(nameof(speed));
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(speed);
+
         _actions = [];
         foreach (var n in notes.Where(n => hands switch { Hands.Right => n.Staff == 1, Hands.Left => n.Staff == 2, _ => true }))
         {
@@ -40,7 +41,11 @@ public sealed class DemoPlan
     public IReadOnlyList<DemoAction> Due(double elapsedMs)
     {
         var due = new List<DemoAction>();
-        while (_next < _actions.Count && _actions[_next].AtMs <= elapsedMs) due.Add(_actions[_next++]);
+        while (_next < _actions.Count && _actions[_next].AtMs <= elapsedMs)
+        {
+            due.Add(_actions[_next++]);
+        }
+
         return due;
     }
 }

@@ -11,7 +11,11 @@ public class VerovioTests
     private static readonly string? Dir = Environment.GetEnvironmentVariable("VEROVIO_DIR");
     private static readonly Lazy<bool> Init = new(() =>
     {
-        if (Dir is null) return false;
+        if (Dir is null)
+        {
+            return false;
+        }
+
         VerovioToolkit.UseLibraryFrom(Dir);
         return true;
     });
@@ -20,7 +24,11 @@ public class VerovioTests
     [MemberData(nameof(FixtureTests.Scores), MemberType = typeof(FixtureTests))]
     public void RealVerovioMatchesExpectedEvents(string name)
     {
-        if (!Init.Value) return; // not configured locally; CI always sets VEROVIO_DIR
+        if (!Init.Value)
+        {
+            return; // not configured locally; CI always sets VEROVIO_DIR
+        }
+
         using var tk = new VerovioToolkit(Path.Combine(Dir!, "data"));
         tk.SetOptions(new() { ["xmlIdSeed"] = 1 });
         var live = tk.LoadTimeline(File.ReadAllText(Path.Combine(FixtureTests.FixturesDir, "scores", name + ".musicxml")));
@@ -41,7 +49,11 @@ public class VerovioTests
     [MemberData(nameof(FixtureTests.Scores), MemberType = typeof(FixtureTests))]
     public void AppLayoutKeepsExpectedEventsAndFindsEveryNote(string name)
     {
-        if (!Init.Value) return;
+        if (!Init.Value)
+        {
+            return;
+        }
+
         using var tk = new VerovioToolkit(Path.Combine(Dir!, "data"));
         var doc = ScoreDocument.Load(tk, File.ReadAllText(Path.Combine(FixtureTests.FixturesDir, "scores", name + ".musicxml")));
         var exported = FixtureTests.LoadTimeline(name);

@@ -21,7 +21,10 @@ public sealed partial class VerovioToolkit : IDisposable
     public VerovioToolkit(string resourcePath)
     {
         _tk = Native.ConstructorResourcePath(resourcePath);
-        if (_tk == IntPtr.Zero) throw new InvalidOperationException("Verovio could not start.");
+        if (_tk == IntPtr.Zero)
+        {
+            throw new InvalidOperationException("Verovio could not start.");
+        }
     }
 
     public string Version => Str(Native.GetVersion(Handle));
@@ -30,12 +33,17 @@ public sealed partial class VerovioToolkit : IDisposable
     public void SetOptions(System.Text.Json.Nodes.JsonObject options)
     {
         if (!Native.SetOptions(Handle, options.ToJsonString()))
+        {
             throw new ArgumentException("Verovio rejected the options.");
+        }
     }
 
     public void LoadData(string data)
     {
-        if (!Native.LoadData(Handle, data)) throw new FormatException("Verovio could not load the score: " + Log());
+        if (!Native.LoadData(Handle, data))
+        {
+            throw new FormatException("Verovio could not load the score: " + Log());
+        }
     }
 
     public int PageCount => Native.GetPageCount(Handle);
@@ -65,7 +73,11 @@ public sealed partial class VerovioToolkit : IDisposable
 
     public void Dispose()
     {
-        if (_tk == IntPtr.Zero) return;
+        if (_tk == IntPtr.Zero)
+        {
+            return;
+        }
+
         Native.Destructor(_tk);
         _tk = IntPtr.Zero;
     }

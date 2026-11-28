@@ -49,7 +49,11 @@ public sealed partial class ScoreView : UserControl
         }
         foreach (var (id, color) in colors)
         {
-            if (_colors.TryGetValue(id, out var old) && old == color) continue;
+            if (_colors.TryGetValue(id, out var old) && old == color)
+            {
+                continue;
+            }
+
             _colors[id] = color;
             Apply(id, color);
         }
@@ -59,12 +63,22 @@ public sealed partial class ScoreView : UserControl
     /// <summary>Scrolls so page <paramref name="page"/> is visible.</summary>
     public void ShowPage(int page)
     {
-        if (page < 0 || page >= _pages.Count) return;
+        if (page < 0 || page >= _pages.Count)
+        {
+            return;
+        }
+
         double top = 0;
-        for (var i = 0; i < page; i++) top += PageHeight(i);
+        for (var i = 0; i < page; i++)
+        {
+            top += PageHeight(i);
+        }
+
         var bottom = top + PageHeight(page);
         if (top < _scroller.VerticalOffset || bottom > _scroller.VerticalOffset + _scroller.ViewportHeight)
+        {
             _scroller.ChangeView(null, top, null);
+        }
     }
 
     private double Width0 => Math.Max(1, _scroller.ActualWidth);
@@ -80,10 +94,18 @@ public sealed partial class ScoreView : UserControl
 
     private void Apply(string id, Color? color)
     {
-        if (_documents is null) return;
+        if (_documents is null)
+        {
+            return;
+        }
+
         foreach (var doc in _documents)
         {
-            if (doc.FindElementById(id) is not { } element) continue;
+            if (doc.FindElementById(id) is not { } element)
+            {
+                continue;
+            }
+
             if (color is { } c)
             {
                 element.SetColorAttribute("fill", c);
@@ -102,7 +124,10 @@ public sealed partial class ScoreView : UserControl
         if (_documents is null)
         {
             _documents = [.. _pages.Select(p => CanvasSvgDocument.LoadFromXml(sender, p.Svg))];
-            foreach (var (id, color) in _colors) Apply(id, color);
+            foreach (var (id, color) in _colors)
+            {
+                Apply(id, color);
+            }
         }
         var ds = args.DrawingSession;
         double y = 0;

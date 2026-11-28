@@ -38,9 +38,14 @@ def main() -> None:
             raise RuntimeError(f"Verovio could not load {score}")
         timemap = toolkit.renderToTimemap(TIMEMAP_OPTIONS)
         note_ids = sorted({note for entry in timemap for note in entry.get("on", [])})
-        pitches = {note: toolkit.getMIDIValuesForElement(note)["pitch"] for note in note_ids}
+        pitches = {
+            note: toolkit.getMIDIValuesForElement(note)["pitch"] for note in note_ids
+        }
         write(out_dir / f"{name}.timemap.json", json.dumps(timemap, indent=1))
-        write(out_dir / f"{name}.pitches.json", json.dumps(pitches, indent=1, sort_keys=True))
+        write(
+            out_dir / f"{name}.pitches.json",
+            json.dumps(pitches, indent=1, sort_keys=True),
+        )
         write(out_dir / f"{name}.mei", toolkit.getMEI({}))
         if name in SVG_SCORES:
             toolkit.setOptions(RENDER_OPTIONS)

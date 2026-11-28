@@ -28,13 +28,17 @@ public sealed class PracticeSession
     public PracticeSession(IReadOnlyList<PracticeEvent> scoreEvents, Section? section = null, int goal = DefaultGoal)
     {
         ArgumentNullException.ThrowIfNull(scoreEvents);
-        if (goal < 1) throw new ArgumentOutOfRangeException(nameof(goal));
+        ArgumentOutOfRangeException.ThrowIfLessThan(goal, 1);
+
         Section = section;
         Goal = goal;
         Events = section is null
             ? [.. scoreEvents]
             : [.. scoreEvents.Where(e => e.Measure >= section.From && e.Measure <= section.To)];
-        if (Events.Count == 0) throw new ArgumentException("The section has no expected events.", nameof(section));
+        if (Events.Count == 0)
+        {
+            throw new ArgumentException("The section has no expected events.", nameof(section));
+        }
     }
 
     /// <summary>The section's expected events, in order.</summary>
@@ -54,7 +58,11 @@ public sealed class PracticeSession
     /// <summary>Grades one played note (note-on with velocity &gt; 0) at time <paramref name="timeMs"/>.</summary>
     public GradeResult Play(int pitch, long timeMs)
     {
-        if (Finished || Paused) return GradeResult.Ignored;
+        if (Finished || Paused)
+        {
+            return GradeResult.Ignored;
+        }
+
         if (!_clockStarted)
         {
             _clockStarted = true;
@@ -69,15 +77,29 @@ public sealed class PracticeSession
             _wrongNoteCount++;
             _measureErrors[ev.Measure] = _measureErrors.GetValueOrDefault(ev.Measure) + 1;
             if (_wrongNotes.Count < MaxWrongNoteRecords)
+            {
                 _wrongNotes.Add(new WrongNote(Pass, CurrentIndex, ev.Measure, ev.Beat, ev.Pitches, pitch));
+            }
+
             return GradeResult.Wrong;
         }
 
-        if (!_matched.Add(pitch)) return GradeResult.Ignored;
-        if (ev.Pitches.Any(p => !_matched.Contains(p))) return GradeResult.Match;
+        if (!_matched.Add(pitch))
+        {
+            return GradeResult.Ignored;
+        }
+
+        if (ev.Pitches.Any(p => !_matched.Contains(p)))
+        {
+            return GradeResult.Match;
+        }
 
         _completedEvents++;
-        if (_wrongInEvent == 0) _firstTryEvents++;
+        if (_wrongInEvent == 0)
+        {
+            _firstTryEvents++;
+        }
+
         _matched.Clear();
         _wrongInEvent = 0;
 
@@ -120,16 +142,27 @@ public sealed class PracticeSession
 
     public void Pause(long timeMs)
     {
-        if (Finished || Paused) return;
+        if (Finished || Paused)
+        {
+            return;
+        }
+
         Paused = true;
         StopClock(timeMs);
     }
 
     public void Resume(long timeMs)
     {
-        if (!Paused) return;
+        if (!Paused)
+        {
+            return;
+        }
+
         Paused = false;
-        if (_clockStarted && !Finished) _runningSince = timeMs;
+        if (_clockStarted && !Finished)
+        {
+            _runningSince = timeMs;
+        }
     }
 
     /// <summary>Clears all progress; keeps events, section and goal (R5).</summary>
@@ -162,7 +195,11 @@ public sealed class PracticeSession
 
     private void StopClock(long timeMs)
     {
-        if (_runningSince is { } since) _elapsedMs += Math.Max(0, timeMs - since);
+        if (_runningSince is { } since)
+        {
+            _elapsedMs += Math.Max(0, timeMs - since);
+        }
+
         _runningSince = null;
     }
 }

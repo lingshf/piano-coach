@@ -19,7 +19,10 @@ public sealed class BleMidiParser
     public IReadOnlyList<byte[]> Feed(ReadOnlySpan<byte> packet)
     {
         var output = new List<byte[]>();
-        if (packet.Length < 2 || (packet[0] & 0xC0) != 0x80) return output; // not a valid header
+        if (packet.Length < 2 || (packet[0] & 0xC0) != 0x80)
+        {
+            return output; // not a valid header
+        }
 
         for (var i = 1; i < packet.Length; i++)
         {
@@ -78,7 +81,11 @@ public sealed class BleMidiParser
         }
         if (_pending.Count == 0)
         {
-            if (_runningStatus == 0) return;
+            if (_runningStatus == 0)
+            {
+                return;
+            }
+
             _pending.Add(_runningStatus);
         }
         _pending.Add(data);

@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Text;
 using Microsoft.UI;
 using Microsoft.UI.Xaml;
@@ -12,6 +14,7 @@ using Windows.UI;
 namespace PianoCoach.App;
 
 /// <summary>UI context: shows state and sends commands. All judging is done by <see cref="PracticeSession"/> (D1).</summary>
+[SuppressMessage("Design", "CA1001", Justification = "A WinUI window is not disposed; its Closed handler disposes these fields.")]
 public sealed partial class MainWindow : Window
 {
     private static readonly Color CurrentColor = Color.FromArgb(255, 0, 120, 215);
@@ -31,16 +34,17 @@ public sealed partial class MainWindow : Window
     private ScoreDocument? _score;
     private PracticeSession? _session;
     private int? _lastWrong;
+    private bool _pausedForDemo;
 
     public MainWindow()
     {
         InitializeComponent();
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1400, 900));
-        _demo = new DemoPlayer(DispatcherQueue);
+        _demo = new DemoPlayer(SynthOutput.OpenAsync, action => DispatcherQueue.TryEnqueue(() => action()));
         _demo.ActionPlayed += OnDemoAction;
         _demo.Stopped += OnDemoStopped;
-        _demo.WarmUp();
-        _input.NoteReceived += n => DispatcherQueue.TryEnqueue(() => OnMidiNote(n));
+        _ = _demo.WarmUp();
+        _input.NoteReceived += (connection, n) => DispatcherQueue.TryEnqueue(() => OnMidiNote(connection, n));
         _input.ConnectionLost += d => DispatcherQueue.TryEnqueue(() => OnDeviceLost(d));
         Keyboard.NotePressed += OnPlayed;
         Closed += (_, _) =>
@@ -71,13 +75,23 @@ public sealed partial class MainWindow : Window
         }
         var dir = Path.Combine(AppContext.BaseDirectory, "Scores");
         foreach (var file in Directory.EnumerateFiles(dir, "*.musicxml").Order())
+        {
             ScoreBox.Items.Add(Path.GetFileNameWithoutExtension(file));
-        if (ScoreBox.Items.Count > 0) ScoreBox.SelectedIndex = 0;
+        }
+
+        if (ScoreBox.Items.Count > 0)
+        {
+            ScoreBox.SelectedIndex = 0;
+        }
     }
 
     private void OnScoreChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_verovio is null || ScoreBox.SelectedItem is not string name) return;
+        if (_verovio is null || ScoreBox.SelectedItem is not string name)
+        {
+            return;
+        }
+
         _demo.Stop();
         try
         {
@@ -105,7 +119,11 @@ public sealed partial class MainWindow : Window
 
     private void NewSession()
     {
-        if (_score is null) return;
+        if (_score is null)
+        {
+            return;
+        }
+
         _drawn.Clear();
         var events = new List<PracticeEvent>();
         foreach (var ev in _score.Timeline.ExpectedEvents(SelectedHands))
@@ -128,40 +146,88 @@ public sealed partial class MainWindow : Window
             _session = null;
             Show(InfoBarSeverity.Warning, "Nothing to practice", ex.Message);
         }
-        _lastWrong = null;
-        PauseButton.IsChecked = false;
-        PauseButton.Content = "Pause";
-        LastResultText.Text = "";
-        Refresh();
+        ResetPracticeView();
     }
 
     private void OnRestart(object sender, RoutedEventArgs e)
     {
         _session?.Restart();
+        ResetPracticeView();
+    }
+
+    private void ResetPracticeView()
+    {
         _lastWrong = null;
+        _pausedForDemo = false;
+        PauseButton.IsChecked = false;
+        PauseButton.Content = "Pause";
         LastResultText.Text = "";
+        HoldForDemo();
         Refresh();
+    }
+
+    /// <summary>While a demo is starting or playing, practice ignores notes and its active time does not run.</summary>
+    private void HoldForDemo()
+    {
+        if (_demo.Active && _session is { Paused: false } s)
+        {
+            s.Pause(Now);
+            _pausedForDemo = true;
+        }
+        PauseButton.IsEnabled = !_demo.Active;
+    }
+
+    private void ReleaseFromDemo()
+    {
+        if (_pausedForDemo)
+        {
+            _session?.Resume(Now);
+            _pausedForDemo = false;
+        }
+        PauseButton.IsEnabled = true;
     }
 
     private void OnPause(object sender, RoutedEventArgs e)
     {
-        if (_session is null) return;
-        if (PauseButton.IsChecked == true) _session.Pause(Now);
-        else _session.Resume(Now);
+        if (_session is null)
+        {
+            return;
+        }
+
+        if (PauseButton.IsChecked == true)
+        {
+            _session.Pause(Now);
+        }
+        else
+        {
+            _session.Resume(Now);
+        }
+
         PauseButton.Content = _session.Paused ? "Resume" : "Pause";
         Refresh();
     }
 
-    private void OnMidiNote(NoteMessage note)
+    private void OnMidiNote(int connection, NoteMessage note)
     {
+        if (!_input.IsCurrent(connection))
+        {
+            return; // R2.3: queued from a connection that was closed, switched or lost
+        }
         Keyboard.SetDown(note.Pitch, note.IsPlayedNote);
-        if (note.IsPlayedNote) OnPlayed(note.Pitch);
+        if (note.IsPlayedNote)
+        {
+            OnPlayed(note.Pitch);
+        }
     }
 
     /// <summary>One played note from the piano or the on-screen keyboard: the same path for both (D1).</summary>
     private void OnPlayed(int pitch)
     {
-        if (_session is null || _demo.Playing) return;
+        if (_session is null || _demo.Active)
+        {
+            return;
+        }
+
         var result = _session.Play(pitch, Now);
         _lastWrong = result == GradeResult.Wrong ? pitch : null;
         LastResultText.Text = result switch
@@ -173,7 +239,11 @@ public sealed partial class MainWindow : Window
             GradeResult.Ignored => _session.Paused ? "Paused." : LastResultText.Text,
             _ => "",
         };
-        if (result is GradeResult.GoalReached) Show(InfoBarSeverity.Success, "Goal reached", LastResultText.Text);
+        if (result is GradeResult.GoalReached)
+        {
+            Show(InfoBarSeverity.Success, "Goal reached", LastResultText.Text);
+        }
+
         Refresh();
     }
 
@@ -197,18 +267,40 @@ public sealed partial class MainWindow : Window
     {
         var notes = new Dictionary<string, Color>();
         var keys = new Dictionary<int, Color>();
-        if (_demo.Playing)
+        if (_demo.Active)
         {
-            foreach (var id in _demoNotes) notes[id] = DemoColor;
-            foreach (var p in _demoPitches) keys[p] = DemoColor;
+            foreach (var id in _demoNotes)
+            {
+                notes[id] = DemoColor;
+            }
+
+            foreach (var p in _demoPitches)
+            {
+                keys[p] = DemoColor;
+            }
         }
         else if (_session is { Finished: false } s)
         {
             var ev = _drawn[s.CurrentEvent];
-            foreach (var id in ev.NoteIds) notes[id] = CurrentColor;
-            foreach (var p in ev.Pitches) keys[p] = s.MatchedPitches.Contains(p) ? MatchedKey : ExpectedKey;
-            if (_lastWrong is { } w) keys[w] = WrongKey;
-            if (_score is not null && ev.NoteIds.Count > 0) Score.ShowPage(_score.PageOf(ev.NoteIds[0]));
+            foreach (var id in ev.NoteIds)
+            {
+                notes[id] = CurrentColor;
+            }
+
+            foreach (var p in ev.Pitches)
+            {
+                keys[p] = s.MatchedPitches.Contains(p) ? MatchedKey : ExpectedKey;
+            }
+
+            if (_lastWrong is { } w)
+            {
+                keys[w] = WrongKey;
+            }
+
+            if (_score is not null && ev.NoteIds.Count > 0)
+            {
+                Score.ShowPage(_score.PageOf(ev.NoteIds[0]));
+            }
         }
         Score.SetColors(notes);
         Keyboard.SetColors(keys);
@@ -217,24 +309,31 @@ public sealed partial class MainWindow : Window
     private static string FormatReport(PracticeReport r)
     {
         var sb = new StringBuilder();
-        sb.AppendLine($"Events     {r.CompletedEvents} done, {r.FirstTryEvents} first try (of {r.TotalEvents} per pass)");
-        sb.AppendLine($"Accuracy   {r.Accuracy:P0}");
-        sb.AppendLine($"Wrong      {r.WrongNoteCount}");
-        sb.AppendLine($"Time       {TimeSpan.FromMilliseconds(r.ElapsedMs):m\\:ss}");
-        sb.AppendLine($"Streak     {r.Streak}{(r.GoalReached ? " (goal reached)" : "")}");
+        sb.AppendLine(CultureInfo.CurrentCulture, $"Events     {r.CompletedEvents} done, {r.FirstTryEvents} first try (of {r.TotalEvents} per pass)");
+        sb.AppendLine(CultureInfo.CurrentCulture, $"Accuracy   {r.Accuracy:P0}");
+        sb.AppendLine(CultureInfo.CurrentCulture, $"Wrong      {r.WrongNoteCount}");
+        sb.AppendLine(CultureInfo.CurrentCulture, $"Time       {TimeSpan.FromMilliseconds(r.ElapsedMs):m\\:ss}");
+        sb.AppendLine(CultureInfo.CurrentCulture, $"Streak     {r.Streak}{(r.GoalReached ? " (goal reached)" : "")}");
         if (r.Passes.Count > 0)
+        {
             sb.AppendLine("Passes     " + string.Join(" ", r.Passes.Select(p => p.Clean ? "✓" : $"✗{p.WrongNotes}")));
+        }
+
         if (r.MeasureErrors.Count > 0)
         {
             sb.AppendLine().AppendLine("Errors by measure");
             foreach (var m in r.MeasureErrors.OrderByDescending(m => m.Errors).ThenBy(m => m.Measure))
-                sb.AppendLine($"  m{m.Measure,-4} {new string('■', Math.Min(m.Errors, 20))} {m.Errors}");
+            {
+                sb.AppendLine(CultureInfo.CurrentCulture, $"  m{m.Measure,-4} {new string('■', Math.Min(m.Errors, 20))} {m.Errors}");
+            }
         }
         if (r.WrongNotes.Count > 0)
         {
             sb.AppendLine().AppendLine("Last wrong notes");
             foreach (var w in r.WrongNotes.TakeLast(15).Reverse())
-                sb.AppendLine($"  pass {w.Pass} m{w.Measure} b{w.Beat:0.##}: played {NoteName(w.Played)}, wanted {string.Join(" ", w.Expected.Select(NoteName))}");
+            {
+                sb.AppendLine(CultureInfo.CurrentCulture, $"  pass {w.Pass} m{w.Measure} b{w.Beat:0.##}: played {NoteName(w.Played)}, wanted {string.Join(" ", w.Expected.Select(NoteName))}");
+            }
         }
         return sb.ToString();
     }
@@ -247,29 +346,32 @@ public sealed partial class MainWindow : Window
 
     private async void OnDemo(object sender, RoutedEventArgs e)
     {
-        if (_demo.Playing)
+        if (_demo.Active)
         {
             _demo.Stop();
             return;
         }
-        if (_score is null) return;
+        if (_score is null)
+        {
+            return;
+        }
         var speed = SpeedBox.SelectedIndex switch { 0 => 0.5, 1 => 0.75, _ => 1.0 };
-        DemoButton.IsEnabled = false;
-        DemoButton.Content = "Starting…";
+        var start = _demo.StartAsync(new DemoPlan(_score.Timeline.PlaybackNotes(), speed, SelectedHands));
+        DemoButton.Content = "■ Cancel demo";
+        LastResultText.Text = "Starting the demo… Practice waits until it stops.";
+        HoldForDemo();
+        Refresh();
         try
         {
-            await _demo.StartAsync(new DemoPlan(_score.Timeline.PlaybackNotes(), speed, SelectedHands));
-            DemoButton.Content = "■ Stop demo";
-            LastResultText.Text = "Demo playing. Practice waits until it stops.";
+            if (await start && _demo.Active)
+            {
+                DemoButton.Content = "■ Stop demo";
+                LastResultText.Text = "Demo playing. Practice waits until it stops.";
+            }
         }
         catch (InvalidOperationException ex)
         {
-            DemoButton.Content = "▶ Demo";
             Show(InfoBarSeverity.Error, "Demo unavailable", ex.Message);
-        }
-        finally
-        {
-            DemoButton.IsEnabled = true;
         }
     }
 
@@ -280,7 +382,11 @@ public sealed partial class MainWindow : Window
             case DemoActionKind.NoteOn:
                 _demoNotes.UnionWith(a.NoteIds);
                 _demoPitches.Add(a.Pitch);
-                if (_score is not null && a.NoteIds.Count > 0) Score.ShowPage(_score.PageOf(a.NoteIds[0]));
+                if (_score is not null && a.NoteIds.Count > 0)
+                {
+                    Score.ShowPage(_score.PageOf(a.NoteIds[0]));
+                }
+
                 break;
             case DemoActionKind.NoteOff:
                 _demoNotes.ExceptWith(a.NoteIds);
@@ -296,7 +402,8 @@ public sealed partial class MainWindow : Window
         _demoPitches.Clear();
         DemoButton.Content = "▶ Demo";
         LastResultText.Text = "";
-        UpdateHighlights();
+        ReleaseFromDemo();
+        Refresh();
     }
 
     // ---- Input devices (D5: explicit choice, lost devices are reported, never swapped) ----
@@ -316,8 +423,14 @@ public sealed partial class MainWindow : Window
                 DeviceStatus.Text = "Bluetooth scan failed: " + ex.Message;
             }
             DeviceBox.ItemsSource = found;
-            if (found.Count == 0) DeviceStatus.Text = "No MIDI devices found. Check the cable or turn on Bluetooth on the piano.";
-            else if (_input.Connected is null) DeviceStatus.Text = $"{found.Count} device(s) found. Pick one and press Connect.";
+            if (found.Count == 0)
+            {
+                DeviceStatus.Text = "No MIDI devices found. Check the cable or turn on Bluetooth on the piano.";
+            }
+            else if (_input.Connected is null)
+            {
+                DeviceStatus.Text = $"{found.Count} device(s) found. Pick one and press Connect.";
+            }
         }
         finally
         {
@@ -336,14 +449,16 @@ public sealed partial class MainWindow : Window
         DeviceStatus.Text = $"Connecting to {device}…";
         try
         {
-            await _input.ConnectAsync(device);
+            if (!await _input.ConnectAsync(device))
+            {
+                return; // replaced by a later connect, a disconnect or closing the window
+            }
             DeviceStatus.Text = $"Connected: {device}";
             DisconnectButton.IsEnabled = true;
             Notice.IsOpen = false;
         }
         catch (Exception ex) when (ex is InvalidOperationException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
         {
-            _input.Disconnect();
             DeviceStatus.Text = "Could not connect: " + ex.Message;
         }
         finally

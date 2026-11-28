@@ -1,0 +1,20 @@
+root = true
+
+[*]
+indent_style = space
+insert_final_newline = true
+charset = utf-8
+
+[*.{cs,xaml,csproj,props,slnx}]
+indent_size = 4
+
+[*.cs]
+# Braces on every if/else/for/foreach/while/using/lock body (M2 C# standard).
+csharp_prefer_braces = true:error
+dotnet_diagnostic.IDE0011.severity = error
+csharp_style_namespace_declarations = file_scoped:error
+dotnet_diagnostic.IDE0161.severity = error
+dotnet_style_qualification_for_field = false:error
+dotnet_diagnostic.IDE0003.severity = error
+csharp_style_var_for_built_in_types = true:suggestion
+dotnet_sort_system_directives_first = true

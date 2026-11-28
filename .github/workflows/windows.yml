@@ -41,6 +41,12 @@ jobs:
         if: steps.verovio-cache.outputs.cache-hit != 'true'
         run: ./native/build-verovio.ps1
 
+      - name: Format and analyzer gate (braces, style, recommended analyzers as errors)
+        run: |
+          dotnet format tests/PianoCoach.Tests/PianoCoach.Tests.csproj --verify-no-changes --verbosity minimal
+          dotnet format src/PianoCoach.App/PianoCoach.App.csproj --verify-no-changes --verbosity minimal
+          dotnet build tests/PianoCoach.Tests -c Release
+
       - name: Core tests (shared fixtures + real Verovio)
         run: |
           $env:VEROVIO_DIR = (Resolve-Path native/out).Path

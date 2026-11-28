@@ -41,7 +41,10 @@ public sealed class ScoreDocument
             .ToList();
         var map = new Dictionary<string, int>();
         foreach (var id in timeline.PlaybackNotes().SelectMany(n => n.NoteIds).Distinct())
+        {
             map[id] = toolkit.GetPageWithElement(id) - 1;
+        }
+
         return new ScoreDocument(timeline, pages, map);
     }
 }

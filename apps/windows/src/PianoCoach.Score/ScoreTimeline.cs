@@ -35,22 +35,33 @@ public sealed class ScoreTimeline
         {
             var id = XmlId(measure);
             if (id is not null && int.TryParse((string?)measure.Attribute("n"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var n))
+            {
                 _measureNumber[id] = n;
+            }
         }
         foreach (var note in mei.Descendants(Mei + "note"))
         {
             var id = XmlId(note);
             var staff = note.Ancestors(Mei + "staff").FirstOrDefault();
             if (id is not null && staff is not null && int.TryParse((string?)staff.Attribute("n"), out var s))
+            {
                 _staffOf[id] = s;
+            }
         }
         foreach (var tie in mei.Descendants(Mei + "tie"))
         {
             var start = ((string?)tie.Attribute("startid"))?.TrimStart('#');
             var end = ((string?)tie.Attribute("endid"))?.TrimStart('#');
-            if (end is null) continue;
+            if (end is null)
+            {
+                continue;
+            }
+
             _tieEnds.Add(end);
-            if (start is not null) _tieStartToEnd[start] = end;
+            if (start is not null)
+            {
+                _tieStartToEnd[start] = end;
+            }
         }
         Tempo = entries.Select(e => e.Tempo).FirstOrDefault(t => t is not null) ?? 120;
     }
@@ -92,12 +103,18 @@ public sealed class ScoreTimeline
                 measureId = entry.MeasureOn;
                 measureStart = entry.Qstamp;
             }
-            if (entry.On is not { Count: > 0 }) continue;
+            if (entry.On is not { Count: > 0 })
+            {
+                continue;
+            }
 
             var ids = entry.On
                 .Where(id => !_tieEnds.Contains(id) && InHands(id, hands))
                 .ToList();
-            if (ids.Count == 0) continue;
+            if (ids.Count == 0)
+            {
+                continue;
+            }
 
             var pitches = ids.Select(_pitchOf).Distinct().Order().ToList();
             var measure = measureId is not null && _measureNumber.TryGetValue(measureId, out var n) ? n : 0;
@@ -124,14 +141,25 @@ public sealed class ScoreTimeline
         var offAt = new Dictionary<string, double>();
         foreach (var e in _entries)
         {
-            foreach (var id in e.On ?? []) onAt[id] = e.Tstamp;
-            foreach (var id in e.Off ?? []) offAt[id] = e.Tstamp;
+            foreach (var id in e.On ?? [])
+            {
+                onAt[id] = e.Tstamp;
+            }
+
+            foreach (var id in e.Off ?? [])
+            {
+                offAt[id] = e.Tstamp;
+            }
         }
         var lastTime = _entries.Count == 0 ? 0 : _entries.Max(e => e.Tstamp);
         var notes = new List<PlaybackNote>();
         foreach (var (id, on) in onAt)
         {
-            if (_tieEnds.Contains(id)) continue;
+            if (_tieEnds.Contains(id))
+            {
+                continue;
+            }
+
             var chain = new List<string> { id };
             var last = id;
             while (_tieStartToEnd.TryGetValue(last, out var next) && chain.Count < 64)

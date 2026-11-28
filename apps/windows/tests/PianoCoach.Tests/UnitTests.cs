@@ -30,7 +30,11 @@ public class UnitTests
     public void WrongNoteRecordsAreCapped()
     {
         var session = new PracticeSession(TwoEvents);
-        for (var i = 0; i < 1005; i++) session.Play(70, i);
+        for (var i = 0; i < 1005; i++)
+        {
+            session.Play(70, i);
+        }
+
         var report = session.Report(2000);
         Assert.Equal(PracticeSession.MaxWrongNoteRecords, report.WrongNotes.Count);
         Assert.Equal(1005, report.WrongNoteCount);
@@ -164,7 +168,10 @@ public class UnitTests
         var page = SvgForDirect2D.Normalize(svg);
         Assert.True(page.Width > 0 && page.Height > 0);
         foreach (var id in FixtureTests.LoadTimeline("twinkle").ExpectedEvents(Hands.Both).SelectMany(e => e.NoteIds))
+        {
             Assert.Contains($"id=\"{id}\"", page.Svg);
+        }
+
         Assert.DoesNotContain("<style", page.Svg);
         Assert.DoesNotContain("<text", page.Svg);
         Assert.Single(System.Text.RegularExpressions.Regex.Matches(page.Svg, "<svg"));

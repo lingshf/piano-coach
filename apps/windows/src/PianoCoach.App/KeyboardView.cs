@@ -36,14 +36,21 @@ public sealed partial class KeyboardView : UserControl
     public void SetColors(IReadOnlyDictionary<int, Color> colors)
     {
         _colors.Clear();
-        foreach (var (p, c) in colors) _colors[p] = c;
+        foreach (var (p, c) in colors)
+        {
+            _colors[p] = c;
+        }
+
         _canvas.Invalidate();
     }
 
     /// <summary>Shows a key as held (MIDI input or pointer).</summary>
     public void SetDown(int pitch, bool down)
     {
-        if (down ? _down.Add(pitch) : _down.Remove(pitch)) _canvas.Invalidate();
+        if (down ? _down.Add(pitch) : _down.Remove(pitch))
+        {
+            _canvas.Invalidate();
+        }
     }
 
     private static bool IsBlack(int pitch) => BlackPc[pitch % 12];
@@ -51,7 +58,14 @@ public sealed partial class KeyboardView : UserControl
     private static int WhiteIndex(int pitch)
     {
         var n = 0;
-        for (var p = Lowest; p < pitch; p++) if (!IsBlack(p)) n++;
+        for (var p = Lowest; p < pitch; p++)
+        {
+            if (!IsBlack(p))
+            {
+                n++;
+            }
+        }
+
         return n;
     }
 
@@ -61,7 +75,11 @@ public sealed partial class KeyboardView : UserControl
     {
         var w = _canvas.ActualWidth / WhiteCount;
         var h = _canvas.ActualHeight;
-        if (!IsBlack(pitch)) return new Rect(WhiteIndex(pitch) * w, 0, w, h);
+        if (!IsBlack(pitch))
+        {
+            return new Rect(WhiteIndex(pitch) * w, 0, w, h);
+        }
+
         var bw = w * 0.6;
         return new Rect(WhiteIndex(pitch + 1) * w - bw / 2, 0, bw, h * 0.62);
     }
@@ -69,15 +87,31 @@ public sealed partial class KeyboardView : UserControl
     private int? HitTest(Point p)
     {
         for (var pitch = Lowest; pitch <= Highest; pitch++)
-            if (IsBlack(pitch) && KeyRect(pitch).Contains(p)) return pitch;
+        {
+            if (IsBlack(pitch) && KeyRect(pitch).Contains(p))
+            {
+                return pitch;
+            }
+        }
+
         for (var pitch = Lowest; pitch <= Highest; pitch++)
-            if (!IsBlack(pitch) && KeyRect(pitch).Contains(p)) return pitch;
+        {
+            if (!IsBlack(pitch) && KeyRect(pitch).Contains(p))
+            {
+                return pitch;
+            }
+        }
+
         return null;
     }
 
     private void OnPressed(object sender, PointerRoutedEventArgs e)
     {
-        if (HitTest(e.GetCurrentPoint(_canvas).Position) is not { } pitch) return;
+        if (HitTest(e.GetCurrentPoint(_canvas).Position) is not { } pitch)
+        {
+            return;
+        }
+
         _pointerPitch = pitch;
         SetDown(pitch, true);
         NotePressed?.Invoke(pitch);
@@ -85,7 +119,11 @@ public sealed partial class KeyboardView : UserControl
 
     private void OnReleased(object sender, PointerRoutedEventArgs e)
     {
-        if (_pointerPitch is not { } pitch) return;
+        if (_pointerPitch is not { } pitch)
+        {
+            return;
+        }
+
         _pointerPitch = null;
         SetDown(pitch, false);
     }
@@ -97,15 +135,25 @@ public sealed partial class KeyboardView : UserControl
         {
             for (var pitch = Lowest; pitch <= Highest; pitch++)
             {
-                if (IsBlack(pitch) != black) continue;
+                if (IsBlack(pitch) != black)
+                {
+                    continue;
+                }
+
                 var r = KeyRect(pitch);
                 var fill = _colors.TryGetValue(pitch, out var c) ? c : black ? Colors.Black : Colors.White;
-                if (_down.Contains(pitch)) fill = Mix(fill, Colors.Gray);
+                if (_down.Contains(pitch))
+                {
+                    fill = Mix(fill, Colors.Gray);
+                }
+
                 ds.FillRectangle(r, fill);
                 ds.DrawRectangle(r, Colors.DimGray);
                 if (!black && pitch % 12 == 0)
+                {
                     ds.DrawText($"C{pitch / 12 - 1}", (float)r.X + 3, (float)(r.Bottom - 20), Colors.DimGray,
                         new Microsoft.Graphics.Canvas.Text.CanvasTextFormat { FontSize = 11 });
+                }
             }
         }
     }

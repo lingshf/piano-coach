@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.InteropServices.WindowsRuntime;
 using PianoCoach.Input;
 using Windows.Devices.Bluetooth;
@@ -16,24 +17,37 @@ public sealed record MidiDeviceEntry(MidiDeviceKind Kind, string Id, string Name
 }
 
 /// <summary>
-/// Input context, Windows side: discovery and explicit connection (D5).
+/// Input context, Windows side: discovery and explicit connection (D5, R2.3).
 /// USB/OS MIDI via WinRT Windows.Devices.Midi; Bluetooth LE MIDI over GATT directly (no system pairing step).
 /// Never opens a device by itself and never swaps a lost device for another one.
+/// Every note carries the connection it arrived on; the consumer must check <see cref="IsCurrent"/> right before
+/// grading, so notes queued from an old, switched or lost connection are dropped.
 /// Events are raised on background threads.
 /// </summary>
 public sealed class MidiInputService : IDisposable
 {
-    private MidiInPort? _usbPort;
-    private DeviceWatcher? _usbWatcher;
-    private BluetoothLEDevice? _bleDevice;
-    private GattSession? _bleSession;
-    private GattCharacteristic? _bleCharacteristic;
-    private BleMidiParser? _bleParser;
+    private readonly object _lock = new();
+    private readonly ConnectionGate _gate = new();
+    private Link? _link;
+    private bool _disposed;
 
-    public event Action<NoteMessage>? NoteReceived;
+    /// <summary>A note and the connection it arrived on.</summary>
+    public event Action<int, NoteMessage>? NoteReceived;
+
     public event Action<MidiDeviceEntry>? ConnectionLost;
 
-    public MidiDeviceEntry? Connected { get; private set; }
+    public MidiDeviceEntry? Connected
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _link?.Device;
+            }
+        }
+    }
+
+    public bool IsCurrent(int connection) => _gate.IsCurrent(connection);
 
     public static async Task<IReadOnlyList<MidiDeviceEntry>> FindUsbAsync()
     {
@@ -53,95 +67,231 @@ public sealed class MidiInputService : IDisposable
             {
                 var name = a.Advertisement.LocalName;
                 if (!seen.TryGetValue(a.BluetoothAddress, out var known) || (string.IsNullOrEmpty(known) && !string.IsNullOrEmpty(name)))
+                {
                     seen[a.BluetoothAddress] = name;
+                }
             }
         };
         watcher.Start();
-        try { await Task.Delay(duration); }
-        finally { watcher.Stop(); }
+        try
+        {
+            await Task.Delay(duration);
+        }
+        finally
+        {
+            watcher.Stop();
+        }
         lock (seen)
         {
-            return [.. seen.Select(kv => new MidiDeviceEntry(MidiDeviceKind.Bluetooth, kv.Key.ToString("X12"),
+            return [.. seen.Select(kv => new MidiDeviceEntry(MidiDeviceKind.Bluetooth, kv.Key.ToString("X12", CultureInfo.InvariantCulture),
                 string.IsNullOrEmpty(kv.Value) ? $"BLE MIDI {kv.Key:X12}" : kv.Value, kv.Key))];
         }
     }
 
-    public async Task ConnectAsync(MidiDeviceEntry device)
+    /// <summary>
+    /// Closes the current connection and opens <paramref name="device"/> as a new one. Returns false if a later
+    /// connect, a disconnect or disposal replaced this attempt while it was waiting; its resources are then released.
+    /// </summary>
+    public async Task<bool> ConnectAsync(MidiDeviceEntry device)
     {
-        Disconnect();
-        if (device.Kind == MidiDeviceKind.Usb) await ConnectUsbAsync(device);
-        else await ConnectBluetoothAsync(device);
-        Connected = device;
+        int connection;
+        lock (_lock)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            CloseLink();
+            connection = _gate.Connect();
+        }
+        var link = new Link(device, connection);
+        try
+        {
+            if (device.Kind == MidiDeviceKind.Usb)
+            {
+                await OpenUsbAsync(link);
+            }
+            else
+            {
+                await OpenBluetoothAsync(link);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            link.Dispose();
+            return false;
+        }
+        catch
+        {
+            link.Dispose();
+            lock (_lock)
+            {
+                if (_gate.IsCurrent(connection))
+                {
+                    _gate.Close();
+                }
+            }
+            throw;
+        }
+        lock (_lock)
+        {
+            if (_disposed || !_gate.IsCurrent(connection))
+            {
+                link.Dispose();
+                return false;
+            }
+            _link = link;
+            return true;
+        }
     }
 
-    private async Task ConnectUsbAsync(MidiDeviceEntry device)
+    private void Emit(int connection, byte[] message)
     {
-        _usbPort = await MidiInPort.FromIdAsync(device.Id)
+        if (MidiParser.ParseMidi1(message) is { } note && _gate.IsCurrent(connection))
+        {
+            NoteReceived?.Invoke(connection, note);
+        }
+    }
+
+    /// <summary>Throws <see cref="OperationCanceledException"/> if the attempt was replaced during an await.</summary>
+    private void EnsureCurrent(Link link)
+    {
+        if (!_gate.IsCurrent(link.Connection))
+        {
+            throw new OperationCanceledException();
+        }
+    }
+
+    private async Task OpenUsbAsync(Link link)
+    {
+        var device = link.Device;
+        link.UsbPort = await MidiInPort.FromIdAsync(device.Id)
             ?? throw new InvalidOperationException($"Could not open {device.Name}. Another app may be using it.");
-        _usbPort.MessageReceived += (_, a) =>
+        EnsureCurrent(link);
+        link.UsbPort.MessageReceived += (_, a) => Emit(link.Connection, a.Message.RawData.ToArray());
+        link.UsbWatcher = DeviceInformation.CreateWatcher(MidiInPort.GetDeviceSelector());
+        link.UsbWatcher.Added += (_, _) => { };
+        link.UsbWatcher.Removed += (_, u) =>
         {
-            var note = MidiParser.ParseMidi1(a.Message.RawData.ToArray());
-            if (note is { } n) NoteReceived?.Invoke(n);
+            if (u.Id == device.Id)
+            {
+                Lost(link.Connection);
+            }
         };
-        _usbWatcher = DeviceInformation.CreateWatcher(MidiInPort.GetDeviceSelector());
-        _usbWatcher.Added += (_, _) => { };
-        _usbWatcher.Removed += (_, u) => { if (u.Id == device.Id) Lost(device); };
-        _usbWatcher.Start();
+        link.UsbWatcher.Start();
     }
 
-    private async Task ConnectBluetoothAsync(MidiDeviceEntry device)
+    private async Task OpenBluetoothAsync(Link link)
     {
-        _bleDevice = await BluetoothLEDevice.FromBluetoothAddressAsync(device.BluetoothAddress)
+        var device = link.Device;
+        link.BleDevice = await BluetoothLEDevice.FromBluetoothAddressAsync(device.BluetoothAddress)
             ?? throw new InvalidOperationException($"{device.Name} is not reachable.");
-        _bleSession = await GattSession.FromDeviceIdAsync(_bleDevice.BluetoothDeviceId);
-        _bleSession.MaintainConnection = true;
+        EnsureCurrent(link);
+        link.BleSession = await GattSession.FromDeviceIdAsync(link.BleDevice.BluetoothDeviceId);
+        EnsureCurrent(link);
+        link.BleSession.MaintainConnection = true;
 
-        var services = await _bleDevice.GetGattServicesForUuidAsync(BleMidiParser.ServiceUuid, BluetoothCacheMode.Uncached);
+        var services = await link.BleDevice.GetGattServicesForUuidAsync(BleMidiParser.ServiceUuid, BluetoothCacheMode.Uncached);
+        EnsureCurrent(link);
         if (services.Status != GattCommunicationStatus.Success || services.Services.Count == 0)
+        {
             throw new InvalidOperationException($"{device.Name} has no MIDI service ({services.Status}).");
+        }
         var characteristics = await services.Services[0].GetCharacteristicsForUuidAsync(BleMidiParser.CharacteristicUuid, BluetoothCacheMode.Uncached);
+        EnsureCurrent(link);
         if (characteristics.Status != GattCommunicationStatus.Success || characteristics.Characteristics.Count == 0)
+        {
             throw new InvalidOperationException($"{device.Name} has no MIDI I/O characteristic ({characteristics.Status}).");
+        }
 
-        _bleCharacteristic = characteristics.Characteristics[0];
-        _bleParser = new BleMidiParser();
-        _bleCharacteristic.ValueChanged += (_, a) =>
+        var characteristic = characteristics.Characteristics[0];
+        var parser = new BleMidiParser();
+        link.BleCharacteristic = characteristic;
+        characteristic.ValueChanged += (_, a) =>
         {
-            var parser = _bleParser;
-            if (parser is null) return;
-            foreach (var message in parser.Feed(a.CharacteristicValue.ToArray()))
-                if (MidiParser.ParseMidi1(message) is { } n) NoteReceived?.Invoke(n);
+            List<byte[]> messages;
+            lock (parser)
+            {
+                messages = [.. parser.Feed(a.CharacteristicValue.ToArray())];
+            }
+            foreach (var message in messages)
+            {
+                Emit(link.Connection, message);
+            }
         };
-        var status = await _bleCharacteristic.WriteClientCharacteristicConfigurationDescriptorAsync(GattClientCharacteristicConfigurationDescriptorValue.Notify);
+        var status = await characteristic.WriteClientCharacteristicConfigurationDescriptorAsync(GattClientCharacteristicConfigurationDescriptorValue.Notify);
+        EnsureCurrent(link);
         if (status != GattCommunicationStatus.Success)
-            throw new InvalidOperationException($"{device.Name} refused MIDI notifications ({status}).");
-        _bleDevice.ConnectionStatusChanged += (d, _) =>
         {
-            if (d.ConnectionStatus == BluetoothConnectionStatus.Disconnected) Lost(device);
+            throw new InvalidOperationException($"{device.Name} refused MIDI notifications ({status}).");
+        }
+        link.BleDevice.ConnectionStatusChanged += (d, _) =>
+        {
+            if (d.ConnectionStatus == BluetoothConnectionStatus.Disconnected)
+            {
+                Lost(link.Connection);
+            }
         };
     }
 
-    private void Lost(MidiDeviceEntry device)
+    private void Lost(int connection)
     {
-        if (Connected != device) return;
-        Disconnect();
+        MidiDeviceEntry device;
+        lock (_lock)
+        {
+            if (_link is not { } link || link.Connection != connection || !_gate.Lose(connection))
+            {
+                return;
+            }
+            device = link.Device;
+            _link = null;
+            link.Dispose();
+        }
         ConnectionLost?.Invoke(device);
     }
 
     public void Disconnect()
     {
-        Connected = null;
-        _usbWatcher?.Stop();
-        _usbWatcher = null;
-        _usbPort?.Dispose();
-        _usbPort = null;
-        _bleParser = null;
-        _bleCharacteristic = null;
-        _bleSession?.Dispose();
-        _bleSession = null;
-        _bleDevice?.Dispose();
-        _bleDevice = null;
+        lock (_lock)
+        {
+            CloseLink();
+        }
     }
 
-    public void Dispose() => Disconnect();
+    private void CloseLink()
+    {
+        _gate.Close();
+        _link?.Dispose();
+        _link = null;
+    }
+
+    public void Dispose()
+    {
+        lock (_lock)
+        {
+            _disposed = true;
+            CloseLink();
+        }
+    }
+
+    /// <summary>The resources of one connection; released together.</summary>
+    private sealed class Link(MidiDeviceEntry device, int connection) : IDisposable
+    {
+        public MidiDeviceEntry Device { get; } = device;
+        public int Connection { get; } = connection;
+        public MidiInPort? UsbPort { get; set; }
+        public DeviceWatcher? UsbWatcher { get; set; }
+        public BluetoothLEDevice? BleDevice { get; set; }
+        public GattSession? BleSession { get; set; }
+        public GattCharacteristic? BleCharacteristic { get; set; }
+
+        public void Dispose()
+        {
+            if (UsbWatcher is { Status: DeviceWatcherStatus.Started or DeviceWatcherStatus.EnumerationCompleted })
+            {
+                UsbWatcher.Stop();
+            }
+            UsbPort?.Dispose();
+            BleCharacteristic = null;
+            BleSession?.Dispose();
+            BleDevice?.Dispose();
+        }
+    }
 }

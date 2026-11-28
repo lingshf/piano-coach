@@ -8,10 +8,10 @@ It passes the shared [fixtures](../../fixtures/README.md) for the [matching rule
 | Project | Context | Depends on |
 | --- | --- | --- |
 | `src/PianoCoach.Score` | Verovio (P/Invoke to `verovio.dll`), R1 expected events, tie-merged playback notes, SVG for Direct2D | — |
-| `src/PianoCoach.Input` | MIDI 1.0 / UMP decoding to played notes (R2), BLE-MIDI packet decoder | — |
+| `src/PianoCoach.Input` | MIDI 1.0 / UMP decoding to played notes (R2), BLE-MIDI packet decoder, `ConnectionGate` (R2.3: notes from an old, switched or lost connection are dropped) | — |
 | `src/PianoCoach.Practice` | Wait mode, sections, passes, goal, report (R3–R5). The only judge (D1); plain .NET, no WinUI/WinRT | — |
-| `src/PianoCoach.Playback` | Demo schedule (`DemoPlan`): speed, hands, note-on/off with note ids | Score |
-| `src/PianoCoach.App` | WinUI 3 UI, device connection (`MidiInputService`), demo audio (`DemoPlayer`), score and keyboard views | all |
+| `src/PianoCoach.Playback` | Demo schedule (`DemoPlan`) and `DemoPlayer` (lifetime: a pending start can be cancelled, a new run starts only after the old one released its notes) behind `IDemoOutput` | Score |
+| `src/PianoCoach.App` | WinUI 3 UI, device connection (`MidiInputService`), demo audio (`SynthOutput`, Windows GS synth), score and keyboard views | all |
 | `tests/PianoCoach.Tests` | xUnit: every shared fixture, unit tests, and real-Verovio tests (when `VEROVIO_DIR` is set) | Score, Input, Practice, Playback |
 
 ## Build, test, run
@@ -27,7 +27,8 @@ dotnet build src\PianoCoach.App -p:Platform=x64
 .\src\PianoCoach.App\bin\x64\Debug\net10.0-windows10.0.26100.0\win-x64\PianoCoach.exe
 ```
 
-CI (`.github/workflows/windows.yml`) builds Verovio (cached), runs all tests with the real DLL, publishes
+CI (`.github/workflows/windows.yml`) builds Verovio (cached), checks `dotnet format --verify-no-changes` and builds with
+code-style and recommended analyzers as errors (`.editorconfig`: braces required, file-scoped namespaces), runs all tests with the real DLL, publishes
 the app and uploads it as the `PianoCoach-win-x64` artifact: unzip and run `PianoCoach.exe`
 (unpackaged, self-contained; no installer yet, MSIX later).
 

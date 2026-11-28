@@ -28,7 +28,9 @@ public static class SvgForDirect2D
         }
 
         foreach (var e in root.Descendants().Where(e => e.Name == Svg + "style" || e.Name == Svg + "desc" || e.Name == Svg + "title" || e.Name == Svg + "text").ToList())
+        {
             e.Remove();
+        }
 
         var inner = root.Elements(Svg + "svg").FirstOrDefault();
         var viewBox = (string?)inner?.Attribute("viewBox") ?? $"0 0 {width.ToString(CultureInfo.InvariantCulture)} {height.ToString(CultureInfo.InvariantCulture)}";
@@ -42,7 +44,10 @@ public static class SvgForDirect2D
         }
 
         var defs = root.Elements(Svg + "defs").ToList();
-        foreach (var d in defs) d.Remove();
+        foreach (var d in defs)
+        {
+            d.Remove();
+        }
 
         var output = new XElement(Svg + "svg",
             new XAttribute("width", width.ToString(CultureInfo.InvariantCulture)),
@@ -51,7 +56,11 @@ public static class SvgForDirect2D
             new XAttribute(XNamespace.Xmlns + "xlink", "http://www.w3.org/1999/xlink"),
             defs, body);
         // Glyph definitions are filled shapes; give them no stroke so the inherited one does not thicken them.
-        foreach (var path in output.Elements(Svg + "defs").Descendants(Svg + "path")) path.SetAttributeValue("stroke", "none");
+        foreach (var path in output.Elements(Svg + "defs").Descendants(Svg + "path"))
+        {
+            path.SetAttributeValue("stroke", "none");
+        }
+
         return new Page(output.ToString(SaveOptions.DisableFormatting), width, height);
     }
 

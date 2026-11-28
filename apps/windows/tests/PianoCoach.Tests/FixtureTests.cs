@@ -16,7 +16,10 @@ public class FixtureTests
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
         {
             var candidate = Path.Combine(dir.FullName, "fixtures");
-            if (Directory.Exists(Path.Combine(candidate, "practice"))) return candidate;
+            if (Directory.Exists(Path.Combine(candidate, "practice")))
+            {
+                return candidate;
+            }
         }
         throw new DirectoryNotFoundException("fixtures/ not found above " + AppContext.BaseDirectory);
     }
@@ -105,6 +108,42 @@ public class FixtureTests
     }
 
     private static string ToJsonName(GradeResult r) => char.ToLowerInvariant(r.ToString()[0]) + r.ToString()[1..];
+
+    public static TheoryData<string> InputFiles() =>
+        [.. Directory.GetFiles(Path.Combine(FindFixtures(), "input"), "*.json").Select(p => Path.GetFileName(p))];
+
+    [Theory]
+    [MemberData(nameof(InputFiles))]
+    public void ConnectionGateMatchesFixture(string file)
+    {
+        var fx = JsonNode.Parse(File.ReadAllText(Path.Combine(FixturesDir, "input", file)))!;
+        var gate = new ConnectionGate();
+        var current = 0;
+        var step = 0;
+        foreach (var s in fx["steps"]!.AsArray())
+        {
+            var where = $"{file} steps[{step++}]";
+            switch (s!["op"]!.GetValue<string>())
+            {
+                case "connect":
+                    current = gate.Connect();
+                    break;
+                case "disconnect":
+                    gate.Close();
+                    break;
+                case "lost":
+                    Assert.True(gate.Lose(current), $"{where}: lost a connection that was not current");
+                    break;
+                case "note":
+                    var want = s["delivered"]!.GetValue<bool>();
+                    Assert.True(want == gate.IsCurrent(s["connection"]!.GetValue<int>()), $"{where}: delivered should be {want}");
+                    break;
+                default:
+                    Assert.Fail($"{where}: unknown op");
+                    break;
+            }
+        }
+    }
 
     private static void AssertReport(JsonNode want, PracticeReport got, string file)
     {
