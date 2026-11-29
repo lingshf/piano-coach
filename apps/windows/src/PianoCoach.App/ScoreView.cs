@@ -273,7 +273,6 @@ public sealed partial class ScoreView : UserControl
         SetFollowing(following);
         DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
         {
-            _quietUntil = Environment.TickCount64 + 500;
             ScrollTo(offset, disableAnimation: true);
             ShowFollowState();
         });
