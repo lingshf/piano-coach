@@ -1,0 +1,1669 @@
+{
+  "$schema": "./catalog.schema.json",
+  "schemaVersion": 1,
+  "levels": [
+    {
+      "level": 1,
+      "name": {
+        "zh": "启蒙",
+        "en": "Starter"
+      },
+      "abrsm": "Initial / pre-Grade 1",
+      "cmaGrade": "入门（1级前）",
+      "henle": "—",
+      "method": "Faber Primer–Level 1",
+      "description": {
+        "zh": "五指位置，单音旋律，左手简单长音",
+        "en": "Five-finger position, single-line melody, simple long left-hand notes"
+      }
+    },
+    {
+      "level": 2,
+      "name": {
+        "zh": "初级",
+        "en": "Elementary"
+      },
+      "abrsm": "1–2",
+      "cmaGrade": "1–2",
+      "henle": "1",
+      "method": "Faber Level 2A–3B",
+      "description": {
+        "zh": "双手配合，简单伴奏，简易改编",
+        "en": "Simple hands together, easy accompaniment, simplified arrangements"
+      }
+    },
+    {
+      "level": 3,
+      "name": {
+        "zh": "初中级",
+        "en": "Late Elementary"
+      },
+      "abrsm": "3–4",
+      "cmaGrade": "3–4",
+      "henle": "1–2",
+      "method": "Faber Level 4–5",
+      "description": {
+        "zh": "短小原作：小步舞曲、儿童曲集、小奏鸣曲",
+        "en": "Short original pieces: minuets, albums for the young, sonatinas"
+      }
+    },
+    {
+      "level": 4,
+      "name": {
+        "zh": "中级",
+        "en": "Intermediate"
+      },
+      "abrsm": "5–6",
+      "cmaGrade": "5–6",
+      "henle": "2–4",
+      "method": "—",
+      "description": {
+        "zh": "练习曲、小前奏曲、圆舞曲、奏鸣曲乐章，踏板",
+        "en": "Etudes, little preludes, waltzes, sonata movements, pedalling"
+      }
+    },
+    {
+      "level": 5,
+      "name": {
+        "zh": "中高级",
+        "en": "Upper Intermediate"
+      },
+      "abrsm": "7–8",
+      "cmaGrade": "7–8",
+      "henle": "4–6",
+      "method": "—",
+      "description": {
+        "zh": "复调、夜曲、较快的经过句",
+        "en": "Counterpoint, nocturnes, faster passage work"
+      }
+    },
+    {
+      "level": 6,
+      "name": {
+        "zh": "高级",
+        "en": "Advanced"
+      },
+      "abrsm": "Diploma (DipABRSM)",
+      "cmaGrade": "9–10",
+      "henle": "6–9",
+      "method": "—",
+      "description": {
+        "zh": "音乐会曲目",
+        "en": "Concert repertoire"
+      }
+    }
+  ],
+  "tags": {
+    "period": {
+      "label": {
+        "zh": "时期",
+        "en": "Period"
+      },
+      "values": {
+        "baroque": {
+          "zh": "巴洛克",
+          "en": "Baroque"
+        },
+        "classical": {
+          "zh": "古典",
+          "en": "Classical"
+        },
+        "romantic": {
+          "zh": "浪漫",
+          "en": "Romantic"
+        },
+        "modern": {
+          "zh": "近现代",
+          "en": "Modern"
+        },
+        "traditional": {
+          "zh": "传统民间",
+          "en": "Traditional"
+        }
+      }
+    },
+    "type": {
+      "label": {
+        "zh": "类型",
+        "en": "Type"
+      },
+      "values": {
+        "nursery": {
+          "zh": "儿歌",
+          "en": "Nursery / children's song"
+        },
+        "folk": {
+          "zh": "民歌",
+          "en": "Folk song"
+        },
+        "holiday": {
+          "zh": "节日",
+          "en": "Holiday"
+        },
+        "favourite": {
+          "zh": "名曲",
+          "en": "Classical favourite"
+        },
+        "simplified": {
+          "zh": "简易版",
+          "en": "Simplified arrangement"
+        },
+        "dance": {
+          "zh": "舞曲",
+          "en": "Dance"
+        },
+        "sonata": {
+          "zh": "奏鸣曲",
+          "en": "Sonata / sonatina"
+        },
+        "etude": {
+          "zh": "练习曲",
+          "en": "Etude"
+        }
+      }
+    },
+    "origin": {
+      "label": {
+        "zh": "地区",
+        "en": "Origin"
+      },
+      "values": {
+        "china": {
+          "zh": "中国",
+          "en": "China"
+        },
+        "japan": {
+          "zh": "日本",
+          "en": "Japan"
+        },
+        "europe": {
+          "zh": "欧洲",
+          "en": "Europe"
+        },
+        "america": {
+          "zh": "美洲",
+          "en": "Americas"
+        }
+      }
+    },
+    "skill": {
+      "label": {
+        "zh": "技巧",
+        "en": "Skill focus"
+      },
+      "values": {
+        "five-finger": {
+          "zh": "五指位置",
+          "en": "Five-finger position"
+        },
+        "hands-separate": {
+          "zh": "分手",
+          "en": "Hands separate"
+        },
+        "hands-together": {
+          "zh": "双手合奏",
+          "en": "Hands together"
+        },
+        "scales": {
+          "zh": "音阶",
+          "en": "Scales"
+        },
+        "broken-chords": {
+          "zh": "分解和弦",
+          "en": "Broken chords"
+        },
+        "chords": {
+          "zh": "和弦",
+          "en": "Chords"
+        },
+        "arpeggios": {
+          "zh": "琶音",
+          "en": "Arpeggios"
+        },
+        "pedal": {
+          "zh": "踏板",
+          "en": "Pedal"
+        },
+        "ornaments": {
+          "zh": "装饰音",
+          "en": "Ornaments"
+        },
+        "polyphony": {
+          "zh": "复调",
+          "en": "Polyphony"
+        },
+        "fast-passages": {
+          "zh": "快速跑动",
+          "en": "Fast passages"
+        },
+        "repeats": {
+          "zh": "反复记号",
+          "en": "Repeats and endings"
+        }
+      }
+    }
+  },
+  "pieces": [
+    {
+      "id": "twinkle",
+      "title": {
+        "zh": "小星星",
+        "en": "Twinkle, Twinkle, Little Star",
+        "pinyin": "xiao xing xing"
+      },
+      "composer": {
+        "zh": "传统",
+        "en": "Traditional",
+        "pinyin": "chuan tong"
+      },
+      "level": 1,
+      "tags": [
+        "traditional",
+        "nursery",
+        "europe",
+        "five-finger",
+        "hands-together"
+      ],
+      "key": "C major",
+      "metre": "4/4",
+      "tempo": 100,
+      "measures": 12,
+      "durationSeconds": 29,
+      "source": "bundled",
+      "file": "scores/twinkle.musicxml",
+      "licence": {
+        "name": "Piano Coach arrangement",
+        "url": "fixtures/README.md#score-provenance"
+      },
+      "attribution": "Traditional, Twinkle, Twinkle, Little Star · arrangement by Piano Coach"
+    },
+    {
+      "id": "ode-to-joy",
+      "title": {
+        "zh": "欢乐颂",
+        "en": "Ode to Joy",
+        "pinyin": "huan le song"
+      },
+      "composer": {
+        "zh": "贝多芬",
+        "en": "Ludwig van Beethoven",
+        "pinyin": "bei duo fen"
+      },
+      "level": 1,
+      "tags": [
+        "classical",
+        "favourite",
+        "simplified",
+        "europe",
+        "five-finger",
+        "hands-together"
+      ],
+      "key": "C major",
+      "metre": "4/4",
+      "tempo": 100,
+      "measures": 8,
+      "durationSeconds": 19,
+      "source": "bundled",
+      "file": "scores/ode-to-joy.musicxml",
+      "licence": {
+        "name": "Piano Coach arrangement",
+        "url": "fixtures/README.md#score-provenance"
+      },
+      "attribution": "Ludwig van Beethoven, Ode to Joy · arrangement by Piano Coach"
+    },
+    {
+      "id": "two-tigers",
+      "title": {
+        "zh": "两只老虎",
+        "en": "Frère Jacques (Two Tigers)",
+        "pinyin": "liang zhi lao hu"
+      },
+      "composer": {
+        "zh": "法国民歌",
+        "en": "Traditional (France)",
+        "pinyin": "fa guo min ge"
+      },
+      "level": 1,
+      "tags": [
+        "traditional",
+        "nursery",
+        "folk",
+        "china",
+        "europe",
+        "five-finger",
+        "hands-together"
+      ],
+      "key": "C major",
+      "metre": "4/4",
+      "tempo": 100,
+      "measures": 8,
+      "durationSeconds": 19,
+      "source": "bundled",
+      "file": "library/scores/two-tigers.musicxml",
+      "licence": {
+        "name": "CC0 1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "attribution": "Traditional (France), Frère Jacques (Two Tigers) · arrangement by Piano Coach · CC0 1.0"
+    },
+    {
+      "id": "mary-had-a-little-lamb",
+      "title": {
+        "zh": "玛丽有只小羊羔",
+        "en": "Mary Had a Little Lamb",
+        "pinyin": "ma li you zhi xiao yang gao"
+      },
+      "composer": {
+        "zh": "美国民歌",
+        "en": "Traditional (USA)",
+        "pinyin": "mei guo min ge"
+      },
+      "level": 1,
+      "tags": [
+        "traditional",
+        "nursery",
+        "america",
+        "five-finger",
+        "hands-together"
+      ],
+      "key": "C major",
+      "metre": "4/4",
+      "tempo": 100,
+      "measures": 8,
+      "durationSeconds": 19,
+      "source": "bundled",
+      "file": "library/scores/mary-had-a-little-lamb.musicxml",
+      "licence": {
+        "name": "CC0 1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "attribution": "Traditional (USA), Mary Had a Little Lamb · arrangement by Piano Coach · CC0 1.0"
+    },
+    {
+      "id": "london-bridge",
+      "title": {
+        "zh": "伦敦桥",
+        "en": "London Bridge Is Falling Down",
+        "pinyin": "lun dun qiao"
+      },
+      "composer": {
+        "zh": "英国民歌",
+        "en": "Traditional (England)",
+        "pinyin": "ying guo min ge"
+      },
+      "level": 1,
+      "tags": [
+        "traditional",
+        "nursery",
+        "europe",
+        "five-finger",
+        "hands-together"
+      ],
+      "key": "C major",
+      "metre": "4/4",
+      "tempo": 100,
+      "measures": 8,
+      "durationSeconds": 19,
+      "source": "bundled",
+      "file": "library/scores/london-bridge.musicxml",
+      "licence": {
+        "name": "CC0 1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "attribution": "Traditional (England), London Bridge Is Falling Down · arrangement by Piano Coach · CC0 1.0"
+    },
+    {
+      "id": "lightly-row",
+      "title": {
+        "zh": "小蜜蜂",
+        "en": "Lightly Row",
+        "pinyin": "xiao mi feng"
+      },
+      "composer": {
+        "zh": "德国民歌",
+        "en": "Traditional (Germany)",
+        "pinyin": "de guo min ge"
+      },
+      "level": 1,
+      "tags": [
+        "traditional",
+        "nursery",
+        "europe",
+        "five-finger",
+        "hands-together"
+      ],
+      "key": "C major",
+      "metre": "4/4",
+      "tempo": 100,
+      "measures": 16,
+      "durationSeconds": 38,
+      "source": "bundled",
+      "file": "library/scores/lightly-row.musicxml",
+      "licence": {
+        "name": "CC0 1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "attribution": "Traditional (Germany), Lightly Row · arrangement by Piano Coach · CC0 1.0"
+    },
+    {
+      "id": "happy-new-year",
+      "title": {
+        "zh": "新年好",
+        "en": "Happy New Year",
+        "pinyin": "xin nian hao"
+      },
+      "composer": {
+        "zh": "英国民歌",
+        "en": "Traditional (England)",
+        "pinyin": "ying guo min ge"
+      },
+      "level": 1,
+      "tags": [
+        "traditional",
+        "nursery",
+        "holiday",
+        "china",
+        "europe",
+        "five-finger",
+        "hands-together"
+      ],
+      "key": "C major",
+      "metre": "3/4",
+      "tempo": 120,
+      "measures": 8,
+      "durationSeconds": 12,
+      "source": "bundled",
+      "file": "library/scores/happy-new-year.musicxml",
+      "licence": {
+        "name": "CC0 1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "attribution": "Traditional (England), Happy New Year · arrangement by Piano Coach · CC0 1.0"
+    },
+    {
+      "id": "row-your-boat",
+      "title": {
+        "zh": "划船歌",
+        "en": "Row, Row, Row Your Boat",
+        "pinyin": "hua chuan ge"
+      },
+      "composer": {
+        "zh": "美国民歌",
+        "en": "Traditional (USA)",
+        "pinyin": "mei guo min ge"
+      },
+      "level": 2,
+      "tags": [
+        "traditional",
+        "nursery",
+        "america",
+        "hands-together"
+      ],
+      "key": "C major",
+      "metre": "6/8",
+      "tempo": 60,
+      "measures": 8,
+      "durationSeconds": 24,
+      "source": "bundled",
+      "file": "library/scores/row-your-boat.musicxml",
+      "licence": {
+        "name": "CC0 1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "attribution": "Traditional (USA), Row, Row, Row Your Boat · arrangement by Piano Coach · CC0 1.0"
+    },
+    {
+      "id": "jingle-bells",
+      "title": {
+        "zh": "铃儿响叮当",
+        "en": "Jingle Bells",
+        "pinyin": "ling er xiang ding dang"
+      },
+      "composer": {
+        "zh": "皮尔彭特",
+        "en": "James Lord Pierpont",
+        "pinyin": "pi er peng te"
+      },
+      "level": 2,
+      "tags": [
+        "traditional",
+        "holiday",
+        "favourite",
+        "america",
+        "hands-together"
+      ],
+      "key": "C major",
+      "metre": "4/4",
+      "tempo": 120,
+      "measures": 16,
+      "durationSeconds": 32,
+      "source": "bundled",
+      "file": "library/scores/jingle-bells.musicxml",
+      "licence": {
+        "name": "CC0 1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "attribution": "James Lord Pierpont, Jingle Bells · arrangement by Piano Coach · CC0 1.0"
+    },
+    {
+      "id": "silent-night",
+      "title": {
+        "zh": "平安夜",
+        "en": "Silent Night",
+        "pinyin": "ping an ye"
+      },
+      "composer": {
+        "zh": "格鲁伯",
+        "en": "Franz Xaver Gruber",
+        "pinyin": "ge lu bo"
+      },
+      "level": 2,
+      "tags": [
+        "romantic",
+        "holiday",
+        "favourite",
+        "europe",
+        "hands-together"
+      ],
+      "key": "C major",
+      "metre": "6/8",
+      "tempo": 50,
+      "measures": 12,
+      "durationSeconds": 43,
+      "source": "bundled",
+      "file": "library/scores/silent-night.musicxml",
+      "licence": {
+        "name": "CC0 1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "attribution": "Franz Xaver Gruber, Silent Night · arrangement by Piano Coach · CC0 1.0"
+    },
+    {
+      "id": "farewell",
+      "title": {
+        "zh": "送别",
+        "en": "Farewell (Dreaming of Home and Mother)",
+        "pinyin": "song bie"
+      },
+      "composer": {
+        "zh": "奥德威",
+        "en": "John P. Ordway",
+        "pinyin": "ao de wei"
+      },
+      "level": 2,
+      "tags": [
+        "romantic",
+        "folk",
+        "favourite",
+        "china",
+        "america",
+        "hands-together"
+      ],
+      "key": "C major",
+      "metre": "4/4",
+      "tempo": 72,
+      "measures": 16,
+      "durationSeconds": 53,
+      "source": "bundled",
+      "file": "library/scores/farewell.musicxml",
+      "licence": {
+        "name": "CC0 1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "attribution": "John P. Ordway, Farewell (Dreaming of Home and Mother) · arrangement by Piano Coach · CC0 1.0"
+    },
+    {
+      "id": "jasmine-flower",
+      "title": {
+        "zh": "茉莉花",
+        "en": "Jasmine Flower",
+        "pinyin": "mo li hua"
+      },
+      "composer": {
+        "zh": "江苏民歌",
+        "en": "Chinese folk song (Jiangsu)",
+        "pinyin": "jiang su min ge"
+      },
+      "level": 2,
+      "tags": [
+        "traditional",
+        "folk",
+        "china",
+        "hands-together"
+      ],
+      "key": "C major",
+      "metre": "2/4",
+      "tempo": 66,
+      "measures": 26,
+      "durationSeconds": 47,
+      "source": "bundled",
+      "file": "library/scores/jasmine-flower.musicxml",
+      "licence": {
+        "name": "CC0 1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "attribution": "Chinese folk song (Jiangsu), Jasmine Flower · arrangement by Piano Coach · CC0 1.0"
+    },
+    {
+      "id": "kangding-love-song",
+      "title": {
+        "zh": "康定情歌",
+        "en": "Kangding Love Song",
+        "pinyin": "kang ding qing ge"
+      },
+      "composer": {
+        "zh": "四川民歌",
+        "en": "Chinese folk song (Sichuan)",
+        "pinyin": "si chuan min ge"
+      },
+      "level": 2,
+      "tags": [
+        "traditional",
+        "folk",
+        "china",
+        "hands-together"
+      ],
+      "key": "A minor",
+      "metre": "2/4",
+      "tempo": 76,
+      "measures": 16,
+      "durationSeconds": 25,
+      "source": "bundled",
+      "file": "library/scores/kangding-love-song.musicxml",
+      "licence": {
+        "name": "CC0 1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "attribution": "Chinese folk song (Sichuan), Kangding Love Song · arrangement by Piano Coach · CC0 1.0"
+    },
+    {
+      "id": "sakura",
+      "title": {
+        "zh": "樱花",
+        "en": "Sakura, Sakura",
+        "pinyin": "ying hua"
+      },
+      "composer": {
+        "zh": "日本民歌",
+        "en": "Traditional (Japan)",
+        "pinyin": "ri ben min ge"
+      },
+      "level": 2,
+      "tags": [
+        "traditional",
+        "folk",
+        "japan",
+        "hands-together"
+      ],
+      "key": "A minor",
+      "metre": "4/4",
+      "tempo": 72,
+      "measures": 14,
+      "durationSeconds": 47,
+      "source": "bundled",
+      "file": "library/scores/sakura.musicxml",
+      "licence": {
+        "name": "CC0 1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "attribution": "Traditional (Japan), Sakura, Sakura · arrangement by Piano Coach · CC0 1.0"
+    },
+    {
+      "id": "auld-lang-syne",
+      "title": {
+        "zh": "友谊地久天长",
+        "en": "Auld Lang Syne",
+        "pinyin": "you yi di jiu tian chang"
+      },
+      "composer": {
+        "zh": "苏格兰民歌",
+        "en": "Traditional (Scotland)",
+        "pinyin": "su ge lan min ge"
+      },
+      "level": 2,
+      "tags": [
+        "traditional",
+        "folk",
+        "holiday",
+        "favourite",
+        "europe",
+        "hands-together"
+      ],
+      "key": "C major",
+      "metre": "4/4",
+      "tempo": 80,
+      "measures": 17,
+      "durationSeconds": 51,
+      "source": "bundled",
+      "file": "library/scores/auld-lang-syne.musicxml",
+      "licence": {
+        "name": "CC0 1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "attribution": "Traditional (Scotland), Auld Lang Syne · arrangement by Piano Coach · CC0 1.0"
+    },
+    {
+      "id": "brahms-lullaby",
+      "title": {
+        "zh": "摇篮曲",
+        "en": "Lullaby (Wiegenlied), Op. 49 No. 4",
+        "pinyin": "yao lan qu"
+      },
+      "composer": {
+        "zh": "勃拉姆斯",
+        "en": "Johannes Brahms",
+        "pinyin": "bo la mu si"
+      },
+      "level": 2,
+      "tags": [
+        "romantic",
+        "favourite",
+        "europe",
+        "hands-together"
+      ],
+      "key": "C major",
+      "metre": "3/4",
+      "tempo": 80,
+      "measures": 17,
+      "durationSeconds": 38,
+      "source": "bundled",
+      "file": "library/scores/brahms-lullaby.musicxml",
+      "licence": {
+        "name": "CC0 1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "attribution": "Johannes Brahms, Lullaby (Wiegenlied), Op. 49 No. 4 · arrangement by Piano Coach · CC0 1.0"
+    },
+    {
+      "id": "minuet-in-g-easy",
+      "title": {
+        "zh": "G大调小步舞曲（简易版）",
+        "en": "Minuet in G (easy)",
+        "pinyin": "g da diao xiao bu wu qu jian yi ban"
+      },
+      "composer": {
+        "zh": "佩措尔德",
+        "en": "Christian Petzold",
+        "pinyin": "pei cuo er de"
+      },
+      "level": 2,
+      "tags": [
+        "baroque",
+        "dance",
+        "simplified",
+        "europe",
+        "hands-together"
+      ],
+      "key": "G major",
+      "metre": "3/4",
+      "tempo": 110,
+      "measures": 8,
+      "durationSeconds": 13,
+      "source": "bundled",
+      "file": "scores/minuet-in-g.musicxml",
+      "licence": {
+        "name": "Piano Coach arrangement",
+        "url": "fixtures/README.md#score-provenance"
+      },
+      "attribution": "Christian Petzold, Minuet in G (easy) · arrangement by Piano Coach"
+    },
+    {
+      "id": "fur-elise-easy",
+      "title": {
+        "zh": "致爱丽丝（简易版）",
+        "en": "Für Elise (easy)",
+        "pinyin": "zhi ai li si jian yi ban"
+      },
+      "composer": {
+        "zh": "贝多芬",
+        "en": "Ludwig van Beethoven",
+        "pinyin": "bei duo fen"
+      },
+      "level": 2,
+      "tags": [
+        "classical",
+        "favourite",
+        "simplified",
+        "europe",
+        "hands-together"
+      ],
+      "key": "A minor",
+      "metre": "3/4",
+      "tempo": 100,
+      "measures": 31,
+      "durationSeconds": 56,
+      "source": "bundled",
+      "file": "scores/fur-elise.musicxml",
+      "licence": {
+        "name": "Piano Coach arrangement",
+        "url": "fixtures/README.md#score-provenance"
+      },
+      "attribution": "Ludwig van Beethoven, Für Elise (easy) · arrangement by Piano Coach"
+    },
+    {
+      "id": "canon-in-d-easy",
+      "title": {
+        "zh": "D大调卡农（简易版）",
+        "en": "Canon in D (easy)",
+        "pinyin": "d da diao ka nong jian yi ban"
+      },
+      "composer": {
+        "zh": "帕赫贝尔",
+        "en": "Johann Pachelbel",
+        "pinyin": "pa he bei er"
+      },
+      "level": 2,
+      "tags": [
+        "baroque",
+        "favourite",
+        "simplified",
+        "europe",
+        "hands-together"
+      ],
+      "key": "D major",
+      "metre": "4/4",
+      "tempo": 72,
+      "measures": 17,
+      "durationSeconds": 57,
+      "source": "bundled",
+      "file": "scores/canon-in-d.musicxml",
+      "licence": {
+        "name": "Piano Coach arrangement",
+        "url": "fixtures/README.md#score-provenance"
+      },
+      "attribution": "Johann Pachelbel, Canon in D (easy) · arrangement by Piano Coach"
+    },
+    {
+      "id": "bach-musette-in-d",
+      "title": {
+        "zh": "D大调小风笛舞曲",
+        "en": "Musette in D major, BWV Anh. 126",
+        "pinyin": "d da diao xiao feng di wu qu"
+      },
+      "composer": {
+        "zh": "佚名",
+        "en": "Anonymous",
+        "pinyin": "yi ming"
+      },
+      "level": 3,
+      "tags": [
+        "baroque",
+        "dance",
+        "europe",
+        "hands-together",
+        "repeats"
+      ],
+      "key": "D major",
+      "metre": "2/4",
+      "tempo": 90,
+      "measures": 48,
+      "durationSeconds": 64,
+      "source": "bundled",
+      "file": "library/scores/bach-musette-in-d.musicxml",
+      "licence": {
+        "name": "CC0 1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "attribution": "Anonymous (Anna Magdalena Bach Notebook), Musette in D major, BWV Anh. 126 · from PDMX / MuseScore.com · CC0 1.0"
+    },
+    {
+      "id": "petzold-minuet-in-g",
+      "title": {
+        "zh": "G大调小步舞曲",
+        "en": "Minuet in G major, BWV Anh. 114",
+        "pinyin": "g da diao xiao bu wu qu"
+      },
+      "composer": {
+        "zh": "佩措尔德",
+        "en": "Christian Petzold",
+        "pinyin": "pei cuo er de"
+      },
+      "level": 3,
+      "tags": [
+        "baroque",
+        "dance",
+        "favourite",
+        "europe",
+        "hands-together",
+        "repeats"
+      ],
+      "key": "G major",
+      "metre": "3/4",
+      "tempo": 120,
+      "measures": 64,
+      "durationSeconds": 96,
+      "source": "bundled",
+      "file": "library/scores/petzold-minuet-in-g.musicxml",
+      "licence": {
+        "name": "CC0 1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "attribution": "Petzold, Minuet in G major, BWV Anh. 114 · from PDMX / MuseScore.com · CC0 1.0"
+    },
+    {
+      "id": "schumann-melody",
+      "title": {
+        "zh": "旋律",
+        "en": "Melody, Op. 68 No. 1",
+        "pinyin": "xuan lv"
+      },
+      "composer": {
+        "zh": "舒曼",
+        "en": "Robert Schumann",
+        "pinyin": "shu man"
+      },
+      "level": 3,
+      "tags": [
+        "romantic",
+        "europe",
+        "hands-together",
+        "repeats"
+      ],
+      "key": "C major",
+      "metre": "4/4",
+      "tempo": 120,
+      "measures": 24,
+      "durationSeconds": 48,
+      "source": "bundled",
+      "file": "library/scores/schumann-melody.musicxml",
+      "licence": {
+        "name": "CC0 1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "attribution": "Schumann, Album for the Young Op. 68 No. 1, Melody · from PDMX / MuseScore.com · CC0 1.0"
+    },
+    {
+      "id": "schumann-soldiers-march",
+      "title": {
+        "zh": "士兵进行曲",
+        "en": "Soldiers' March, Op. 68 No. 2",
+        "pinyin": "shi bing jin xing qu"
+      },
+      "composer": {
+        "zh": "舒曼",
+        "en": "Robert Schumann",
+        "pinyin": "shu man"
+      },
+      "level": 3,
+      "tags": [
+        "romantic",
+        "europe",
+        "chords",
+        "repeats"
+      ],
+      "key": "G major",
+      "metre": "2/4",
+      "tempo": 112,
+      "measures": 48,
+      "durationSeconds": 51,
+      "source": "bundled",
+      "file": "library/scores/schumann-soldiers-march.musicxml",
+      "licence": {
+        "name": "CC0 1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "attribution": "Schumann, Album for the Young Op. 68 No. 2, Soldiers' March · from PDMX / MuseScore.com · CC0 1.0"
+    },
+    {
+      "id": "schumann-happy-farmer",
+      "title": {
+        "zh": "快乐的农夫",
+        "en": "The Happy Farmer, Op. 68 No. 10",
+        "pinyin": "kuai le de nong fu"
+      },
+      "composer": {
+        "zh": "舒曼",
+        "en": "Robert Schumann",
+        "pinyin": "shu man"
+      },
+      "level": 3,
+      "tags": [
+        "romantic",
+        "favourite",
+        "europe",
+        "hands-together"
+      ],
+      "key": "F major",
+      "metre": "4/4",
+      "tempo": 120,
+      "measures": 21,
+      "durationSeconds": 40,
+      "source": "bundled",
+      "file": "library/scores/schumann-happy-farmer.musicxml",
+      "licence": {
+        "name": "Public Domain Mark 1.0",
+        "url": "https://creativecommons.org/publicdomain/mark/1.0/"
+      },
+      "attribution": "Schumann, Album for the Young Op. 68 No. 10, The Happy Farmer · from PDMX / MuseScore.com · Public Domain Mark 1.0"
+    },
+    {
+      "id": "beethoven-sonatina-in-g",
+      "title": {
+        "zh": "G大调小奏鸣曲",
+        "en": "Sonatina in G major, Anh. 5 No. 1: I. Moderato",
+        "pinyin": "g da diao xiao zou ming qu"
+      },
+      "composer": {
+        "zh": "贝多芬",
+        "en": "Ludwig van Beethoven",
+        "pinyin": "bei duo fen"
+      },
+      "level": 3,
+      "tags": [
+        "classical",
+        "sonata",
+        "europe",
+        "scales",
+        "repeats"
+      ],
+      "key": "G major",
+      "metre": "4/4",
+      "tempo": 120,
+      "measures": 50,
+      "durationSeconds": 100,
+      "source": "bundled",
+      "file": "library/scores/beethoven-sonatina-in-g.musicxml",
+      "licence": {
+        "name": "CC0 1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "attribution": "Beethoven, Sonatina in G major, Anh. 5 No. 1, I. Moderato · from PDMX / MuseScore.com · CC0 1.0"
+    },
+    {
+      "id": "burgmuller-arabesque",
+      "title": {
+        "zh": "阿拉伯风格曲",
+        "en": "Arabesque, Op. 100 No. 2",
+        "pinyin": "a la bo feng ge qu"
+      },
+      "composer": {
+        "zh": "布格缪勒",
+        "en": "Friedrich Burgmüller",
+        "pinyin": "bu ge mou lei"
+      },
+      "level": 3,
+      "tags": [
+        "romantic",
+        "etude",
+        "europe",
+        "fast-passages",
+        "repeats"
+      ],
+      "key": "A minor",
+      "metre": "2/4",
+      "tempo": 126,
+      "measures": 47,
+      "durationSeconds": 45,
+      "source": "bundled",
+      "file": "library/scores/burgmuller-arabesque.musicxml",
+      "licence": {
+        "name": "CC0 1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "attribution": "Burgmüller, 25 Easy and Progressive Studies Op. 100 No. 2, Arabesque · from PDMX / MuseScore.com · CC0 1.0"
+    },
+    {
+      "id": "chopin-prelude-op28-no7",
+      "title": {
+        "zh": "A大调前奏曲",
+        "en": "Prelude in A major, Op. 28 No. 7",
+        "pinyin": "a da diao qian zou qu"
+      },
+      "composer": {
+        "zh": "肖邦",
+        "en": "Frédéric Chopin",
+        "pinyin": "xiao bang"
+      },
+      "level": 3,
+      "tags": [
+        "romantic",
+        "europe",
+        "chords",
+        "pedal"
+      ],
+      "key": "A major",
+      "metre": "3/4",
+      "tempo": 90,
+      "measures": 17,
+      "durationSeconds": 34,
+      "source": "bundled",
+      "file": "library/scores/chopin-prelude-op28-no7.musicxml",
+      "licence": {
+        "name": "CC0 1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "attribution": "Chopin, Prelude in A major Op. 28 No. 7 · from PDMX / MuseScore.com · CC0 1.0"
+    },
+    {
+      "id": "czerny-op299-no1",
+      "title": {
+        "zh": "快速练习曲 第1首",
+        "en": "The School of Velocity, Op. 299 No. 1",
+        "pinyin": "kuai su lian xi qu di 1 shou"
+      },
+      "composer": {
+        "zh": "车尔尼",
+        "en": "Carl Czerny",
+        "pinyin": "che er ni"
+      },
+      "level": 4,
+      "tags": [
+        "classical",
+        "etude",
+        "europe",
+        "scales",
+        "fast-passages",
+        "repeats"
+      ],
+      "key": "C major",
+      "metre": "4/4",
+      "tempo": 100,
+      "measures": 44,
+      "durationSeconds": 106,
+      "source": "bundled",
+      "file": "library/scores/czerny-op299-no1.musicxml",
+      "licence": {
+        "name": "CC0 1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "attribution": "Czerny, The School of Velocity Op. 299 No. 1 · from PDMX / MuseScore.com · CC0 1.0"
+    },
+    {
+      "id": "bach-little-prelude-bwv924",
+      "title": {
+        "zh": "C大调小前奏曲",
+        "en": "Little Prelude in C major, BWV 924",
+        "pinyin": "c da diao xiao qian zou qu"
+      },
+      "composer": {
+        "zh": "巴赫",
+        "en": "Johann Sebastian Bach",
+        "pinyin": "ba he"
+      },
+      "level": 4,
+      "tags": [
+        "baroque",
+        "europe",
+        "broken-chords",
+        "polyphony"
+      ],
+      "key": "C major",
+      "metre": "4/4",
+      "tempo": 82,
+      "measures": 18,
+      "durationSeconds": 53,
+      "source": "bundled",
+      "file": "library/scores/bach-little-prelude-bwv924.musicxml",
+      "licence": {
+        "name": "CC0 1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "attribution": "J. S. Bach, Little Prelude in C major BWV 924 · from PDMX / MuseScore.com · CC0 1.0"
+    },
+    {
+      "id": "chopin-prelude-op28-no4",
+      "title": {
+        "zh": "E小调前奏曲",
+        "en": "Prelude in E minor, Op. 28 No. 4",
+        "pinyin": "e xiao diao qian zou qu"
+      },
+      "composer": {
+        "zh": "肖邦",
+        "en": "Frédéric Chopin",
+        "pinyin": "xiao bang"
+      },
+      "level": 4,
+      "tags": [
+        "romantic",
+        "favourite",
+        "europe",
+        "chords",
+        "pedal"
+      ],
+      "key": "E minor",
+      "metre": "2/2",
+      "tempo": 50,
+      "measures": 26,
+      "durationSeconds": 147,
+      "source": "bundled",
+      "file": "library/scores/chopin-prelude-op28-no4.musicxml",
+      "licence": {
+        "name": "CC0 1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "attribution": "Chopin, Prelude in E minor Op. 28 No. 4 · from PDMX / MuseScore.com · CC0 1.0"
+    },
+    {
+      "id": "chopin-waltz-a-minor",
+      "title": {
+        "zh": "A小调圆舞曲",
+        "en": "Waltz in A minor, B. 150",
+        "pinyin": "a xiao diao yuan wu qu"
+      },
+      "composer": {
+        "zh": "肖邦",
+        "en": "Frédéric Chopin",
+        "pinyin": "xiao bang"
+      },
+      "level": 4,
+      "tags": [
+        "romantic",
+        "dance",
+        "europe",
+        "pedal",
+        "repeats"
+      ],
+      "key": "A minor",
+      "metre": "3/4",
+      "tempo": 100,
+      "measures": 33,
+      "durationSeconds": 58,
+      "source": "bundled",
+      "file": "library/scores/chopin-waltz-a-minor.musicxml",
+      "licence": {
+        "name": "CC0 1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "attribution": "Chopin, Waltz in A minor B. 150 · from PDMX / MuseScore.com · CC0 1.0"
+    },
+    {
+      "id": "chopin-waltz-op69-no2",
+      "title": {
+        "zh": "B小调圆舞曲（节选）",
+        "en": "Waltz in B minor, Op. 69 No. 2 (excerpt)",
+        "pinyin": "b xiao diao yuan wu qu jie xuan"
+      },
+      "composer": {
+        "zh": "肖邦",
+        "en": "Frédéric Chopin",
+        "pinyin": "xiao bang"
+      },
+      "level": 4,
+      "tags": [
+        "romantic",
+        "dance",
+        "europe",
+        "pedal"
+      ],
+      "key": "B minor",
+      "metre": "3/4",
+      "tempo": 114,
+      "measures": 65,
+      "durationSeconds": 112,
+      "source": "bundled",
+      "file": "library/scores/chopin-waltz-op69-no2.musicxml",
+      "licence": {
+        "name": "CC0 1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "attribution": "Chopin, Waltz in B minor Op. 69 No. 2 (excerpt) · from PDMX / MuseScore.com · CC0 1.0"
+    },
+    {
+      "id": "mozart-sonata-k545-1",
+      "title": {
+        "zh": "C大调奏鸣曲 K.545 第一乐章",
+        "en": "Piano Sonata in C major, K. 545: I. Allegro",
+        "pinyin": "c da diao zou ming qu k 545 di yi yue zhang"
+      },
+      "composer": {
+        "zh": "莫扎特",
+        "en": "Wolfgang Amadeus Mozart",
+        "pinyin": "mo zha te"
+      },
+      "level": 4,
+      "tags": [
+        "classical",
+        "sonata",
+        "favourite",
+        "europe",
+        "scales",
+        "broken-chords",
+        "repeats"
+      ],
+      "key": "C major",
+      "metre": "4/4",
+      "tempo": 132,
+      "measures": 146,
+      "durationSeconds": 265,
+      "source": "bundled",
+      "file": "library/scores/mozart-sonata-k545-1.musicxml",
+      "licence": {
+        "name": "CC0 1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "attribution": "Mozart, Piano Sonata in C major K. 545, I. Allegro · from PDMX / MuseScore.com · CC0 1.0"
+    },
+    {
+      "id": "fur-elise",
+      "title": {
+        "zh": "致爱丽丝",
+        "en": "Für Elise, WoO 59",
+        "pinyin": "zhi ai li si"
+      },
+      "composer": {
+        "zh": "贝多芬",
+        "en": "Ludwig van Beethoven",
+        "pinyin": "bei duo fen"
+      },
+      "level": 4,
+      "tags": [
+        "classical",
+        "favourite",
+        "europe",
+        "pedal",
+        "broken-chords",
+        "repeats"
+      ],
+      "key": "A minor",
+      "metre": "3/8",
+      "tempo": 72,
+      "measures": 127,
+      "durationSeconds": 156,
+      "source": "bundled",
+      "file": "complex/scores/fur-elise.musicxml",
+      "licence": {
+        "name": "CC0 1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "attribution": "Beethoven, Bagatelle in A minor WoO 59 \"Für Elise\" · from PDMX / MuseScore.com · CC0 1.0"
+    },
+    {
+      "id": "satie-gymnopedie-1",
+      "title": {
+        "zh": "吉诺佩蒂 第1号",
+        "en": "Gymnopédie No. 1",
+        "pinyin": "ji nuo pei di di 1 hao"
+      },
+      "composer": {
+        "zh": "萨蒂",
+        "en": "Erik Satie",
+        "pinyin": "sa di"
+      },
+      "level": 4,
+      "tags": [
+        "modern",
+        "favourite",
+        "europe",
+        "chords",
+        "pedal"
+      ],
+      "key": "D major",
+      "metre": "3/4",
+      "tempo": 120,
+      "measures": 78,
+      "durationSeconds": 117,
+      "source": "bundled",
+      "file": "complex/scores/satie-gymnopedie-1.musicxml",
+      "licence": {
+        "name": "CC0 1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "attribution": "Satie, Gymnopédie No. 1 (1888) · from PDMX / MuseScore.com · CC0 1.0"
+    },
+    {
+      "id": "bach-invention-1",
+      "title": {
+        "zh": "C大调二部创意曲 第1首",
+        "en": "Invention No. 1 in C major, BWV 772",
+        "pinyin": "c da diao er bu chuang yi qu di 1 shou"
+      },
+      "composer": {
+        "zh": "巴赫",
+        "en": "Johann Sebastian Bach",
+        "pinyin": "ba he"
+      },
+      "level": 5,
+      "tags": [
+        "baroque",
+        "europe",
+        "polyphony",
+        "ornaments"
+      ],
+      "key": "C major",
+      "metre": "4/4",
+      "tempo": 70,
+      "measures": 22,
+      "durationSeconds": 75,
+      "source": "bundled",
+      "file": "library/scores/bach-invention-1.musicxml",
+      "licence": {
+        "name": "CC0 1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "attribution": "J. S. Bach, Invention No. 1 in C major BWV 772 · from PDMX / MuseScore.com · CC0 1.0"
+    },
+    {
+      "id": "chopin-nocturne-op9-no2",
+      "title": {
+        "zh": "降E大调夜曲",
+        "en": "Nocturne in E-flat major, Op. 9 No. 2",
+        "pinyin": "jiang e da diao ye qu"
+      },
+      "composer": {
+        "zh": "肖邦",
+        "en": "Frédéric Chopin",
+        "pinyin": "xiao bang"
+      },
+      "level": 5,
+      "tags": [
+        "romantic",
+        "favourite",
+        "europe",
+        "pedal",
+        "ornaments"
+      ],
+      "key": "Eb major",
+      "metre": "12/8",
+      "tempo": 60,
+      "measures": 35,
+      "durationSeconds": 213,
+      "source": "bundled",
+      "file": "complex/scores/chopin-nocturne-op9-no2.musicxml",
+      "licence": {
+        "name": "Public Domain Mark 1.0",
+        "url": "https://creativecommons.org/publicdomain/mark/1.0/"
+      },
+      "attribution": "Chopin, Nocturne in E-flat major Op. 9 No. 2 · from PDMX / MuseScore.com · Public Domain Mark 1.0"
+    },
+    {
+      "id": "chopin-nocturne-c-sharp-minor",
+      "title": {
+        "zh": "升C小调夜曲",
+        "en": "Nocturne in C-sharp minor, B. 49",
+        "pinyin": "sheng c xiao diao ye qu"
+      },
+      "composer": {
+        "zh": "肖邦",
+        "en": "Frédéric Chopin",
+        "pinyin": "xiao bang"
+      },
+      "level": 5,
+      "tags": [
+        "romantic",
+        "favourite",
+        "europe",
+        "pedal",
+        "ornaments"
+      ],
+      "key": "C# minor",
+      "metre": "4/4",
+      "tempo": 50,
+      "measures": 65,
+      "durationSeconds": 286,
+      "source": "bundled",
+      "file": "library/scores/chopin-nocturne-c-sharp-minor.musicxml",
+      "licence": {
+        "name": "CC0 1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "attribution": "Chopin, Nocturne in C-sharp minor B. 49 · from PDMX / MuseScore.com · CC0 1.0"
+    },
+    {
+      "id": "debussy-arabesque-1",
+      "title": {
+        "zh": "第一阿拉伯风格曲",
+        "en": "Arabesque No. 1, L. 66",
+        "pinyin": "di yi a la bo feng ge qu"
+      },
+      "composer": {
+        "zh": "德彪西",
+        "en": "Claude Debussy",
+        "pinyin": "de biao xi"
+      },
+      "level": 5,
+      "tags": [
+        "modern",
+        "europe",
+        "arpeggios",
+        "pedal"
+      ],
+      "key": "E major",
+      "metre": "4/4",
+      "tempo": 104,
+      "measures": 107,
+      "durationSeconds": 230,
+      "source": "bundled",
+      "file": "library/scores/debussy-arabesque-1.musicxml",
+      "licence": {
+        "name": "CC0 1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "attribution": "Debussy, Arabesque No. 1 L. 66 · from PDMX / MuseScore.com · CC0 1.0"
+    },
+    {
+      "id": "debussy-clair-de-lune",
+      "title": {
+        "zh": "月光",
+        "en": "Clair de lune (Suite bergamasque)",
+        "pinyin": "yue guang"
+      },
+      "composer": {
+        "zh": "德彪西",
+        "en": "Claude Debussy",
+        "pinyin": "de biao xi"
+      },
+      "level": 6,
+      "tags": [
+        "modern",
+        "favourite",
+        "europe",
+        "arpeggios",
+        "pedal"
+      ],
+      "key": "Db major",
+      "metre": "9/8",
+      "tempo": 80,
+      "measures": 72,
+      "durationSeconds": 238,
+      "source": "bundled",
+      "file": "library/scores/debussy-clair-de-lune.musicxml",
+      "licence": {
+        "name": "CC0 1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "attribution": "Debussy, Suite bergamasque III, Clair de lune · from PDMX / MuseScore.com · CC0 1.0"
+    },
+    {
+      "id": "liszt-liebestraum-3",
+      "title": {
+        "zh": "爱之梦 第3首",
+        "en": "Liebestraum No. 3, S. 541",
+        "pinyin": "ai zhi meng di 3 shou"
+      },
+      "composer": {
+        "zh": "李斯特",
+        "en": "Franz Liszt",
+        "pinyin": "li si te"
+      },
+      "level": 6,
+      "tags": [
+        "romantic",
+        "favourite",
+        "europe",
+        "arpeggios",
+        "pedal"
+      ],
+      "key": "Ab major",
+      "metre": "6/4",
+      "tempo": 144,
+      "measures": 88,
+      "durationSeconds": 229,
+      "source": "bundled",
+      "file": "library/scores/liszt-liebestraum-3.musicxml",
+      "licence": {
+        "name": "CC0 1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "attribution": "Liszt, Liebestraum No. 3 S. 541 · from PDMX / MuseScore.com · CC0 1.0"
+    },
+    {
+      "id": "chopin-fantaisie-impromptu",
+      "title": {
+        "zh": "幻想即兴曲",
+        "en": "Fantaisie-Impromptu, Op. 66",
+        "pinyin": "huan xiang ji xing qu"
+      },
+      "composer": {
+        "zh": "肖邦",
+        "en": "Frédéric Chopin",
+        "pinyin": "xiao bang"
+      },
+      "level": 6,
+      "tags": [
+        "romantic",
+        "favourite",
+        "europe",
+        "fast-passages",
+        "pedal"
+      ],
+      "key": "C# minor",
+      "metre": "2/2",
+      "tempo": 162,
+      "measures": 138,
+      "durationSeconds": 303,
+      "source": "bundled",
+      "file": "library/scores/chopin-fantaisie-impromptu.musicxml",
+      "licence": {
+        "name": "CC0 1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "attribution": "Chopin, Fantaisie-Impromptu in C-sharp minor Op. 66 · from PDMX / MuseScore.com · CC0 1.0"
+    },
+    {
+      "id": "beethoven-moonlight-3",
+      "title": {
+        "zh": "月光奏鸣曲 第三乐章",
+        "en": "Moonlight Sonata: III. Presto agitato",
+        "pinyin": "yue guang zou ming qu di san yue zhang"
+      },
+      "composer": {
+        "zh": "贝多芬",
+        "en": "Ludwig van Beethoven",
+        "pinyin": "bei duo fen"
+      },
+      "level": 6,
+      "tags": [
+        "classical",
+        "sonata",
+        "favourite",
+        "europe",
+        "arpeggios",
+        "fast-passages",
+        "pedal",
+        "repeats"
+      ],
+      "key": "C# minor",
+      "metre": "4/4",
+      "tempo": 180,
+      "measures": 265,
+      "durationSeconds": 379,
+      "source": "bundled",
+      "file": "library/scores/beethoven-moonlight-3.musicxml",
+      "licence": {
+        "name": "CC0 1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "attribution": "Beethoven, Piano Sonata No. 14 Op. 27 No. 2 \"Moonlight\", III. Presto agitato · from PDMX / MuseScore.com · CC0 1.0"
+    }
+  ]
+}

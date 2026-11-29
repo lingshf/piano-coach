@@ -35,11 +35,12 @@ struct PracticeHistoryTests {
         #expect(e.tempoPercent == nil && e.timing == nil)
     }
 
-    @Test func unfinishedSessionsAreNotSaved() {
-        #expect(
-            PracticeHistory.entry(
-                id: "a", context: Self.context, goal: 3, report: Self.waitReport(finished: false), finishedAtMs: 1)
-                == nil)
+    @Test func onlySessionsWithAPassOrAFinishAreSaved() {
+        var stopped = Self.waitReport(finished: false)
+        let saved = PracticeHistory.entry(id: "a", context: Self.context, goal: 3, report: stopped, finishedAtMs: 1)
+        #expect(saved?.passes == 3 && saved?.goalReached == false)
+        stopped.passes = []
+        #expect(PracticeHistory.entry(id: "a", context: Self.context, goal: 3, report: stopped, finishedAtMs: 1) == nil)
         var tempo = Self.tempoReport
         tempo.finished = false
         #expect(

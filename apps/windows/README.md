@@ -78,8 +78,11 @@ the app and uploads it as the `PianoCoach-win-x64` artifact: unzip and run `Pian
    **Zoom**: − / % / + under the score (56 px in kid mode), Ctrl + mouse wheel, Ctrl +/−, or a trackpad pinch, from
    50% to 200%; Ctrl+0 or the % button goes back to 100%, which fits the width. Verovio re-renders at the new size and
    reflows the systems (no bitmap stretching), the current measure stays in view, and each profile remembers its zoom (`zoom.json` next to the history; a file
-   that cannot be read is never overwritten, and one that is not a zoom map is kept as `zoom.json.unreadable`). Scrolling the score
-   yourself pauses following and shows **跟随 · Follow**; press it to return to the current measure.
+   that cannot be read is never overwritten, and one that is not a zoom map is kept as `zoom.json.unreadable`; a zoom that cannot be
+   saved shows a warning and is saved with the next change). Scrolling the score yourself pauses following and shows
+   **跟随 · Follow**, also in the middle of a zoom or re-layout (the view tells its own scrolls apart by where they land, not
+   by time) and you keep your place; press it to return to the current measure. If Verovio cannot lay the score out for a
+   new width or zoom, an error says so and the previous layout stays.
    **Bundled full pieces**: besides the short examples, the score list has three complete public-domain pieces from
    the shared complex fixtures — Für Elise, Chopin's Nocturne Op. 9 No. 2 and Satie's Gymnopédie No. 1 (from PDMX /
    MuseScore.com, CC0 1.0 or Public Domain Mark 1.0; see `fixtures/complex/SOURCES.md`). While one is loaded a line
@@ -92,7 +95,8 @@ the app and uploads it as the `PianoCoach-win-x64` artifact: unzip and run `Pian
    nothing behind). **Delete** removes an imported copy; the original file is never touched. While a score loads
    (file read and Verovio run off the UI thread, one at a time), the current score stays, notes are not graded and the
    practice settings wait; if it fails, the previous score stays selected.
-7. **History** (below the report) lists every finished session: date, score and part, Wait or Tempo %, the result
+7. **History** (below the report) lists every finished session, and every wait-mode practice stopped (Restart, another
+   score or setting, another profile, closing the app) after at least one completed pass (R4.4): date, score and part, Wait or Tempo %, the result
    (goal reached with clean passes, or the timing counts), accuracy, wrong notes and time. It is kept only on this PC
    in `%LOCALAPPDATA%\PianoCoach\history-<profile id>.json` (one file per profile) and never uploaded. **Delete** removes the selected session, **Clear
    all…** every one; deleting an imported score also removes its sessions. Saves go to a temporary file that is
@@ -115,7 +119,9 @@ the app and uploads it as the `PianoCoach-win-x64` artifact: unzip and run `Pian
    back), then moves the history aside and writes the list; if any step fails the profile, its history and its name are
    put back and the error is shown, and a delete cut short by a stop is undone on the next start (also when the profile
    list itself has to be rebuilt; a finished delete is marked as such and stays deleted).
-   **Stars** for a finished session: accuracy ≥ 60% one, ≥ 80% two, ≥ 95% three; each piece shows the profile's best.
+   **Stars** for a finished session (R9): first-try events ≥ 60% one, ≥ 80% two, ≥ 95% three, compared in whole numbers.
+   Wait mode counts the completed events of all passes; tempo mode counts every event, so a missed one counts against
+   you. Each piece shows the profile's best.
    **Kid mode**: a home with one big **Continue** card, the piece shelf with stars, this week's stickers, streak and
    today's goal; practice is wait mode for one clean pass with the hands (🙌 双手, ✋ 右手, 🤚 左手) and demo speed
    (🐢 50%, 🐇 75%, 🐇🐇 100%) as large buttons on a second toolbar row (every kid target is at least 56 px high); a wrong key is orange with "再试一次 · Try again" (no red, no

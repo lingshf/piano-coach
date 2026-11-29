@@ -1,5 +1,6 @@
 import CoreMIDI
 import Observation
+import Practice
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -9,7 +10,7 @@ struct PianoCoachApp: App {
     @State private var midi = MIDIManager()
     @State private var settings = AppSettings()
     @State private var fakePiano = FakePiano()
-    @State private var history = HistoryModel()
+    @State private var profiles = ProfileModel()
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
@@ -18,7 +19,7 @@ struct PianoCoachApp: App {
                 .environment(midi)
                 .environment(settings)
                 .environment(fakePiano)
-                .environment(history)
+                .environment(profiles)
                 .task(id: settings.fakePianoEnabled) {
                     fakePiano.onTopologyChange = midi.refresh
                     if settings.fakePianoEnabled { fakePiano.plugIn() } else { fakePiano.unplug() }
@@ -51,9 +52,49 @@ final class AppSettings {
     }
 }
 
-/// Score list beside the score on iPad; a navigation stack on iPhone.
+/// Opens the profile picker, a kid's home or the adult score list (D11), each with that profile's history.
 struct RootView: View {
+    @Environment(ProfileModel.self) private var profiles
+
+    var body: some View {
+        @Bindable var profiles = profiles
+        Group {
+            if let current = profiles.current, let history = profiles.history, !profiles.choosing {
+                Group {
+                    if current.mode == .kid {
+                        KidHomeView(profile: current)
+                    } else {
+                        LibraryView(profile: current)
+                    }
+                }
+                .environment(history)
+                .id(current.id)
+            } else if profiles.loaded {
+                ProfilePickerView()
+            } else {
+                ProgressView()
+            }
+        }
+        .tint(Style.accent)
+        .sheet(isPresented: $profiles.showParentArea, onDismiss: profiles.closeGate) {
+            ParentGated { ParentAreaView() }
+        }
+        .alert(
+            "Profiles",
+            isPresented: Binding(get: { profiles.error != nil }, set: { if !$0 { profiles.error = nil } })
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(profiles.error ?? "")
+        }
+    }
+}
+
+/// Adult mode: the score list beside the score on iPad; a navigation stack on iPhone.
+struct LibraryView: View {
+    let profile: Profile
     @Environment(MIDIManager.self) private var midi
+    @Environment(ProfileModel.self) private var profiles
     @Environment(HistoryModel.self) private var history
     @State private var library = ScoreLibrary()
     @State private var selection: ScoreFile?
@@ -68,14 +109,22 @@ struct RootView: View {
                 Section("Built-in") {
                     ForEach(library.bundled) { score in
                         NavigationLink(value: score) {
-                            Label(score.title, systemImage: "music.note")
+                            HStack {
+                                Label(score.title, systemImage: "music.note")
+                                Spacer()
+                                bestStars(score)
+                            }
                         }
                     }
                 }
                 Section {
                     ForEach(library.imported) { score in
                         NavigationLink(value: score) {
-                            Label(score.title, systemImage: "doc.richtext")
+                            HStack {
+                                Label(score.title, systemImage: "doc.richtext")
+                                Spacer()
+                                bestStars(score)
+                            }
                         }
                     }
                     .onDelete(perform: deleteImported)
@@ -108,6 +157,18 @@ struct RootView: View {
                 Text(importError ?? "")
             }
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        profiles.choosing = true
+                    } label: {
+                        Label {
+                            Text("Switch profile")
+                        } icon: {
+                            Text(profile.picture)
+                        }
+                    }
+                    .accessibilityIdentifier("switchProfile")
+                }
                 ToolbarItem(placement: .primaryAction) {
                     connectionButton
                 }
@@ -117,6 +178,10 @@ struct RootView: View {
                     } label: {
                         Label("History", systemImage: "clock.arrow.circlepath")
                     }
+                }
+                ToolbarItem(placement: .secondaryAction) {
+                    Button("Parent area", systemImage: "lock") { profiles.showParentArea = true }
+                        .accessibilityIdentifier("parentArea")
                 }
                 ToolbarItem(placement: .secondaryAction) {
                     NavigationLink {
@@ -140,36 +205,49 @@ struct RootView: View {
     }
 
     /// MusicXML has no system type, so any file can be picked; `ScoreImport` checks the content.
-    private static let importTypes: [UTType] =
+    static let importTypes: [UTType] =
         [UTType(filenameExtension: "musicxml"), UTType(filenameExtension: "mxl"), .xml, .zip, .data]
         .compactMap { $0 }
 
-    private func importFiles(_ result: Result<[URL], Error>) {
+    /// Imports the picked files; returns the last one imported and the failures, one per line.
+    static func importFiles(
+        _ result: Result<[URL], Error>, into library: ScoreLibrary
+    ) async -> (last: ScoreFile?, failures: String?) {
         let urls: [URL]
         do {
             urls = try result.get()
         } catch {
-            importError = error.localizedDescription
-            return
+            return (nil, error.localizedDescription)
         }
+        var failures: [String] = []
+        var last: ScoreFile?
+        for url in urls {
+            do {
+                last = try await library.importFile(at: url)
+            } catch {
+                failures.append("\(url.lastPathComponent): \(error.localizedDescription)")
+            }
+        }
+        return (last, failures.isEmpty ? nil : failures.joined(separator: "\n"))
+    }
+
+    private func importFiles(_ result: Result<[URL], Error>) {
         importing = true
         Task {
-            var failures: [String] = []
-            var last: ScoreFile?
-            for url in urls {
-                do {
-                    last = try await library.importFile(at: url)
-                } catch {
-                    failures.append("\(url.lastPathComponent): \(error.localizedDescription)")
-                }
-            }
+            let (last, failures) = await Self.importFiles(result, into: library)
             importing = false
             if let last {
                 selection = last
             }
-            if !failures.isEmpty {
-                importError = failures.joined(separator: "\n")
-            }
+            importError = failures
+        }
+    }
+
+    @ViewBuilder
+    private func bestStars(_ score: ScoreFile) -> some View {
+        let best = Stars.best(in: history.entries, scoreId: score.id)
+        if best > 0 {
+            StarsView(count: best, size: 11)
         }
     }
 
@@ -182,7 +260,10 @@ struct RootView: View {
             for file in files {
                 do {
                     try await library.delete(file)
-                    history.clear(scoreId: file.id)
+                    let failures = await profiles.clearEverywhere(scoreId: file.id)
+                    if !failures.isEmpty {
+                        importError = ProfileModel.clearFailed(failures)
+                    }
                 } catch {
                     importError = error.localizedDescription
                 }

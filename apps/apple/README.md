@@ -54,7 +54,11 @@ tempo-mode test.
 The bundled scores are original, simplified project arrangements of public-domain music, written in
 `fixtures/tools/gen_scores.py` (including the longer Für Elise and Canon in D); see
 [score provenance](../../fixtures/README.md#score-provenance). Copyrighted pieces such as
-Castle in the Sky or Mariage d'Amour are not bundled; import your own MusicXML copy instead. While
+Castle in the Sky or Mariage d'Amour are not bundled; import your own MusicXML copy instead.
+Three full public-domain pieces are also bundled unchanged from `fixtures/complex` (PDMX / MuseScore.com):
+Für Elise (CC0 1.0), Chopin's Nocturne Op. 9 No. 2 (Public Domain Mark 1.0) and Satie's Gymnopédie No. 1
+(CC0 1.0). Their credit line shows under the score and in About; see
+[SOURCES.md](../../fixtures/complex/SOURCES.md). The other `fixtures/complex` scores are test-only. While
 practising or during the demo, the current measure is outlined and the score scrolls so it and the next
 system stay in view. Dragging the score stops following until you tap **Follow**.
 In the demo the outline follows the playback position, so a silent measure or an opening rest is still
@@ -95,8 +99,8 @@ No Mac needed; the IPA is unsigned and Sideloadly signs it with your free Apple 
 
 1. On Windows, install iTunes and iCloud from apple.com (not the Microsoft Store), then
    [Sideloadly](https://sideloadly.io).
-2. Download the latest `PianoCoach-<sha>` artifact from the
-   [Apple workflow runs](https://github.com/lingshf/piano-coach/actions/workflows/apple.yml?query=branch%3Aios-native)
+2. Download the `PianoCoach-<sha>` artifact of the latest green run for the last merged pull request
+   from the [Apple workflow runs](https://github.com/lingshf/piano-coach/actions/workflows/apple.yml?query=is%3Asuccess)
    and unzip it to get `PianoCoach.ipa`.
 3. Connect the iPad/iPhone by USB, tap *Trust*. In Sideloadly pick the device, enter your Apple ID,
    drag in the IPA and press *Start*.
@@ -153,15 +157,30 @@ missed, a chord by its latest note. Each click is a short note that stops when p
 the metronome is switched off. The report adds the grade counts and your mean (signed and absolute)
 timing offset. Wait mode is unchanged.
 
+### Profiles, kid mode and stars
+
+Each family member has a local profile (up to 6; nickname, picture, kid or adult mode); tap the
+profile picture at the top left to switch. Adding, changing or deleting profiles, connecting the piano,
+importing and deleting scores sit in the **Parent area** behind a parent gate (a sum of two numbers,
+open for 5 minutes). A kid profile gets a home screen with *Continue*, a daily goal, the week's
+stickers and big piece cards; practice there is wait mode with one clean pass, big buttons (hands,
+*Listen* with tortoise/rabbit/normal speed, *Start*, *Pause*, *Stop*) and an orange *Try again*
+instead of red errors. Every saved session earns 0–3 stars (shared rule R9; best stars show on each
+piece). Adults keep the full screen described above.
+
 ### History
 
-Every finished session (wait mode: goal or pass limit reached; tempo mode: every event graded) is
-saved with its date, score, mode, hands, section and results. Open it with the clock button beside
-*Connect piano*: swipe left to delete one entry, or *Clear All*. Sessions ended early are not saved.
-The history lives only in the app's private `Application Support/History/history.json` (written
-atomically, excluded from iCloud and device backups) and is never uploaded or synced. If the file
-can't be read it is renamed `history.json.unreadable` (or `-1`, `-2`, …) and a new one starts.
-Deleting an imported score deletes its history.
+Every finished session is saved per profile (wait mode: goal or pass limit reached, or ended after at
+least one pass; tempo mode: every event graded) with its date, score, mode, hands, section, results and
+stars. Open it with the clock button: swipe left to delete one entry, or *Clear All*. The profiles and
+histories live only in the app's private `Application Support/History/` (`profiles.json` and one
+`history-<id>.json` per profile, written atomically, excluded from iCloud and device backups) and are
+never uploaded or synced. An existing single `history.json` moves to the first profile "Me" (kept as
+`history.json.migrated`). A file that is not valid is renamed `….unreadable` (or `-1`, `-2`, …) and a
+new one starts; a file that cannot be read at all is left alone and reported. Deleting an imported score
+deletes its history in every profile (any profile it could not be cleared from is named); deleting a
+profile deletes its history, and if that file cannot be removed it is reported and removed at the next
+launch, never brought back as a profile.
 
 ## Your own scores
 
