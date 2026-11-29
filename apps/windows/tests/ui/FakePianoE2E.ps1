@@ -135,6 +135,17 @@ function Select-Item([string]$Id, [string]$Name) {
     Start-Sleep -Milliseconds 800
 }
 function Select-Device([string]$Name) { Select-Item 'DeviceBox' $Name }
+# While the picked device is the connected one, Connect is disabled, says so and names the device; another pick enables it.
+function Check-ConnectState([string]$Device, [string]$Other) {
+    $b = Find 'ConnectButton'
+    $state = Wait-Until { if (-not $b.Current.IsEnabled -and $b.Current.Name -eq 'Connected ✓') { $b.Current.HelpText } } 10 "Connect disabled while $Device is connected"
+    Check ($state -eq "Connected to $Device" -and (Find 'DisconnectButton').Current.IsEnabled) "Connect is disabled and names the connected device ($state); Disconnect is enabled"
+    Select-Device $Other
+    $again = Wait-Until { if ($b.Current.IsEnabled -and $b.Current.Name -eq 'Connect') { $true } } 10 "Connect enabled for $Other"
+    Select-Device $Device
+    $off = Wait-Until { if (-not $b.Current.IsEnabled) { $true } } 10 "Connect disabled again for $Device"
+    Check ($again -and $off) "picking $Other re-enables Connect, picking $Device back disables it"
+}
 # -Settle waits for the scene to be drawn: UIA sees a panel before its first frame reaches the window, and PrintWindow
 # would otherwise capture the previous scene (or black, just after a start).
 function Shot([string]$Name, [int]$Settle = 0) {
@@ -264,6 +275,7 @@ try {
     $wait = Wait-Until { (History-Items) | Where-Object { $_ -like '* · Wait · goal reached*1 wrong*' } } 15 'the finished session in the history'
     Check ($true) "the finished wait session is in the history list: $wait"
     Shot '2-goal-reached'
+    Check-ConnectState 'Fake piano (test)' 'Computer keyboard (QWERTY)'
 
     # 3. With a piano connected the demo plays on it (D8/R7): the fake piano records it, ending with All Notes Off.
     # Locally, about 1 run in 8 the button got a second click (from no call of this script) that stops the demo
@@ -297,6 +309,8 @@ try {
     Select-Device 'Fake piano, drops after playing (test)'
     Click 'ConnectButton'
     Wait-Until { (Text 'DeviceStatus') -like 'Lost connection to Fake piano, drops after playing*' } 180 'the lost device' | Out-Null
+    $b = Find 'ConnectButton'
+    Check ((Wait-Until { if ($b.Current.IsEnabled -and -not (Find 'DisconnectButton').Current.IsEnabled) { $true } } 10 'Connect enabled after the loss') -eq $true) 'a dropped connection re-enables Connect and disables Disconnect'
     $notice = Wait-Until { $script:Window.FindFirst('Descendants', (New-Object $PC ($AE::NameProperty, 'Piano disconnected'))) } 10 'the Piano disconnected notice'
     Check ($null -ne $notice) 'Piano disconnected notice shown'
     Shot '4-lost'
@@ -328,13 +342,14 @@ try {
     Wait-Until { (Text 'DeviceStatus') -eq 'Connected: Computer keyboard (QWERTY). Play with the letter keys; the demo plays on this PC.' } 15 'the computer keyboard' | Out-Null
     $map = Text 'KeyMapText'
     Check ($map -eq 'Keys: A W S E D F T G Y H U J K = C4–C5 · Z/X octave down/up') "the key map is shown: $map"
+    Check-ConnectState 'Computer keyboard (QWERTY)' 'Fake piano (test)'
     Select-Item 'HandsBox' 'Right'
     (Find 'GoalBox').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern).SetValue(1)
     Click 'RestartButton'
     Wait-Until { (Text 'ProgressText') -like 'Pass 1*' } 15 'a new right-hand session' | Out-Null
     function Type-Keys([string]$Keys) {
         [void][PcWin]::SetForegroundWindow([IntPtr]$script:Window.Current.NativeWindowHandle)
-        (Find 'ConnectButton').SetFocus()
+        (Find 'DisconnectButton').SetFocus()
         Start-Sleep -Milliseconds 300
         foreach ($k in $Keys.ToCharArray()) { [PcWin]::Tap($k, 60); Start-Sleep -Milliseconds 120 }
     }
@@ -427,6 +442,41 @@ try {
     $page = Wait-Until { $h = (Find 'ScoreScroller').Current.HelpText; if ($h -match 'on page ([2-9]) of \d+; current and next system visible') { $h } } 240 'the demo to follow onto the next page'
     Check ([bool]$page -and (Scroll-Percent) -gt 5) "the demo follows the playing measure onto a later page with its next system in view: $page ($(Scroll-Percent)%)"
     Shot '7-follow-demo'
+    # Follow layout at the CI size and a large one: everything drawn for the current system (its staves plus the space
+    # up to its neighbours, where slurs, ornaments, dynamics and pedal marks go) is inside the score view, which is
+    # inside the window; the large view shows at least two whole systems. The zoom follows the view, so it re-lays out.
+    $h = [IntPtr]$script:Window.Current.NativeWindowHandle
+    $scale = [PcWin]::GetDpiForWindow($h) / 96.0
+    $r = New-Object PcWin+RECT; [void][PcWin]::GetWindowRect($h, [ref]$r)
+    foreach ($size in @(@(1044, 780, 1), @(1920, 1080, 2))) {
+        [void][PcWin]::SetWindowPos($h, [IntPtr]::Zero, 0, 0, [int]($size[0] * $scale), [int]($size[1] * $scale), 0x0016)
+        $state = Wait-Until {
+            $t = (Find 'ScoreScroller').Current.HelpText
+            if ($t -match 'current system (-?\d+)-(-?\d+) of (\d+); (\d+) systems in view' -and [int]$Matches[1] -ge 0 -and
+                [int]$Matches[2] -le [int]$Matches[3] -and [int]$Matches[4] -ge $size[2]) { $t }
+        } 20 "the whole current system in view at $($size[0])x$($size[1])"
+        $win = $script:Window.Current.BoundingRectangle
+        $view = (Find 'ScoreScroller').Current.BoundingRectangle
+        $inside = $view.Left -ge $win.Left -and $view.Top -ge $win.Top -and $view.Right -le $win.Right + 1 -and $view.Bottom -le $win.Bottom + 1
+        Check $inside "follow at $($size[0])x$($size[1]): the current system is whole in the score view, which is in the window ($state)"
+        Shot "7-follow-$($size[0])x$($size[1])" 500
+    }
+    # Zoom at the CI size: the − / % / + buttons re-render at 50%, 100% and 200% and follow keeps the current system whole.
+    [void][PcWin]::SetWindowPos($h, [IntPtr]::Zero, 0, 0, [int](1044 * $scale), [int](780 * $scale), 0x0016)
+    foreach ($z in @(@('ZoomOutButton', 50), @('ZoomResetButton', 100), @('ZoomInButton', 200))) {
+        $want = $z[1]
+        $state = Wait-Until {
+            $t = (Find 'ScoreScroller').Current.HelpText
+            if ($t -match "zoom $want%" -and $t -match 'current system (-?\d+)-(-?\d+) of (\d+)' -and [int]$Matches[1] -ge 0 -and
+                [int]$Matches[2] -le [int]$Matches[3]) { $t }
+            elseif ((Find $z[0]).Current.IsEnabled) { Click $z[0] }
+        } 60 "zoom $want% with the current system in view"
+        Check ([bool]$state -and (Text 'ZoomResetButton') -like "Zoom $want%*") "zoom $($want)%: re-rendered and the current system is whole in view ($state)"
+        Shot "7-zoom-$want" 500
+    }
+    Click 'ZoomResetButton'
+    Wait-Until { if ((Find 'ScoreScroller').Current.HelpText -match 'zoom 100%') { $true } } 20 'zoom back to 100%' | Out-Null
+    [void][PcWin]::SetWindowPos($h, [IntPtr]::Zero, 0, 0, $r.R - $r.L, $r.B - $r.T, 0x0016)
     Click 'DemoButton'
     Wait-Until { (Text 'DemoButton') -notmatch 'Stop|Cancel' } 15 'the follow demo to stop' | Out-Null
     Click 'DeleteScoreButton'
@@ -576,13 +626,13 @@ try {
     Start-Sleep -Milliseconds 1500
     $win = $script:Window.Current.BoundingRectangle
     $profileLeft = (Find 'ProfileButton').Current.BoundingRectangle.Left
-    $kidTargets = 'HomeButton', 'RestartButton', 'DemoButton', 'ProfileButton', 'ParentButton', 'KidBoth', 'KidRight', 'KidLeft', 'KidSlow', 'KidMedium', 'KidFast'
+    $kidTargets = 'HomeButton', 'RestartButton', 'DemoButton', 'ProfileButton', 'ParentButton', 'KidBoth', 'KidRight', 'KidLeft', 'KidSlow', 'KidMedium', 'KidFast', 'ZoomOutButton', 'ZoomResetButton', 'ZoomInButton'
     foreach ($id in $kidTargets + 'ImportButton', 'DeleteScoreButton') {
         $e = Find $id
         Check ([bool]$e) "kid toolbar: $id is shown"
         $b = $e.Current.BoundingRectangle
         $inside = -not $e.Current.IsOffscreen -and $b.Left -ge $win.Left -and $b.Right -le $win.Right -and $b.Top -ge $win.Top -and $b.Bottom -le $win.Bottom
-        $clear = $id -in 'ProfileButton', 'ParentButton' -or $id -like 'Kid*' -or $b.Right -le $profileLeft
+        $clear = $id -in 'ProfileButton', 'ParentButton' -or $id -like 'Kid*' -or $id -like 'Zoom*' -or $b.Right -le $profileLeft
         $tall = $id -notin $kidTargets -or $b.Height -ge 56 * $scale - 1
         Check ($inside -and $clear -and $tall) "kid toolbar at 1044x780: $id is whole and in the window$(if ($id -in $kidTargets) { ', 56 px high' }) ($([int]($b.Width / $scale))x$([int]($b.Height / $scale)) at $([int](($b.Left - $win.Left) / $scale)),$([int](($b.Top - $win.Top) / $scale)))"
     }
@@ -595,11 +645,50 @@ try {
     Click 'ResultHome'
     Wait-Until { (Text 'ContinueButton') -like 'Continue: *★*' } 15 'the stars on the kid home' | Out-Null
     Check ((Text 'WeekStickers') -like 'This week: 1 day*' -and (Text 'StreakText') -like '*1-day streak*') "the kid home shows today's sticker and streak: $(Text 'ContinueButton')"
+    # The computer keyboard in kid practice at 1044x780: the whole key map is drawn inside the window (its last words have
+    # glyph rectangles, not just an element with the full name).
+    Click 'ContinueButton'
+    Wait-Until { (Text 'ProgressText') -like '*Pass 1*' } 30 'the kid practice again' | Out-Null
+    Select-Device 'Computer keyboard (QWERTY)'
+    Click 'ConnectButton'
+    $map = Wait-Until { $t = Text 'KidKeyMap'; if ($t -like '*octave down/up') { $t } } 15 'the kid key map'
+    Start-Sleep -Milliseconds 800
+    $win = $script:Window.Current.BoundingRectangle
+    # The text element can be re-created while it is read (a stale element throws): read it again until it answers.
+    # WinUI's TextBlock text pattern has no FindText, so take the document's last seven characters ('down/up').
+    $glyphs = Wait-Until {
+        $doc = (Find 'KidKeyMap').GetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern).DocumentRange
+        $tail = $doc.Clone()
+        $tail.MoveEndpointByRange([System.Windows.Automation.Text.TextPatternRangeEndpoint]::Start, $doc, [System.Windows.Automation.Text.TextPatternRangeEndpoint]::End)
+        [void]$tail.MoveEndpointByUnit([System.Windows.Automation.Text.TextPatternRangeEndpoint]::Start, [System.Windows.Automation.Text.TextUnit]::Character, -7)
+        if ($tail.GetText(-1) -eq 'down/up') { [pscustomobject]@{ Rects = @($tail.GetBoundingRectangles()); All = @($doc.GetBoundingRectangles()) } }
+    } 15 'the kid key map text'
+    $rects = $glyphs.Rects
+    $out = @(@($rects) + @($glyphs.All) | Where-Object { $_.Width -le 0 -or $_.Left -lt $win.Left -or $_.Right -gt $win.Right -or $_.Bottom -gt $win.Bottom })
+    $drawn = $rects.Count -gt 0 -and $out.Count -eq 0
+    Check $drawn "kid key map at 1044x780 is drawn to its end inside the window: $map ($($rects.Count) glyph boxes for 'down/up', $($glyphs.All.Count) lines)"
+    Shot '15b-kid-computer-keyboard'
+    Click 'DisconnectButton'
+    Click 'HomeButton'
+    Wait-Until { Find 'KidSwitchButton' } 15 'the kid home again' | Out-Null
     Click 'KidSwitchButton'
     (Wait-Until { Find-Name '🙂 Me' } 15 'Me in the picker').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     Wait-Until { (Text 'HistoryStatus') -like 'No finished sessions*' } 15 'the adult history' | Out-Null
     Check ((History-Items).Count -eq 0 -and (Saved-History).Count -eq 0) "switching to the adult profile shows none of the kid's sessions"
     Check ([bool](Find 'ImportButton') -and [bool](Find 'ReportText')) 'the adult profile has the full layout back'
+
+    # W18: behind the parent check, a parent sees each profile's practice: Mia's session and stars, none for Me.
+    Click 'ParentButton'
+    $first = Wait-Until { if (Find 'ParentProfiles') { 'open' } elseif (Find 'GateQuestion') { 'gate' } } 15 'the parent check or area'
+    if ($first -eq 'gate') { Answer-Gate }
+    Select-Item 'ParentProfiles' '🐰 Mia (kid)'
+    $progress = Wait-Until { $t = Text 'ParentProgress'; if ($t -like '🐰 Mia: 1 session*') { $t } } 15 "Mia's progress"
+    Check ($progress -match '★ [1-3] in total' -and $progress -like '*Songs (best stars)*★*' -and $progress -like '*Latest 1 session*') "the parent area shows Mia's sessions and stars: $progress"
+    Shot '15c-parent-progress'
+    Select-Item 'ParentProfiles' '🙂 Me (adult)'
+    Wait-Until { (Text 'ParentProgress') -eq '🙂 Me has no finished sessions yet.' } 15 "Me's empty progress" | Out-Null
+    Check $true "the parent area shows each profile's own practice (Me: none)"
+    Click 'CloseButton'
 
     # Dark theme (test-only override): with two profiles the app starts on the picker; the kid home and practice follow.
     Stop-Process -Id $proc.Id

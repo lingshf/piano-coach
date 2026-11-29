@@ -11,6 +11,16 @@
 | libc++ (`libc++_shared.so`, Android NDK) | NDK 27.2.12479018 | Apache-2.0 with LLVM exception | shared library |
 | Bundled long scores `prelude-in-c`, `pachelbel-canon` (original arrangements of public-domain works) | — | CC0 1.0; see [`scores/SOURCES.md`](scores/SOURCES.md) | asset |
 
+## Bundled music from PDMX
+
+Three built-in songs are unedited MusicXML files from PDMX (public-domain MusicXML from MuseScore.com,
+<https://zenodo.org/records/15571083>); sources in the repository's `fixtures/complex/SOURCES.md`. The app
+shows each one's line under the score:
+
+- Beethoven, Bagatelle in A minor WoO 59 "Für Elise" · from PDMX / MuseScore.com · CC0 1.0 (<https://creativecommons.org/publicdomain/zero/1.0/>)
+- Chopin, Nocturne in E-flat major Op. 9 No. 2 · from PDMX / MuseScore.com · Public Domain Mark 1.0 (<https://creativecommons.org/publicdomain/mark/1.0/>)
+- Satie, Gymnopédie No. 1 (1888) · from PDMX / MuseScore.com · CC0 1.0 (<https://creativecommons.org/publicdomain/zero/1.0/>)
+
 ## Verovio: LGPL-3.0 obligations and how we meet them
 
 1. **Separate, replaceable library.** Verovio is compiled by its own CMake project

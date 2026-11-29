@@ -150,6 +150,13 @@ Demo playback is not graded and has no fixtures; this section fixes where it sou
    MIDI in: USB MIDI out or a BLE-MIDI characteristic write), the demo plays on that piano as MIDI note-on/note-off
    messages and nothing sounds on the device running the app. With no piano connected, it plays on the device's own
    audio (built-in sampler or synth). There is no output choice to make.
+   **Output not usable.** The piano's output counts as usable only if it opens and, where the platform checks it at
+   connect (for example one acknowledged BLE-MIDI write), the check succeeds or reports explicitly that acknowledged
+   writes are not supported. If the output cannot be opened or the check is refused or fails for any other reason,
+   the input stays connected, the demo plays on the device's own audio, and a notice keeps the failure cause.
+   **Output fault mid-demo.** If writes to the piano fail while a demo plays on it, the app releases notes best
+   effort (2), stops that demo with a notice, and does not continue it by itself; the next demo plays on the device's
+   own audio until the piano is reconnected. The demo is never silent.
 2. **Releasing notes.** Whenever the demo stops (end, Stop, pause, switching or disconnecting the device, app exit),
    every note the app is still holding on the piano gets a note-off, then All Notes Off (CC 123, value 0) is sent on
    each channel used. The same happens when the device is disconnected or the app exits without a demo running.

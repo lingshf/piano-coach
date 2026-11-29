@@ -11,10 +11,19 @@ using Windows.UI;
 
 namespace PianoCoach.App;
 
-/// <summary>Draws Verovio pages (normalized SVG) stacked vertically and colors notes by id.</summary>
+/// <summary>
+/// Draws Verovio pages (normalized SVG) stacked vertically and colors notes by id. The zoom (50–200%, 100% = one SVG
+/// pixel per DIP) sets the glyph size; Verovio lays the score out again for the view's width at that zoom, so the systems
+/// reflow instead of being stretched. Following keeps the whole current system (everything drawn for it) in view.
+/// </summary>
 public sealed partial class ScoreView : UserControl
 {
-    private readonly ScrollViewer _scroller = new() { HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+    private readonly ScrollViewer _scroller = new()
+    {
+        HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        // Ctrl + mouse wheel and touchpad pinch zoom the view; the zoom is then committed as a new layout (OnViewChanged).
+        ZoomMode = ZoomMode.Enabled,
+    };
     // Virtual: a long score is taller than the largest bitmap a CanvasControl can hold.
     private readonly CanvasVirtualControl _canvas = new() { ClearColor = Colors.White };
     private readonly Dictionary<string, Color> _colors = [];
@@ -23,14 +32,39 @@ public sealed partial class ScoreView : UserControl
     private readonly Dictionary<string, (int Page, SvgForDirect2D.MeasureBox Box)> _measureOf = [];
     private (int Page, SvgForDirect2D.MeasureBox Box)? _current;
     private double? _target;
-    private bool _relayouting;
+    private long _quietUntil;
+    // Every system in score order, in SVG pixels from the score top (a page is drawn _draw DIPs per SVG pixel).
+    private List<SystemBand> _systems = [];
+    private readonly Dictionary<(int Page, int System), int> _systemIndex = [];
+    private double _draw = 1;
+    private double _left;
+    private int _zoom = ScoreZoom.Default;
+    private Func<int, Task<IReadOnlyList<SvgForDirect2D.Page>>>? _renderer;
+    private int _renderGeneration;
+    private int _laidOutWidth;
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _renderTimer;
+
+    // Room kept above and below the current system when following.
+    private const double FollowMargin = 8;
+
+    /// <summary>A system's vertical extent: everything drawn for it (Top/Bottom) and its staff lines.</summary>
+    private readonly record struct SystemBand(double Top, double Bottom, double StaffTop, double StaffBottom);
 
     /// <summary>False while the user has scrolled away; <see cref="ResumeFollow"/> turns it back on.</summary>
     public bool Following { get; private set; } = true;
 
     public event EventHandler? FollowChanged;
 
+    /// <summary>Raised when the zoom changes (buttons, keys, Ctrl + wheel or pinch).</summary>
+    public event EventHandler? ZoomChanged;
+
     public Color MeasureColor { get; set; } = Color.FromArgb(0x40, 0x1E, 0x90, 0xFF);
+
+    /// <summary>Zoom in percent (<see cref="ScoreZoom.Min"/>–<see cref="ScoreZoom.Max"/>).</summary>
+    public int ZoomPercent => _zoom;
+
+    /// <summary>The Verovio page width (its units) that fills the view's width at the current zoom.</summary>
+    public int WantedPageWidth => ScoreDocument.PageWidthFor(Width0 * 100 / _zoom);
 
     public ScoreView()
     {
@@ -38,17 +72,36 @@ public sealed partial class ScoreView : UserControl
         Content = _scroller;
         _canvas.RegionsInvalidated += OnRegionsInvalidated;
         _canvas.CreateResources += (_, _) => _documents = null;
-        _scroller.SizeChanged += (_, _) => { Relayout(); ScrollToCurrent(); };
+        _scroller.SizeChanged += (_, _) => { Relayout(); ShowCurrent(); ScheduleRender(); };
         _scroller.ViewChanged += OnViewChanged;
+        SetZoomLimits();
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(_scroller, "ScoreScroller");
-        Unloaded += (_, _) => { _canvas.RemoveFromVisualTree(); };
+        Unloaded += (_, _) => { _renderTimer?.Stop(); _canvas.RemoveFromVisualTree(); };
     }
 
-    public void SetPages(IReadOnlyList<SvgForDirect2D.Page> pages)
+    /// <summary>
+    /// Shows a newly loaded score. <paramref name="render"/> lays it out again at a Verovio page width (for another view
+    /// width or zoom); its results for an older score or layout are ignored.
+    /// </summary>
+    public void SetPages(IReadOnlyList<SvgForDirect2D.Page> pages, Func<int, Task<IReadOnlyList<SvgForDirect2D.Page>>>? render = null)
+    {
+        _renderGeneration++;
+        _renderTimer?.Stop();
+        _renderer = render;
+        _colors.Clear();
+        _current = null;
+        UsePages(pages);
+        Relayout();
+        SetFollowing(true);
+        ScrollTo(0, disableAnimation: true);
+        ScheduleRender();
+    }
+
+    private void UsePages(IReadOnlyList<SvgForDirect2D.Page> pages)
     {
         _pages = pages;
         _documents = null;
-        _colors.Clear();
+        _laidOutWidth = pages.Count > 0 ? ScoreDocument.PageWidthFor(pages.Max(p => p.Width)) : 0;
         _measureOf.Clear();
         for (var i = 0; i < pages.Count; i++)
         {
@@ -67,15 +120,92 @@ public sealed partial class ScoreView : UserControl
                 _measureOf[box.Id] = (i, box);
             }
         }
-        _current = null;
+        BuildSystems();
+    }
+
+    /// <summary>Sets the zoom (clamped to 50–200%) and keeps the current measure in view.</summary>
+    public void SetZoom(int percent)
+    {
+        percent = ScoreZoom.Clamp(percent);
+        if (percent == _zoom)
+        {
+            return;
+        }
+
+        _zoom = percent;
+        SetZoomLimits();
         Relayout();
-        SetFollowing(true);
-        ScrollTo(0, disableAnimation: true);
+        ShowCurrent();
+        ScheduleRender();
+        ZoomChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void SetZoomLimits()
+    {
+        _scroller.MinZoomFactor = (float)ScoreZoom.Min / _zoom;
+        _scroller.MaxZoomFactor = (float)ScoreZoom.Max / _zoom;
+    }
+
+    // Lays the score out again (debounced) when the view's width or the zoom asks for another page width.
+    private void ScheduleRender()
+    {
+        if (_renderer is null || _pages.Count == 0 || _scroller.ActualWidth <= 1)
+        {
+            return;
+        }
+
+        if (Math.Abs(WantedPageWidth - _laidOutWidth) <= Math.Max(10, _laidOutWidth / 100))
+        {
+            _renderTimer?.Stop();
+            return;
+        }
+
+        if (_renderTimer is null)
+        {
+            _renderTimer = DispatcherQueue.CreateTimer();
+            _renderTimer.Interval = TimeSpan.FromMilliseconds(250);
+            _renderTimer.IsRepeating = false;
+            _renderTimer.Tick += (_, _) => _ = RenderAsync();
+        }
+        _renderTimer.Stop();
+        _renderTimer.Start();
+    }
+
+    private async Task RenderAsync()
+    {
+        if (_renderer is not { } render)
+        {
+            return;
+        }
+
+        var generation = ++_renderGeneration;
+        var width = WantedPageWidth;
+        IReadOnlyList<SvgForDirect2D.Page> pages;
+        try
+        {
+            pages = await render(width);
+        }
+        catch (Exception ex) when (ex is ObjectDisposedException or FormatException or InvalidOperationException)
+        {
+            return; // the window is closing, or Verovio refused this width: keep the current layout
+        }
+
+        if (generation != _renderGeneration || render != _renderer)
+        {
+            return;
+        }
+
+        var currentId = _current?.Box.Id;
+        UsePages(pages);
+        _current = currentId is not null && _measureOf.TryGetValue(currentId, out var m) ? m : null;
+        Relayout();
+        ShowCurrent();
+        ScheduleRender(); // the view may have changed again while Verovio worked
     }
 
     /// <summary>
     /// Highlights the measure of <paramref name="noteId"/> (null clears it) and, while following, scrolls so
-    /// its system and the next one are visible (R8.11).
+    /// its whole system (and the next one when there is room) is visible (R8.11).
     /// </summary>
     public void Follow(string? noteId)
     {
@@ -121,6 +251,43 @@ public sealed partial class ScoreView : UserControl
 
     private double PageTop(int page) => Enumerable.Range(0, page).Sum(PageHeight);
 
+    private void BuildSystems()
+    {
+        _systems = [];
+        _systemIndex.Clear();
+        double offset = 0;
+        for (var i = 0; i < _pages.Count; i++)
+        {
+            var h = _pages[i].Height;
+            var systems = _pages[i].Systems is { Count: > 0 } known ? known
+                : (_pages[i].Measures ?? []).GroupBy(b => b.System).OrderBy(g => g.Key)
+                    .Select(g => new SvgForDirect2D.SystemBox(g.Key, g.Min(b => b.Top), g.Max(b => b.Bottom), g.Min(b => b.Top), g.Max(b => b.Bottom)))
+                    .ToList();
+            foreach (var system in systems)
+            {
+                _systemIndex[(i, system.Index)] = _systems.Count;
+                _systems.Add(new SystemBand(offset + (system.Top * h), offset + (system.Bottom * h),
+                    offset + (system.StaffTop * h), offset + (system.StaffBottom * h)));
+            }
+            offset += h;
+        }
+    }
+
+    /// <summary>Scrolls to the current measure's system even when not following (zoom and re-layout keep it in view).</summary>
+    private void ShowCurrent()
+    {
+        if (_current is null || _scroller.ViewportHeight <= 0)
+        {
+            ShowFollowState();
+            return;
+        }
+
+        var (top, _, _) = CurrentSpan();
+        _quietUntil = Environment.TickCount64 + 500;
+        ScrollTo(top, disableAnimation: true);
+        ShowFollowState();
+    }
+
     private void ScrollToCurrent(bool force = false)
     {
         if (!Following || _current is null || _scroller.ViewportHeight <= 0)
@@ -129,11 +296,12 @@ public sealed partial class ScoreView : UserControl
             return;
         }
 
-        var (top, bottom) = CurrentSpan();
-        var margin = 0.02 * Width0;
-        if (!InView(top, bottom) || force)
+        // The whole current system and, if both fit, the next one; the current system goes to the top of the view.
+        var (top, currentBottom, bottom) = CurrentSpan();
+        var needed = bottom - top <= _scroller.ViewportHeight ? bottom : currentBottom;
+        if (!InView(top, needed) || force)
         {
-            ScrollTo(Math.Max(0, top - margin), disableAnimation: false);
+            ScrollTo(top, disableAnimation: false);
         }
 
         ShowFollowState();
@@ -141,40 +309,47 @@ public sealed partial class ScoreView : UserControl
 
     private bool InView(double top, double bottom)
     {
-        var margin = 0.02 * Width0;
         var view = _scroller.VerticalOffset;
-        return top - margin >= view - 1 && bottom + margin <= view + _scroller.ViewportHeight + 1;
+        return top >= view - 1 && bottom <= view + _scroller.ViewportHeight + 1;
     }
 
-    // Tells UI tests where following is: the page of the current measure and whether it and the next system are in view.
+    // Tells UI tests where following is: the page of the current measure, whether it and the next system are in view,
+    // where the whole current system is in the view (DIPs from the view's top), how many systems are wholly in view and
+    // the zoom.
     private void ShowFollowState()
     {
-        var state = _current is { } c
-            ? $"Following measure {c.Box.Id} on page {c.Page + 1} of {_pages.Count}; current and next system {(_scroller.ViewportHeight > 0 && InView(CurrentSpan().Top, CurrentSpan().Bottom) ? "visible" : "not visible")}"
-            : "No current measure";
+        var view = _scroller.VerticalOffset;
+        var height = _scroller.ViewportHeight;
+        var whole = _systems.Count(b => (b.Top * _draw) >= view - 1 && (b.Bottom * _draw) <= view + height + 1);
+        string state;
+        if (_current is { } c)
+        {
+            var (top, currentBottom, bottom) = CurrentSpan();
+            state = $"Following measure {c.Box.Id} on page {c.Page + 1} of {_pages.Count}; current and next system " +
+                $"{(height > 0 && InView(top, bottom) ? "visible" : "not visible")}; current system " +
+                FormattableString.Invariant($"{(int)Math.Round(top - view)}-{(int)Math.Round(currentBottom - view)} of {(int)Math.Round(height)}; ");
+        }
+        else
+        {
+            state = "No current measure; ";
+        }
+        state += FormattableString.Invariant($"{whole} systems in view; zoom {_zoom}%");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(_scroller, state);
     }
 
-    // Vertical span of the current measure's system and the system after it (which may start the next page).
-    private (double Top, double Bottom) CurrentSpan()
+    // Vertical span (DIPs, with a margin) of everything drawn for the current measure's system, and the bottom of the
+    // next system (which may start the next page; the current one's if it is the last).
+    private (double Top, double CurrentBottom, double Bottom) CurrentSpan()
     {
         var c = _current!.Value;
-        var boxes = _pages[c.Page].Measures!;
-        var sys = boxes.Where(b => b.System == c.Box.System).ToList();
-        var top = PageTop(c.Page) + (sys.Min(b => b.Top) * PageHeight(c.Page));
-        var bottom = PageTop(c.Page) + (sys.Max(b => b.Bottom) * PageHeight(c.Page));
-        var after = boxes.Where(b => b.System == c.Box.System + 1).ToList();
-        if (after.Count > 0)
+        if (!_systemIndex.TryGetValue((c.Page, c.Box.System), out var k))
         {
-            bottom = PageTop(c.Page) + (after.Max(b => b.Bottom) * PageHeight(c.Page));
+            var y = PageTop(c.Page) + (c.Box.Top * PageHeight(c.Page));
+            return (y, y, y);
         }
-        else if (c.Page + 1 < _pages.Count && _pages[c.Page + 1].Measures is { Count: > 0 } nextPage)
-        {
-            var first = nextPage.Min(b => b.System);
-            bottom = PageTop(c.Page + 1) + (nextPage.Where(b => b.System == first).Max(b => b.Bottom) * PageHeight(c.Page + 1));
-        }
-
-        return (top, bottom);
+        var current = _systems[k];
+        var next = k + 1 < _systems.Count ? _systems[k + 1] : current;
+        return (Math.Max(0, (current.Top * _draw) - FollowMargin), (current.Bottom * _draw) + FollowMargin, (next.Bottom * _draw) + FollowMargin);
     }
 
     private void ScrollTo(double offset, bool disableAnimation)
@@ -186,8 +361,18 @@ public sealed partial class ScoreView : UserControl
 
     private void OnViewChanged(object? sender, ScrollViewerViewChangedEventArgs e)
     {
-        if (e.IsIntermediate || _relayouting)
+        if (e.IsIntermediate)
         {
+            return;
+        }
+
+        // Ctrl + wheel or a pinch zoomed the drawing: make it the new zoom and lay the score out for it.
+        if (Math.Abs(_scroller.ZoomFactor - 1) > 0.001)
+        {
+            var factor = _scroller.ZoomFactor;
+            _quietUntil = Environment.TickCount64 + 500;
+            _scroller.ChangeView(null, null, 1f, true);
+            SetZoom(ScoreZoom.Clamp(_zoom * factor));
             return;
         }
 
@@ -197,6 +382,11 @@ public sealed partial class ScoreView : UserControl
         {
             _target = null;
             return;
+        }
+
+        if (Environment.TickCount64 < _quietUntil)
+        {
+            return; // our own relayout or zoom moved the view
         }
 
         // The user scrolled (possibly interrupting our own scroll).
@@ -228,38 +418,20 @@ public sealed partial class ScoreView : UserControl
         _canvas.Invalidate();
     }
 
-    /// <summary>Scrolls so page <paramref name="page"/> is visible.</summary>
-    public void ShowPage(int page)
-    {
-        if (page < 0 || page >= _pages.Count)
-        {
-            return;
-        }
-
-        double top = 0;
-        for (var i = 0; i < page; i++)
-        {
-            top += PageHeight(i);
-        }
-
-        var bottom = top + PageHeight(page);
-        if (top < _scroller.VerticalOffset || bottom > _scroller.VerticalOffset + _scroller.ViewportHeight)
-        {
-            _scroller.ChangeView(null, top, null);
-        }
-    }
-
     private double Width0 => Math.Max(1, _scroller.ActualWidth);
 
-    private double PageHeight(int i) => _pages[i].Width <= 0 ? 0 : Width0 * _pages[i].Height / _pages[i].Width;
+    private double PageHeight(int i) => _pages[i].Height * _draw;
 
+    // DIPs per SVG pixel: the zoom, or less while a wider layout (from before a resize or zoom) waits to be redone.
     private void Relayout()
     {
-        _relayouting = true;
+        var widest = _pages.Count > 0 ? Math.Max(1, _pages.Max(p => p.Width)) : Width0;
+        _draw = Math.Min(_zoom / 100.0, Width0 / widest);
+        _left = Math.Max(0, (Width0 - (widest * _draw)) / 2);
+        _quietUntil = Environment.TickCount64 + 500;
         _canvas.Width = Width0;
         _canvas.Height = Math.Max(1, Enumerable.Range(0, _pages.Count).Sum(PageHeight));
         _canvas.Invalidate();
-        _ = DispatcherQueue?.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => _relayouting = false);
     }
 
     private void Apply(string id, Color? color)
@@ -325,9 +497,10 @@ public sealed partial class ScoreView : UserControl
         {
             var top = PageTop(c.Page);
             var h0 = PageHeight(c.Page);
+            var w0 = _pages[c.Page].Width * _draw;
             ds.FillRectangle(
-                (float)(c.Box.Left * Width0), (float)(top + (c.Box.Top * h0)),
-                (float)((c.Box.Right - c.Box.Left) * Width0), (float)((c.Box.Bottom - c.Box.Top) * h0), MeasureColor);
+                (float)(_left + (c.Box.Left * w0)), (float)(top + (c.Box.Top * h0)),
+                (float)((c.Box.Right - c.Box.Left) * w0), (float)((c.Box.Bottom - c.Box.Top) * h0), MeasureColor);
         }
         double y = 0;
         for (var i = 0; i < _documents.Count; i++)
@@ -339,8 +512,8 @@ public sealed partial class ScoreView : UserControl
                 continue;
             }
 
-            ds.Transform = Matrix3x2.CreateTranslation(0, (float)y);
-            ds.DrawSvg(_documents[i], new Size(Width0, h));
+            ds.Transform = Matrix3x2.CreateTranslation((float)_left, (float)y);
+            ds.DrawSvg(_documents[i], new Size(_pages[i].Width * _draw, h));
             y += h;
         }
         ds.Transform = Matrix3x2.Identity;

@@ -8,7 +8,7 @@ It passes the shared [fixtures](../../fixtures/README.md) for the [matching rule
 | Project | Context | Depends on |
 | --- | --- | --- |
 | `src/PianoCoach.Score` | R8 expected events read from the original MusicXML (`PerformanceScore`: performance order, piano part, graces, ornaments, arpeggios, tempo map); Verovio (P/Invoke to `verovio.dll`) only draws and supplies note ids; tie-merged playback notes; SVG and measure boxes for Direct2D | — |
-| `src/PianoCoach.Input` | MIDI 1.0 / UMP decoding to played notes (R2), BLE-MIDI packet decoder, `ConnectionGate` (R2.3: notes from an old, switched or lost connection are dropped), `ComputerKeyboard` (QWERTY keys to MIDI bytes, W17) | — |
+| `src/PianoCoach.Input` | MIDI 1.0 / UMP decoding to played notes (R2), BLE-MIDI packet decoder, `ConnectionGate` (R2.3: notes from an old, switched or lost connection are dropped), `ComputerKeyboard` (QWERTY keys to MIDI bytes) | — |
 | `src/PianoCoach.Practice` | Wait mode, sections, passes, goal, report (R3–R5); tempo mode (`TempoSession`, R6/D7). The only judge (D1); plain .NET, no WinUI/WinRT | — |
 | `src/PianoCoach.Playback` | Demo schedule (`DemoPlan`) and `DemoPlayer` (lifetime: a pending start can be cancelled, a new run starts only after the old one released its notes) behind `IDemoOutput` | Score |
 | `src/PianoCoach.App` | WinUI 3 UI, device connection (`MidiInputService`), demo audio (`SynthOutput`, Windows GS synth), score and keyboard views | all |
@@ -41,7 +41,9 @@ the app and uploads it as the `PianoCoach-win-x64` artifact: unzip and run `Pian
    Changing any of these starts a new practice.
 2. **Piano:** press **Find devices** (lists USB/OS MIDI inputs and scans 5 s for Bluetooth LE MIDI), pick one, press
    **Connect**. Nothing is opened automatically. If the piano disconnects, the app says so and waits for you to pick
-   and connect again; it never switches device by itself (D5). The on-screen keyboard always works.
+   and connect again; it never switches device by itself (D5). The on-screen keyboard always works. While the picked
+   device is connected, Connect is disabled and reads **Connected ✓** (its tooltip names the device); pick another device
+   to switch, or use Disconnect.
    **No MIDI piano?** Pick **Computer keyboard (QWERTY)** (always in the list) and Connect: A W S E D F T G Y H U J K
    play C to the next C with the sharps on the top row, Z/X shift the octave (C1–C8), velocity is fixed at 80. The
    keys send MIDI through the same input path as a piano, so practice rules are unchanged. The letters are drawn on
@@ -63,13 +65,21 @@ the app and uploads it as the `PianoCoach-win-x64` artifact: unzip and run `Pian
    PC (D8, spec R7). Stop, switching or disconnecting the device, losing it and closing the app release held notes
    and send All Notes Off (CC 123). When the piano is lost or disconnected mid-demo, Windows stops the demo (it does
    not continue on the PC; R7 lets each platform choose). The demo is never silent: if the piano's MIDI out cannot be
-   opened, the piano refuses MIDI from this PC, or Bluetooth writes start failing, the app says so and the demo plays
-   on the PC instead until you reconnect the piano. If releasing the notes cannot be confirmed, a warning says so. There is no demo pause on Windows.
+   opened or the piano refuses MIDI from this PC when you connect, the app says so and the demo plays on the PC. If
+   writes start failing while a demo plays on the piano, that demo stops with a notice and the next **Demo** plays on
+   the PC; it does not continue by itself. Either way the PC plays the demo until you reconnect the piano (D8, R7.1). If releasing the notes cannot be confirmed, a warning says so. There is no demo pause on Windows.
    The demo plays in performance order (repeats and jumps expanded). A tie whose start was skipped by a repeat or
    jump sounds its tied note at its own onset.
    **Following** (R8.11): in wait mode, tempo mode and the demo the current measure is shaded and the score scrolls
-   so the current and next system stay in view; choosing a section jumps to its start. Scrolling the score yourself
-   pauses following and shows **跟随 · Follow**; press it to return to the current measure.
+   so the current and next system stay in view; choosing a section jumps to its start. The whole current system —
+   with its slurs, ornaments, dynamics, ledger lines and pedal marks — goes to the top of the view, and a tall window
+   shows the following systems below it. Verovio lays the score out for the view's width, so resizing reflows the
+   systems and returns to the current one.
+   **Zoom**: − / % / + under the score (56 px in kid mode), Ctrl + mouse wheel, Ctrl +/−, or a trackpad pinch, from
+   50% to 200%; Ctrl+0 or the % button goes back to 100%, which fits the width. Verovio re-renders at the new size and
+   reflows the systems (no bitmap stretching), the current measure stays in view, and each profile remembers its zoom (`zoom.json` next to the history; a file
+   that cannot be read is never overwritten, and one that is not a zoom map is kept as `zoom.json.unreadable`). Scrolling the score
+   yourself pauses following and shows **跟随 · Follow**; press it to return to the current measure.
    **Bundled full pieces**: besides the short examples, the score list has three complete public-domain pieces from
    the shared complex fixtures — Für Elise, Chopin's Nocturne Op. 9 No. 2 and Satie's Gymnopédie No. 1 (from PDMX /
    MuseScore.com, CC0 1.0 or Public Domain Mark 1.0; see `fixtures/complex/SOURCES.md`). While one is loaded a line
@@ -94,6 +104,9 @@ the app and uploads it as the `PianoCoach-win-x64` artifact: unzip and run `Pian
    app opens it; with more it starts on **Who's practising?**. The **🔒 Parent** area (add, rename, delete with a
    second click to confirm, kid/adult mode, show import and piano setup for a kid) opens only after a two-number sum
    (a wrong answer gets a new question; it stays open for 5 minutes, and switching to a kid profile closes it).
+   Choosing a profile there also shows its **Progress**: sessions, time practised, today against the daily goal, days
+   this week, streak, total stars, each song's best stars with its session count and last date, and the latest 10
+   sessions. It reads that profile's own history file only.
    Upgrading moves an existing `history.json` into the default profile **🙂 Me** (adult); nothing is lost. The move
    holds the old file's lock (a save already running is copied too) and retires the old name before the profile list
    is written, so a later save to it from an old window fails instead of being lost; if any step fails (or the app
@@ -150,10 +163,12 @@ pressed note by note; the metronome only counts its clicks.
   other's saves and deletes, waiting for the lock and leaving the other's partial file alone.
 - `tests/ui/FakePianoE2E.ps1` drives the published app with UI Automation (find, practise to the goal, demo-out
   count from the score, lost notice, reconnect, Import… of a bad file and of an `.mxl` through the real file picker,
-  Delete, About with the Verovio notices, tempo mode at 80% with one early/late/missed event, history: both sessions
+  Delete, About with the Verovio notices, tempo mode at 80% with one early/late/missed event, history: the three sessions
   listed and saved, delete one and restart, clear all; W16: the parent check refuses a wrong answer, add a kid
   profile, picker, kid home, kid practice and stars on the fake piano, history only in the kid's file, switching back
-  shows none of it, at 1044x780 every kid toolbar target is whole, inside the window and 56 px high,
+  shows none of it, at 1044x780 every kid toolbar target is whole, inside the window and 56 px high and the computer
+  keyboard's key map is drawn to its end, the parent area's progress shows the kid's session and stars and none for Me;
+  5b: the right hand of the scale played with real key presses on the computer keyboard only,
   restart on the picker in the dark theme) and saves screenshots (12–18 are the profile/kid
   screens, each taken after its scene is drawn); CI runs it after publishing and uploads `ui-screenshots`. The picker is hosted by
   `PickerHost.exe`, which UI Automation cannot drive across processes, so the script types into it with window messages;

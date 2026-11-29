@@ -13,13 +13,24 @@ public static class BleMidiOutCheck
     public const byte InsufficientEncryption = 0x0F;
 
     /// <summary>
-    /// The problem shown for the check write's outcome, or null if the demo can play on the piano. A piano that does not
-    /// support writes with response at all (any other ATT error) is given the benefit of the doubt.
+    /// ATT error codes meaning the characteristic does not take writes with response at all (Write Not Permitted,
+    /// Request Not Supported). Such a piano only takes writes without response, so the check cannot tell and the demo
+    /// is given to it.
     /// </summary>
-    public static string? Problem(bool success, bool reachable, byte? protocolError, bool paired) =>
+    public const byte WriteNotPermitted = 0x03;
+    public const byte RequestNotSupported = 0x06;
+
+    /// <summary>
+    /// The problem shown for the check write's outcome, or null if the demo can play on the piano. Only a success or an
+    /// unsupported acknowledged write counts as usable; any other failure (another ATT error, or a failed status
+    /// without one, such as access denied) keeps its reason so the demo plays on the PC.
+    /// </summary>
+    public static string? Problem(bool success, bool reachable, byte? protocolError, bool paired, string? status = null) =>
         success ? null
         : !reachable ? "it did not answer a test MIDI write"
         : protocolError is InsufficientAuthentication or InsufficientEncryption
             ? paired ? "it refuses MIDI from this PC even though it is paired" : "it only takes MIDI from a paired PC and pairing did not succeed"
-        : null;
+        : protocolError is WriteNotPermitted or RequestNotSupported ? null
+        : protocolError is byte code ? $"it rejected a test MIDI write (ATT error 0x{code:X2})"
+        : $"a test MIDI write failed ({status ?? "no error code"})";
 }

@@ -13,10 +13,17 @@ public static partial class SvgForDirect2D
     private static readonly XNamespace Svg = "http://www.w3.org/2000/svg";
 
     /// <summary>A drawn page. <paramref name="Measures"/> and <paramref name="MeasureOfNote"/> locate measures for following (R8.11).</summary>
-    public sealed record Page(string Svg, double Width, double Height, IReadOnlyList<MeasureBox>? Measures = null, IReadOnlyDictionary<string, int>? MeasureOfNote = null);
+    public sealed record Page(string Svg, double Width, double Height, IReadOnlyList<MeasureBox>? Measures = null, IReadOnlyDictionary<string, int>? MeasureOfNote = null, IReadOnlyList<SystemBox>? Systems = null);
 
     /// <summary>A drawn measure: its staff lines' box as fractions of the page (0..1), and its system's index on the page.</summary>
     public sealed record MeasureBox(string Id, int System, double Left, double Top, double Right, double Bottom);
+
+    /// <summary>
+    /// A drawn system, as fractions of the page height: Top/Bottom is everything drawn for it (slurs, ornaments,
+    /// dynamics, ledger lines, pedal marks), never reaching into the neighbouring systems' staves; StaffTop/StaffBottom
+    /// are its staff lines. <paramref name="Index"/> is <see cref="MeasureBox.System"/>.
+    /// </summary>
+    public sealed record SystemBox(int Index, double Top, double Bottom, double StaffTop, double StaffBottom);
 
     public static Page Normalize(string verovioSvg)
     {
@@ -44,6 +51,7 @@ public static partial class SvgForDirect2D
         var inner = root.Elements(Svg + "svg").FirstOrDefault();
         var viewBox = (string?)inner?.Attribute("viewBox") ?? $"0 0 {width.ToString(CultureInfo.InvariantCulture)} {height.ToString(CultureInfo.InvariantCulture)}";
         var (measures, measureOfNote) = Measures(inner ?? root, viewBox);
+        var systems = Systems(inner ?? root, viewBox, measures);
         var body = new XElement(Svg + "g",
             new XAttribute("fill", "black"),
             new XAttribute("stroke", "black"));
@@ -72,7 +80,7 @@ public static partial class SvgForDirect2D
             path.SetAttributeValue("stroke", "none");
         }
 
-        return new Page(output.ToString(SaveOptions.DisableFormatting), width, height, measures, measureOfNote);
+        return new Page(output.ToString(SaveOptions.DisableFormatting), width, height, measures, measureOfNote, systems);
     }
 
     private static (List<MeasureBox>, Dictionary<string, int>) Measures(XElement scope, string viewBox)
@@ -119,6 +127,90 @@ public static partial class SvgForDirect2D
         return (boxes, ofNote);
     }
 
+    private static List<SystemBox> Systems(XElement scope, string viewBox, List<MeasureBox> measures)
+    {
+        var vb = viewBox.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(v => double.Parse(v, CultureInfo.InvariantCulture)).ToArray();
+        var result = new List<SystemBox>();
+        if (vb.Length != 4 || vb[3] <= 0)
+        {
+            return result;
+        }
+
+        var staves = measures.GroupBy(m => m.System).OrderBy(g => g.Key)
+            .Select(g => (Index: g.Key, Top: g.Min(m => m.Top), Bottom: g.Max(m => m.Bottom))).ToList();
+        var systems = scope.Descendants(Svg + "g").Where(g => HasClass(g, "system")).ToList();
+        for (var k = 0; k < staves.Count; k++)
+        {
+            var (index, staffTop, staffBottom) = staves[k];
+            double top = staffTop, bottom = staffBottom;
+            if (index >= 0 && index < systems.Count)
+            {
+                foreach (var y in DrawnYs(systems[index]))
+                {
+                    var f = (y - vb[1]) / vb[3];
+                    top = Math.Min(top, f);
+                    bottom = Math.Max(bottom, f);
+                }
+            }
+            // Never into the neighbours' staves (a slur's control points can overshoot what is drawn) nor off the page.
+            var floor = k > 0 ? staves[k - 1].Bottom : 0;
+            var ceiling = k + 1 < staves.Count ? staves[k + 1].Top : 1;
+            result.Add(new SystemBox(index, Math.Min(staffTop, Math.Max(top, floor)), Math.Max(staffBottom, Math.Min(bottom, ceiling)), staffTop, staffBottom));
+        }
+
+        return result;
+    }
+
+    // Vertical positions (viewBox units) of what a system draws: absolute paths (slurs, ties, stems, beams, ledger lines,
+    // hairpins), ellipses, rectangles, polygons and glyphs (<use>, whose em is 1000 units scaled by its transform).
+    private static IEnumerable<double> DrawnYs(XElement system)
+    {
+        foreach (var e in system.Descendants())
+        {
+            var name = e.Name.LocalName;
+            if (name == "path" && (string?)e.Attribute("d") is { } d && !RelativeRx().IsMatch(d))
+            {
+                foreach (var p in Points(e, Offset(e)))
+                {
+                    yield return p.Y;
+                }
+            }
+            else if (name == "ellipse" || name == "circle")
+            {
+                var cy = Num(e, "cy") + Offset(e).Y;
+                var r = name == "circle" ? Num(e, "r") : Num(e, "ry");
+                yield return cy - r;
+                yield return cy + r;
+            }
+            else if (name == "rect")
+            {
+                var y = Num(e, "y") + Offset(e).Y;
+                yield return y;
+                yield return y + Num(e, "height");
+            }
+            else if (name == "polygon" || name == "polyline")
+            {
+                var numbers = NumberRx().Matches((string?)e.Attribute("points") ?? "").Select(m => double.Parse(m.Value, CultureInfo.InvariantCulture)).ToList();
+                var oy = Offset(e).Y;
+                for (var i = 1; i < numbers.Count; i += 2)
+                {
+                    yield return numbers[i] + oy;
+                }
+            }
+            else if (name == "use")
+            {
+                var y = Offset(e).Y;
+                var em = 1000 * (ScaleRx().Match((string?)e.Attribute("transform") ?? "") is { Success: true } m ? double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) : 1);
+                // Glyphs sit on their origin: most reach well under an em above it and half an em below.
+                yield return y - (0.75 * em);
+                yield return y + (0.5 * em);
+            }
+        }
+    }
+
+    private static double Num(XElement e, string attribute) =>
+        (string?)e.Attribute(attribute) is { } v && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var n) ? n : 0;
+
     private static bool HasClass(XElement e, string name) =>
         ((string?)e.Attribute("class"))?.Split(' ', StringSplitOptions.RemoveEmptyEntries).Contains(name) == true;
 
@@ -152,6 +244,13 @@ public static partial class SvgForDirect2D
 
     [System.Text.RegularExpressions.GeneratedRegex(@"-?\d+(?:\.\d+)?")]
     private static partial System.Text.RegularExpressions.Regex NumberRx();
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"scale\(\s*(-?[\d.]+)")]
+    private static partial System.Text.RegularExpressions.Regex ScaleRx();
+
+    // Relative path commands: their numbers are not positions, so such a path is not measured.
+    [System.Text.RegularExpressions.GeneratedRegex(@"[mlhvcsqtaz]")]
+    private static partial System.Text.RegularExpressions.Regex RelativeRx();
 
     private static bool IsPlaceholder(XElement e) =>
         ((string?)e.Attribute("class"))?.Split(' ', StringSplitOptions.RemoveEmptyEntries).Contains("placeholder") == true;

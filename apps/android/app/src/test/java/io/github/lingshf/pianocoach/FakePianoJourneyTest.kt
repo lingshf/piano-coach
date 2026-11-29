@@ -103,6 +103,7 @@ class FakePianoJourneyTest {
         rig.core.setSection(Section(1, 4))
         rig.core.setGoal(1)
         rig.settle()
+        compose.onNodeWithTag("device-list").performScrollTo()
         compose.onNodeWithText(rig.piano.name).assertIsDisplayed()
         rig.connect()
         compose.onNodeWithTag("inputStatus").assertTextEquals("Connected: ${rig.piano.name}")

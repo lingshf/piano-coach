@@ -34,7 +34,8 @@ val fetchVerovio by tasks.registering {
 val generatedAssets = layout.buildDirectory.dir("generated/pianocoach-assets")
 val generatedVerovioAssets = layout.buildDirectory.dir("generated/verovio-assets")
 
-// Bundles the shared example scores, and the Android-only long ones (AN15), as assets.
+// Bundles the shared example scores, the Android-only long ones (AN15) and the three PDMX pieces
+// from fixtures/complex (AN17; names and attribution in BundledScores.kt), as assets.
 val syncAssets by tasks.registering(Sync::class) {
     from(rootProject.file("../../fixtures/scores")) {
         include("*.musicxml")
@@ -42,6 +43,12 @@ val syncAssets by tasks.registering(Sync::class) {
     }
     from(rootProject.file("scores")) {
         include("*.musicxml")
+        into("scores")
+    }
+    from(rootProject.file("../../fixtures/complex/scores")) {
+        include("fur-elise.musicxml", "chopin-nocturne-op9-no2.musicxml", "satie-gymnopedie-1.musicxml")
+        // fixtures/scores already has the project's own short Für Elise arrangement.
+        rename("fur-elise.musicxml", "fur-elise-woo59.musicxml")
         into("scores")
     }
     into(generatedAssets)
@@ -57,7 +64,7 @@ val syncFakePianoAssets by tasks.registering(Sync::class) {
     into(generatedFakePianoAssets)
 }
 
-// Instrumented tests only: the shared complex scores (R8), which are test fixtures and never bundled (AN16).
+// Instrumented tests only: every shared complex score (R8); only the three PDMX pieces are bundled (AN17).
 val generatedComplexAssets = layout.buildDirectory.dir("generated/complex-assets")
 val syncComplexAssets by tasks.registering(Sync::class) {
     from(rootProject.file("../../fixtures/complex/scores")) {

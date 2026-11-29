@@ -33,6 +33,8 @@ public sealed partial class MainWindow : Window
     private MidiDeviceEntry? _demoPiano;
     private FakePiano? _connectedFake;
     private PianoOut? _connectedOut;
+    private MidiDeviceEntry? _connectedDevice;
+    private bool _connecting;
     // Why the connected piano's MIDI out stopped working (the demo then plays on the PC), else null.
     private string? _connectedOutFault;
 
@@ -91,8 +93,11 @@ public sealed partial class MainWindow : Window
         };
         _input.FakeScript = FakeScript;
         DeviceBox.ItemsSource = new[] { MidiInputService.ComputerKeyboardDevice };
+        DeviceBox.SelectionChanged += (_, _) => UpdateConnectButton();
+        UpdateConnectButton();
         Root.PreviewKeyDown += (_, e) => OnKey(e, down: true);
         Root.PreviewKeyUp += (_, e) => OnKey(e, down: false);
+        InitZoom();
         Activated += (_, a) =>
         {
             if (a.WindowActivationState == WindowActivationState.Deactivated)
@@ -318,7 +323,7 @@ public sealed partial class MainWindow : Window
             var select = _selection.SelectAsync(entry, async () =>
             {
                 var xml = await Task.Run(() => File.ReadAllText(entry.Path));
-                var doc = await loader.LoadAsync(xml);
+                var doc = await loader.LoadAsync(xml, Score.WantedPageWidth);
                 return doc.Timeline.ExpectedEvents(Hands.Both).Any() ? doc : throw new FormatException("The score has no notes to practise.");
             });
             SetLoading(_selection.Loading);
@@ -340,8 +345,9 @@ public sealed partial class MainWindow : Window
 
     private void CommitScore(ScoreDocument score)
     {
+        var loader = _loader!;
         _score = score;
-        Score.SetPages(_score.Pages);
+        Score.SetPages(_score.Pages, width => loader.RenderAsync(score.MusicXml, width));
         var attribution = (_selection.CurrentKey as ScoreEntry)?.Attribution;
         ScoreAttribution.Text = attribution ?? "";
         ScoreAttribution.Visibility = attribution is null ? Visibility.Collapsed : Visibility.Visible;
@@ -1091,7 +1097,8 @@ public sealed partial class MainWindow : Window
         if (MidiInputService.FakePianoEnabled)
         {
             DeviceBox.ItemsSource = new[] { MidiInputService.ComputerKeyboardDevice }.Concat(MidiInputService.FakeDevices()).ToList();
-            DeviceStatus.Text = "Test mode: fake pianos and the computer keyboard only (no USB/Bluetooth scan; the demo is silent). Pick one and press Connect.";
+            DeviceStatus.Text = "Test mode: fake pianos and the computer keyboard only (no USB/Bluetooth scan; the demo is silent). Pick one and press Connect."
+                + (_connectedDevice is { } current ? $" Still connected: {current}." : "");
             RefreshButton.IsEnabled = true;
             return;
         }
@@ -1123,6 +1130,22 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    /// <summary>
+    /// Connect is only offered for a picked device that is not the connected one; while the picked device is connected
+    /// the button says so (and names it) and Disconnect is the action.
+    /// </summary>
+    private void UpdateConnectButton()
+    {
+        var picked = DeviceBox.SelectedItem as MidiDeviceEntry;
+        var isConnected = picked is not null && picked == _connectedDevice;
+        ConnectButton.Content = isConnected ? "Connected ✓" : "Connect";
+        ConnectButton.IsEnabled = !_connecting && picked is not null && !isConnected;
+        var name = _connectedDevice is { } d ? $"Connected to {d}" : "Not connected";
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(ConnectButton, name);
+        ToolTipService.SetToolTip(ConnectButton, isConnected ? name : _connectedDevice is null ? "Connect to the picked device" : $"{name}; Connect switches to the picked device");
+        DisconnectButton.IsEnabled = _connectedDevice is not null;
+    }
+
     private async void OnConnect(object sender, RoutedEventArgs e)
     {
         if (DeviceBox.SelectedItem is not MidiDeviceEntry device)
@@ -1130,7 +1153,8 @@ public sealed partial class MainWindow : Window
             DeviceStatus.Text = "Pick a device first.";
             return;
         }
-        ConnectButton.IsEnabled = false;
+        _connecting = true;
+        UpdateConnectButton();
         DeviceStatus.Text = $"Connecting to {device}…";
         StopDemoOnPiano("switching device");
         var previousOut = _connectedOut;
@@ -1139,6 +1163,7 @@ public sealed partial class MainWindow : Window
             var connected = await _input.ConnectAsync(device);
             ForgetClosedOut(previousOut);
             UpdateKeyMap();
+            _connectedDevice = connected ? device : null;
             if (!connected)
             {
                 return; // replaced by a later connect, a disconnect or closing the window
@@ -1161,17 +1186,18 @@ public sealed partial class MainWindow : Window
             _connectedFake = _input.ConnectedFakePiano;
             _receivedNotes = 0;
             MidiActivity.Text = device.Kind == MidiDeviceKind.ComputerKeyboard ? "Waiting for notes… press a letter key." : "Waiting for notes… play a key on the piano.";
-            DisconnectButton.IsEnabled = true;
             Notice.IsOpen = false;
         }
         catch (Exception ex) when (ex is InvalidOperationException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
         {
             ForgetClosedOut(previousOut);
+            _connectedDevice = null;
             DeviceStatus.Text = "Could not connect: " + ex.Message;
         }
         finally
         {
-            ConnectButton.IsEnabled = true;
+            _connecting = false;
+            UpdateConnectButton();
         }
     }
 
@@ -1184,7 +1210,8 @@ public sealed partial class MainWindow : Window
         UpdateKeyMap();
         ReportUnconfirmedRelease(_connectedOut);
         _connectedOut = null;
-        DisconnectButton.IsEnabled = false;
+        _connectedDevice = null;
+        UpdateConnectButton();
         MidiActivity.Text = fake is null ? "" : $"Disconnected: on closing the fake piano received {DescribeOut(fake.Received.Skip(before))}.";
         DeviceStatus.Text = "Not connected. The on-screen keyboard works without a device; the demo plays on this PC.";
     }
@@ -1236,7 +1263,8 @@ public sealed partial class MainWindow : Window
         UpdateKeyMap();
         var demoStopped = _demo.Active && _demoPiano is not null;
         StopDemoOnPiano("piano lost");
-        DisconnectButton.IsEnabled = false;
+        _connectedDevice = null;
+        UpdateConnectButton();
         MidiActivity.Text = _connectedFake?.Received is [.., [0xB0, 123, 0]] ? "Lost: the fake piano's last message was All Notes Off." : "";
         DeviceStatus.Text = $"Lost connection to {device}.";
         // The link closed its output before this runs; its release error is reported whether or not a demo was playing.
@@ -1256,7 +1284,7 @@ public sealed partial class MainWindow : Window
         _connectedOut = null;
         _connectedOutFault = $"it stopped accepting MIDI ({error.Message})";
         Show(InfoBarSeverity.Error, "Piano MIDI out failed",
-            $"{device} stopped accepting MIDI: {error.Message}. The demo plays on this PC until you reconnect it.");
+            $"{device} stopped accepting MIDI: {error.Message}. The demo stopped; press Demo again to play it on this PC. Reconnect the piano to play the demo on it again.");
     }
 
     /// <summary>After a connect closed the previous link: report its release and stop treating it as the current out.</summary>
