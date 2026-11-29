@@ -126,12 +126,14 @@ final class FakePiano {
                         self?.onControl?(action)
                     }
                 })
-            await MainActor.run {
-                guard let self, self.runner === runner else { return }
-                self.playing = nil
-                self.runner = nil
-            }
+            await MainActor.run { self?.finished(runner) }
         }
+    }
+
+    private func finished(_ runner: FakeScriptRunner) {
+        guard self.runner === runner else { return }
+        playing = nil
+        self.runner = nil
     }
 
     func stop() {
