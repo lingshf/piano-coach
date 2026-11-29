@@ -70,6 +70,17 @@ final class SamplerOutput: NoteOutput {
         }
     }
 
+    /// Releases everything and stops the engine (the app went to the background); the next note restarts it.
+    func suspend() {
+        allNotesOff()
+        guard started else { return }
+        engine.stop()
+        started = false
+        #if os(iOS)
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        #endif
+    }
+
     func noteOn(pitch: UInt8, velocity: UInt8) {
         startIfNeeded()
         sampler.startNote(pitch, withVelocity: velocity, onChannel: 0)

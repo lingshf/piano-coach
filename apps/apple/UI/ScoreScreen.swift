@@ -17,6 +17,8 @@ struct ScoreScreen: View {
 
     @Environment(MIDIManager.self) private var midi
     @Environment(AppSettings.self) private var settings
+    @Environment(FakePiano.self) private var fakePiano
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var score: LoadedScore?
     @State private var loadError: String?
@@ -29,12 +31,16 @@ struct ScoreScreen: View {
     @State private var showSection = false
     @State private var layoutWidth = 0
     @State private var demoError: String?
+    @State private var fakeScripts: [FakePianoScript] = []
 
     var body: some View {
         VStack(spacing: 0) {
             controls
                 .padding(.horizontal)
                 .padding(.vertical, 8)
+            if settings.fakePianoEnabled {
+                fakePianoBar
+            }
             Divider()
             GeometryReader { geometry in
                 Group {
@@ -111,11 +117,20 @@ struct ScoreScreen: View {
                 demo.pause()
             }
         }
+        .onChange(of: midi.connection) { _, _ in
+            // A script belongs to the input it was started on.
+            fakePiano.stop()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { enterBackground() }
+        }
         .onAppear(perform: attachMIDI)
         .onDisappear {
+            fakePiano.stop()
             demo.stop()
             midi.onNote = nil
             midi.onConnectionLost = nil
+            fakePiano.onControl = nil
         }
         .sheet(isPresented: $showReport, onDismiss: practice.clearEndedReport) {
             if let report = practice.endedReport ?? practice.report {
@@ -152,6 +167,9 @@ struct ScoreScreen: View {
                         .buttonStyle(.borderedProminent)
                 } else {
                     Button("Pause", systemImage: "pause.fill", action: practice.pause)
+                }
+                if practice.pausedForDeviceLoss {
+                    Button("Reconnect", systemImage: "cable.connector") { showDevices = true }
                 }
                 Button("Restart", systemImage: "arrow.counterclockwise", action: practice.restart)
                 Button("End", systemImage: "xmark") {
@@ -261,46 +279,158 @@ struct ScoreScreen: View {
         }
     }
 
+    /// One row on wide screens; transport and speed on separate rows when they don't fit (iPhone portrait).
     private var demoControls: some View {
-        HStack(spacing: 16) {
-            if demo.state == .playing {
-                Button("Pause", systemImage: "pause.fill", action: demo.pause)
-            } else {
-                Button("Play", systemImage: "play.fill", action: playDemo)
-                    .disabled(score == nil)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 16) {
+                demoTransport
+                demoSpeed
+                Spacer(minLength: 0)
+                demoStatus
             }
-            Button("Stop", systemImage: "stop.fill", action: demo.stop)
-                .disabled(demo.state == .stopped)
-            handsPicker
-            HStack {
-                Image(systemName: "tortoise")
-                Slider(value: $demo.speed, in: 0.5...1.25, step: 0.05)
-                    .frame(minWidth: 100, maxWidth: 240)
-                Image(systemName: "hare")
-                Text(demo.speed.formatted(.percent.precision(.fractionLength(0))))
-                    .monospacedDigit()
-                    .frame(width: 48, alignment: .trailing)
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel(Text("Speed"))
-            Spacer(minLength: 0)
-            if let error = demoError ?? sampler.lastError ?? midi.outputError {
-                Label(error, systemImage: "speaker.slash")
-                    .labelStyle(.titleAndIcon)
-                    .foregroundStyle(.red)
-                    .font(.callout)
-            } else if settings.demoDestination == nil, let warning = sampler.soundWarning {
-                Label(warning, systemImage: "exclamationmark.triangle")
-                    .labelStyle(.titleAndIcon)
-                    .foregroundStyle(.orange)
-                    .font(.callout)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 16) {
+                    demoTransport
+                    Spacer(minLength: 0)
+                }
+                demoSpeed
+                demoStatus
             }
         }
         .labelStyle(.iconOnly)
         .controlSize(.large)
     }
 
+    @ViewBuilder private var demoTransport: some View {
+        if demo.state == .playing {
+            Button("Pause", systemImage: "pause.fill", action: demo.pause)
+        } else {
+            Button("Play", systemImage: "play.fill", action: playDemo)
+                .disabled(score == nil)
+        }
+        Button("Stop", systemImage: "stop.fill", action: demo.stop)
+            .disabled(demo.state == .stopped)
+        handsPicker
+    }
+
+    private var demoSpeed: some View {
+        HStack {
+            Image(systemName: "tortoise")
+            Slider(value: $demo.speed, in: 0.5...1.25, step: 0.05)
+                .frame(minWidth: 100, maxWidth: 240)
+            Image(systemName: "hare")
+            Text(demo.speed.formatted(.percent.precision(.fractionLength(0))))
+                .monospacedDigit()
+                .frame(width: 48, alignment: .trailing)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(Text("Speed"))
+    }
+
+    @ViewBuilder private var demoStatus: some View {
+        if let error = demoError ?? sampler.lastError ?? midi.outputError {
+            Label(error, systemImage: "speaker.slash")
+                .labelStyle(.titleAndIcon)
+                .foregroundStyle(.red)
+                .font(.callout)
+        } else if settings.demoDestination == nil, let warning = sampler.soundWarning {
+            Label(warning, systemImage: "exclamationmark.triangle")
+                .labelStyle(.titleAndIcon)
+                .foregroundStyle(.orange)
+                .font(.callout)
+        }
+    }
+
+    // MARK: - Fake piano (testing)
+
+    private var fakePianoBar: some View {
+        HStack(spacing: 12) {
+            Menu {
+                Button("Play this piece (1 wrong note)") { playFakePiece(wrongNote: true) }
+                Button("Play this piece") { playFakePiece(wrongNote: false) }
+                Button("Play this piece slowly") { playFakePiece(wrongNote: false, gapMs: 1500) }
+                Menu("Practice fixture MIDI (raw, into this score)") {
+                    ForEach(fakeScripts, id: \.name) { script in
+                        Button(script.name) { fakePiano.play(script) }
+                    }
+                }
+                Button("Clear demo-out log", action: fakePiano.clearReceived)
+                Divider()
+                if fakePiano.playing != nil {
+                    Button("Stop script", systemImage: "stop", action: fakePiano.stop)
+                }
+                if fakePiano.isPlugged {
+                    Button("Unplug", systemImage: "powerplug", action: fakePiano.unplug)
+                } else {
+                    Button("Plug in", systemImage: "powerplug.fill", action: fakePiano.plugIn)
+                }
+            } label: {
+                Label("Fake piano", systemImage: "testtube.2")
+            }
+            .accessibilityIdentifier("fakePianoMenu")
+            Text(fakePianoStatus)
+                .font(.caption)
+                .monospacedDigit()
+                .foregroundStyle(fakePiano.error == nil ? Color.secondary : Color.red)
+                .accessibilityIdentifier("fakePianoStatus")
+            Text("log")
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+                .accessibilityLabel(Text(verbatim: fakePiano.receivedLog))
+                .accessibilityIdentifier("fakePianoLog")
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal)
+        .padding(.vertical, 4)
+        .background(.yellow.opacity(0.15))
+        .task {
+            if fakeScripts.isEmpty { fakeScripts = FakePiano.fixtureScripts(folder: "practice") }
+        }
+    }
+
+    private var fakePianoStatus: String {
+        if let error = fakePiano.error { return error }
+        let state = fakePiano.isPlugged ? "plugged in" : "unplugged"
+        let playing = fakePiano.playing.map { " · playing \($0)" } ?? ""
+        return "\(state) · sent \(fakePiano.sentNotes) · received \(fakePiano.receivedNoteOns)\(playing)"
+    }
+
+    /// Plays the rest of the current pass (or the whole piece for the chosen hands) on the fake piano.
+    private func playFakePiece(wrongNote: Bool, gapMs: Int64 = 350) {
+        let events: [ExpectedEvent]
+        if let session = practice.session {
+            events = Array(session.events[min(session.currentIndex, session.events.count)...])
+        } else if let score {
+            events = score.events(for: practice.hands)
+        } else {
+            return
+        }
+        let chords = events.map(\.pitches)
+        fakePiano.play(
+            .playAlong(
+                name: "this piece", chords: chords, gapMs: gapMs,
+                wrongBefore: wrongNote ? min(1, chords.count - 1) : nil))
+    }
+
+    private func handleFakeControl(_ action: FakePianoScript.Action) {
+        switch action {
+        case .start: if practice.session == nil, let score { practice.start(score: score) }
+        case .pause: practice.pause()
+        case .resume: practice.resume()
+        case .noteOn, .noteOff: break
+        }
+    }
+
     // MARK: - Actions
+
+    /// Nothing plays or counts in the background: the audio background mode is only there so CoreMIDI
+    /// virtual endpoints (the fake piano) can be created.
+    private func enterBackground() {
+        fakePiano.stop()
+        demo.pause()
+        practice.pause()
+        sampler.suspend()
+    }
 
     private var demoRoute: DemoRoute {
         DemoRoute(selected: settings.demoDestination, available: midi.destinations.map(\.id))
@@ -350,6 +480,7 @@ struct ScoreScreen: View {
             if mode == .practice { practice.handle(message) }
         }
         midi.onConnectionLost = { practice.deviceLost() }
+        fakePiano.onControl = handleFakeControl
     }
 
     private func load(viewWidth: Double) async {

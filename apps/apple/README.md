@@ -22,15 +22,30 @@ same folders as frameworks plus the app. The `.xcodeproj` is generated, not comm
 - Core tests, any OS: `cd apps/apple && swift test`. On Windows, run it inside a VS x64 developer
   prompt with `SDKROOT` set (Swift 6.2+ toolchain).
 - Format and lint (CI gate, config in `.swift-format` and `fixtures/tools/ruff.toml`):
-  `swift format --in-place --recursive App Input Playback Practice Score Tests UI Package.swift`
+  `swift format --in-place --recursive App Input Playback Practice Score Tests UI UITests Package.swift`
   (CI runs `swift format lint --strict` with Swift 6.4.3), and `ruff format fixtures/tools && ruff check fixtures/tools`.
 - iOS app (macOS + Xcode 16.4): `Verovio/build-framework.sh Verovio/build`,
   `SoundFont/fetch-soundfont.sh SoundFont/build`, then `xcodegen generate` and open `PianoCoach.xcodeproj`.
 - CI: `.github/workflows/apple.yml` on `ios-native` and `apple-*` pushes runs lint and the core tests on
   Linux, then builds an unsigned `PianoCoach.ipa` on macOS (Verovio, SoundFont and XcodeGen cached) and
   uploads it as an artifact. A second macOS job builds the Mac Catalyst app (`PLATFORM=maccatalyst`
-  Verovio build, arm64), ad-hoc signs it and uploads `PianoCoach-mac.zip`. Pull requests to `main` run
-  lint and core tests only.
+  Verovio build, arm64), ad-hoc signs it and uploads `PianoCoach-mac.zip`. A third runs the XCUITest
+  end-to-end test on the iOS Simulator (`PLATFORM=iossim` Verovio build) with the fake piano and uploads
+  its screenshots as `PianoCoach-e2e-<sha>`. Pull requests to `main` run lint and core tests only.
+
+## Fake piano (testing without hardware)
+
+Devices ▸ Testing ▸ **Fake piano** (or launch with `-fakePiano YES`) adds a simulated piano: CoreMIDI
+virtual endpoints "Fake Piano" (input) and "Fake Piano (demo out)" (output), connected through the same
+path as a real device. A yellow bar on the score screen plays the current piece (optionally with one wrong
+note), or the raw MIDI input of a bundled `fixtures/practice` case into the open score (not a fixture
+replay: the score's own notes are expected), unplugs and plugs it back in, and records the notes the demo
+sends to it. A script stops when its score screen closes, the input connection changes or the app goes to
+the background. iOS allows virtual MIDI endpoints only for apps with the `audio` background mode, so the
+app declares it; it is not used to play in the background: on backgrounding the app pauses the demo and
+practice, releases all notes and stops audio. `UITests/FakePianoUITests.swift` drives practice,
+disconnect and reconnect, the exact demo note-on/off sequence through the fake piano, stop and background
+release, demo-mode input exclusion, the final report, and scripts stopping on navigation.
 
 ## Piano sound
 
