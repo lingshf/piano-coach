@@ -46,6 +46,7 @@ import pianocoach.profile.ParentGate
 import pianocoach.profile.ProfileList
 import pianocoach.profile.ProfileMode
 import pianocoach.profile.Profiles
+import pianocoach.profile.ScoreZoom
 import pianocoach.score.ExpectedEvent
 import pianocoach.score.HandSelection
 import pianocoach.score.PerformanceScore
@@ -81,6 +82,8 @@ data class AppUiState(
     val followMeasure: String? = null,
     /** The score view keeps [followMeasure] and the next system in view; scrolling by hand pauses it. */
     val following: Boolean = true,
+    /** The score zoom in percent ([ScoreZoom]), the active profile's own (AN18). */
+    val zoom: Int = ScoreZoom.DEFAULT,
     val demoPlaying: Boolean = false,
     /** The demo plays on the connected piano rather than on this device (AN14). */
     val demoOnPiano: Boolean = false,
@@ -213,6 +216,9 @@ class AppCore(
     internal val loadedScore: LoadedScore? get() = loaded
     private var selection = 0
     private var viewport: Triple<Int, Int, Int>? = null
+
+    // The view's size and its Verovio scale at 100%; [viewport] is that at the current zoom.
+    private var baseViewport: Triple<Int, Int, Int>? = null
     private var loadJob: Job? = null
     private var renderJob: Job? = null
     private var demoJob: Job? = null
@@ -475,16 +481,54 @@ class AppCore(
         _ui.update { it.copy(error = "Could not draw page ${index + 1} of the score: $reason") }
     }
 
-    /** Called by the score view with its size; re-engraves only when the size changes. */
+    /**
+     * Called by the score view with its size and its Verovio [scale] at 100%; re-engraves only when
+     * the size or the zoom changes, so the systems reflow for the view's width (R8.11).
+     */
     fun setViewport(
         widthDp: Int,
         heightDp: Int,
         scale: Int,
     ) {
-        val v = Triple(widthDp, heightDp, scale)
+        baseViewport = Triple(widthDp, heightDp, scale)
+        applyViewport()
+    }
+
+    private fun applyViewport() {
+        val b = baseViewport ?: return
+        val v = Triple(b.first, b.second, ScoreZoom.scale(b.third, _ui.value.zoom))
         if (v == viewport) return
         viewport = v
         render(v)
+    }
+
+    /**
+     * Sets the score zoom (clamped to 50–200%) for the active profile and engraves the score again
+     * at it; following resumes, so the current measure stays in view (AN18).
+     */
+    fun setZoom(percent: Int) {
+        val zoom = ScoreZoom.clamp(percent)
+        if (zoom == _ui.value.zoom) return
+        _ui.update { it.copy(zoom = zoom, following = true) }
+        applyViewport()
+        val id = slot?.profileId ?: return
+        val list = _profiles.value.list?.takeIf { l -> l.profiles.any { it.id == id } } ?: return
+        val next = Profiles.setZoom(list, id, zoom)
+        _profiles.update { it.copy(list = next) }
+        scope.launch {
+            historyWrites.withLock {
+                // A profile deleted meanwhile is not written back.
+                val now = _profiles.value.list ?: return@withLock
+                if (now.profiles.none { it.id == id }) return@withLock
+                try {
+                    profileStore.save(now.copy(activeId = null))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    _profiles.update { it.copy(error = "Could not save the zoom: ${e.message ?: "unknown error"}") }
+                }
+            }
+        }
     }
 
     private fun render(v: Triple<Int, Int, Int>) {
@@ -1021,8 +1065,11 @@ class AppCore(
                 // Kid practice is the whole piece (docs/ux.md); a section is an adult-mode setting.
                 section = if (kid) null else it.section,
                 demoTempo = 1.0,
+                zoom = profile.zoom,
+                following = true,
             )
         }
+        applyViewport()
         if (kept == null) loadHistory(next)
         restartPractice()
     }

@@ -40,6 +40,10 @@ public sealed partial class MainWindow
 
     private HistoryStore? CurrentStore => _profile is { } p ? Store(p) : null;
 
+    /// <summary>The name of the profile whose history <paramref name="store"/> is ("Another profile" if it was deleted).</summary>
+    private string OwnerOf(HistoryStore store) =>
+        _profileList.FirstOrDefault(p => _stores.TryGetValue(p.Id, out var s) && s == store)?.Name ?? "Another profile";
+
     private void DisposeProfiles()
     {
         foreach (var store in _stores.Values)
@@ -527,6 +531,7 @@ public sealed partial class MainWindow
         AutomationProperties.SetName(mode, "Mode");
         var confirmDelete = false;
         var progressFor = 0;
+        var setAside = new Dictionary<string, string>(); // profile id → where its unreadable history was kept
 
         async Task ShowProgress(Profile p)
         {
@@ -535,8 +540,17 @@ public sealed partial class MainWindow
             string text;
             try
             {
-                var entries = (await Store(p).LoadAsync()).Entries;
-                text = ParentProgressText(p, entries);
+                var state = await Store(p).LoadAsync();
+                if (state.SetAsideAs is { } aside)
+                {
+                    setAside[p.Id] = aside;
+                }
+
+                text = ParentProgressText(p, state.Entries);
+                if (setAside.TryGetValue(p.Id, out var kept))
+                {
+                    text = $"⚠ {p.Name}'s practice history could not be read. It was kept as {kept} in {HistoryDir} and a new history was started.\n\n{text}";
+                }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

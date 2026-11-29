@@ -24,6 +24,48 @@ public sealed class HistoryTests : IDisposable
         new(id, score, "A", PracticeMode.Wait, "Both", null, 3, null, 3, 3, true, 1, 0, null, 60_000, T0.AddMinutes(minutes));
 
     [Fact]
+    public async Task AFailedPendingSaveKeepsTheReportAndARetrySavesItOnce()
+    {
+        Directory.CreateDirectory(HistoryPath); // every write to the history fails
+        using var store = new HistoryStore(HistoryPath);
+        var save = new PendingSave(store, Entry("stopped", 1));
+
+        Assert.Equal(SaveOutcome.Failed, await save.TryAsync(TimeSpan.FromSeconds(10)));
+        Assert.False(save.Saved);
+        Assert.NotNull(save.Error);
+
+        Directory.Delete(HistoryPath);
+        Assert.Equal(SaveOutcome.Saved, await save.TryAsync(TimeSpan.FromSeconds(10)));
+        Assert.Equal(SaveOutcome.Saved, await save.TryAsync(TimeSpan.FromSeconds(10)));
+        Assert.Equal(["stopped"], PracticeHistory.Decode(File.ReadAllText(HistoryPath)).Select(e => e.Id));
+    }
+
+    [Fact]
+    public async Task APendingSaveThatWaitsTooLongTimesOutAndARetryFinishesTheSameWrite()
+    {
+        using var other = new HistoryStore(HistoryPath);
+        using var store = new HistoryStore(HistoryPath);
+        using var inside = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var holder = other.UpdateAsync(l =>
+        {
+            inside.Set();
+            release.Wait(TimeSpan.FromSeconds(10)); // another window holds the file
+            return l;
+        });
+        Assert.True(inside.Wait(TimeSpan.FromSeconds(10)));
+        var save = new PendingSave(store, Entry("stopped", 1));
+
+        Assert.Equal(SaveOutcome.TimedOut, await save.TryAsync(TimeSpan.FromMilliseconds(200)));
+        Assert.False(save.Saved);
+
+        release.Set();
+        await holder;
+        Assert.Equal(SaveOutcome.Saved, await save.TryAsync(TimeSpan.FromSeconds(10)));
+        Assert.Equal(["stopped"], PracticeHistory.Decode(File.ReadAllText(HistoryPath)).Select(e => e.Id));
+    }
+
+    [Fact]
     public void AStoppedWaitSessionIsSavedOnlyAfterACompletedPass()
     {
         var session = new PracticeSession([new PracticeEvent(1, 1, [60]), new PracticeEvent(1, 2, [62])], new Section(1, 1), 3);

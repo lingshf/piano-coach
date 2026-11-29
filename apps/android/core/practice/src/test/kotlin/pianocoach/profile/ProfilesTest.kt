@@ -82,4 +82,29 @@ class ProfilesTest {
             assertFalse(g.accepts("${g.a}+${g.b}"))
         }
     }
+
+    /** AN18: zoom steps like the Windows app, kept per profile and clamped when read back. */
+    @Test
+    fun zoomMovesInStepsWithinItsLimitsAndIsKeptPerProfile() {
+        assertEquals(110, ScoreZoom.zoomIn(100))
+        assertEquals(90, ScoreZoom.zoomOut(100))
+        assertEquals("between steps goes to the next one", 125, ScoreZoom.zoomIn(111))
+        assertEquals(200, ScoreZoom.zoomIn(200))
+        assertEquals(50, ScoreZoom.zoomOut(50))
+        assertEquals(100, ScoreZoom.clamp(Double.NaN))
+        assertEquals(21, ScoreZoom.scale(42, 50))
+        assertEquals(110, ScoreZoom.scale(55, 200))
+
+        var list = Profiles.add(ProfileList(listOf(Profiles.legacyDefault()), null), "p2", "Mia", "cat", ProfileMode.KID)
+        list = Profiles.setZoom(list, "p2", 175)
+        list = Profiles.update(list, "p2", "Mia B", "dog", ProfileMode.KID)
+        val back = Profiles.decode(Profiles.encode(list))
+        assertEquals(listOf(100, 175), back.profiles.map { it.zoom })
+        assertEquals(200, Profiles.setZoom(list, "p1", 900).profiles[0].zoom)
+
+        val old =
+            """{"version":1,"active":null,"profiles":[{"id":"p1","nickname":"A","picture":"cat","mode":"ADULT"},""" +
+                """{"id":"p2","nickname":"B","picture":"cat","mode":"ADULT","zoom":12.4},{"id":"p3","nickname":"C","picture":"cat","mode":"ADULT","zoom":"x"}]}"""
+        assertEquals("missing, out of range and unreadable zoom", listOf(100, 50, 100), Profiles.decode(old).profiles.map { it.zoom })
+    }
 }
