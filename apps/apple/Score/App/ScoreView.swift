@@ -9,26 +9,21 @@ struct ScoreView: View {
     var highlighted: Set<String> = []
     /// Notes already played correctly in the current event.
     var matched: Set<String> = []
+    /// The measure being played (MEI id), from the demo position; it wins over `highlighted`, so a
+    /// silent measure or an opening rest is still followed.
+    var currentMeasureID: String?
     /// Measure number to show while no note is highlighted (the start of the chosen section).
     var restingMeasure: Int?
     var highlightColor: Color = .accentColor
     /// Follow the music; manual scrolling turns it off until the player taps Follow.
     @Binding var following: Bool
 
-    private var target: (page: Int, follow: ScoreFollow)? {
-        let measures: Set<String>
-        if highlighted.isEmpty {
-            guard let restingMeasure else { return nil }
-            measures = Set(score.mei.measureNumberByID.filter { $0.value == restingMeasure }.keys)
-        } else {
-            measures = []
+    private var target: ScoreFollowTarget? {
+        let resting = restingMeasure.map { number in
+            Set(score.mei.measureNumberByID.filter { $0.value == number }.keys)
         }
-        for (index, page) in score.pages.enumerated() {
-            if let follow = highlighted.isEmpty ? page.follow(measures: measures) : page.follow(highlighted) {
-                return (index, follow)
-            }
-        }
-        return nil
+        return ScoreFollowTarget.find(
+            in: score.pages, measure: currentMeasureID, notes: highlighted, resting: resting ?? [])
     }
 
     var body: some View {
@@ -50,6 +45,7 @@ struct ScoreView: View {
                                     measureNumber: target?.follow.measureIDs.first.flatMap {
                                         score.mei.measureNumberByID[$0]
                                     },
+                                    pageNumber: index + 1,
                                     following: following,
                                     highlightColor: highlightColor
                                 )
@@ -64,8 +60,10 @@ struct ScoreView: View {
                 .accessibilityIdentifier("scoreScroll")
                 .onManualScroll { following = false }
                 .onAppear { if following, target != nil { scrollToFollow(proxy) } }
-                .onChange(of: target?.follow.view) { _, view in
-                    guard following, view != nil else { return }
+                // The page and the layout width are part of the key: the same rectangle on another
+                // page, or after a relayout, is somewhere else in the scroll view.
+                .onChange(of: FollowKey(target: target, width: width)) { _, key in
+                    guard following, key.target != nil else { return }
                     scrollToFollow(proxy)
                 }
                 .onChange(of: following) { _, isFollowing in
@@ -88,14 +86,21 @@ struct ScoreView: View {
         }
     }
 
-    /// Scrolls after the update that moved the anchor has been laid out.
+    /// Scrolls after the update that moved the anchor has been laid out, unless the player has
+    /// scrolled away in the meantime.
     private func scrollToFollow(_ proxy: ScrollViewProxy) {
         Task { @MainActor in
+            guard following else { return }
             withAnimation(.easeInOut(duration: 0.3)) {
                 proxy.scrollTo(FollowAnchor.id, anchor: .top)
             }
         }
     }
+}
+
+private struct FollowKey: Equatable {
+    let target: ScoreFollowTarget?
+    let width: Double
 }
 
 private enum FollowAnchor {
@@ -152,6 +157,7 @@ private struct PageCanvas: View {
     /// The current measure when it is on this page.
     let follow: ScoreFollow?
     let measureNumber: Int?
+    let pageNumber: Int
     let following: Bool
     let highlightColor: Color
 
@@ -184,7 +190,7 @@ private struct PageCanvas: View {
                     .offset(x: follow.highlight.minX * scale - 4, y: follow.highlight.minY * scale - 4)
                     .accessibilityElement()
                     .accessibilityIdentifier("currentMeasure")
-                    .accessibilityLabel(measureNumber.map { "Measure \($0)" } ?? "Measure")
+                    .accessibilityLabel("\(measureNumber.map { "Measure \($0)" } ?? "Measure"), page \(pageNumber)")
                     .accessibilityValue(following ? "Following" : "Not following")
             }
         }

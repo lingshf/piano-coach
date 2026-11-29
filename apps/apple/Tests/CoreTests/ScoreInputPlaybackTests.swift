@@ -186,4 +186,69 @@ struct PlaybackTests {
         #expect(!schedule.notesSounding(at: note.endMs).contains(note))
         #expect(schedule.notesSounding(at: middle).allSatisfy { $0.startMs < middle && $0.endMs > middle })
     }
+
+    /// One system of three measures with the given ids; the middle measure holds only a rest.
+    private static func page(_ ids: [String]) throws -> ScorePage {
+        try ScorePage(
+            svg: Data(
+                """
+                <svg viewBox="0 0 300 100"><g class="system">
+                <g class="measure" id="\(ids[0])"><g class="note" id="n-\(ids[0])"><rect x="10" y="10" width="10" height="10"/></g></g>
+                <g class="measure" id="\(ids[1])"><rect x="100" y="10" width="10" height="10"/></g>
+                <g class="measure" id="\(ids[2])"><g class="note" id="n-\(ids[2])"><rect x="200" y="10" width="10" height="10"/></g></g>
+                </g></svg>
+                """.utf8))
+    }
+
+    @Test func theDemoMeasureFollowsThePositionThroughASilentMeasure() throws {
+        let mei = try MEIIndex(
+            mei: Data(
+                """
+                <mei><music><measure xml:id="m1" n="1"><staff n="1"><note xml:id="n-m1"/></staff></measure>
+                <measure xml:id="m2" n="2"><staff n="1"><rest/></staff></measure>
+                <measure xml:id="m3" n="3"><staff n="1"><note xml:id="n-m3"/></staff></measure></music></mei>
+                """.utf8))
+        let timemap = try TimemapEntry.decode(
+            Data(
+                """
+                [{"tstamp":0,"qstamp":0,"measureOn":"m1","on":["n-m1"]},
+                {"tstamp":1000,"qstamp":4,"measureOn":"m2","off":["n-m1"]},
+                {"tstamp":2000,"qstamp":8,"measureOn":"m3","on":["n-m3"]},
+                {"tstamp":3000,"qstamp":12,"off":["n-m3"]}]
+                """.utf8))
+        let schedule = PlaybackSchedule(timemap: timemap, mei: mei, pitches: ["n-m1": 60, "n-m3": 62])
+        let pages = [try Self.page(["m1", "m2", "m3"])]
+        #expect(schedule.notesSounding(at: 1500).isEmpty)
+        #expect(schedule.measureID(at: -1) == nil)
+        #expect(schedule.measureID(at: 999) == "m1")
+        #expect(schedule.measureID(at: 1500) == "m2")
+        #expect(schedule.measureID(at: 2000) == "m3")
+        let target = ScoreFollowTarget.find(in: pages, measure: schedule.measureID(at: 1500), notes: ["n-m1"])
+        #expect(target?.follow.measureIDs == ["m2"])
+    }
+
+    @Test func theDemoMeasureCoversTheOpeningRest() throws {
+        let (timemap, mei, pitches) = try Fixtures.verovio("fur-elise")
+        let schedule = PlaybackSchedule(timemap: timemap, mei: mei, pitches: pitches)
+        let page = try ScorePage(svg: Fixtures.data("verovio/fur-elise.page1.svg"))
+        let firstNote = try #require(schedule.frames.first?.timeMs)
+        #expect(firstNote > 200)
+        #expect(schedule.frameIndex(at: 200) == nil)
+        let measure = try #require(schedule.measureID(at: 200))
+        #expect(mei.measureNumberByID[measure] == 1)
+        let target = ScoreFollowTarget.find(in: [page], measure: measure)
+        #expect(target?.follow.measureIDs == [measure])
+    }
+
+    @Test func theSameRegionOnAnotherPageIsAnotherTarget() throws {
+        let pages = [try Self.page(["a1", "a2", "a3"]), try Self.page(["b1", "b2", "b3"])]
+        let old = try #require(ScoreFollowTarget.find(in: pages, resting: ["a1"]))
+        let new = try #require(ScoreFollowTarget.find(in: pages, resting: ["b1"]))
+        #expect(old.follow.view == new.follow.view)
+        #expect((old.page, new.page) == (0, 1))
+        #expect(old != new)
+        #expect(ScoreFollowTarget.find(in: pages, notes: ["n-b3"])?.page == 1)
+        #expect(ScoreFollowTarget.find(in: pages, measure: "a2", notes: ["n-b3"])?.follow.measureIDs == ["a2"])
+        #expect(ScoreFollowTarget.find(in: pages) == nil)
+    }
 }

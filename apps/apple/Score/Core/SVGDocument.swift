@@ -87,6 +87,35 @@ public struct ScoreFollow: Sendable, Equatable {
     public var view: Rect
 }
 
+/// What the score view follows: the page and the region on it. Two targets on different pages
+/// differ even when their regions have the same coordinates, so a page change is always noticed.
+public struct ScoreFollowTarget: Sendable, Equatable {
+    /// Index into the score's pages.
+    public var page: Int
+    public var follow: ScoreFollow
+
+    /// The explicit current `measure` (the demo position) wins; otherwise the measures of `notes`;
+    /// otherwise the `resting` measures (a section start). `nil` when none of them is engraved.
+    public static func find(
+        in pages: [ScorePage], measure: String? = nil, notes: Set<String> = [], resting: Set<String> = []
+    ) -> ScoreFollowTarget? {
+        for (index, page) in pages.enumerated() {
+            let follow: ScoreFollow?
+            if let measure {
+                follow = page.follow(measures: [measure])
+            } else if !notes.isEmpty {
+                follow = page.follow(notes)
+            } else {
+                follow = page.follow(measures: resting)
+            }
+            if let follow {
+                return ScoreFollowTarget(page: index, follow: follow)
+            }
+        }
+        return nil
+    }
+}
+
 public enum SVGError: Error {
     case invalidDocument(String)
 }

@@ -68,6 +68,7 @@ struct ScoreScreen: View {
                             score: score,
                             highlighted: mode == .practice ? practiceHighlight : demo.highlighted,
                             matched: mode == .practice && !tempo.isActive ? practice.matchedNoteIDs : [],
+                            currentMeasureID: mode == .practice ? nil : demo.currentMeasureID,
                             restingMeasure: practice.section?.from,
                             following: $following
                         )

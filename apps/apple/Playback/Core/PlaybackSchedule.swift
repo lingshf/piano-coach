@@ -15,11 +15,20 @@ public struct HighlightFrame: Sendable, Equatable {
     public var noteIDs: [String]
 }
 
+/// Where a measure starts, in score milliseconds at the written tempo.
+public struct MeasureMark: Sendable, Equatable {
+    public var timeMs: Double
+    /// The MEI `measure` id.
+    public var measureID: String
+}
+
 /// Demo playback plan built from the Verovio timemap. Tied notes sound once, for the whole tie.
 /// Demo playback never counts as a pass (docs/domain.md, glossary).
 public struct PlaybackSchedule: Sendable {
     public private(set) var notes: [ScheduledNote] = []
     public private(set) var frames: [HighlightFrame] = []
+    /// Measure starts in time order, including measures where nothing sounds.
+    public private(set) var measures: [MeasureMark] = []
     public private(set) var durationMs: Double = 0
 
     public init(timemap: [TimemapEntry], mei: MEIIndex, pitches: [String: UInt8], hands: HandSelection = .both) {
@@ -29,6 +38,9 @@ public struct PlaybackSchedule: Sendable {
             for id in entry.on ?? [] where onTime[id] == nil { onTime[id] = entry.tstamp }
             for id in entry.off ?? [] { offTime[id] = entry.tstamp }
             durationMs = max(durationMs, entry.tstamp)
+            if let measure = entry.measureOn {
+                measures.append(MeasureMark(timeMs: entry.tstamp, measureID: measure))
+            }
             let visible = (entry.on ?? []).filter { id in mei.staffOfNote[id].map(hands.staves.contains) ?? false }
             if !visible.isEmpty {
                 frames.append(HighlightFrame(timeMs: entry.tstamp, noteIDs: visible))
@@ -51,12 +63,22 @@ public struct PlaybackSchedule: Sendable {
 
     /// Index of the last frame starting at or before `timeMs`.
     public func frameIndex(at timeMs: Double) -> Int? {
+        Self.lastIndex(count: frames.count, atOrBefore: timeMs) { frames[$0].timeMs }
+    }
+
+    /// The measure being played at `timeMs`, from the playback position rather than the last note, so
+    /// a silent measure or an opening rest is still current. `nil` before the first measure starts.
+    public func measureID(at timeMs: Double) -> String? {
+        Self.lastIndex(count: measures.count, atOrBefore: timeMs) { measures[$0].timeMs }.map { measures[$0].measureID }
+    }
+
+    private static func lastIndex(count: Int, atOrBefore timeMs: Double, time: (Int) -> Double) -> Int? {
         var low = 0
-        var high = frames.count - 1
+        var high = count - 1
         var found: Int?
         while low <= high {
             let mid = (low + high) / 2
-            if frames[mid].timeMs <= timeMs {
+            if time(mid) <= timeMs {
                 found = mid
                 low = mid + 1
             } else {

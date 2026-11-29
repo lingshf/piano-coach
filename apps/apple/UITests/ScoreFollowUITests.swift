@@ -2,6 +2,7 @@ import XCTest
 
 /// Measure follow on a long score (A16): the current measure is highlighted and kept in view in wait
 /// mode and the demo, a section jumps to its start, and scrolling by hand stops following until Follow.
+/// Short pages split the score into several engraved pages, so the demo really turns a page.
 @MainActor
 final class ScoreFollowUITests: XCTestCase {
     private var app: XCUIApplication!
@@ -13,7 +14,7 @@ final class ScoreFollowUITests: XCTestCase {
         continueAfterFailure = false
         app = XCUIApplication()
         // No piano: the demo plays on this device.
-        app.launchArguments = ["-fakePiano", "NO"]
+        app.launchArguments = ["-fakePiano", "NO", "-scorePageHeight", "1500"]
         app.launch()
 
         let row = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Für Elise'")).firstMatch
@@ -40,14 +41,18 @@ final class ScoreFollowUITests: XCTestCase {
         dismissPopover()
         tap(app.buttons["Start"])
         XCTAssertTrue(waitUntil { self.currentMeasure == 1 && self.measureInView }, describe())
+        XCTAssertEqual(currentPage, 1, describe())
         XCTAssertEqual(measure.value as? String, "Following")
         snapshot("21-wait-mode-measure")
 
-        // The demo turns the page: well past the first screen the current measure is still in view.
+        // The demo turns the page: it moves onto the next engraved page while following, and the
+        // current measure there is in view.
         tap(app.buttons["Demo"])
         tap(app.buttons["Play"])
-        XCTAssertTrue(waitUntil(timeout: 60) { (self.currentMeasure ?? 0) >= 14 }, describe())
+        XCTAssertTrue(waitUntil(timeout: 90) { (self.currentPage ?? 0) >= 2 }, describe())
+        XCTAssertEqual(measure.value as? String, "Following")
         XCTAssertTrue(waitUntil { self.measureInView }, describe())
+        XCTAssertTrue(waitUntil(timeout: 60) { (self.currentMeasure ?? 0) >= 14 && self.measureInView }, describe())
         snapshot("22-demo-page-turned")
 
         // Scrolling by hand stops following: the demo moves on out of view and Follow appears.
@@ -69,9 +74,13 @@ final class ScoreFollowUITests: XCTestCase {
         tap(app.buttons["Stop"])
     }
 
-    private var currentMeasure: Int? {
-        guard measure.exists else { return nil }
-        return Int(measure.label.replacingOccurrences(of: "Measure ", with: ""))
+    /// From the label "Measure 14, page 2".
+    private var currentMeasure: Int? { labelNumber(after: "Measure ") }
+    private var currentPage: Int? { labelNumber(after: "page ") }
+
+    private func labelNumber(after prefix: String) -> Int? {
+        guard measure.exists, let range = measure.label.range(of: prefix) else { return nil }
+        return Int(measure.label[range.upperBound...].prefix { $0.isNumber })
     }
 
     /// The current measure's centre is inside the visible score.
