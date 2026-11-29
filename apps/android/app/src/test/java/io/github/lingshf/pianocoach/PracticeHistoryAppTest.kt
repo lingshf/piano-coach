@@ -7,11 +7,13 @@ import io.github.lingshf.pianocoach.history.UnreadableHistoryException
 import io.github.lingshf.pianocoach.practice.PracticeController
 import io.github.lingshf.pianocoach.score.ScoreInfo
 import io.github.lingshf.pianocoach.ui.AppCore
+import io.github.lingshf.pianocoach.ui.PracticeMode
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -25,6 +27,7 @@ import pianocoach.input.KeyEvent
 import pianocoach.practice.HistoryEntry
 import pianocoach.practice.PracticeHistory
 import pianocoach.practice.Section
+import pianocoach.practice.TimingCounts
 import pianocoach.score.ExpectedEvent
 import pianocoach.score.HandSelection
 import java.io.File
@@ -112,6 +115,42 @@ class PracticeHistoryAppTest {
             assertEquals(1_700_000_000_000L + run.now, saved.finishedAtMs)
             assertEquals(store.entries, run.core.history.value)
             run.core.close()
+        }
+
+    @Test
+    fun aFinishedTempoRunIsSavedWithItsStarsTempoAndTiming() =
+        runTest(UnconfinedTestDispatcher()) {
+            val store = MemoryHistoryStore(listOf(entry("w", at = 1)))
+            val core =
+                AppCore(
+                    backgroundScope,
+                    ReadyBackend(score),
+                    SilentSynth(),
+                    MutableSharedFlow(),
+                    PracticeController { 0 },
+                    clockMs = { testScheduler.currentTime },
+                    historyStore = store,
+                    wallClockMs = { 1_700_000_000_000L },
+                )
+            runCurrent()
+            core.setMode(PracticeMode.TEMPO)
+            core.setTempoPercent(80)
+            core.startTempo()
+            runCurrent()
+            assertTrue("an unfinished run is not saved", store.entries.none { it.tempo })
+            advanceTimeBy(60_000)
+            runCurrent()
+
+            assertNotNull(core.ui.value.tempoReport)
+            val saved = store.entries.single { it.tempo }
+            assertEquals(80, saved.tempoPercent)
+            assertEquals(TimingCounts(0, 0, 0, 2), saved.timing)
+            assertEquals("nothing played earns no stars", 0, saved.stars)
+            assertEquals(1, saved.passes)
+            assertEquals(AppCore.historyId(info), saved.scoreId)
+            assertEquals("the best before this run", 3, core.ui.value.bestBefore)
+            assertEquals(store.entries, core.history.value)
+            core.close()
         }
 
     @Test

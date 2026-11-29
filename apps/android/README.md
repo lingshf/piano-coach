@@ -24,7 +24,9 @@ The app never opens a device by itself; you pick it under **Input**.
 - **Bluetooth:** turn on the FP-10's Bluetooth (hold the Function button and press the
   Bluetooth key, see the FP-10 manual), tap **Find Bluetooth MIDI**, allow the
   Nearby-devices permission, then tap **Use** on `FP-10` (`BT`). Do not pair it in system
-  Bluetooth settings first.
+  Bluetooth settings first: the app asks to pair it itself (confirm the Android pairing prompt),
+  because an unpaired FP-10 sends its keys but silently drops the demo's notes. It then checks the
+  piano takes MIDI with one acknowledged write (All Notes Off) before playing demos on it.
 - If the piano disconnects the app says so and keeps the on-screen keyboard; pick the piano again
   to reconnect. Without a piano you can practise with the on-screen keyboard.
 
@@ -61,16 +63,19 @@ Where the demo sounds:
 - **Stop demo**, leaving the app (home, another app) and closing it release every note on the
   piano: a note-off for each sounding note, then CC123 (All Notes Off). Closing the connection
   does the same.
-- If the piano's MIDI in cannot be opened (busy, or it fails), its keys still work but the demo is
-  refused with a red message instead of playing silently or on this device. If the piano stops
-  taking messages mid-demo, the demo stops and says so; if only the final all notes off at the
-  end of the demo fails, the error is shown too. A release that does not get through (on stop,
+- If the piano's MIDI in cannot be opened (busy, or it fails), or a Bluetooth piano fails the
+  check at connect (pairing did not succeed, it refused or did not answer the test write; only
+  "acknowledged writes not supported" passes), its keys still work and the demo plays on this
+  device with a red notice that keeps the cause. If the piano stops taking messages mid-demo,
+  that demo stops and says so, and the next demo plays on this device until the piano is
+  reconnected; if only the final all notes off at the end of the demo fails, the error is shown
+  too. A release that does not get through (on stop,
   at the end, or while disconnecting) leaves a "Notes may still sound on <piano>" warning, one
   line per piano, which stays after the piano is gone. A piano is recognised by its Bluetooth
   address or USB serial number, not its name: reconnecting that same piano sends all notes off
   and clears its line; another device with the same name does not. A piano that reports neither
   cannot be recognised, so its line says to switch it off and on, and **Dismiss** clears the
-  warning. Reconnect the piano, or disconnect it to hear the demo on this device.
+  warning. The demo is never silent.
 - The on-screen keyboard and the metronome always sound on this device.
 
 Following the score: the current measure is tinted blue in wait mode, tempo mode and the demo,
@@ -121,7 +126,7 @@ waiting for each note (R6):
 - When the last note is graded the report opens: on time / early / late / missed, mean offset
   (negative = early) and mean absolute offset, accuracy, and each note's grade.
 
-Tempo runs are not saved in the practice history yet.
+A finished tempo run is saved in the practice history with its stars, speed and on-time/early/late/missed counts; a late regrade while its report is open updates the saved entry.
 
 ## Your own scores
 
@@ -159,8 +164,11 @@ overwritten) and a new history starts.
 With profiles (D11) the list is `profiles.json` and each profile has its own `history-<id>.json`;
 the old `history.json` moves to the first profile. A list that cannot be read is set aside the same
 way and rebuilt with one profile per history file on disk (also when the list is missing but
-histories exist), so no history is dropped. Deleting a profile removes its history before the list
-is saved. Each profile's history stays in memory from its first selection, so switching back never
+histories exist), so no history is dropped. Deleting a profile saves the list without it first and
+then removes its history; if either step fails the profile comes back with its history (listed on
+disk again), and a crash in between only leaves an unlisted file, which is kept. A history set aside
+while cleaning up after another profile's score deletion is reported then and when that profile is
+next chosen. Each profile's history stays in memory from its first selection, so switching back never
 re-reads its file over a save still in progress, and a deleted profile or score is never written
 back by a late read.
 

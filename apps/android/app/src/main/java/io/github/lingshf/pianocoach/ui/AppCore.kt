@@ -132,9 +132,11 @@ data class ProfilesState(
  * - The demo plays on the connected piano over MIDI with no local sound, or on this device when no
  *   piano that accepts MIDI is open ([pianoOut], AN14). If that piano goes away mid-demo, its notes
  *   are released (all notes off) and the demo carries on locally. Stopping the demo, going to the
- *   background or closing releases every note (CC123). A piano whose MIDI in could not be opened,
- *   or that stopped taking messages, never shows a demo as playing: the demo is refused or
- *   stopped and [AppUiState.pianoError] says why (it is not moved to this device unasked).
+ *   background or closing releases every note (CC123). A piano whose MIDI in could not be opened
+ *   or failed its check at connect has the demo play on this device, and [AppUiState.pianoError]
+ *   says why (D8, R7). If the piano stops taking messages mid-demo, that demo stops with a notice
+ *   (it is not moved to this device unasked) and the next one plays on this device until the
+ *   piano is reconnected. A demo is never silent.
  */
 class AppCore(
     private val scope: CoroutineScope,
@@ -157,7 +159,8 @@ class AppCore(
     private val newProfileId: () -> String = { UUID.randomUUID().toString() },
 ) {
     companion object {
-        private const val RECONNECT_HINT = "Reconnect the piano, or disconnect it to hear the demo on this device."
+        private const val PARENT_FIRST = "Ask a grown-up to open the parent area first"
+        private const val NEXT_ON_DEVICE = "The next demo plays on this device until the piano is reconnected."
 
         /** How often a tempo run checks the clock for clicks and missed notes. */
         const val TEMPO_TICK_MS = 10L
@@ -262,6 +265,9 @@ class AppCore(
     private var slot: Slot? = null
     private val slots = mutableMapOf<String, Slot>()
 
+    /** Histories set aside while another profile was active; shown when their profile is chosen. */
+    private val setAsideNotices = mutableMapOf<String, String>()
+
     /** Every history and profile list write, in order, so a deleted profile's file is never written after it went. */
     private val historyWrites = Mutex()
 
@@ -281,7 +287,7 @@ class AppCore(
                 if (_ui.value.demoPlaying && demoPiano != null && demoPiano !== ready) demoToDevice()
                 // The connection released its notes before it was retired: keep that outcome.
                 if (old != null && old !== ready) checkRelease(old)
-                _ui.update { it.copy(pianoError = (out as? PianoOutput.Unavailable)?.let { u -> cannotPlay(u.reason) }) }
+                _ui.update { it.copy(pianoError = (out as? PianoOutput.Unavailable)?.let { u -> playsOnDevice(u.reason) }) }
                 if (ready?.identity != null && ready.identity in stuckOwners) {
                     // The piano is back: silence what may still be sounding on it.
                     ready.notes.allNotesOff()
@@ -330,16 +336,23 @@ class AppCore(
         }
         scope.launch {
             // Opens the report once when a run finishes; an open report follows late regrades.
+            // The run is saved once; a late regrade replaces the saved entry (same id).
             var opened = false
+            var saved: String? = null
             tempo.view.collect { v ->
                 if (v?.finished != true) {
                     opened = false
+                    saved = null
                 } else if (!opened) {
                     opened = true
-                    _ui.update { it.copy(tempoReport = tempo.report()) }
+                    val r = tempo.report()
+                    _ui.update { it.copy(tempoReport = r) }
+                    saved = r?.let { recordTempo(it, v.tempoPercent, null) }
                 } else if (_ui.value.tempoReport != null) {
                     val r = tempo.report()
                     _ui.update { if (it.tempoReport != null) it.copy(tempoReport = r) else it }
+                    val id = saved
+                    if (r != null && id != null) recordTempo(r, v.tempoPercent, id)
                 }
             }
         }
@@ -748,12 +761,16 @@ class AppCore(
         val score = loaded ?: return
         val piano =
             when (val out = pianoOut.value) {
-                is PianoOutput.Unavailable -> return _ui.update { it.copy(pianoError = cannotPlay(out.reason)) }
-                is PianoOutput.Ready ->
-                    out.also { ready ->
-                        ready.notes.failure.value
-                            ?.let { reason -> return _ui.update { it.copy(pianoError = cannotPlay(reason)) } }
-                    }
+                is PianoOutput.Unavailable -> {
+                    _ui.update { it.copy(pianoError = playsOnDevice(out.reason)) }
+                    null
+                }
+                // A piano that stopped taking messages is not trusted again until it is reconnected.
+                is PianoOutput.Ready -> {
+                    val failure = out.notes.failure.value
+                    if (failure != null) _ui.update { it.copy(pianoError = playsOnDevice(failure)) }
+                    out.takeIf { failure == null }
+                }
                 PianoOutput.None -> null
             }
         // Retry the audio output each time, and never show a silent demo as playing.
@@ -832,7 +849,7 @@ class AppCore(
         checkRelease(piano)
         val reason = piano.notes.failure.value ?: return
         if (pianoOut.value === piano && _ui.value.pianoError == null) {
-            _ui.update { it.copy(pianoError = "The demo on ${piano.name} ended with an error: $reason. $RECONNECT_HINT") }
+            _ui.update { it.copy(pianoError = "The demo on ${piano.name} ended with an error: $reason. $NEXT_ON_DEVICE") }
         }
     }
 
@@ -896,11 +913,11 @@ class AppCore(
         // A connection being closed fails its sends; the output collector moves the demo instead.
         if (_ui.value.demoPlaying && demoPiano === piano && pianoOut.value === piano) {
             stopDemo()
-            _ui.update { it.copy(pianoError = "The demo stopped: $reason. $RECONNECT_HINT") }
+            _ui.update { it.copy(pianoError = "The demo stopped: $reason. $NEXT_ON_DEVICE") }
         }
     }
 
-    private fun cannotPlay(reason: String) = "The demo cannot play on the piano: $reason. $RECONNECT_HINT"
+    private fun playsOnDevice(reason: String) = "The demo plays on this device: $reason. Reconnect the piano to play it there."
 
     /** The app left the screen: a demo stops and releases its notes (AN14). */
     fun onBackground() = stopDemo()
@@ -938,6 +955,33 @@ class AppCore(
         saveHistory(slot)
     }
 
+    /** Saves a finished tempo run; [id] non-null replaces that entry after a late regrade. Returns the entry id. */
+    private fun recordTempo(
+        report: TempoReport,
+        tempoPercent: Int,
+        id: String?,
+    ): String? {
+        val s = _ui.value
+        val info = s.selected ?: return null
+        val slot = slot ?: return null
+        val entry =
+            PracticeHistory.tempoEntry(
+                id = id ?: UUID.randomUUID().toString(),
+                scoreId = historyId(info),
+                scoreTitle = info.title,
+                hands = s.hands,
+                section = s.section,
+                tempoPercent = tempoPercent,
+                report = report,
+                finishedAtMs = slot.entries.firstOrNull { it.id == id }?.finishedAtMs ?: wallClockMs(),
+            ) ?: return null
+        if (id == null) _ui.update { it.copy(bestBefore = PracticeHistory.bestStars(slot.entries, entry.scoreId)) }
+        slot.entries = PracticeHistory.add(slot.entries, entry)
+        slot.publish()
+        saveHistory(slot)
+        return entry.id
+    }
+
     fun deleteHistoryEntry(id: String) {
         val slot = slot ?: return
         if (!slot.loaded.isCompleted) slot.removedEntries += id
@@ -965,7 +1009,8 @@ class AppCore(
     /**
      * An imported score is shared by every profile, so its sessions go from the other profiles'
      * files too, and from their kept slots (a history still being read drops them when it arrives).
-     * Returns why a readable history could not be cleaned, or null.
+     * Returns why a history could not be cleaned, or null. A history that could not be read and was
+     * set aside is reported here, and again when its profile is chosen, since a later read finds no file.
      */
     private suspend fun clearInOtherProfiles(scoreId: String): String? {
         val ids =
@@ -984,15 +1029,21 @@ class AppCore(
                     if (entries.any { it.scoreId == scoreId }) store.save(entries.filter { it.scoreId != scoreId })
                 } catch (e: CancellationException) {
                     throw e
-                } catch (e: UnreadableHistoryException) {
-                    // Left as it is; that profile reports it when it is opened.
                 } catch (e: Exception) {
-                    failures += e.message ?: e::class.java.simpleName
+                    val message = e.message ?: e::class.java.simpleName
+                    if (e is UnreadableHistoryException && e.setAside) setAsideNotices[id] = message
+                    failures += "${nicknameOf(id)}: $message"
                 }
             }
         }
         return failures.distinct().joinToString("; ").ifEmpty { null }
     }
+
+    private fun nicknameOf(id: String) =
+        _profiles.value.list
+            ?.profiles
+            ?.firstOrNull { it.id == id }
+            ?.nickname ?: id
 
     fun dismissHistoryError() {
         _ui.update { it.copy(historyError = null) }
@@ -1058,7 +1109,7 @@ class AppCore(
         val kid = profile.mode == ProfileMode.KID
         _ui.update {
             it.copy(
-                historyError = null,
+                historyError = setAsideNotices.remove(id),
                 report = null,
                 tempoReport = null,
                 bestBefore = null,
@@ -1121,7 +1172,7 @@ class AppCore(
         val state = _profiles.value
         val list = state.list ?: return false
         if (!state.parentOpen) {
-            _profiles.update { it.copy(error = "Ask a grown-up to open the parent area first") }
+            _profiles.update { it.copy(error = PARENT_FIRST) }
             return false
         }
         val next =
@@ -1171,28 +1222,79 @@ class AppCore(
     }
 
     /**
-     * Deletes a profile and its history (the UI asks again first). The list is saved without it
-     * before the file goes, so a crash leaves at most an unlisted file, removed on the next start.
+     * Deletes a profile and its history (the UI asks again first). The list without the profile is
+     * saved before the file goes, so a failed save never loses a listed profile's history; a crash in
+     * between leaves an unlisted file, which is kept (files are never removed for being unlisted).
+     * If either step fails the profile comes back, is listed on disk again and keeps its history slot.
      */
     fun deleteProfile(id: String): Boolean {
-        val doomed = slots[id]
-        // The history goes before the list without the profile is saved, so no file is left unlisted.
-        val ok =
-            changeProfiles(
-                change = { Profiles.remove(it, id) },
-                before = {
-                    doomed?.retired = true
-                    profileStore.deleteHistory(id)
-                },
-            )
-        if (!ok) return false
-        doomed?.retired = true
-        slots.remove(id, doomed)
-        if (doomed != null && slot === doomed) {
+        val state = _profiles.value
+        val list = state.list ?: return false
+        if (!state.parentOpen) {
+            _profiles.update { it.copy(error = PARENT_FIRST) }
+            return false
+        }
+        val index = list.profiles.indexOfFirst { it.id == id }
+        val next =
+            try {
+                Profiles.remove(list, id)
+            } catch (e: IllegalArgumentException) {
+                _profiles.update { it.copy(error = e.message) }
+                return false
+            }
+        val profile = list.profiles[index]
+        _profiles.update { it.copy(list = next, error = null) }
+        if (slot?.profileId == id) {
             showProfilePicker()
             _profiles.update { it.copy(parentOpen = true) }
         }
-        return ok
+        scope.launch {
+            historyWrites.withLock {
+                var unlisted = false
+                try {
+                    profileStore.save(next.copy(activeId = null))
+                    unlisted = true
+                    profileStore.deleteHistory(id)
+                    // Inside the lock, so no queued save of this profile writes its file again.
+                    slots.remove(id)?.retired = true
+                    setAsideNotices.remove(id)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    var back: ProfileList? = null
+                    _profiles.update { s ->
+                        val now = s.list ?: return@update s
+                        val restored =
+                            if (now.profiles.any { it.id == id }) {
+                                now
+                            } else {
+                                now.copy(profiles = now.profiles.toMutableList().apply { add(minOf(index, size), profile) })
+                            }
+                        back = restored
+                        s.copy(list = restored)
+                    }
+                    val relisted =
+                        !unlisted ||
+                            try {
+                                back?.let { profileStore.save(it.copy(activeId = null)) }
+                                true
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                false
+                            }
+                    val why = e.message ?: "unknown error"
+                    _profiles.update {
+                        it.copy(
+                            error =
+                                "Could not delete ${profile.nickname}: $why" +
+                                    if (relisted) "" else ". Its history is still on this device but the profile list could not be saved",
+                        )
+                    }
+                }
+            }
+        }
+        return true
     }
 
     fun dismissProfileError() {

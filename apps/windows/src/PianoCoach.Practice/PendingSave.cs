@@ -52,3 +52,55 @@ public sealed class PendingSave(HistoryStore store, HistoryEntry entry)
         }
     }
 }
+
+/// <summary>
+/// Every stopped-practice save of this window that is not known to be written yet: those started when the player left a
+/// practice (restart, another score, another profile) and the one made on close. Closing waits for all of them (R4.4).
+/// </summary>
+public sealed class PendingSaves
+{
+    private readonly Lock _lock = new();
+    private readonly List<PendingSave> _saves = [];
+
+    public PendingSave Add(PendingSave save)
+    {
+        lock (_lock)
+        {
+            _saves.Add(save);
+        }
+
+        return save;
+    }
+
+    /// <summary>Whether any save is not written yet.</summary>
+    public bool Any
+    {
+        get
+        {
+            lock (_lock)
+            {
+                _saves.RemoveAll(s => s.Saved);
+                return _saves.Count > 0;
+            }
+        }
+    }
+
+    /// <summary>Tries every unwritten save at once within <paramref name="limit"/>; returns those still not saved (failed or busy).</summary>
+    public async Task<IReadOnlyList<PendingSave>> TryAllAsync(TimeSpan limit)
+    {
+        PendingSave[] open;
+        lock (_lock)
+        {
+            _saves.RemoveAll(s => s.Saved);
+            open = [.. _saves];
+        }
+
+        var outcomes = await Task.WhenAll(open.Select(s => s.TryAsync(limit))).ConfigureAwait(false);
+        lock (_lock)
+        {
+            _saves.RemoveAll(s => s.Saved);
+        }
+
+        return [.. open.Where((_, i) => outcomes[i] != SaveOutcome.Saved)];
+    }
+}

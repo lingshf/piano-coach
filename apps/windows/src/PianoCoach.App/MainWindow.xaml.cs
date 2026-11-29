@@ -55,7 +55,7 @@ public sealed partial class MainWindow : Window
     private readonly InputInbox<QueuedInput> _played;
     private ScoreLoader? _loader;
     private static readonly TimeSpan CloseSaveLimit = TimeSpan.FromSeconds(3);
-    private PendingSave? _closeSave;
+    private readonly PendingSaves _pendingSaves = new();
     private bool _closeSaving;
     private bool _closeAnyway;
     private ScoreDocument? _score;
@@ -111,9 +111,14 @@ public sealed partial class MainWindow : Window
         };
         Closed += (_, e) =>
         {
-            if (!_closeAnyway && (_closeSave ??= StoppedSave()) is not null)
+            if (StoppedSave() is { } stopped)
             {
-                // A stopped practice is being saved (R4.4): the window stays until it is, or the player says to close anyway.
+                _pendingSaves.Add(stopped);
+            }
+
+            if (!_closeAnyway && _pendingSaves.Any)
+            {
+                // Stopped practices are being saved (R4.4): the window stays until they are, or the player says to close anyway.
                 e.Handled = true;
                 if (!_closeSaving)
                 {
@@ -130,6 +135,7 @@ public sealed partial class MainWindow : Window
             _input.Dispose();
             _metronome.Dispose();
             _loader?.Dispose();
+            StopWatching();
             DisposeProfiles();
         };
         if (MidiInputService.FakePianoEnabled && Environment.GetEnvironmentVariable("PIANOCOACH_THEME") == "Dark")
@@ -190,7 +196,7 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Saves the stopped practice before closing, waiting up to <see cref="CloseSaveLimit"/>; if it fails or is still
+    /// Saves every stopped practice not written yet before closing, waiting up to <see cref="CloseSaveLimit"/>; if one fails or is still
     /// waiting, asks whether to try again or close without it ("Practice not saved").
     /// </summary>
     private async Task CloseAfterSaveAsync()
@@ -198,12 +204,12 @@ public sealed partial class MainWindow : Window
         _closeSaving = true;
         try
         {
-            while (_closeSave is { } save)
+            while (true)
             {
                 ProgressText.Text = "Saving your practice…";
-                var outcome = await save.TryAsync(CloseSaveLimit);
+                var unsaved = await _pendingSaves.TryAllAsync(CloseSaveLimit);
                 ProgressText.Text = "";
-                if (outcome == SaveOutcome.Saved)
+                if (unsaved.Count == 0)
                 {
                     break;
                 }
@@ -222,7 +228,9 @@ public sealed partial class MainWindow : Window
                     Title = "Practice not saved",
                     Content = new TextBlock
                     {
-                        Text = $"This practice could not be saved to {OwnerOf(save.Store)}'s history. {save.Error}",
+                        Text = (unsaved.Count == 1 ? "This practice" : $"{unsaved.Count} practices")
+                            + $" could not be saved to {string.Join(" and ", unsaved.Select(u => OwnerOf(u.Store)).Distinct())}'s history. "
+                            + string.Join(" ", unsaved.Select(u => u.Error).Distinct()),
                         TextWrapping = TextWrapping.Wrap,
                     },
                     PrimaryButtonText = "Retry",
@@ -262,11 +270,12 @@ public sealed partial class MainWindow : Window
         try
         {
             var files = await Task.Run(() => Directory.Exists(ImportedScoresDir)
-                ? Directory.EnumerateFiles(ImportedScoresDir, "*." + ScoreImport.Extension).Order(StringComparer.OrdinalIgnoreCase).ToList()
+                ? Directory.EnumerateFiles(ImportedScoresDir, "*." + ScoreImport.Extension).Order(StringComparer.OrdinalIgnoreCase)
+                    .Select(f => (File: f, Meta: ScoreMeta.Load(f))).ToList()
                 : []);
-            foreach (var file in files)
+            foreach (var (file, meta) in files)
             {
-                ScoreBox.Items.Add(new ScoreEntry(Path.GetFileNameWithoutExtension(file), file, true));
+                ScoreBox.Items.Add(new ScoreEntry(meta?.Title.Display(Path.GetFileNameWithoutExtension(file)) ?? Path.GetFileNameWithoutExtension(file), file, true));
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -274,6 +283,8 @@ public sealed partial class MainWindow : Window
             Show(InfoBarSeverity.Warning, "Could not list your imported scores", e.Message);
         }
     }
+
+    private void OnImportSplit(SplitButton sender, SplitButtonClickEventArgs e) => OnImport(sender, new RoutedEventArgs());
 
     private async void OnImport(object sender, RoutedEventArgs e)
     {
@@ -351,7 +362,11 @@ public sealed partial class MainWindow : Window
 
         try
         {
-            await Task.Run(() => File.Delete(entry.Path));
+            await Task.Run(() =>
+            {
+                File.Delete(entry.Path);
+                File.Delete(ScoreMeta.PathFor(entry.Path));
+            });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -374,7 +389,7 @@ public sealed partial class MainWindow : Window
     private async void OnScoreChanged(object sender, SelectionChangedEventArgs e)
     {
         var entry = ScoreBox.SelectedItem as ScoreEntry;
-        DeleteScoreButton.IsEnabled = entry?.Imported == true;
+        DeleteScoreButton.IsEnabled = EditMuseScoreItem.IsEnabled = FixAudiverisItem.IsEnabled = SaveScoreAsItem.IsEnabled = entry?.Imported == true;
         if (_loader is not { } loader || entry is null)
         {
             return;
@@ -402,6 +417,7 @@ public sealed partial class MainWindow : Window
             if (await select == SelectOutcome.Loaded)
             {
                 CommitScore(_selection.Current!);
+                WatchSelected();
             }
         }
         catch (Exception ex) when (ex is FormatException or IOException or UnauthorizedAccessException or ObjectDisposedException)
@@ -415,7 +431,8 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private void CommitScore(ScoreDocument score)
+    /// <param name="place">Where the user was, kept when the same score reloads after an outside edit; null starts at the top.</param>
+    private void CommitScore(ScoreDocument score, PracticePlace? place = null)
     {
         var loader = _loader!;
         _score = score;
@@ -433,6 +450,15 @@ public sealed partial class MainWindow : Window
         FromPassBox.Value = 1;
         _fromPassNeeded = times > 1;
         FromPassBox.Visibility = _fromPassNeeded && !Kid ? Visibility.Visible : Visibility.Collapsed;
+        if (place?.Clamp(last, times) is { } kept)
+        {
+            SectionCheck.IsChecked = kept.Section;
+            FromBox.Value = kept.From;
+            ToBox.Value = kept.To;
+            FromPassBox.Value = kept.FromPass;
+            Score.KeepScroll(kept.ScrollOffset, kept.Following);
+        }
+
         NewSession();
     }
 
