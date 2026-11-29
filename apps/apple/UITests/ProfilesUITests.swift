@@ -53,6 +53,8 @@ final class ProfilesUITests: XCTestCase {
         XCTAssertTrue(stars.waitForExistence(timeout: 30), "the kid result did not show")
         XCTAssertEqual(stars.label, "3 of 3 stars")
         XCTAssertTrue(app.descendants(matching: .any)["newBest"].exists)
+        // Let the stars finish popping in (350 ms each) so the frame shows all of them.
+        sleep(2)
         snapshot("19-kid-result")
         tap(app.buttons["resultDone"])
         app.navigationBars.buttons.element(boundBy: 0).tap()
