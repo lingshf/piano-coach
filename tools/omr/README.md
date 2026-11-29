@@ -36,7 +36,7 @@ An explicit path that doesn't exist is reported as missing. The script doesn't s
 ### Convert an image and practise it
 
 1. Use an adult profile. In a kid profile, open **Parent** and switch on the parent tools first.
-2. On the toolbar, click **From image/PDF…**, which is next to **Import…**. Pick a PNG, JPG, TIFF or PDF.
+2. On the toolbar, open the arrow of **Import…** and choose **From image/PDF…**. Pick a PNG, JPG, TIFF or PDF.
 3. Wait while Audiveris reads it. This takes about 40 seconds per page, and a progress bar shows the page and step.
    **Cancel** stops Audiveris.
 4. The **Recognised score** dialog opens.
@@ -66,7 +66,7 @@ The Audiveris project is kept in `%LOCALAPPDATA%\PianoCoach\Omr\<name>-<time>`:
 
 ### Fix mistakes
 
-For an imported score, the **Fix** menu offers three ways to correct it.
+For an imported score, the menu under the arrow of **Import…** offers three ways to correct it.
 
 | Mistake | Where to fix it |
 | --- | --- |
@@ -103,7 +103,7 @@ Audiveris, so it runs in CI. Screenshots from that run:
 | Recognising (progress, Cancel) | ![Progress](docs/6c-omr-progress.png) |
 | Review: proof-read notice, title, level, tags | ![Review](docs/6d-omr-review.png) |
 | Added and loaded, with the proof-read reminder | ![Added](docs/6e-omr-added.png) |
-| The Fix menu | ![Fix menu](docs/6f-fix-menu.png) |
+| The fix items in the Import menu | ![Import menu with the fixes](docs/6f-fix-menu.png) |
 | Reloaded after an outside edit | ![Reloaded](docs/6g-omr-reloaded.png) |
 
 ## Accuracy: what to expect

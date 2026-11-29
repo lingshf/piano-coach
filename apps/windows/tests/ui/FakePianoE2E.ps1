@@ -218,15 +218,23 @@ function Find-Picker([int[]]$Before) {
     $h = [PcWin]::FindDialog([int[]](@($proc.Id) + $hosts), [IntPtr]$script:Window.Current.NativeWindowHandle)
     if ($h -ne [IntPtr]::Zero) { $h }
 }
-# Clicks Import… (or another picker button) and picks $Path in the system file dialog.
-function Import-File([string]$Path, [string]$Button = 'ImportButton') {
+# Clicks Import… (or an item of its menu, such as From image/PDF…) and picks $Path in the system file dialog.
+function Import-File([string]$Path, [string]$MenuItem = '') {
     $before = [int[]]@(Get-Process PickerHost -ErrorAction SilentlyContinue | ForEach-Object Id)
-    Click $Button
+    if ($MenuItem) { Import-Menu | Out-Null; (Wait-Until { Find-Name $MenuItem } 10 "the $MenuItem menu item").GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
+    else { Click 'ImportButton' }
     $dialog = Wait-Until { Find-Picker $before } 60 'the file picker'
     Wait-Until { [PcWin]::PickFile($dialog, $Path) } 15 'the File name box and Open button' | Out-Null
     Wait-Until { -not (Find-Picker $before) } 15 'the file picker to close' | Out-Null
 }
 # A compressed MusicXML (.mxl): the score is found through META-INF/container.xml, not by its name.
+# Opens the Import… split button's menu (image/PDF recognition and the fixes) and returns its expand/collapse pattern.
+function Import-Menu {
+    $b = Wait-Until { $e = Find 'ImportButton'; if ($e -and $e.Current.IsEnabled) { $e } } 15 'Import… enabled'
+    $menu = $b.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
+    $menu.Expand()
+    $menu
+}
 function New-Mxl([string]$Path, [string]$Xml) {
     Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
     $zip = [System.IO.Compression.ZipFile]::Open($Path, 'Create')
@@ -516,7 +524,7 @@ try {
 
     # 6c. From image/PDF… (OMR): progress, then the proof-read review with library details; Add stores the score and
     # its catalog sidecar. Outside edits reload it at the same place, and a new export from Audiveris re-imports it.
-    Import-File (Join-Path $repo 'fixtures\omr\twinkle.png') 'OmrImportButton'
+    Import-File (Join-Path $repo 'fixtures\omr\twinkle.png') 'From image/PDF…'
     Wait-Until { Find-Name 'Reading "twinkle.png"' } 60 'the recognition progress dialog' | Out-Null
     Wait-Until { (@($script:Window.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }) -like 'Recognising:*') } 30 'recognition progress' | Out-Null
     Check $true 'From image/PDF… shows the recognition progress'
@@ -536,13 +544,11 @@ try {
     $omrStored = Join-Path $scores "$omrTitle.musicxml"
     $meta = Get-Content (Join-Path $scores "$omrTitle.meta.json") -Raw | ConvertFrom-Json
     Check ($listed -and (Test-Path $omrStored) -and $meta.title.zh -eq '小星星' -and $meta.level -eq 1 -and ($meta.tags -join ',') -eq 'folk,kids' -and $meta.source -eq 'imported' -and $meta.origin -eq 'omr') "the recognised score is added with its title, level and tags: $($meta | ConvertTo-Json -Compress)"
-    Check ((Find 'FixButton').Current.IsEnabled) 'Fix is offered for an imported score'
     Shot '6e-omr-added' 500
 
-    $fix = (Find 'FixButton').GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
-    $fix.Expand()
-    $items = Wait-Until { if ((Find-Name 'Edit in MuseScore…') -and (Find-Name 'Fix recognition in Audiveris…')) { $true } } 10 'the Fix menu'
-    Check $items 'the Fix menu offers MuseScore, Audiveris and Save as'
+    $fix = Import-Menu
+    $items = Wait-Until { $m = Find-Name 'Edit in MuseScore…'; $a = Find-Name 'Fix recognition in Audiveris…'; if ($m -and $a -and $m.Current.IsEnabled -and $a.Current.IsEnabled -and (Find-Name 'Save MusicXML as…')) { $true } } 10 'the fixes in the Import menu'
+    Check $items 'for an imported score the Import menu offers fixing in MuseScore and Audiveris, and Save as'
     Shot '6f-fix-menu' 500
     $fix.Collapse()
     Start-Sleep -Milliseconds 500

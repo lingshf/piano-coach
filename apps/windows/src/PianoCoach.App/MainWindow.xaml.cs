@@ -170,7 +170,7 @@ public sealed partial class MainWindow : Window
             ScoreBox.SelectedIndex = 0;
         }
 
-        ImportButton.IsEnabled = OmrImportButton.IsEnabled = true;
+        ImportButton.IsEnabled = true;
         _ = AddImportedScoresAsync();
     }
 
@@ -204,6 +204,8 @@ public sealed partial class MainWindow : Window
             Show(InfoBarSeverity.Warning, "Could not list your imported scores", e.Message);
         }
     }
+
+    private void OnImportSplit(SplitButton sender, SplitButtonClickEventArgs e) => OnImport(sender, new RoutedEventArgs());
 
     private async void OnImport(object sender, RoutedEventArgs e)
     {
@@ -308,7 +310,7 @@ public sealed partial class MainWindow : Window
     private async void OnScoreChanged(object sender, SelectionChangedEventArgs e)
     {
         var entry = ScoreBox.SelectedItem as ScoreEntry;
-        DeleteScoreButton.IsEnabled = FixButton.IsEnabled = entry?.Imported == true;
+        DeleteScoreButton.IsEnabled = EditMuseScoreItem.IsEnabled = FixAudiverisItem.IsEnabled = SaveScoreAsItem.IsEnabled = entry?.Imported == true;
         if (_loader is not { } loader || entry is null)
         {
             return;

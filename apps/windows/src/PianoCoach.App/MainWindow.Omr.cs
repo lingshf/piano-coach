@@ -54,7 +54,7 @@ public sealed partial class MainWindow
             return;
         }
 
-        ImportButton.IsEnabled = OmrImportButton.IsEnabled = false;
+        ImportButton.IsEnabled = false;
         string? work = null;
         try
         {
@@ -92,7 +92,7 @@ public sealed partial class MainWindow
                 TryDeleteDirectory(work);
             }
 
-            ImportButton.IsEnabled = OmrImportButton.IsEnabled = true;
+            ImportButton.IsEnabled = true;
         }
     }
 

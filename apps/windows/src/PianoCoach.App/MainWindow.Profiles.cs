@@ -140,25 +140,6 @@ public sealed partial class MainWindow
         }
     }
 
-    // One toolbar row when the score actions and practice settings fit beside the profile buttons, else two rows. Their
-    // natural widths do not depend on the orientation, so this does not flip back and forth.
-    private void OnToolbarSizeChanged(object sender, SizeChangedEventArgs e) => FitToolbar();
-
-    private void FitToolbar()
-    {
-        var infinite = new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity);
-        ScoreActions.Measure(infinite);
-        PracticeBar.Measure(infinite);
-        var need = ScoreActions.DesiredSize.Width + TopBar.Spacing + PracticeBar.DesiredSize.Width;
-        var room = ToolbarGrid.ActualWidth - ToolbarGrid.ColumnSpacing - ProfileBar.ActualWidth;
-        var orientation = need <= room ? Orientation.Horizontal : Orientation.Vertical;
-        if (TopBar.Orientation != orientation)
-        {
-            TopBar.Orientation = orientation;
-        }
-        TopBar.InvalidateMeasure();
-    }
-
     private void ApplyLayout()
     {
         var kid = Kid;
@@ -169,7 +150,7 @@ public sealed partial class MainWindow
             e.Visibility = adult;
         }
 
-        ImportButton.Visibility = OmrImportButton.Visibility = FixButton.Visibility = DeleteScoreButton.Visibility = DevicePanel.Visibility = adultOrParent;
+        ImportButton.Visibility = DeleteScoreButton.Visibility = DevicePanel.Visibility = adultOrParent;
         FromPassBox.Visibility = !kid && _fromPassNeeded ? Visibility.Visible : Visibility.Collapsed;
         GoalBox.Visibility = !kid && !TempoMode ? Visibility.Visible : Visibility.Collapsed;
         HomeButton.Visibility = KidRow.Visibility = kid ? Visibility.Visible : Visibility.Collapsed;
