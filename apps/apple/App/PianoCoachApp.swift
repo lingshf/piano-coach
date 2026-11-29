@@ -102,9 +102,12 @@ struct LibraryView: View {
     @State private var showImporter = false
     @State private var importError: String?
     @State private var importing = false
+    /// The list shows while no piece is chosen, also in iPad portrait, where it would start hidden; a chosen
+    /// piece gets the whole width (the sidebar button brings the list back).
+    @State private var columns = NavigationSplitViewVisibility.all
 
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columns) {
             List(selection: $selection) {
                 Section("Built-in") {
                     ForEach(library.bundled) { score in
@@ -201,6 +204,9 @@ struct LibraryView: View {
         }
         .sheet(isPresented: $showDevices) {
             DevicesView()
+        }
+        .onChange(of: selection) { _, chosen in
+            columns = chosen == nil ? .all : .detailOnly
         }
     }
 
