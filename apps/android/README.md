@@ -113,7 +113,7 @@ waiting for each note (R6):
 - When the last note is graded the report opens: on time / early / late / missed, mean offset
   (negative = early) and mean absolute offset, accuracy, and each note's grade.
 
-Tempo runs are not saved in the practice history yet.
+A finished tempo run is saved in the practice history with its stars, speed and on-time/early/late/missed counts; a late regrade while its report is open updates the saved entry.
 
 ## Your own scores
 
