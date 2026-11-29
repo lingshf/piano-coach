@@ -14,31 +14,109 @@ import pianocoach.score.ExpectedEvent
 import pianocoach.score.ExpectedEventBuilder
 import pianocoach.score.HandSelection
 import pianocoach.score.PageLayout
+import pianocoach.score.PerformanceScore
+import pianocoach.score.PlayedMeasure
 import pianocoach.score.ScoreImport
+import pianocoach.score.ScoreRejectedException
+import pianocoach.score.TempoPoint
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.Executors
 import java.util.zip.ZipInputStream
+import kotlin.math.abs
 
 /** A bundled score ([asset] in the APK) or one the user imported ([asset] in app storage). */
 data class ScoreInfo(val asset: String, val title: String, val imported: Boolean = false)
 
-/** A loaded score: everything Practice and Playback need, independent of layout. Open for test scores. */
+/**
+ * A loaded score: everything Practice and Playback need, independent of layout. Open for test scores.
+ *
+ * With [performance] (R8, read from the MusicXML) the expected events, measures and tempo come from
+ * it in performance order, and Verovio's [timemap] and [mei] (written order) only supply the engraved
+ * note ids and the demo's sounds. Without it everything comes from Verovio (R1).
+ */
 open class LoadedScore(
     val info: ScoreInfo,
     val timemap: List<ExpectedEventBuilder.TimemapEntry>,
     val mei: ExpectedEventBuilder.MeiIndex,
     val pitches: Map<String, Int>,
+    val performance: PerformanceScore? = null,
 ) {
+    private val linked = HashMap<HandSelection, List<ExpectedEvent>>()
+
     open fun events(hands: HandSelection): List<ExpectedEvent> =
-        ExpectedEventBuilder.build(timemap, mei, hands) { pitches[it] }
+        performance?.let { p ->
+            synchronized(linked) { linked.getOrPut(hands) { EngravedNotes.link(p.events(hands), timemap, mei, pitches, hands) } }
+        } ?: ExpectedEventBuilder.build(timemap, mei, hands) { pitches[it] }
 
     open val measures: IntRange
-        get() = mei.notes.values.minOf { it.measureNumber }..mei.notes.values.maxOf { it.measureNumber }
+        get() =
+            performance?.measures?.takeIf { it.isNotEmpty() }?.let { m -> m.minOf { it.measure }..m.maxOf { it.measure } }
+                ?: (mei.notes.values.minOf { it.measureNumber }..mei.notes.values.maxOf { it.measureNumber })
+
+    /** The played measures in performance order (R8.5); one per written measure without [performance]. */
+    val played: List<PlayedMeasure>? get() = performance?.measures
+
+    /** How often measure [number] is played (R8.10 `fromOccurrence` runs 1 to this). */
+    fun occurrences(number: Int): Int = performance?.measures?.count { it.measure == number }?.coerceAtLeast(1) ?: 1
 
     /** Quarters in each measure of the whole score (tempo-mode count-in, R6.3). */
-    val measureQuarters: Map<Int, Double> by lazy { ExpectedEventBuilder.measureQuarters(timemap, mei) }
+    val measureQuarters: Map<Int, Double> by lazy {
+        performance?.measures?.groupBy { it.measure }?.mapValues { it.value.first().length }
+            ?: ExpectedEventBuilder.measureQuarters(timemap, mei)
+    }
+
+    /** The length in quarters of the measure [event] is played in, for the count-in (R6.3, R8.9). */
+    fun measureQuartersAt(event: ExpectedEvent): Double? =
+        performance?.measures?.lastOrNull { it.quarter <= event.quarter + 1e-6 }?.length ?: measureQuarters[event.measure]
+
+    /** The tempo map (R8.7); one point at the marked tempo (R6.1) without [performance]. */
+    val tempoMap: List<TempoPoint> by lazy {
+        performance?.tempoMap ?: listOf(TempoPoint(0.0, ExpectedEventBuilder.markedBpm(timemap)))
+    }
+
+    /** The engraved measure [event] is in: that of its notes, else its written measure (R8.11). */
+    fun measureIdOf(event: ExpectedEvent?): String? {
+        event ?: return null
+        return event.noteIds.firstNotNullOfOrNull { mei.notes[it]?.measureId } ?: mei.measureOrder.getOrNull(event.measureIndex)
+    }
+}
+
+/** Finds the engraved notes of R8 events in Verovio's written-order timemap. */
+object EngravedNotes {
+    private const val EPS = 1e-3
+
+    /**
+     * Gives each event the ids of the notes Verovio engraved at its beat in its written measure
+     * ([ExpectedEvent.measureIndex]) with its pitches; an event Verovio has no such notes for keeps none.
+     */
+    fun link(
+        events: List<ExpectedEvent>,
+        timemap: List<ExpectedEventBuilder.TimemapEntry>,
+        mei: ExpectedEventBuilder.MeiIndex,
+        pitches: Map<String, Int>,
+        hands: HandSelection,
+    ): List<ExpectedEvent> {
+        val start = HashMap<String, Double>()
+        timemap.forEach { e -> e.measureOn?.let { start.putIfAbsent(it, e.qstamp) } }
+        val onsets = HashMap<String, MutableList<Pair<Double, String>>>()
+        val seen = HashSet<String>()
+        for (e in timemap.sortedBy { it.qstamp }) {
+            for (id in e.on) {
+                if (!seen.add(id)) continue
+                val n = mei.notes[id] ?: continue
+                if (n.staff !in hands.staves || n.tieEnd) continue
+                val s = start[n.measureId] ?: continue
+                onsets.getOrPut(n.measureId) { ArrayList() } += (e.qstamp - s) to id
+            }
+        }
+        return events.map { ev ->
+            val id = mei.measureOrder.getOrNull(ev.measureIndex) ?: return@map ev
+            val ids = onsets[id].orEmpty().filter { (q, note) -> abs(q - (ev.beat - 1)) < EPS && pitches[note] in ev.pitches }.map { it.second }
+            ev.copy(noteIds = ids)
+        }
+    }
 }
 
 /** One engraved page; [svg] comes straight from Verovio, [layout] says where its systems and measures are. */
@@ -174,7 +252,15 @@ class ScoreEngine(private val context: Context) : ScoreBackend {
 
     override suspend fun load(info: ScoreInfo): LoadedScore =
         withContext(thread) {
-            val tk = loadInto(info)
+            val xml = read(info)
+            // R8: performance order, tempo map and piano part; a score it cannot expand is not loaded.
+            val performance =
+                try {
+                    PerformanceScore.parse(xml)
+                } catch (e: ScoreRejectedException) {
+                    throw IllegalStateException("This score cannot be practised: ${e.message}", e)
+                }
+            val tk = loadInto(info, xml)
             val timemap = ExpectedEventBuilder.parseTimemap(tk.renderToTimemap(TIMEMAP_OPTIONS))
             val mei = ExpectedEventBuilder.parseMei(tk.getMei())
             val pitches =
@@ -185,13 +271,18 @@ class ScoreEngine(private val context: Context) : ScoreBackend {
                         .getValue("pitch")
                         .jsonPrimitive.int
                 }
-            LoadedScore(info, timemap, mei, pitches).also { current = it }
+            LoadedScore(info, timemap, mei, pitches, performance).also { current = it }
         }
 
-    private fun loadInto(info: ScoreInfo): VerovioToolkit {
+    /** The MusicXML of [info]. */
+    private fun read(info: ScoreInfo): String = if (info.imported) importedFile(info).readText() else readBundled(info.asset)
+
+    private fun loadInto(
+        info: ScoreInfo,
+        xml: String = read(info),
+    ): VerovioToolkit {
         val tk = toolkit()
         current = null
-        val xml = if (info.imported) importedFile(info).readText() else readBundled(info.asset)
         tk.setOptions("""{"xmlIdSeed": 1}""")
         check(tk.loadData(xml)) { "Verovio could not load ${info.asset}" }
         return tk

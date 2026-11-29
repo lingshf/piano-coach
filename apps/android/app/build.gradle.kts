@@ -57,6 +57,16 @@ val syncFakePianoAssets by tasks.registering(Sync::class) {
     into(generatedFakePianoAssets)
 }
 
+// Instrumented tests only: the shared complex scores (R8), which are test fixtures and never bundled (AN16).
+val generatedComplexAssets = layout.buildDirectory.dir("generated/complex-assets")
+val syncComplexAssets by tasks.registering(Sync::class) {
+    from(rootProject.file("../../fixtures/complex/scores")) {
+        include("*.musicxml")
+        into("complex")
+    }
+    into(generatedComplexAssets)
+}
+
 // Robolectric journeys write screenshots here (FakePianoRig.screenshotDir); declaring it as an
 // output lets a build-cache hit restore them, so CI always has them to upload.
 tasks.withType<Test>().matching { it.name == "testDebugUnitTest" }.configureEach {
@@ -119,6 +129,7 @@ android {
 
     sourceSets["main"].assets.srcDirs(generatedAssets, generatedVerovioAssets, generatedLicenseAssets)
     sourceSets["debug"].assets.srcDirs(generatedFakePianoAssets)
+    sourceSets["androidTest"].assets.srcDirs(generatedComplexAssets)
 
     buildFeatures {
         compose = true
@@ -149,7 +160,7 @@ android {
 
 kotlin { jvmToolchain(17) }
 
-tasks.named("preBuild") { dependsOn(syncAssets, zipVerovioData, licenseAssets, syncFakePianoAssets) }
+tasks.named("preBuild") { dependsOn(syncAssets, zipVerovioData, licenseAssets, syncFakePianoAssets, syncComplexAssets) }
 tasks.configureEach {
     if (name.startsWith("configureCMake") || name.startsWith("buildCMake")) dependsOn(fetchVerovio)
 }

@@ -16,6 +16,7 @@ import org.junit.Test
 import pianocoach.input.KeyEvent
 import pianocoach.input.Midi1Decoder
 import pianocoach.score.ExpectedEvent
+import pianocoach.score.TempoPoint
 import java.io.File
 
 /** Runs every shared tempo fixture (R6) through MIDI 1.0 bytes → [Midi1Decoder] → [TempoSession]. */
@@ -29,24 +30,32 @@ class TempoFixtureTest {
         files.forEach { run(it) }
     }
 
+    @Test
+    fun allComplexTempoFixtures() {
+        val files = File(fixtures, "complex/tempo").listFiles { f -> f.extension == "json" }!!.sortedBy { it.name }
+        assertTrue("no complex tempo fixtures in $fixtures", files.size >= 2)
+        files.forEach { run(it) }
+    }
+
     private fun run(file: File) {
         val fx = Json.parseToJsonElement(file.readText()).jsonObject
-        val events =
-            fx.getValue("expected").jsonArray.map {
-                val o = it.jsonObject
-                ExpectedEvent(
-                    o.int("measure"),
-                    o.double("beat"),
-                    o.getValue("pitches").jsonArray.map { p -> p.jsonPrimitive.int },
-                    quarter = o.double("quarter"),
+        val events = fx.getValue("expected").jsonArray.map { it.jsonObject.toExpectedEvent() }
+        checkComplexEvents(fixtures, fx, events)
+        val tempoMap =
+            fx["tempoMap"]?.jsonArray?.map {
+                TempoPoint(
+                    it.jsonObject.double("quarter"),
+                    it.jsonObject.double("bpm"),
                 )
             }
         val session =
             TempoSession(
                 events,
-                markedBpm = fx.double("markedBpm"),
+                section = fx.toSection(),
+                markedBpm = tempoMap?.first()?.bpm ?: fx.double("markedBpm"),
                 tempoPercent = fx.int("tempoPercent"),
                 countInBeats = fx.int("countInBeats"),
+                tempoMap = tempoMap,
             )
         val decoder = Midi1Decoder()
         fx.getValue("input").jsonArray.forEachIndexed { i, el ->

@@ -19,11 +19,21 @@ import javax.xml.parsers.DocumentBuilderFactory
  * `xmlIdSeed: 1`. This class has no Verovio or Android dependency.
  */
 object ExpectedEventBuilder {
-    /** Facts about one MEI note that R1 needs. */
+    /**
+     * Facts about one MEI note that R1 needs. [staff] is the hand within the piano part (R8.1): 1 for
+     * its upper (or only) staff, 2 for its lower one and 0 for notes of other parts.
+     */
     data class MeiNote(val staff: Int, val measureId: String, val measureNumber: Int, val tieEnd: Boolean)
 
-    /** The notes, and every measure's number by id (also measures without notes). */
-    data class MeiIndex(val notes: Map<String, MeiNote>, val measureNumbers: Map<String, Int> = emptyMap())
+    /**
+     * The notes, every measure's number by id (also measures without notes) and the measure ids in
+     * written order, so the k-th `<measure>` of the MusicXML (R8.2) is `measureOrder[k]`.
+     */
+    data class MeiIndex(
+        val notes: Map<String, MeiNote>,
+        val measureNumbers: Map<String, Int> = emptyMap(),
+        val measureOrder: List<String> = emptyList(),
+    )
 
     fun build(
         timemapJson: String,
@@ -124,9 +134,11 @@ object ExpectedEventBuilder {
                 setFeatureSafe("http://apache.org/xml/features/nonvalidating/load-external-dtd", false)
             }
         val doc = factory.newDocumentBuilder().parse(ByteArrayInputStream(mei.toByteArray(Charsets.UTF_8)))
+        val piano = pianoStaves(doc.documentElement)
         val notes = HashMap<String, MeiNote>()
         val tieEnds = HashSet<String>()
         val measures = HashMap<String, Int>()
+        val order = ArrayList<String>()
         var measureIndex = 0
 
         fun walk(node: Node, staff: Int, measureId: String, measureNumber: Int) {
@@ -140,8 +152,9 @@ object ExpectedEventBuilder {
                         mId = node.xmlId() ?: "m$measureIndex"
                         mN = node.getAttribute("n").toIntOrNull() ?: measureIndex
                         measures[mId] = mN
+                        order += mId
                     }
-                    "staff" -> s = node.getAttribute("n").toIntOrNull() ?: 0
+                    "staff" -> s = node.getAttribute("n").toIntOrNull()?.let { piano.indexOf(it) + 1 } ?: 0
                     "tie" ->
                         node
                             .getAttribute("endid")
@@ -163,7 +176,26 @@ object ExpectedEventBuilder {
         }
         walk(doc.documentElement, 0, "", 0)
         for (id in tieEnds) notes[id]?.let { notes[id] = it.copy(tieEnd = true) }
-        return MeiIndex(notes, measures)
+        return MeiIndex(notes, measures, order)
+    }
+
+    /**
+     * The MEI staff numbers of the piano part (R8.1): the first staff group of exactly two staves,
+     * else the first staff alone; staves 1 and 2 when the MEI declares none.
+     */
+    private fun pianoStaves(root: Element): List<Int> {
+        fun Element.children(name: String) =
+            (0 until childNodes.length).mapNotNull { (childNodes.item(it) as? Element)?.takeIf { e -> (e.localName ?: e.tagName) == name } }
+
+        fun all(name: String) =
+            root.getElementsByTagNameNS("*", name).let { l -> (0 until l.length).map { l.item(it) as Element } }
+        val defs = all("staffDef").mapNotNull { it.getAttribute("n").toIntOrNull() }
+        if (defs.isEmpty()) return listOf(1, 2)
+        all("staffGrp").forEach { g ->
+            val staves = g.children("staffDef").mapNotNull { it.getAttribute("n").toIntOrNull() }
+            if (staves.size == 2 && g.children("staffGrp").isEmpty()) return staves
+        }
+        return listOf(defs.first())
     }
 
     private fun Element.xmlId(): String? =

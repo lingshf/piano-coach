@@ -147,8 +147,13 @@ fun PracticeControls(
             val sec = state.section ?: Section(all.first, all.last)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.Center) {
                 Text("Measures", Modifier.align(Alignment.CenterVertically))
-                Stepper("from", sec.from, all.first..sec.to) { onSection(Section(it, sec.to).orWhole(all)) }
-                Stepper("to", sec.to, sec.from..all.last) { onSection(Section(sec.from, it).orWhole(all)) }
+                // With repeats or jumps a section follows performance order (R8.10), so its end may be numbered lower.
+                val anyOrder = state.performanceOrder
+                Stepper("from", sec.from, if (anyOrder) all else all.first..sec.to) { onSection(Section(it, sec.to).orWhole(all)) }
+                state.repeats[sec.from]?.let { passes ->
+                    Stepper("pass", sec.fromOccurrence, 1..passes) { onSection(Section(sec.from, sec.to, it).orWhole(all)) }
+                }
+                Stepper("to", sec.to, if (anyOrder) all else sec.from..all.last) { onSection(Section(sec.from, it, sec.fromOccurrence).orWhole(all)) }
                 if (!tempoMode) Stepper("goal", state.goal, 1..20, onChange = onGoal)
             }
         }
@@ -197,7 +202,7 @@ fun PracticeControls(
     }
 }
 
-private fun Section.orWhole(all: IntRange): Section? = if (from == all.first && to == all.last) null else this
+private fun Section.orWhole(all: IntRange): Section? = if (from == all.first && to == all.last && fromOccurrence == 1) null else this
 
 @Composable
 private fun Stepper(label: String, value: Int, range: IntRange, step: Int = 1, onChange: (Int) -> Unit) {

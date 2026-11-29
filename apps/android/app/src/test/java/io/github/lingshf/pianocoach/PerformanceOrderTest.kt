@@ -1,0 +1,126 @@
+package io.github.lingshf.pianocoach
+
+import io.github.lingshf.pianocoach.playback.DemoSchedule
+import io.github.lingshf.pianocoach.score.LoadedScore
+import io.github.lingshf.pianocoach.score.ScoreInfo
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import pianocoach.practice.Section
+import pianocoach.score.ExpectedEventBuilder
+import pianocoach.score.ExpectedEventBuilder.MeiIndex
+import pianocoach.score.ExpectedEventBuilder.MeiNote
+import pianocoach.score.ExpectedEventBuilder.TimemapEntry
+import pianocoach.score.HandSelection
+import pianocoach.score.PerformanceScore
+import java.io.File
+
+/** AN16: R8 events and demo in performance order, joined to Verovio's written-order engraving. */
+class PerformanceOrderTest {
+    private val scores = listOf("c-major-scale", "minuet-in-g", "ode-to-joy", "twinkle")
+
+    private fun withPerformance(name: String): LoadedScore {
+        val base = fixtureScore(name)
+        val performance = PerformanceScore.parse(File(fixturesDir, "scores/$name.musicxml").readText())!!
+        return LoadedScore(base.info, base.timemap, base.mei, base.pitches, performance)
+    }
+
+    @Test
+    fun straightScoresKeepTheirVerovioEventsNotesAndDemo() {
+        for (name in scores) {
+            val r8 = withPerformance(name)
+            val r1 = fixtureScore(name)
+            assertTrue(name, r8.performance!!.linear)
+            for (hands in HandSelection.entries) {
+                assertEquals("$name/$hands", r1.events(hands), r8.events(hands).map { it.copy(measureIndex = -1) })
+                val old = DemoSchedule.build(r1.timemap, r1.mei, r1.pitches, hands, 1.0, 2, 3)
+                val new = DemoSchedule.build(r8.timemap, r8.mei, r8.pitches, hands, r8.played!!, r8.tempoMap, 1.0, Section(2, 3))
+                assertEquals(
+                    "$name/$hands",
+                    old.map { listOf(it.on, it.off, it.sounding, it.measure) },
+                    new.map { listOf(it.on, it.off, it.sounding, it.measure) },
+                )
+                old.zip(new).forEach { (a, b) -> assertEquals("$name/$hands", a.atMs.toDouble(), b.atMs.toDouble(), 1.0) }
+            }
+        }
+    }
+
+    /** Two whole notes played twice (a backward repeat), at 120 then 60 BPM from measure 2. */
+    private val repeated =
+        """
+        <score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+        <part id="P1">
+          <measure number="1"><attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+            <sound tempo="120"/><note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note></measure>
+          <measure number="2"><sound tempo="60"/><note><pitch><step>D</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note>
+            <barline location="right"><repeat direction="backward"/></barline></measure>
+        </part></score-partwise>
+        """.trimIndent()
+
+    /** What Verovio gives for [repeated]: each measure once, in written order. */
+    private fun repeatedScore(): LoadedScore {
+        val mei =
+            MeiIndex(
+                notes = mapOf("n1" to MeiNote(1, "m1", 1, false), "n2" to MeiNote(1, "m2", 2, false)),
+                measureNumbers = mapOf("m1" to 1, "m2" to 2),
+                measureOrder = listOf("m1", "m2"),
+            )
+        val timemap =
+            listOf(
+                TimemapEntry(0.0, listOf("n1"), "m1", 0.0, tempo = 120.0),
+                TimemapEntry(4.0, listOf("n2"), "m2", 2000.0, off = listOf("n1"), tempo = 60.0),
+                TimemapEntry(8.0, emptyList(), null, 6000.0, off = listOf("n2")),
+            )
+        return LoadedScore(ScoreInfo("r.musicxml", "r"), timemap, mei, mapOf("n1" to 60, "n2" to 62), PerformanceScore.parse(repeated))
+    }
+
+    @Test
+    fun repeatsAreLinkedToTheirEngravedNotesEachTimeTheyArePlayed() {
+        val score = repeatedScore()
+        val events = score.events(HandSelection.BOTH)
+        assertEquals(listOf(1 to 1, 2 to 1, 1 to 2, 2 to 2), events.map { it.measure to it.occurrence })
+        assertEquals(listOf(0.0, 4.0, 8.0, 12.0), events.map { it.quarter })
+        assertEquals(listOf("n1", "n2", "n1", "n2"), events.flatMap { it.noteIds })
+        // Following works from the written measure even for an event without engraved notes.
+        assertEquals("m2", score.measureIdOf(events[3].copy(noteIds = emptyList())))
+        assertEquals(mapOf(1 to 4.0, 2 to 4.0), score.measureQuarters)
+        assertEquals(1..2, score.measures)
+        assertEquals(2, score.occurrences(1))
+    }
+
+    @Test
+    fun theDemoPlaysTheRepeatAtTheTempoMapAndASectionStartsAtItsPass() {
+        val score = repeatedScore()
+        val all = DemoSchedule.build(score.timemap, score.mei, score.pitches, HandSelection.BOTH, score.played!!, score.tempoMap)
+        val struck = all.filter { it.on.isNotEmpty() }
+        assertEquals(listOf(60, 62, 60, 62), struck.flatMap { it.on })
+        // 4 quarters at 120 BPM = 2 s; measure 2 at 60 BPM = 4 s.
+        assertEquals(listOf(0L, 2000L, 6000L, 8000L), struck.map { it.atMs })
+        assertEquals(listOf("m1", "m2", "m1", "m2"), struck.map { it.measure })
+        assertEquals(12000L, all.last().atMs)
+        assertTrue(all.last().sounding.isEmpty())
+
+        val second = DemoSchedule.build(score.timemap, score.mei, score.pitches, HandSelection.BOTH, score.played!!, score.tempoMap, 2.0, Section(1, 2, 2))
+        assertEquals(listOf(60, 62), second.flatMap { it.on })
+        assertEquals(listOf(0L, 1000L), second.filter { it.on.isNotEmpty() }.map { it.atMs })
+        assertEquals(Section(1, 2, 2).select(score.events(HandSelection.BOTH)).map { it.quarter }, listOf(8.0, 12.0))
+    }
+
+    @Test
+    fun onlyThePianoPartsStavesAreHands() {
+        val mei =
+            ExpectedEventBuilder.parseMei(
+                """
+                <mei xmlns="http://www.music-encoding.org/ns/mei"><music><body><mdiv><score>
+                <scoreDef><staffGrp><staffDef n="1"/><staffGrp><staffDef n="2"/><staffDef n="3"/></staffGrp></staffGrp></scoreDef>
+                <section><measure xml:id="m1" n="1">
+                  <staff n="1"><layer><note xml:id="v"/></layer></staff>
+                  <staff n="2"><layer><note xml:id="r"/></layer></staff>
+                  <staff n="3"><layer><note xml:id="l"/></layer></staff>
+                </measure></section></score></mdiv></body></music></mei>
+                """.trimIndent(),
+            )
+        assertEquals(mapOf("v" to 0, "r" to 1, "l" to 2), mei.notes.mapValues { it.value.staff })
+        assertEquals(listOf("m1"), mei.measureOrder)
+    }
+}

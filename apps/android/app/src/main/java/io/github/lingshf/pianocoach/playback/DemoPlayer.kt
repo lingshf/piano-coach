@@ -1,9 +1,13 @@
 package io.github.lingshf.pianocoach.playback
 
 import kotlinx.coroutines.delay
+import pianocoach.practice.Section
 import pianocoach.score.ExpectedEventBuilder.MeiIndex
 import pianocoach.score.ExpectedEventBuilder.TimemapEntry
 import pianocoach.score.HandSelection
+import pianocoach.score.PerformanceScore
+import pianocoach.score.PlayedMeasure
+import pianocoach.score.TempoPoint
 
 /**
  * A note command for the synth or a highlight change, at [atMs] from the demo start. [measure] is
@@ -71,6 +75,100 @@ object DemoSchedule {
                 )
         }
         return steps
+    }
+
+    /**
+     * The demo of a score in performance order (R8): each [played] measure sounds the notes Verovio
+     * engraved in its written measure, moved to its performance quarter and timed by [tempoMap]. The
+     * section runs as R8.10 says: from measure `from` at its `fromOccurrence` to the first `to` after it.
+     */
+    fun build(
+        timemap: List<TimemapEntry>,
+        mei: MeiIndex,
+        pitches: Map<String, Int>,
+        hands: HandSelection,
+        played: List<PlayedMeasure>,
+        tempoMap: List<TempoPoint>,
+        tempoFactor: Double = 1.0,
+        section: Section? = null,
+    ): List<DemoStep> {
+        val (first, last) = range(played, section) ?: return emptyList()
+        val start = HashMap<String, Double>()
+        timemap.forEach { e -> e.measureOn?.let { start.putIfAbsent(it, e.qstamp) } }
+        // Each note's written start and end, once even if Verovio has repeated the measure.
+        val onAt = LinkedHashMap<String, Double>()
+        val offAt = HashMap<String, Double>()
+        // Verovio's order of notes at one time, kept so the commands come in the same order.
+        val onRank = HashMap<String, Int>()
+        val offRank = HashMap<String, Int>()
+        for (e in timemap.sortedBy { it.qstamp }) {
+            e.on.forEach { onAt.putIfAbsent(it, e.qstamp) }
+            e.off.forEach { id -> if (onAt[id]?.let { it <= e.qstamp } == true) offAt.putIfAbsent(id, e.qstamp) }
+            e.on.forEach { onRank.putIfAbsent(it, onRank.size) }
+            e.off.forEach { offRank.putIfAbsent(it, offRank.size) }
+        }
+        val byMeasure = onAt.keys.filter { id -> mei.notes[id]?.let { it.staff in hands.staves } == true }.groupBy { mei.notes.getValue(it).measureId }
+
+        class Action(val q: Double, val id: String, val on: Boolean)
+        val actions = ArrayList<Action>()
+        val bounds = ArrayList<Pair<Double, String>>()
+        for (pm in played.subList(first, last + 1)) {
+            val id = mei.measureOrder.getOrNull(pm.index) ?: continue
+            val shift = pm.quarter - (start[id] ?: continue)
+            bounds += pm.quarter to id
+            for (note in byMeasure[id].orEmpty()) {
+                actions += Action(onAt.getValue(note) + shift, note, true)
+                offAt[note]?.let { actions += Action(it + shift, note, false) }
+            }
+        }
+        val firstOn = actions.filter { it.on }.minOfOrNull { it.q } ?: return emptyList()
+        val end = actions.maxOf { it.q }
+
+        fun key(q: Double) = Math.round(q * 1e6)
+        val times = (actions.map { key(it.q) } + bounds.map { key(it.first) }).filter { it in key(firstOn)..key(end) }.toSortedSet()
+        val at = actions.groupBy { key(it.q) }
+        val boundAt = bounds.associate { key(it.first) to it.second }
+        val t0 = PerformanceScore.timeMs(tempoMap, firstOn)
+        var measure = bounds.lastOrNull { key(it.first) <= key(firstOn) }?.second
+        val sounding = LinkedHashSet<String>()
+        val steps = ArrayList<DemoStep>()
+        for (k in times) {
+            val here = at[k].orEmpty().sortedBy { if (it.on) onRank[it.id] else offRank[it.id] }
+            val onIds = here.filter { it.on }.map { it.id }
+            val offIds = here.filter { !it.on }.map { it.id }
+            val boundary = k > key(firstOn) && k in boundAt
+            if (boundary) measure = boundAt.getValue(k)
+            sounding.removeAll(offIds.toSet())
+            sounding.addAll(onIds)
+            steps +=
+                DemoStep(
+                    atMs = ((PerformanceScore.timeMs(tempoMap, k / 1e6) - t0) / tempoFactor).toLong(),
+                    on = onIds.filter { mei.notes[it]?.tieEnd != true }.mapNotNull { pitches[it] },
+                    off =
+                        offIds
+                            .filter { id -> onIds.none { mei.notes[it]?.tieEnd == true && pitches[it] == pitches[id] } }
+                            .mapNotNull { pitches[it] },
+                    sounding = sounding.toSet(),
+                    measure = measure,
+                )
+        }
+        return steps
+    }
+
+    /** The first and last index in [played] of [section] (R8.10), or null if it is not played. */
+    fun range(
+        played: List<PlayedMeasure>,
+        section: Section?,
+    ): Pair<Int, Int>? {
+        if (played.isEmpty()) return null
+        section ?: return 0 to played.lastIndex
+        val first =
+            played.indexOfFirst { it.measure == section.from && it.occurrence == section.fromOccurrence }.takeIf { it >= 0 }
+                ?: played.indexOfFirst { it.measure >= section.from }.takeIf { it >= 0 }
+                ?: return null
+        var last = (first until played.size).firstOrNull { played[it].measure == section.to }
+        if (last == null) last = (first until played.size).lastOrNull { played[it].measure <= section.to } ?: return null
+        return first to last
     }
 }
 

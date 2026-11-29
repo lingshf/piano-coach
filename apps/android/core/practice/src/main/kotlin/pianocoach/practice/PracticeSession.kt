@@ -13,8 +13,31 @@ enum class NoteResult(val wire: String) {
     PASS_LIMIT_REACHED("passLimitReached"),
 }
 
-/** Measures [from]..[to] inclusive (R4.1). */
-data class Section(val from: Int, val to: Int)
+/**
+ * Measures [from]..[to] inclusive (R4.1). In a score with repeats or jumps it runs in performance
+ * order from the [fromOccurrence]-th time measure [from] is played to the end of the first run of
+ * measure [to] after it (R8.10).
+ */
+data class Section(val from: Int, val to: Int, val fromOccurrence: Int = 1) {
+    /** This section's events out of a score's [all] events (in performance order). */
+    fun select(all: List<ExpectedEvent>): List<ExpectedEvent> {
+        if (all.all { it.occurrence == 1 } && fromOccurrence == 1) return all.filter { it.measure in from..to }
+        val start = all.indexOfFirst { it.measure == from && it.occurrence == fromOccurrence }
+        if (start < 0) return emptyList()
+        val firstTo = (start until all.size).firstOrNull { all[it].measure == to } ?: return emptyList()
+        var end = firstTo
+        while (end + 1 < all.size && all[end + 1].measure == to) end++
+        return all.subList(start, end + 1).toList()
+    }
+}
+
+/** Within this many semitones of an ornament's main note, a played note is ornamentation (R8.8). */
+const val ORNAMENT_RANGE = 2
+
+internal fun nearOrnament(
+    pitch: Int,
+    ornaments: Collection<Int>,
+) = ornaments.any { kotlin.math.abs(pitch - it) <= ORNAMENT_RANGE }
 
 data class WrongNote(
     val pass: Int,
@@ -57,7 +80,7 @@ class PracticeSession(
     val passLimit: Int = PASS_LIMIT,
 ) {
     val events: List<ExpectedEvent> =
-        if (section == null) allEvents else allEvents.filter { it.measure in section.from..section.to }
+        section?.select(allEvents) ?: allEvents
 
     init {
         require(events.isNotEmpty()) { "section has no expected events" }
@@ -84,6 +107,9 @@ class PracticeSession(
     val passNumber: Int get() = passes.size + if (finished) 0 else 1
 
     private val matched = HashSet<Int>()
+
+    /** Ornament pitches of the last completed event that had some, still active (R8.8). */
+    private val carry = HashSet<Int>()
     private var wrongInEvent = 0
     private var wrongInPass = 0
     private var completedEvents = 0
@@ -100,22 +126,31 @@ class PracticeSession(
     /** Grades one played note (note-on with velocity > 0) at [timeMs] (R3). */
     fun play(pitch: Int, timeMs: Long): NoteResult {
         if (finished || paused) return NoteResult.IGNORED
+        val event = events[cursor]
+        val required = pitch in event.pitches
+        if (if (required) pitch in matched else pitch in event.graces || nearOrnament(pitch, event.ornaments + carry)) {
+            return NoteResult.IGNORED
+        }
         if (!clockStarted) {
             clockStarted = true
             runningSince = timeMs
         }
-        val event = events[cursor]
-        if (pitch !in event.pitches) {
+        if (!required) {
             recordWrong(event, pitch)
             return NoteResult.WRONG
         }
-        if (!matched.add(pitch)) return NoteResult.IGNORED
+        matched += pitch
+        if (!nearOrnament(pitch, carry)) carry.clear()
         if (matched.size < event.pitches.size) return NoteResult.MATCH
 
         completedEvents++
         if (wrongInEvent == 0) firstTryEvents++
         matched.clear()
         wrongInEvent = 0
+        if (event.ornaments.isNotEmpty()) {
+            carry.clear()
+            carry += event.ornaments
+        }
         if (cursor < events.lastIndex) {
             cursor++
             return NoteResult.EVENT_COMPLETED
@@ -143,6 +178,7 @@ class PracticeSession(
         goalReached = false
         streak = 0
         matched.clear()
+        carry.clear()
         wrongInEvent = 0
         wrongInPass = 0
         completedEvents = 0
@@ -190,6 +226,7 @@ class PracticeSession(
         wrongInPass = 0
         streak = if (clean) streak + 1 else 0
         cursor = 0
+        carry.clear()
         return when {
             streak >= goal -> {
                 goalReached = true
