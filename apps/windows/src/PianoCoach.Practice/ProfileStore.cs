@@ -59,10 +59,13 @@ public sealed class ProfileStore(string dir) : IDisposable
                     }
 
                     var list = change(state.Profiles);
-                    LocalFile.WriteWhole(FilePath, Profiles.Encode(list));
-                    if (deleted is not null)
+                    if (deleted is null)
                     {
-                        File.Delete(HistoryPath(deleted));
+                        LocalFile.WriteWhole(FilePath, Profiles.Encode(list));
+                    }
+                    else
+                    {
+                        Delete(deleted, list);
                     }
 
                     return state with { Profiles = list };
@@ -72,6 +75,55 @@ public sealed class ProfileStore(string dir) : IDisposable
         {
             _gate.Release();
         }
+    }
+
+    /// <summary>
+    /// Holding the history's own lock (so a save already running finishes first): moves the history out of the way (if
+    /// that fails nothing has changed), saves the list without the profile (if that fails the history is put back), then
+    /// retires the file name so a save still on its way cannot bring the history back.
+    /// </summary>
+    private void Delete(string id, IReadOnlyList<Profile> list)
+    {
+        var path = HistoryPath(id);
+        LocalFile.Locked(HistoryStore.MutexName(path), "The profile's practice history is in use. Try again.", () =>
+        {
+            LocalFile.DeletePartials(path);
+            var moved = path + ".deleting";
+            var had = File.Exists(path);
+            if (had)
+            {
+                File.Move(path, moved, overwrite: true);
+            }
+
+            try
+            {
+                LocalFile.WriteWhole(FilePath, Profiles.Encode(list));
+            }
+            catch
+            {
+                if (had)
+                {
+                    File.Move(moved, path);
+                }
+
+                throw;
+            }
+
+            File.WriteAllBytes(HistoryStore.RetiredPath(path), []);
+            if (had)
+            {
+                try
+                {
+                    File.Delete(moved);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    // The profile is gone and its file name retired; the leftover copy is never read.
+                }
+            }
+
+            return true;
+        });
     }
 
     private ProfileState Read()
@@ -92,28 +144,38 @@ public sealed class ProfileStore(string dir) : IDisposable
             }
         }
 
-        // First run with profiles: the history from before (if any) belongs to the default profile.
-        var migrated = File.Exists(LegacyHistoryPath);
-        if (migrated)
+        // First run with profiles: the history from before (if any) belongs to the default profile. The old file's lock is
+        // held throughout, so a save to it that is already running is in the copy, and the old name is retired before
+        // the lock is released, so no later save can land where nobody reads it.
+        return LocalFile.Locked(HistoryStore.MutexName(LegacyHistoryPath), "The practice history is in use by another Piano Coach window. Try again.", () =>
         {
-            File.Copy(LegacyHistoryPath, HistoryPath(Profiles.DefaultId), overwrite: true);
-        }
-
-        IReadOnlyList<Profile> list = [new Profile(Profiles.DefaultId, Profiles.DefaultName, "🙂", ProfileMode.Adult, Profiles.AdultGoalMinutes)];
-        LocalFile.WriteWhole(FilePath, Profiles.Encode(list));
-        if (migrated)
-        {
-            try
+            Directory.CreateDirectory(Dir);
+            LocalFile.DeletePartials(LegacyHistoryPath);
+            var migrated = File.Exists(LegacyHistoryPath);
+            var history = HistoryPath(Profiles.DefaultId);
+            if (migrated)
             {
-                File.Move(LegacyHistoryPath, LegacyHistoryPath + ".migrated", overwrite: true);
+                File.Copy(LegacyHistoryPath, history, overwrite: true);
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-            {
-                // The copy is in place and the list names it; the old file is only a backup now.
-            }
-        }
 
-        return new ProfileState(list, null, migrated);
+            File.Delete(HistoryStore.RetiredPath(history));
+            IReadOnlyList<Profile> list = [new Profile(Profiles.DefaultId, Profiles.DefaultName, "🙂", ProfileMode.Adult, Profiles.AdultGoalMinutes)];
+            LocalFile.WriteWhole(FilePath, Profiles.Encode(list));
+            if (migrated)
+            {
+                File.WriteAllBytes(HistoryStore.RetiredPath(LegacyHistoryPath), []);
+                try
+                {
+                    File.Move(LegacyHistoryPath, LegacyHistoryPath + ".migrated", overwrite: true);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    // The copy is in place and the list names it; the old file is only a backup now.
+                }
+            }
+
+            return new ProfileState(list, null, migrated);
+        });
     }
 
     /// <summary>Profiles for the history files that are still here, so an unreadable list does not hide anyone's sessions.</summary>

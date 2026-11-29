@@ -148,10 +148,12 @@ public sealed partial class MainWindow
         ImportButton.Visibility = DeleteScoreButton.Visibility = DevicePanel.Visibility = adultOrParent;
         FromPassBox.Visibility = !kid && _fromPassNeeded ? Visibility.Visible : Visibility.Collapsed;
         GoalBox.Visibility = !kid && !TempoMode ? Visibility.Visible : Visibility.Collapsed;
-        HomeButton.Visibility = KidHands.Visibility = KidSpeed.Visibility = kid ? Visibility.Visible : Visibility.Collapsed;
+        HomeButton.Visibility = KidRow.Visibility = kid ? Visibility.Visible : Visibility.Collapsed;
         var kidButton = kid ? (Style)Application.Current.Resources["PcKidButton"] : null;
-        RestartButton.Style = kidButton;
-        DemoButton.Style = kidButton;
+        foreach (var b in new[] { RestartButton, DemoButton, ProfileButton, ParentButton })
+        {
+            b.Style = kidButton;
+        }
         LastResultText.FontSize = kid ? 28 : 14;
         ProgressText.FontSize = kid ? 20 : 14;
         if (!kid)

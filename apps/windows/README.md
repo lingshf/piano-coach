@@ -83,11 +83,14 @@ the app and uploads it as the `PianoCoach-win-x64` artifact: unzip and run `Pian
    app opens it; with more it starts on **Who's practising?**. The **🔒 Parent** area (add, rename, delete with a
    second click to confirm, kid/adult mode, show import and piano setup for a kid) opens only after a two-number sum
    (a wrong answer gets a new question; it stays open for 5 minutes, and switching to a kid profile closes it).
-   Upgrading moves an existing `history.json` into the default profile **🙂 Me** (adult); nothing is lost.
+   Upgrading moves an existing `history.json` into the default profile **🙂 Me** (adult); nothing is lost. The move
+   holds the old file's lock (a save already running is copied too) and retires the old name, so a later save to it
+   from an old window fails instead of being lost. Deleting a profile holds its history's lock: if the history cannot be
+   removed the profile stays, and its name is retired so a save still on its way cannot bring it back.
    **Stars** for a finished session: accuracy ≥ 60% one, ≥ 80% two, ≥ 95% three; each piece shows the profile's best.
    **Kid mode**: a home with one big **Continue** card, the piece shelf with stars, this week's stickers, streak and
    today's goal; practice is wait mode for one clean pass with the hands (🙌 双手, ✋ 右手, 🤚 左手) and demo speed
-   (🐢 50%, 🐇 75%, 🐇🐇 100%) as large buttons; a wrong key is orange with "再试一次 · Try again" (no red, no
+   (🐢 50%, 🐇 75%, 🐇🐇 100%) as large buttons on a second toolbar row (every kid target is at least 56 px high); a wrong key is orange with "再试一次 · Try again" (no red, no
    "wrong"), a right one green, and the end shows the stars (animated unless Windows animations are off).
    **Adult mode** keeps the layout above and adds stars to the result and the history rows. Colours come from one
    light/dark/high-contrast palette (`App.xaml`).
@@ -131,8 +134,9 @@ pressed note by note; the metronome only counts its clicks.
   Delete, About with the Verovio notices, tempo mode at 80% with one early/late/missed event, history: both sessions
   listed and saved, delete one and restart, clear all; W16: the parent check refuses a wrong answer, add a kid
   profile, picker, kid home, kid practice and stars on the fake piano, history only in the kid's file, switching back
-  shows none of it, restart on the picker in the dark theme) and saves screenshots (12–18 are the profile/kid
-  screens); CI runs it after publishing and uploads `ui-screenshots`. The picker is hosted by
+  shows none of it, at 1044x780 every kid toolbar target is whole, inside the window and 56 px high,
+  restart on the picker in the dark theme) and saves screenshots (12–18 are the profile/kid
+  screens, each taken after its scene is drawn); CI runs it after publishing and uploads `ui-screenshots`. The picker is hosted by
   `PickerHost.exe`, which UI Automation cannot drive across processes, so the script types into it with window messages;
   it only touches a dialog owned by the app's window (in-process or from a PickerHost started after the click). In test
   mode `PIANOCOACH_SCORES_DIR` redirects imported scores and `PIANOCOACH_HISTORY_DIR` the history, so the script uses

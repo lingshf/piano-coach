@@ -64,7 +64,7 @@ public sealed class ProfileTests : IDisposable
     [Fact]
     public async Task AFreshInstallStartsWithOneDefaultProfile()
     {
-        using var store = new ProfileStore(_dir);
+        using var store = new ProfileStore(Path.Combine(_dir, "not-made-yet"));
         var state = await store.LoadAsync();
 
         Assert.False(state.Migrated);
@@ -95,6 +95,82 @@ public sealed class ProfileTests : IDisposable
         Assert.False(File.Exists(store.HistoryPath(kid)));
         using var reopened = new ProfileStore(_dir);
         Assert.Equal(left.Profiles, (await reopened.LoadAsync()).Profiles);
+    }
+
+    [Fact]
+    public async Task AProfileWhoseHistoryCannotBeDeletedStays()
+    {
+        using var profiles = new ProfileStore(_dir);
+        await profiles.LoadAsync();
+        var kid = (await profiles.CreateAsync(OpenGate(), "Mia", "🐱", ProfileMode.Kid)).Profiles[^1];
+        var path = profiles.HistoryPath(kid);
+        using var history = new HistoryStore(path);
+        await history.UpdateAsync(list => PracticeHistory.Add(list, Entry("kept")));
+        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            await Assert.ThrowsAnyAsync<IOException>(() => profiles.DeleteAsync(OpenGate(), kid.Id));
+        }
+
+        Assert.Contains((await profiles.LoadAsync()).Profiles, p => p.Id == kid.Id);
+        Assert.Equal("kept", Assert.Single((await history.LoadAsync()).Entries).Id);
+        await history.UpdateAsync(list => PracticeHistory.Add(list, Entry("after")));
+    }
+
+    [Fact]
+    public async Task ASaveRunningDuringADeleteFinishesFirstAndLaterSavesAreRefused()
+    {
+        using var profiles = new ProfileStore(_dir);
+        await profiles.LoadAsync();
+        var kid = (await profiles.CreateAsync(OpenGate(), "Mia", "🐱", ProfileMode.Kid)).Profiles[^1];
+        var path = profiles.HistoryPath(kid);
+        using var history = new HistoryStore(path);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        var saving = history.UpdateAsync(list =>
+        {
+            entered.SetResult();
+            release.Wait(TimeSpan.FromSeconds(8));
+            return PracticeHistory.Add(list, Entry("running"));
+        });
+        await entered.Task;
+        var deleting = profiles.DeleteAsync(OpenGate(), kid.Id);
+        await Task.Delay(500);
+        Assert.False(deleting.IsCompleted);
+        release.Set();
+        await saving;
+        await deleting;
+
+        Assert.False(File.Exists(path));
+        await Assert.ThrowsAsync<IOException>(() => history.UpdateAsync(list => PracticeHistory.Add(list, Entry("late"))));
+        Assert.False(File.Exists(path));
+        Assert.Empty((await history.LoadAsync()).Entries);
+    }
+
+    [Fact]
+    public async Task TheMigrationWaitsForASaveToTheOldHistoryAndRetiresIt()
+    {
+        using var legacy = new HistoryStore(Path.Combine(_dir, "history.json"));
+        await legacy.UpdateAsync(list => PracticeHistory.Add(list, Entry("first")));
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        var saving = legacy.UpdateAsync(list =>
+        {
+            entered.SetResult();
+            release.Wait(TimeSpan.FromSeconds(8));
+            return PracticeHistory.Add(list, Entry("running"));
+        });
+        await entered.Task;
+        using var profiles = new ProfileStore(_dir);
+        var migrating = profiles.LoadAsync();
+        await Task.Delay(500);
+        Assert.False(migrating.IsCompleted);
+        release.Set();
+        await saving;
+        var me = Assert.Single((await migrating).Profiles);
+
+        using var current = new HistoryStore(profiles.HistoryPath(me));
+        Assert.Equal(["first", "running"], (await current.LoadAsync()).Entries.Select(e => e.Id).Order(StringComparer.Ordinal));
+        await Assert.ThrowsAsync<IOException>(() => legacy.UpdateAsync(list => PracticeHistory.Add(list, Entry("late"))));
     }
 
     [Theory]
@@ -204,6 +280,9 @@ public sealed class ProfileTests : IDisposable
     [InlineData(0.799, 1)]
     [InlineData(0.8, 2)]
     [InlineData(0.949, 2)]
+    [InlineData(0.59999, 0)]
+    [InlineData(0.79999, 1)]
+    [InlineData(0.94999, 2)]
     [InlineData(0.95, 3)]
     [InlineData(1.0, 3)]
     public void StarsFollowTheAccuracyThresholds(double accuracy, int stars) => Assert.Equal(stars, Stars.For(accuracy));

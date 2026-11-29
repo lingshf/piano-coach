@@ -36,6 +36,8 @@ public static class PcWin {
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
   public struct RECT { public int L, T, R, B; }
+  [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int cx, uint flags);
   delegate bool EnumProc(IntPtr h, IntPtr l);
   [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc p, IntPtr l);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
@@ -125,7 +127,10 @@ function Select-Item([string]$Id, [string]$Name) {
     Start-Sleep -Milliseconds 800
 }
 function Select-Device([string]$Name) { Select-Item 'DeviceBox' $Name }
-function Shot([string]$Name) {
+# -Settle waits for the scene to be drawn: UIA sees a panel before its first frame reaches the window, and PrintWindow
+# would otherwise capture the previous scene (or black, just after a start).
+function Shot([string]$Name, [int]$Settle = 0) {
+    if ($Settle) { Start-Sleep -Milliseconds $Settle }
     $h = [IntPtr]$script:Window.Current.NativeWindowHandle
     $r = New-Object PcWin+RECT
     [void][PcWin]::GetWindowRect($h, [ref]$r)
@@ -474,11 +479,12 @@ try {
     Click 'CloseButton'
     Click 'ProfileButton'
     $pick = Wait-Until { Find-Name '🐰 Mia' } 15 'Mia in the profile picker'
-    Shot '12-picker'
+    Wait-Until { Find 'PickerTitle' } 15 'the picker title' | Out-Null
+    Shot '12-picker' 1500
     $pick.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     Wait-Until { (Text 'KidGreeting') -like '*Mia*' } 15 'the kid home' | Out-Null
     Check ((Text 'ContinueButton') -like 'Continue: *☆*' -and (Text 'WeekStickers') -like 'This week: 0 days*') "a new kid starts on the kid home with no stars: $(Text 'ContinueButton')"
-    Shot '13-kid-home'
+    Shot '13-kid-home' 1500
     Click 'KidParentButton'
     Wait-Until { Find 'GateQuestion' } 15 'the parent check for a kid' | Out-Null
     Click 'CloseButton'
@@ -496,6 +502,24 @@ try {
     Select-Device 'Fake piano (test)'
     Click 'ConnectButton'
     Wait-Until { (Text 'MidiActivity') -like 'Receiving:*' } 15 'notes arriving' | Out-Null
+    # The kid toolbar at the CI window size (1044x780 at 100%): every target is whole, inside the window, at least 56
+    # logical pixels high, and the left row ends before the profile buttons.
+    $h = [IntPtr]$script:Window.Current.NativeWindowHandle
+    $scale = [PcWin]::GetDpiForWindow($h) / 96.0
+    [void][PcWin]::SetWindowPos($h, [IntPtr]::Zero, 0, 0, [int](1044 * $scale), [int](780 * $scale), 0x0016) # NOMOVE|NOZORDER|NOACTIVATE
+    Start-Sleep -Milliseconds 1500
+    $win = $script:Window.Current.BoundingRectangle
+    $profileLeft = (Find 'ProfileButton').Current.BoundingRectangle.Left
+    $kidTargets = 'HomeButton', 'RestartButton', 'DemoButton', 'ProfileButton', 'ParentButton', 'KidBoth', 'KidRight', 'KidLeft', 'KidSlow', 'KidMedium', 'KidFast'
+    foreach ($id in $kidTargets + 'ImportButton', 'DeleteScoreButton') {
+        $e = Find $id
+        Check ([bool]$e) "kid toolbar: $id is shown"
+        $b = $e.Current.BoundingRectangle
+        $inside = -not $e.Current.IsOffscreen -and $b.Left -ge $win.Left -and $b.Right -le $win.Right -and $b.Top -ge $win.Top -and $b.Bottom -le $win.Bottom
+        $clear = $id -in 'ProfileButton', 'ParentButton' -or $id -like 'Kid*' -or $b.Right -le $profileLeft
+        $tall = $id -notin $kidTargets -or $b.Height -ge 56 * $scale - 1
+        Check ($inside -and $clear -and $tall) "kid toolbar at 1044x780: $id is whole and in the window$(if ($id -in $kidTargets) { ', 56 px high' }) ($([int]($b.Width / $scale))x$([int]($b.Height / $scale)) at $([int](($b.Left - $win.Left) / $scale)),$([int](($b.Top - $win.Top) / $scale)))"
+    }
     Shot '14-kid-practice'
     $stars = Wait-Until { $t = Text 'ResultStars'; if ($t -like '* of 3 stars') { $t } } 180 'the star result'
     $kidSaved = Saved-History $mia.id
@@ -518,14 +542,15 @@ try {
     $proc = Start-Process -FilePath $App -PassThru
     $script:Window = Wait-Until { App-Window } 60 'the dark app window'
     $pick = Wait-Until { Find-Name '🐰 Mia' } 30 'the picker on start with two profiles'
+    Wait-Until { Find 'PickerTitle' } 15 'the picker title' | Out-Null
     Check $true 'with more than one profile the app starts on the profile picker'
-    Shot '16-dark-picker'
+    Shot '16-dark-picker' 2500
     $pick.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     Wait-Until { (Text 'ContinueButton') -like 'Continue: *★*' } 15 "Mia's kid home after a restart" | Out-Null
-    Shot '17-dark-kid-home'
+    Shot '17-dark-kid-home' 1500
     Click 'ContinueButton'
-    Wait-Until { (Text 'ProgressText') -like '*Pass 1*' } 30 'the dark kid practice' | Out-Null
-    Shot '18-dark-kid-practice'
+    Wait-Until { (Text 'ProgressText') -like '*Pass 1*' -and -not (Find 'KidGreeting') -and (Find 'KidBoth') } 30 'the dark kid practice' | Out-Null
+    Shot '18-dark-kid-practice' 1500
     Write-Host 'Fake piano end-to-end: all checks passed.'
 }
 catch {

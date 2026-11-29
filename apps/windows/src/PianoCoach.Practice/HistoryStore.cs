@@ -28,11 +28,17 @@ public sealed class HistoryStore(string path) : IDisposable
             {
                 // The whole read-change-write holds the lock for this file across processes, and always starts from the
                 // file as it is now: another window or app instance may have saved or deleted sessions since.
-                return LocalFile.Locked(LocalFile.MutexName("History", FilePath), "The practice history is in use by another Piano Coach window. Try again.", () =>
+                return LocalFile.Locked(MutexName(FilePath), "The practice history is in use by another Piano Coach window. Try again.", () =>
                 {
                     var entries = Read(out var setAside);
                     if (change is not null)
                     {
+                        if (File.Exists(RetiredPath(FilePath)))
+                        {
+                            // Its profile was deleted (or its sessions moved into a profile); never bring the file back.
+                            throw new IOException("This history is no longer in use (its profile was deleted), so the session was not saved.");
+                        }
+
                         var changed = change(entries);
                         if (changed.Any(e => !PracticeHistory.IsValid(e)))
                         {
@@ -55,6 +61,11 @@ public sealed class HistoryStore(string path) : IDisposable
     }
 
     public void Dispose() => _gate.Dispose();
+
+    /// <summary>The marker that retires a history file: saves to it are refused from then on (W16 profile delete and migration).</summary>
+    internal static string RetiredPath(string historyPath) => historyPath + ".retired";
+
+    internal static string MutexName(string historyPath) => LocalFile.MutexName("History", Path.GetFullPath(historyPath));
 
     private IReadOnlyList<HistoryEntry> Read(out string? setAside)
     {

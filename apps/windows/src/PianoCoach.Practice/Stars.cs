@@ -10,9 +10,9 @@ public static class Stars
 
     public static int For(double accuracy)
     {
-        // In whole hundredths of a percent, so 19 of 20 (95%) is not lost to floating-point rounding.
-        var basis = Math.Round(accuracy * 10_000);
-        return basis >= 9_500 ? 3 : basis >= 8_000 ? 2 : basis >= 6_000 ? 1 : 0;
+        // Only floating-point noise (19 of 20 is 0.95 give or take 1e-16) counts as reaching a threshold; 94.999% does not.
+        const double Noise = 1e-9;
+        return accuracy >= 0.95 - Noise ? 3 : accuracy >= 0.8 - Noise ? 2 : accuracy >= 0.6 - Noise ? 1 : 0;
     }
 
     /// <summary>A saved session earns stars once at least one pass was played through.</summary>
