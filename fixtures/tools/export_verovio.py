@@ -23,7 +23,7 @@ RENDER_OPTIONS = {
     "svgViewBox": True,
     "breaks": "auto",
 }
-SVG_SCORES = {"twinkle"}
+SVG_SCORES = {"twinkle", "fur-elise"}
 
 
 def main() -> None:

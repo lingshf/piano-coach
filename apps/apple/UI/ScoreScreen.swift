@@ -33,6 +33,8 @@ struct ScoreScreen: View {
     @State private var showReport = false
     @State private var showSection = false
     @State private var layoutWidth = 0
+    /// The score follows the music until the player scrolls it by hand.
+    @State private var following = true
     @State private var demoError: String?
     /// The piano output of the current demo run, whose send failures pause the demo.
     @State private var pianoOutput: MIDIDeviceOutput?
@@ -65,7 +67,10 @@ struct ScoreScreen: View {
                         ScoreView(
                             score: score,
                             highlighted: mode == .practice ? practiceHighlight : demo.highlighted,
-                            matched: mode == .practice && !tempo.isActive ? practice.matchedNoteIDs : []
+                            matched: mode == .practice && !tempo.isActive ? practice.matchedNoteIDs : [],
+                            currentMeasureID: mode == .practice ? nil : demo.currentMeasureID,
+                            restingMeasure: practice.section?.from,
+                            following: $following
                         )
                         .padding(.horizontal, 8)
                     } else if let loadError {
@@ -120,6 +125,10 @@ struct ScoreScreen: View {
                 practice.pause()
                 tempo.pause()
             }
+        }
+        .onChange(of: practice.section) { _, _ in
+            // A new section jumps to its start.
+            following = true
         }
         .onChange(of: practice.lastResult) { _, result in
             if result == .goalReached || result == .passLimitReached {
@@ -601,6 +610,7 @@ struct ScoreScreen: View {
 
     /// A connected piano plays the demo itself (no sound here); with no piano it plays on this device.
     private func playDemo() {
+        following = true
         demoPausedByPiano = false
         let piano = midi.demoDestination
         let pianoRun = piano.map { MIDIDeviceOutput(midi: midi, destination: $0) }
@@ -621,6 +631,7 @@ struct ScoreScreen: View {
 
     private func startPractice() {
         guard let score else { return }
+        following = true
         started = (
             PracticeHistory.Context(
                 scoreId: file.id, scoreTitle: score.title, hands: practice.hands, section: practice.section),
