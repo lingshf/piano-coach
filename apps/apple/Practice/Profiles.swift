@@ -34,6 +34,8 @@ public enum ProfileError: Error, Equatable, Sendable {
     case parentGateClosed
     /// `profiles.json` is not a profiles file of this version.
     case unreadable
+    /// The profile was deleted but its history file is still on disk (it never comes back as a profile).
+    case historyNotRemoved(reason: String)
 }
 
 /// Profile rules (D11): 1–6 per device, unique nicknames, pictures from `pictures`.

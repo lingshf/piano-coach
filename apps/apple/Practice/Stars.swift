@@ -8,12 +8,11 @@ public enum Stars {
     /// at least 95 % is 3, 80 % is 2, 60 % is 1, else 0.
     public static func count(firstTry: Int, of total: Int) -> Int {
         guard total > 0, firstTry > 0 else { return 0 }
-        let f = firstTry.multipliedReportingOverflow(by: 100)
+        // Full-width products: exact for any counts, never wrapped or rounded.
+        let f = firstTry.multipliedFullWidth(by: 100)
         let at = { (percent: Int) -> Bool in
-            let n = total.multipliedReportingOverflow(by: percent)
-            // Counts never get this large; still never wrap.
-            guard !f.overflow, !n.overflow else { return Double(firstTry) * 100 >= Double(total) * Double(percent) }
-            return f.partialValue >= n.partialValue
+            let n = total.multipliedFullWidth(by: percent)
+            return (f.high, f.low) >= (n.high, n.low)
         }
         return at(95) ? 3 : at(80) ? 2 : at(60) ? 1 : 0
     }

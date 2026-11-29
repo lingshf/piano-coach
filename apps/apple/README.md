@@ -176,9 +176,11 @@ stars. Open it with the clock button: swipe left to delete one entry, or *Clear 
 histories live only in the app's private `Application Support/History/` (`profiles.json` and one
 `history-<id>.json` per profile, written atomically, excluded from iCloud and device backups) and are
 never uploaded or synced. An existing single `history.json` moves to the first profile "Me" (kept as
-`history.json.migrated`). An unreadable file is renamed `….unreadable` (or `-1`, `-2`, …) and a new one
-starts. Deleting an imported score deletes its history in every profile; deleting a profile deletes its
-history.
+`history.json.migrated`). A file that is not valid is renamed `….unreadable` (or `-1`, `-2`, …) and a
+new one starts; a file that cannot be read at all is left alone and reported. Deleting an imported score
+deletes its history in every profile (any profile it could not be cleared from is named); deleting a
+profile deletes its history, and if that file cannot be removed it is reported and removed at the next
+launch, never brought back as a profile.
 
 ## Your own scores
 

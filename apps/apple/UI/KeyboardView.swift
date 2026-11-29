@@ -7,12 +7,15 @@ struct KeyboardView: View {
     var highest: UInt8 = 96
     var height: CGFloat = 150
     var expected: Set<UInt8> = []
+    /// Kid profiles get keys at least `Style.kidTarget` (56 pt) wide, and as tall below the black keys.
+    var kid = false
     var onPress: (UInt8) -> Void
     var onRelease: (UInt8) -> Void
 
     @State private var pressed: Set<UInt8> = []
 
-    private static let whiteKeyWidth: CGFloat = 40
+    private var whiteKeyWidth: CGFloat { kid ? 70 : 40 }
+    private var blackKeyWidth: CGFloat { kid ? 56 : 24 }
 
     private var whiteKeys: [UInt8] { (lowest...highest).filter { !Self.isBlack($0) } }
 
@@ -23,13 +26,13 @@ struct KeyboardView: View {
                     HStack(spacing: 1) {
                         ForEach(whiteKeys, id: \.self) { pitch in
                             key(pitch, black: false)
-                                .frame(width: Self.whiteKeyWidth - 1, height: height)
+                                .frame(width: whiteKeyWidth - 1, height: height)
                                 .id(pitch)
                         }
                     }
                     ForEach((lowest...highest).filter(Self.isBlack), id: \.self) { pitch in
                         key(pitch, black: true)
-                            .frame(width: Self.whiteKeyWidth * 0.6, height: height * 0.6)
+                            .frame(width: blackKeyWidth, height: height * 0.6)
                             .offset(x: offset(ofBlack: pitch))
                     }
                 }
@@ -81,7 +84,7 @@ struct KeyboardView: View {
 
     private func offset(ofBlack pitch: UInt8) -> CGFloat {
         let whitesBefore = whiteKeys.filter { $0 < pitch }.count
-        return CGFloat(whitesBefore) * Self.whiteKeyWidth - Self.whiteKeyWidth * 0.3
+        return CGFloat(whitesBefore) * whiteKeyWidth - blackKeyWidth / 2
     }
 
     static func isBlack(_ pitch: UInt8) -> Bool {
