@@ -474,7 +474,7 @@ class EmulatorJourneyTest {
         }
         val imported = checkNotNull(vm.ui.value.selected)
         try {
-            assertEquals("measure 1 is played three times, 3 and 4 twice", mapOf(1 to 3, 2 to 1, 3 to 2, 4 to 2, 5 to 1, 6 to 1), vm.ui.value.repeats)
+            assertEquals("measure 1 is played three times, 3 and 4 twice", mapOf(1 to 3, 3 to 2, 4 to 2), vm.ui.value.repeats)
             val performance = pianocoach.score.PerformanceScore.parse(xml)!!
             val events = sectionEvents()
             assertEquals("R8 events in played order", performance.events(pianocoach.score.HandSelection.BOTH), events.map { it.copy(noteIds = emptyList()) })
