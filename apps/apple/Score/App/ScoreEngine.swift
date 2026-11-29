@@ -48,10 +48,17 @@ actor ScoreEngine {
         Int(min(2800, max(800, points * 2)) / 100) * 100
     }
 
+    /// Page height in layout units. One tall page fits the built-in scores; UI tests pass
+    /// `-scorePageHeight` to split a score into several pages, as a very long score would be.
+    nonisolated static var pageHeight: Int {
+        let height = UserDefaults.standard.integer(forKey: "scorePageHeight")
+        return height > 0 ? height : 60000
+    }
+
     /// Same options as fixtures/tools/export_verovio.py, so note ids match the shared fixtures.
     private static func layoutOptions(width: Int) -> String {
         """
-        {"xmlIdSeed": 1, "pageWidth": \(width), "pageHeight": 60000, "adjustPageHeight": true,
+        {"xmlIdSeed": 1, "pageWidth": \(width), "pageHeight": \(pageHeight), "adjustPageHeight": true,
          "header": "none", "footer": "none", "svgViewBox": true, "breaks": "auto"}
         """
     }
@@ -145,7 +152,7 @@ struct ScoreFile: Identifiable, Hashable, Sendable {
 
     static func bundled() -> [ScoreFile] {
         let urls = Bundle.main.urls(forResourcesWithExtension: "musicxml", subdirectory: "scores") ?? []
-        let order = ["c-major-scale", "twinkle", "ode-to-joy", "minuet-in-g"]
+        let order = ["c-major-scale", "twinkle", "ode-to-joy", "minuet-in-g", "fur-elise", "canon-in-d"]
         return
             urls
             .map { url in

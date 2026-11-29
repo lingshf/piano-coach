@@ -49,6 +49,18 @@ release, demo-mode input exclusion, the final report, and scripts stopping on na
 *In tempo* on, "Play this piece in time" plays every note at its due time (one wrong note) to drive the
 tempo-mode test.
 
+## Built-in scores and following
+
+The bundled scores are original, simplified project arrangements of public-domain music, written in
+`fixtures/tools/gen_scores.py` (including the longer Für Elise and Canon in D); see
+[score provenance](../../fixtures/README.md#score-provenance). Copyrighted pieces such as
+Castle in the Sky or Mariage d'Amour are not bundled; import your own MusicXML copy instead. While
+practising or during the demo, the current measure is outlined and the score scrolls so it and the next
+system stay in view. Dragging the score stops following until you tap **Follow**.
+In the demo the outline follows the playback position, so a silent measure or an opening rest is still
+the current measure. `UITests/ScoreFollowUITests.swift` checks this on Für Elise split into short pages
+(`-scorePageHeight`), so the demo turns a real engraved page.
+
 ## Piano sound
 
 The demo plays FreePats "Upright Piano KW" (small SF2, 2019-07-03, about 9 MB), dedicated to the public

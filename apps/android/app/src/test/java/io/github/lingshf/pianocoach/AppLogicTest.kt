@@ -55,6 +55,41 @@ class AppLogicTest {
     }
 
     @Test
+    fun demoFollowsMeasureStartsThroughRestsAndSilentMeasures() {
+        // 4/4 at 120 BPM. Right hand: m1 a note, m2 a half rest then c, m3 silent, m4 e. Left hand only in m1-m2.
+        fun note(staff: Int, m: Int) = ExpectedEventBuilder.MeiNote(staff, "m$m", m, tieEnd = false)
+        val mei =
+            ExpectedEventBuilder.MeiIndex(
+                mapOf("a" to note(1, 1), "b" to note(2, 1), "c" to note(1, 2), "d" to note(2, 2), "e" to note(1, 4)),
+                mapOf("m1" to 1, "m2" to 2, "m3" to 3, "m4" to 4),
+            )
+        val pitches = mapOf("a" to 72, "b" to 48, "c" to 74, "d" to 50, "e" to 76)
+        val timemap =
+            listOf(
+                ExpectedEventBuilder.TimemapEntry(0.0, listOf("a", "b"), "m1", 0.0),
+                ExpectedEventBuilder.TimemapEntry(4.0, listOf("d"), "m2", 2000.0, off = listOf("a", "b")),
+                ExpectedEventBuilder.TimemapEntry(6.0, listOf("c"), null, 3000.0),
+                ExpectedEventBuilder.TimemapEntry(8.0, emptyList(), "m3", 4000.0, off = listOf("c", "d")),
+                ExpectedEventBuilder.TimemapEntry(12.0, listOf("e"), "m4", 6000.0),
+                ExpectedEventBuilder.TimemapEntry(16.0, emptyList(), null, 8000.0, off = listOf("e")),
+            )
+
+        fun measureAt(steps: List<io.github.lingshf.pianocoach.playback.DemoStep>, ms: Long) = steps.last { it.atMs <= ms }.measure
+
+        val right = DemoSchedule.build(timemap, mei, pitches, HandSelection.RIGHT)
+        assertEquals("m1", measureAt(right, 1999))
+        assertEquals("the leading rest of m2 is in m2", "m2", measureAt(right, 2000))
+        assertTrue(right.single { it.atMs == 2000L }.on.isEmpty())
+        assertEquals("a silent measure is followed too", "m3", measureAt(right, 4000))
+        assertEquals("m4", measureAt(right, 6000))
+        assertEquals(listOf(listOf(72), listOf(74), listOf(76)), right.filter { it.on.isNotEmpty() }.map { it.on })
+
+        // A section starting in m2 starts at its first note and still passes through m3.
+        val section = DemoSchedule.build(timemap, mei, pitches, HandSelection.RIGHT, fromMeasure = 2, toMeasure = 4)
+        assertEquals(listOf(0L to "m2", 1000L to "m3", 3000L to "m4", 5000L to "m4"), section.map { it.atMs to it.measure })
+    }
+
+    @Test
     fun midiAndOnScreenKeysShareOnePracticePathAndReleasesAreNotGraded() {
         val (timemap, mei, pitches) = load("c-major-scale")
         val events = ExpectedEventBuilder.build(timemap, mei, HandSelection.RIGHT, pitches::get)

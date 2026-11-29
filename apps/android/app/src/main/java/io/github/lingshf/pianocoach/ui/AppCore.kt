@@ -5,6 +5,7 @@ import io.github.lingshf.pianocoach.history.MemoryHistoryStore
 import io.github.lingshf.pianocoach.history.UnreadableHistoryException
 import io.github.lingshf.pianocoach.playback.DemoPlayer
 import io.github.lingshf.pianocoach.playback.DemoSchedule
+import io.github.lingshf.pianocoach.playback.DemoStep
 import io.github.lingshf.pianocoach.playback.PianoOutput
 import io.github.lingshf.pianocoach.playback.Synth
 import io.github.lingshf.pianocoach.practice.PracticeController
@@ -30,6 +31,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import pianocoach.input.KeyEvent
 import pianocoach.practice.HistoryEntry
 import pianocoach.practice.PracticeHistory
@@ -43,6 +45,8 @@ import pianocoach.score.ExpectedEventBuilder
 import pianocoach.score.HandSelection
 import java.io.InputStream
 import java.util.UUID
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 
 /** Wait mode waits for each note (D1–D4); tempo mode plays the section once against the clock (D7). */
 enum class PracticeMode { WAIT, TEMPO }
@@ -56,12 +60,17 @@ data class AppUiState(
     val importing: Boolean = false,
     val importError: String? = null,
     val pages: List<ScorePage> = emptyList(),
+    /** Counts published engravings: the view redraws (and re-reports) every page of a new one, even one equal to the last. */
+    val engraving: Int = 0,
     val pitches: Map<String, Int> = emptyMap(),
     val measures: IntRange? = null,
     val hands: HandSelection = HandSelection.BOTH,
     val section: Section? = null,
     val goal: Int = PracticeSession.DEFAULT_GOAL,
-    val currentPage: Int = 0,
+    /** The measure the screen follows (AN15): the current notes', or the demo's while it plays. */
+    val followMeasure: String? = null,
+    /** The score view keeps [followMeasure] and the next system in view; scrolling by hand pauses it. */
+    val following: Boolean = true,
     val demoPlaying: Boolean = false,
     /** The demo plays on the connected piano rather than on this device (AN14). */
     val demoOnPiano: Boolean = false,
@@ -108,6 +117,11 @@ class AppCore(
     private val wallClockMs: () -> Long = System::currentTimeMillis,
     val tempo: TempoController = TempoController(clockMs),
     private val pianoOut: StateFlow<PianoOutput> = MutableStateFlow(PianoOutput.None),
+    /**
+     * Where the demo keeps time. The app uses a background dispatcher so a slow frame cannot hold
+     * notes back; the run still belongs to [scope], and what it shows is applied there.
+     */
+    private val demoContext: CoroutineContext = EmptyCoroutineContext,
 ) {
     companion object {
         private const val RECONNECT_HINT = "Reconnect the piano, or disconnect it to hear the demo on this device."
@@ -135,23 +149,34 @@ class AppCore(
      * recognised when opened again, so it is never assumed silenced by another connection).
      */
     private val stuckOwners = LinkedHashMap<Any, String>()
-    private val demo =
+
+    /**
+     * Guards [demoOut] between the demo's timing thread ([demoContext]) and this scope, which
+     * switches and releases it. Only the run numbered [demoLiveRun] reaches [demoOut]: once a run
+     * is released or ended none of its notes (nor its final release) go out, so a stopped run
+     * finishing late cannot touch the next run's notes, and no note lands on a released piano.
+     */
+    private val demoLock = Any()
+    private var demoLiveRun = 0
+
+    private fun demoPlayer(run: Int) =
         DemoPlayer(
             object : Synth {
-                override fun start() = demoOut.start()
+                override fun start() = null
 
-                override fun stop() = demoOut.stop()
+                override fun stop() = Unit
 
                 override fun noteOn(
                     pitch: Int,
                     velocity: Int,
-                ) = demoOut.noteOn(pitch, velocity)
+                ) = synchronized(demoLock) { if (demoLiveRun == run) demoOut.noteOn(pitch, velocity) }
 
-                override fun noteOff(pitch: Int) = demoOut.noteOff(pitch)
+                override fun noteOff(pitch: Int) = synchronized(demoLock) { if (demoLiveRun == run) demoOut.noteOff(pitch) }
 
-                override fun allNotesOff() = demoOut.allNotesOff()
+                override fun allNotesOff() = synchronized(demoLock) { if (demoLiveRun == run) demoOut.allNotesOff() }
             },
         )
+
     private val _ui = MutableStateFlow(AppUiState())
     val ui: StateFlow<AppUiState> = _ui.asStateFlow()
 
@@ -224,10 +249,15 @@ class AppCore(
         scope.launch { keys.collect(::onKey) }
         scope.launch {
             practice.view
-                .map { it?.current?.noteIds?.firstOrNull() }
+                .map { it?.current?.noteIds }
                 .distinctUntilChanged()
-                .filterNotNull()
-                .collect(::followPage)
+                .collect { if (_ui.value.mode == PracticeMode.WAIT) follow(it) }
+        }
+        scope.launch {
+            tempo.view
+                .map { it?.nextEvent?.noteIds }
+                .distinctUntilChanged()
+                .collect { if (_ui.value.mode == PracticeMode.TEMPO) follow(it) }
         }
         // Observed on its own: the last note of a one-event section changes neither cursor nor pass.
         scope.launch {
@@ -283,7 +313,8 @@ class AppCore(
                 pitches = emptyMap(),
                 measures = null,
                 section = null,
-                currentPage = 0,
+                followMeasure = null,
+                following = true,
                 report = null,
                 tempoReport = null,
             )
@@ -359,6 +390,19 @@ class AppCore(
         _ui.update { it.copy(importError = null) }
     }
 
+    /**
+     * The score view could not draw [page] (for example AndroidSVG rejected it): the error is shown
+     * rather than a silently blank page. A page from an engraving already replaced is ignored.
+     */
+    fun pageFailed(
+        page: ScorePage,
+        reason: String,
+    ) {
+        val index = _ui.value.pages.indexOfFirst { it === page }
+        if (index < 0) return
+        _ui.update { it.copy(error = "Could not draw page ${index + 1} of the score: $reason") }
+    }
+
     /** Called by the score view with its size; re-engraves only when the size changes. */
     fun setViewport(
         widthDp: Int,
@@ -389,21 +433,45 @@ class AppCore(
                         return@launch
                     }
                 if (!current()) return@launch
-                _ui.update { it.copy(pages = pages) }
-                practice.view.value
-                    ?.current
-                    ?.noteIds
-                    ?.firstOrNull()
-                    ?.let { followPage(it) }
+                _ui.update { it.copy(pages = pages, engraving = it.engraving + 1) }
             }
     }
 
-    private suspend fun followPage(noteId: String) {
-        val score = loaded ?: return
-        val sel = selection
-        val page = backend.pageOf(score, noteId)
-        if (page >= 0 && sel == selection) _ui.update { it.copy(currentPage = page) }
+    /** Follows the measure of [noteIds]; nothing changes while the demo leads or without notes. */
+    private fun follow(noteIds: List<String>?) {
+        if (_ui.value.demoPlaying) return
+        measureOf(noteIds)?.let { m -> _ui.update { it.copy(followMeasure = m) } }
     }
+
+    private fun measureOf(noteIds: Collection<String>?): String? =
+        noteIds?.firstNotNullOfOrNull {
+            loaded
+                ?.mei
+                ?.notes
+                ?.get(it)
+                ?.measureId
+        }
+
+    /** The user scrolled the score by hand: it stays where they put it until [resumeFollow]. */
+    fun pauseFollow() {
+        _ui.update { it.copy(following = false) }
+    }
+
+    fun resumeFollow() {
+        _ui.update { it.copy(following = true) }
+    }
+
+    /** The measure practice is at now: the wait cursor or the next tempo event. */
+    private fun practiceNoteIds(): List<String>? =
+        if (_ui.value.mode == PracticeMode.TEMPO) {
+            tempo.view.value
+                ?.nextEvent
+                ?.noteIds
+        } else {
+            practice.view.value
+                ?.current
+                ?.noteIds
+        }
 
     fun setHands(hands: HandSelection) {
         _ui.update { it.copy(hands = hands) }
@@ -434,7 +502,8 @@ class AppCore(
         val s = _ui.value
         val events = score.events(s.hands)
         val inSection = sectionEvents()
-        _ui.update { it.copy(report = null, tempoReport = null) }
+        // A new run starts at the section's start, so the view follows again.
+        _ui.update { it.copy(report = null, tempoReport = null, following = true) }
         stopTempo()
         if (inSection.isEmpty()) {
             practice.stop()
@@ -449,6 +518,7 @@ class AppCore(
         } else {
             practice.start(events, s.section, s.goal)
         }
+        follow(practiceNoteIds())
     }
 
     fun setMode(mode: PracticeMode) {
@@ -589,7 +659,7 @@ class AppCore(
             }
         }
         val s = _ui.value
-        val steps = DemoSchedule.build(score.timemap, score.mei, score.pitches, s.hands, s.demoTempo, s.section?.from, s.section?.to)
+        val steps = demoSteps(score)
         if (steps.isEmpty()) {
             _ui.update { it.copy(audioError = null, error = "No notes to play in this section for the selected hand") }
             return
@@ -599,13 +669,24 @@ class AppCore(
         val token = ++demoToken
         demoWasPaused = practice.view.value?.paused == true
         practice.pause()
-        demoPiano = piano
-        demoOut = piano?.notes ?: synth
-        _ui.update { it.copy(audioError = null, demoPlaying = true, demoOnPiano = piano != null) }
+        synchronized(demoLock) {
+            demoPiano = piano
+            demoOut = piano?.notes ?: synth
+            demoLiveRun = token
+        }
+        _ui.update { it.copy(audioError = null, demoPlaying = true, demoOnPiano = piano != null, following = true) }
         demoJob =
             scope.launch {
                 try {
-                    demo.play(steps) { ids -> if (token == demoToken) _ui.update { it.copy(demoHighlight = ids) } }
+                    withContext(demoContext) {
+                        demoPlayer(token).play(steps) { ids, m ->
+                            scope.launch {
+                                if (token == demoToken) {
+                                    _ui.update { it.copy(demoHighlight = ids, followMeasure = m ?: it.followMeasure) }
+                                }
+                            }
+                        }
+                    }
                 } finally {
                     if (token == demoToken) {
                         // The player's final release has been sent: its outcome is read before the run retires.
@@ -617,9 +698,17 @@ class AppCore(
             }
     }
 
+    /** What the demo plays now for the loaded score, hands, tempo and section. */
+    internal fun demoSteps(score: LoadedScore? = loaded): List<DemoStep> {
+        val s = _ui.value
+        score ?: return emptyList()
+        return DemoSchedule.build(score.timemap, score.mei, score.pitches, s.hands, s.demoTempo, s.section?.from, s.section?.to)
+    }
+
     private fun stopDemo() {
         demoJob?.cancel()
         demoJob = null
+        synchronized(demoLock) { demoLiveRun = 0 }
         if (_ui.value.demoPlaying) {
             val piano = demoPiano
             demoOut.allNotesOff()
@@ -644,9 +733,11 @@ class AppCore(
     /** The piano the demo played on went away: release its notes and carry on with local sound. */
     private fun demoToDevice() {
         val piano = demoPiano
-        demoOut.allNotesOff()
-        demoPiano = null
-        demoOut = synth
+        synchronized(demoLock) {
+            demoOut.allNotesOff()
+            demoPiano = null
+            demoOut = synth
+        }
         piano?.let(::checkRelease)
         synth.start()?.let { error ->
             stopDemo()
@@ -710,10 +801,14 @@ class AppCore(
 
     private fun endDemo() {
         demoToken++
-        demoOut = synth
-        demoPiano = null
+        synchronized(demoLock) {
+            demoLiveRun = 0
+            demoOut = synth
+            demoPiano = null
+        }
         _ui.update { it.copy(demoPlaying = false, demoOnPiano = false, demoHighlight = emptySet()) }
         if (!demoWasPaused) practice.resume()
+        follow(practiceNoteIds())
     }
 
     private fun record(report: PracticeReport) {

@@ -5,8 +5,11 @@ import pianocoach.score.ExpectedEventBuilder.MeiIndex
 import pianocoach.score.ExpectedEventBuilder.TimemapEntry
 import pianocoach.score.HandSelection
 
-/** A note command for the synth or a highlight change, at [atMs] from the demo start. */
-data class DemoStep(val atMs: Long, val on: List<Int>, val off: List<Int>, val sounding: Set<String>)
+/**
+ * A note command for the synth or a highlight change, at [atMs] from the demo start. [measure] is
+ * the id of the measure the demo is in then, also through rests and silent measures.
+ */
+data class DemoStep(val atMs: Long, val on: List<Int>, val off: List<Int>, val sounding: Set<String>, val measure: String? = null)
 
 /**
  * Playback context: turns the score timemap into a timed list of synth commands and highlighted
@@ -29,16 +32,28 @@ object DemoSchedule {
             if (toMeasure != null && n.measureNumber > toMeasure) return false
             return true
         }
+        val numberOf = mei.notes.values.associate { it.measureId to it.measureNumber } + mei.measureNumbers
+
+        fun startsMeasure(e: TimemapEntry): Boolean {
+            val id = e.measureOn ?: return false
+            val n = numberOf[id] ?: return fromMeasure == null && toMeasure == null
+            return (fromMeasure == null || n >= fromMeasure) && (toMeasure == null || n <= toMeasure)
+        }
         val entries = timemap.sortedBy { it.tstampMs }
-        val inRange = entries.filter { e -> e.on.any(::keep) || e.off.any(::keep) }
-        if (inRange.isEmpty()) return emptyList()
-        val start = inRange.first { e -> e.on.any(::keep) }.tstampMs
+        val firstOn = entries.firstOrNull { e -> e.on.any(::keep) } ?: return emptyList()
+        val start = firstOn.tstampMs
+        val end = entries.last { e -> e.on.any(::keep) || e.off.any(::keep) }.tstampMs
+        // The position starts in the first note's measure, even when the demo skips a leading rest.
+        var measure = firstOn.on.firstNotNullOfOrNull { id -> mei.notes[id]?.takeIf { keep(id) }?.measureId }
         val sounding = LinkedHashSet<String>()
         val steps = ArrayList<DemoStep>()
-        for (e in inRange) {
-            if (e.tstampMs < start) continue
+        for (e in entries) {
+            if (e.tstampMs < start || e.tstampMs > end) continue
             val offIds = e.off.filter(::keep)
             val onIds = e.on.filter(::keep)
+            val boundary = e.tstampMs > start && startsMeasure(e)
+            if (offIds.isEmpty() && onIds.isEmpty() && !boundary) continue
+            if (boundary) measure = e.measureOn
             sounding.removeAll(offIds.toSet())
             sounding.addAll(onIds)
             steps +=
@@ -52,15 +67,19 @@ object DemoSchedule {
                             .filter { id -> onIds.none { mei.notes[it]?.tieEnd == true && pitches[it] == pitches[id] } }
                             .mapNotNull { pitches[it] },
                     sounding = sounding.toSet(),
+                    measure = measure,
                 )
         }
         return steps
     }
 }
 
-/** Plays a [DemoStep] list through [synth]; cancel the coroutine to stop. */
+/**
+ * Plays a [DemoStep] list through [synth]; cancel the coroutine to stop. [onStep] gets each step's
+ * sounding notes and measure, and finally nothing.
+ */
 class DemoPlayer(private val synth: Synth) {
-    suspend fun play(steps: List<DemoStep>, onHighlight: (Set<String>) -> Unit) {
+    suspend fun play(steps: List<DemoStep>, onStep: (sounding: Set<String>, measure: String?) -> Unit) {
         val t0 = System.nanoTime()
         try {
             for (step in steps) {
@@ -68,12 +87,12 @@ class DemoPlayer(private val synth: Synth) {
                 if (wait > 0) delay(wait)
                 step.off.forEach(synth::noteOff)
                 step.on.forEach { synth.noteOn(it, 80) }
-                onHighlight(step.sounding)
+                onStep(step.sounding, step.measure)
             }
             delay(600)
         } finally {
             synth.allNotesOff()
-            onHighlight(emptySet())
+            onStep(emptySet(), null)
         }
     }
 }

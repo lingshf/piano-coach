@@ -120,6 +120,106 @@ SCORES = {
     },
 }
 
+# Für Elise, simplified: note values doubled into 3/4, repeats written out, the opening rest bar
+# stands in for the upbeat.
+_ELISE_TURN = "E5:e D#5:e E5:e B4:e D5:e C5:e"
+_ELISE_A = ["A4:q r:e C4:e E4:e A4:e", "B4:q r:e E4:e G#4:e B4:e"]
+_ELISE_LH_A = ["A2:e E3:e A3:e r:e r:q", "E2:e E3:e G#3:e r:e r:q"]
+SCORES["fur-elise"] = {
+    "title": "致爱丽丝 / Für Elise",
+    "composer": "L. van Beethoven, simplified",
+    "tempo": 100,
+    "beats": 3,
+    "fifths": 0,
+    "rh": [
+        "r:h E5:e D#5:e",
+        _ELISE_TURN,
+        *_ELISE_A,
+        "C5:q r:e E4:e E5:e D#5:e",
+        _ELISE_TURN,
+        _ELISE_A[0],
+        "B4:q r:e E4:e C5:e B4:e",
+        "A4:q r:q E5:e D#5:e",
+        _ELISE_TURN,
+        *_ELISE_A,
+        "C5:q r:e E4:e E5:e D#5:e",
+        _ELISE_TURN,
+        _ELISE_A[0],
+        "B4:q r:e E4:e C5:e B4:e",
+        "A4:q r:e B4:e C5:e D5:e",
+        "E5:q. G4:e F5:e E5:e",
+        "D5:q. F4:e E5:e D5:e",
+        "C5:q. E4:e D5:e C5:e",
+        "B4:q r:e E4:e E5:e r:e",
+        "r:e E5:e E6:e r:e r:e D#5:e",
+        "E5:q r:e D#5:e E5:e D#5:e",
+        _ELISE_TURN,
+        *_ELISE_A,
+        "C5:q r:e E4:e E5:e D#5:e",
+        _ELISE_TURN,
+        _ELISE_A[0],
+        "B4:q r:e E4:e C5:e B4:e",
+        "A4:h.",
+    ],
+    "lh": [
+        "r:h.",
+        "r:h.",
+        *_ELISE_LH_A,
+        _ELISE_LH_A[0],
+        "r:h.",
+        *_ELISE_LH_A,
+        _ELISE_LH_A[0],
+        "r:h.",
+        *_ELISE_LH_A,
+        _ELISE_LH_A[0],
+        "r:h.",
+        *_ELISE_LH_A,
+        _ELISE_LH_A[0],
+        "C3:e G3:e C4:e r:e r:q",
+        "G2:e G3:e B3:e r:e r:q",
+        _ELISE_LH_A[0],
+        "E2:e E3:e E4:e r:e r:q",
+        "r:h.",
+        "r:h.",
+        "r:h.",
+        *_ELISE_LH_A,
+        _ELISE_LH_A[0],
+        "r:h.",
+        *_ELISE_LH_A,
+        "A2+A3:h.",
+    ],
+}
+
+# Canon in D, simplified: the ground bass in half notes under four variations of the upper voice.
+_CANON_BASS = ["D3:h A2:h", "B2:h F#2:h", "G2:h D2:h", "G2:h A2:h"]
+SCORES["canon-in-d"] = {
+    "title": "卡农 / Canon in D",
+    "composer": "J. Pachelbel, simplified",
+    "tempo": 72,
+    "beats": 4,
+    "fifths": 2,
+    "rh": [
+        "F#5:h E5:h",
+        "D5:h C#5:h",
+        "B4:h A4:h",
+        "B4:h C#5:h",
+        "D5:q F#5:q A5:q G5:q",
+        "F#5:q D5:q F#5:q E5:q",
+        "D5:q B4:q D5:q A5:q",
+        "G5:q B5:q A5:q G5:q",
+        "F#5:q F#5:e G5:e A5:q F#5:e G5:e",
+        "A5:e A4:e B4:e C#5:e D5:e E5:e F#5:e G5:e",
+        "F#5:q D5:e E5:e F#5:q F#4:e G4:e",
+        "A4:e B4:e A4:e G4:e A4:e F#4:e G4:e A4:e",
+        "F#5:h E5:h",
+        "D5:h C#5:h",
+        "B4:h A4:h",
+        "B4:h C#5:h",
+        "D5+F#5:w",
+    ],
+    "lh": [*_CANON_BASS * 4, "D3:w"],
+}
+
 STEPS = "CDEFGAB"
 
 

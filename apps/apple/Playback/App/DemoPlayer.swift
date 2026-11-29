@@ -17,6 +17,8 @@ final class DemoPlayer {
     /// Position in score milliseconds at the written tempo.
     private(set) var positionMs: Double = 0
     private(set) var highlighted: Set<String> = []
+    /// The measure at `positionMs` (MEI id), even while nothing sounds.
+    private(set) var currentMeasureID: String?
     /// 0.5 = half speed, 1 = written tempo.
     var speed: Double = 1.0 {
         didSet { rebase() }
@@ -78,6 +80,7 @@ final class DemoPlayer {
         state = .stopped
         positionMs = 0
         highlighted = []
+        currentMeasureID = nil
     }
 
     private func rebase() {
@@ -100,6 +103,7 @@ final class DemoPlayer {
             output?.endDemo()
             state = .stopped
             highlighted = []
+            currentMeasureID = nil
         }
     }
 
@@ -118,6 +122,10 @@ final class DemoPlayer {
     }
 
     private func updateHighlight() {
+        let measure = cursor?.schedule.measureID(at: positionMs)
+        if measure != currentMeasureID {
+            currentMeasureID = measure
+        }
         guard let schedule = cursor?.schedule, let index = schedule.frameIndex(at: positionMs) else {
             if !highlighted.isEmpty {
                 highlighted = []

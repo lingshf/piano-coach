@@ -14,7 +14,7 @@ enum Fixtures {
         return url.appendingPathComponent("fixtures")
     }()
 
-    static let scores = ["c-major-scale", "twinkle", "ode-to-joy", "minuet-in-g"]
+    static let scores = ["c-major-scale", "twinkle", "ode-to-joy", "minuet-in-g", "fur-elise", "canon-in-d"]
 
     static func data(_ path: String) throws -> Data {
         try Data(contentsOf: root.appendingPathComponent(path))
