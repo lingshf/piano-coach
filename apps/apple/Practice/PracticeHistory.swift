@@ -187,6 +187,12 @@ public struct HistoryBook: Sendable, Equatable {
         return setAside && !entries.isEmpty
     }
 
+    /// The history directory could not be kept private (e.g. excluded from backups): stop saving and
+    /// keep what is on file untouched.
+    public mutating func storageUnavailable() {
+        finishLoading(.readOnly)
+    }
+
     private mutating func finishLoading(_ state: State) {
         self.state = state
         removedIds = []
@@ -200,20 +206,27 @@ public enum HistoryFileError: Error, Equatable {
     case unreadable
     /// The file is not a practice history; it was renamed to `keptAs` and a new one may be written.
     case setAside(keptAs: String)
+    /// The directory could not be created or kept private (`reason`); nothing was read or written.
+    case unprotected(reason: String)
 }
 
 /// `history.json` in an app-private directory. Saves write a whole new file that atomically replaces
 /// the old one, so a crash never leaves half a file. An unreadable file is renamed to
-/// `history.json.unreadable` (or `.unreadable-N` if taken), never silently overwritten.
+/// `history.json.unreadable` (or `.unreadable-N` if taken), never silently overwritten. Before every
+/// read and write the directory is created if needed and `protect` is applied to it (the app excludes
+/// it from backups); if that fails nothing is read or written.
 public struct HistoryFile: Sendable {
     public let url: URL
+    private let protect: @Sendable (URL) throws -> Void
 
-    public init(url: URL) {
+    public init(url: URL, protect: @escaping @Sendable (URL) throws -> Void = { _ in }) {
         self.url = url
+        self.protect = protect
     }
 
     /// The saved entries; empty if there is no file yet.
     public func load() throws -> [HistoryEntry] {
+        try prepare()
         guard FileManager.default.fileExists(atPath: url.path) else { return [] }
         let data = try Data(contentsOf: url)
         do {
@@ -231,7 +244,7 @@ public struct HistoryFile: Sendable {
     }
 
     public func save(_ entries: [HistoryEntry]) throws {
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try prepare()
         #if os(iOS)
             try PracticeHistory.encode(entries).write(to: url, options: [.atomic, .completeFileProtection])
         #else
@@ -240,6 +253,15 @@ public struct HistoryFile: Sendable {
     }
 
     private var directory: URL { url.deletingLastPathComponent() }
+
+    private func prepare() throws {
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try protect(directory)
+        } catch {
+            throw HistoryFileError.unprotected(reason: error.localizedDescription)
+        }
+    }
 
     /// The first free recovery name; earlier recovery copies are kept.
     static func asideName(for name: String, existing: Set<String>) -> String {

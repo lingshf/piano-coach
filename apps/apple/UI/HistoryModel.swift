@@ -20,12 +20,11 @@ final class HistoryModel {
     init(directory: URL? = nil) {
         let directory =
             directory ?? URL.applicationSupportDirectory.appending(path: "History", directoryHint: .isDirectory)
-        file = HistoryFile(url: directory.appending(path: "history.json"))
+        file = HistoryFile(url: directory.appending(path: "history.json"), protect: Self.excludeFromBackup)
         let file = file
         enqueue { [weak self] in
             let result = await Task.detached(priority: .userInitiated) { () -> Result<[HistoryEntry], Error> in
-                Self.excludeFromBackup(directory)
-                return Result { try file.load() }
+                Result { try file.load() }
             }.value
             self?.finishLoading(result)
         }
@@ -61,6 +60,9 @@ final class HistoryModel {
             needsSave = book.loadFailed(setAside: true)
             error = String(
                 localized: "The practice history could not be read. It was kept as \(keptAs) and a new one started.")
+        case .failure(HistoryFileError.unprotected):
+            needsSave = book.loadFailed(setAside: false)
+            error = Self.unprotectedMessage
         case .failure:
             needsSave = book.loadFailed(setAside: false)
             error = String(localized: "The practice history could not be read. New sessions are shown but not saved.")
@@ -75,16 +77,22 @@ final class HistoryModel {
             guard let self, self.book.canSave else { return }
             let file = self.file
             let entries = self.book.entries
-            let failure = await Task.detached(priority: .utility) { () -> String? in
+            let failure = await Task.detached(priority: .utility) { () -> Error? in
                 do {
                     try file.save(entries)
                     return nil
                 } catch {
-                    return error.localizedDescription
+                    return error
                 }
             }.value
-            if let failure {
-                self.error = String(localized: "Could not save the practice history: \(failure)")
+            switch failure {
+            case nil:
+                break
+            case HistoryFileError.unprotected?:
+                self.book.storageUnavailable()
+                self.error = Self.unprotectedMessage
+            case let failure?:
+                self.error = String(localized: "Could not save the practice history: \(failure.localizedDescription)")
             }
         }
     }
@@ -97,12 +105,21 @@ final class HistoryModel {
         }
     }
 
-    /// The history stays on this device: not in iCloud or device backups.
-    nonisolated private static func excludeFromBackup(_ directory: URL) {
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    private static let unprotectedMessage = String(
+        localized:
+            "The practice history could not be kept off device backups, so it is not saved. New sessions are shown but not saved."
+    )
+
+    /// The history stays on this device: not in iCloud or device backups. Throws unless the exclusion
+    /// is in place afterwards.
+    nonisolated private static func excludeFromBackup(_ directory: URL) throws {
         var url = directory
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
-        try? url.setResourceValues(values)
+        try url.setResourceValues(values)
+        url.removeAllCachedResourceValues()
+        guard try url.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true else {
+            throw CocoaError(.fileWriteUnknown)
+        }
     }
 }

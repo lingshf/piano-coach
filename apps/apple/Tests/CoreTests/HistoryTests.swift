@@ -152,6 +152,13 @@ struct HistoryBookTests {
     }
 }
 
+private final class Protected: @unchecked Sendable {
+    private let lock = NSLock()
+    private var list: [String] = []
+    var names: [String] { lock.withLock { list } }
+    func add(_ name: String) { lock.withLock { list.append(name) } }
+}
+
 @Suite("R4.4 history file")
 struct HistoryFileTests {
     private func directory() throws -> URL {
@@ -184,6 +191,47 @@ struct HistoryFileTests {
             #expect(try String(contentsOf: dir.appending(path: kept), encoding: .utf8) == text)
             #expect(try file.load().isEmpty)
         }
+    }
+
+    @Test func everyReadAndWriteProtectsTheDirectoryEvenWhenRecreated() throws {
+        let dir = try directory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let history = dir.appending(path: "History", directoryHint: .isDirectory)
+        let protected = Protected()
+        let file = HistoryFile(url: history.appending(path: "history.json")) { url in
+            #expect(FileManager.default.fileExists(atPath: url.path))
+            protected.add(url.lastPathComponent)
+        }
+        _ = try file.load()
+        try FileManager.default.removeItem(at: history)
+        try file.save([PracticeHistoryTests.entry("a", at: 1)])
+        #expect(protected.names == ["History", "History"])
+        #expect(try file.load().map(\.id) == ["a"])
+    }
+
+    @Test func failedProtectionReadsAndWritesNothing() throws {
+        let dir = try directory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appending(path: "history.json")
+        try HistoryFile(url: url).save([PracticeHistoryTests.entry("old", at: 1)])
+        let before = try Data(contentsOf: url)
+        let file = HistoryFile(url: url) { _ in throw CocoaError(.fileWriteNoPermission) }
+        #expect(throws: HistoryFileError.self) { try file.load() }
+        #expect(throws: HistoryFileError.self) { try file.save([PracticeHistoryTests.entry("new", at: 2)]) }
+        #expect(try Data(contentsOf: url) == before)
+        do {
+            _ = try file.save([])
+        } catch HistoryFileError.unprotected {
+        } catch {
+            Issue.record("expected unprotected, got \(error)")
+        }
+
+        var book = HistoryBook()
+        book.add(PracticeHistoryTests.entry("new", at: 2))
+        book.loaded([])
+        book.storageUnavailable()
+        #expect(book.state == .readOnly && !book.canSave)
+        #expect(book.entries.map(\.id) == ["new"])
     }
 
     @Test func asideNameSkipsTakenNames() {
