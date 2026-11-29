@@ -9,9 +9,7 @@ namespace PianoCoach.App;
 /// <summary>Score zoom: − / % / + buttons, Ctrl −/+/0, Ctrl + wheel and pinch (in <see cref="ScoreView"/>); remembered per profile.</summary>
 public sealed partial class MainWindow
 {
-    private static string ZoomFile => Path.Combine(HistoryDir, "zoom.json");
-
-    private Dictionary<string, int>? _zoomByProfile;
+    private ZoomPreferences? _zoomPreferences;
     private bool _applyingProfileZoom;
 
     private void InitZoom()
@@ -24,22 +22,11 @@ public sealed partial class MainWindow
     /// <summary>Puts on the zoom <paramref name="p"/> last used (100% the first time).</summary>
     private void ApplyProfileZoom(Profile p)
     {
-        if (_zoomByProfile is null)
-        {
-            try
-            {
-                _zoomByProfile = ScoreZoom.Parse(File.Exists(ZoomFile) ? File.ReadAllText(ZoomFile) : null);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                _zoomByProfile = [];
-            }
-        }
-
+        _zoomPreferences ??= new ZoomPreferences(Path.Combine(HistoryDir, "zoom.json"));
         _applyingProfileZoom = true;
         try
         {
-            Score.SetZoom(_zoomByProfile.GetValueOrDefault(p.Id, ScoreZoom.Default));
+            Score.SetZoom(_zoomPreferences.For(p.Id));
         }
         finally
         {
@@ -51,22 +38,14 @@ public sealed partial class MainWindow
     private void OnScoreZoomChanged()
     {
         UpdateZoomButtons();
-        if (_applyingProfileZoom || _profile is not { } p || _zoomByProfile is null)
+        if (_applyingProfileZoom || _profile is not { } p || _zoomPreferences is null)
         {
             return;
         }
 
-        _zoomByProfile[p.Id] = Score.ZoomPercent;
-        try
-        {
-            // A few bytes, written in order on the UI thread so the last zoom is the one kept.
-            Directory.CreateDirectory(HistoryDir);
-            File.WriteAllText(ZoomFile, ScoreZoom.Serialize(_zoomByProfile));
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // Not remembered this time; the zoom itself still applies.
-        }
+        // A few bytes, written in order on the UI thread so the last zoom is the one kept. If the file cannot be read
+        // or written now, the zoom still applies and is kept in memory until it can be saved.
+        _zoomPreferences.Remember(p.Id, Score.ZoomPercent);
     }
 
     private void UpdateZoomButtons()
