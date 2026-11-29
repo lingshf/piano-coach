@@ -48,10 +48,14 @@ Where the demo sounds:
   does the same.
 - If the piano's MIDI in cannot be opened (busy, or it fails), its keys still work but the demo is
   refused with a red message instead of playing silently or on this device. If the piano stops
-  taking messages mid-demo, the demo stops and says so. A release that does not get through (on
-  stop, or while disconnecting) leaves a "Notes may still sound on <piano>" warning, which stays
-  after the piano is gone; reconnecting that piano sends all notes off and clears it. Reconnect
-  the piano, or disconnect it to hear the demo on this device.
+  taking messages mid-demo, the demo stops and says so; if only the final all notes off at the
+  end of the demo fails, the error is shown too. A release that does not get through (on stop,
+  at the end, or while disconnecting) leaves a "Notes may still sound on <piano>" warning, one
+  line per piano, which stays after the piano is gone. A piano is recognised by its Bluetooth
+  address or USB serial number, not its name: reconnecting that same piano sends all notes off
+  and clears its line; another device with the same name does not. A piano that reports neither
+  cannot be recognised, so its line says to switch it off and on, and **Dismiss** clears the
+  warning. Reconnect the piano, or disconnect it to hear the demo on this device.
 - The on-screen keyboard and the metronome always sound on this device.
 
 ## Tempo mode

@@ -65,4 +65,11 @@ class MidiInputStateTest {
         }
         input.close()
     }
+
+    @Test
+    fun aPianoIsRecognisedByItsAddressOrSerialNumberNotItsName() {
+        assertEquals("ble:AA:BB", MidiInput.deviceIdentity("aa:bb", "Roland", "FP-10", null))
+        assertEquals("usb:Roland/FP-10/123", MidiInput.deviceIdentity(null, "Roland", "FP-10", "123"))
+        assertEquals(null, MidiInput.deviceIdentity(null, "Roland", "FP-10", " "))
+    }
 }

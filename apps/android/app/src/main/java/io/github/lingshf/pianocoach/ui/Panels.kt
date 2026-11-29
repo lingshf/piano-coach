@@ -351,7 +351,7 @@ fun InputSourcePanel(
             }
             scanError?.let { Text(it, color = Color(0xFFC62828), modifier = Modifier.testTag("scanError")) }
             if (sources.isEmpty()) Text("No MIDI devices found. Connect USB or tap Find Bluetooth MIDI.", style = MaterialTheme.typography.bodySmall)
-            LazyColumn(Modifier.heightIn(max = 180.dp)) {
+            LazyColumn(Modifier.heightIn(max = 180.dp).testTag("device-list")) {
                 items(sources, key = { it.key }) { s ->
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(

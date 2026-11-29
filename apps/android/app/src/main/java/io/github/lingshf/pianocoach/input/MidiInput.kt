@@ -134,8 +134,9 @@ class MidiInput(
         ump: Boolean,
         val infoId: Int,
         name: String,
+        identity: String?,
     ) : OpenConnection(name) {
-        override val output = pianoOutput(name, input?.let { p -> MidiNoteOut(ump) { p.send(it, 0, it.size) } }, inputProblem)
+        override val output = pianoOutput(name, identity, input?.let { p -> MidiNoteOut(ump) { p.send(it, 0, it.size) } }, inputProblem)
 
         override fun release() {
             runCatching { input?.close() }
@@ -150,7 +151,8 @@ class MidiInput(
 
         init {
             val (port, problem) = openMidiIn(piano.midiIn != FakePiano.MidiIn.ABSENT, piano::openMidiIn)
-            output = pianoOutput(name, port?.let { MidiNoteOut { bytes -> link?.let { piano.receive(it, bytes) } } }, problem)
+            val identity = if (piano.identified) "fake:${piano.id}" else null
+            output = pianoOutput(name, identity, port?.let { MidiNoteOut { bytes -> link?.let { piano.receive(it, bytes) } } }, problem)
         }
 
         override fun release() {
@@ -241,7 +243,7 @@ class MidiInput(
                     ?.getParcelable<BluetoothDevice>(MidiDeviceInfo.PROPERTY_BLUETOOTH_DEVICE)
                     ?.address
             }
-        val simulated = fakes.filter { it.plugged.value }.map { MidiSource("fake:${it.name}", it.name, it.kind, fake = it) }
+        val simulated = fakes.filter { it.plugged.value }.map { MidiSource("fake:${it.id}", it.name, it.kind, fake = it) }
         _sources.value = a + scanned.value.filter { it.bluetooth?.address !in attachedAddresses } + simulated
     }
 
@@ -347,7 +349,17 @@ class MidiInput(
         // The piano's MIDI in, for the demo (AN14); without one the demo plays on this device.
         val inPort = info.ports.firstOrNull { it.type == MidiDeviceInfo.PortInfo.TYPE_INPUT }
         val (input, inputProblem) = openMidiIn(inPort != null) { opened.openInputPort(inPort!!.portNumber) }
-        val open = DeviceConnection(opened, out, input, inputProblem, source.ump, info.id, source.name)
+        val props = info.properties
+        val identity =
+            deviceIdentity(
+                bluetoothAddress =
+                    props.getParcelable<BluetoothDevice>(MidiDeviceInfo.PROPERTY_BLUETOOTH_DEVICE)?.address
+                        ?: source.bluetooth?.address,
+                manufacturer = props.getString(MidiDeviceInfo.PROPERTY_MANUFACTURER),
+                product = props.getString(MidiDeviceInfo.PROPERTY_PRODUCT),
+                serial = props.getString(MidiDeviceInfo.PROPERTY_SERIAL_NUMBER),
+            )
+        val open = DeviceConnection(opened, out, input, inputProblem, source.ump, info.id, source.name, identity)
         lifecycle.opened(ticket, open) { connection ->
             runCatching { out.connect(receiverFor(source.ump, connection)) }
             _pianoOut.value = open.output
@@ -427,9 +439,27 @@ class MidiInput(
 
         private fun pianoOutput(
             name: String,
+            identity: String?,
             notes: MidiNoteOut?,
             problem: String?,
-        ): PianoOutput = notes?.let { PianoOutput.Ready(name, it) } ?: problem?.let { PianoOutput.Unavailable(it) } ?: PianoOutput.None
+        ): PianoOutput =
+            notes?.let { PianoOutput.Ready(name, identity, it) } ?: problem?.let { PianoOutput.Unavailable(it) } ?: PianoOutput.None
+
+        /**
+         * A device identity that stays the same when the piano is opened again: its Bluetooth
+         * address, or its USB serial number. Null when it has neither (the name is not enough).
+         */
+        internal fun deviceIdentity(
+            bluetoothAddress: String?,
+            manufacturer: String?,
+            product: String?,
+            serial: String?,
+        ): String? =
+            when {
+                !bluetoothAddress.isNullOrBlank() -> "ble:${bluetoothAddress.uppercase()}"
+                !serial.isNullOrBlank() -> "usb:${manufacturer.orEmpty()}/${product.orEmpty()}/$serial"
+                else -> null
+            }
 
         fun bluetoothPermissions(): Array<String> =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {

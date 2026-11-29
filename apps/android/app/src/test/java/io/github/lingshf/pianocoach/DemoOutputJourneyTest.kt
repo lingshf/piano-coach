@@ -41,8 +41,18 @@ class DemoOutputJourneyTest {
     private val twinkle = fixtureScore("twinkle")
     private val schedule = DemoSchedule.build(twinkle.timemap, twinkle.mei, twinkle.pitches, HandSelection.BOTH, 1.0, 1, 4)
 
-    private fun rig(connected: Boolean): FakePianoRig {
-        val rig = FakePianoRig(compose, ReadyBackend(twinkle, File(fixturesDir, "verovio/twinkle.page1.svg").readText()))
+    private fun rig(
+        connected: Boolean,
+        piano: FakePiano = FakePiano(),
+        others: List<FakePiano> = emptyList(),
+    ): FakePianoRig {
+        val rig =
+            FakePianoRig(
+                compose,
+                ReadyBackend(twinkle, File(fixturesDir, "verovio/twinkle.page1.svg").readText()),
+                piano = piano,
+                others = others,
+            )
         rig.core.setSection(Section(1, 4))
         rig.settle()
         if (connected) rig.connect()
@@ -312,6 +322,130 @@ class DemoOutputJourneyTest {
                 .ons()
                 .isNotEmpty(),
         )
+        rig.close()
+    }
+
+    /** Plays a demo on [which] and disconnects it while its release fails, so notes are left sounding on it. */
+    private fun FakePianoRig.leaveNotesSoundingOn(which: FakePiano) {
+        connect(which)
+        startDemo()
+        assertTrue(core.ui.value.demoOnPiano)
+        which.sendFault = "port closed"
+        midi.disconnect()
+        settle()
+        finishDemo()
+        which.sendFault = null
+    }
+
+    @Test
+    fun anotherPianoWithTheSameNameDoesNotSilenceOrClearTheWarning() {
+        val first = FakePiano(id = "serial-1")
+        val twin = FakePiano(id = "serial-2")
+        val rig = rig(connected = false, piano = first, others = listOf(twin))
+        rig.leaveNotesSoundingOn(first)
+        compose.onNodeWithTag("piano-stuck-notes").assertTextContains("Notes may still sound on ${first.name}", substring = true)
+
+        rig.connect(twin)
+        assertTrue("the other device is not sent all notes off", twin.received.value.none { it.type == OutMessage.Type.ALL_OFF })
+        compose.onNodeWithTag("piano-stuck-notes").assertExists()
+        // A healthy demo on the other device does not clear it either.
+        rig.startDemo()
+        compose.onNodeWithTag("demo").performClick()
+        rig.settle()
+        compose.onNodeWithTag("piano-stuck-notes").assertExists()
+
+        rig.connect(first)
+        assertEquals(
+            OutMessage(OutMessage.Type.ALL_OFF),
+            first.received.value
+                .last(),
+        )
+        compose.onNodeWithTag("piano-stuck-notes").assertDoesNotExist()
+        rig.close()
+    }
+
+    @Test
+    fun eachPianoWithNotesLeftSoundingStaysReportedUntilItIsSilenced() {
+        val first = FakePiano("Piano A")
+        val second = FakePiano("Piano B")
+        val rig = rig(connected = false, piano = first, others = listOf(second))
+        rig.leaveNotesSoundingOn(first)
+        rig.leaveNotesSoundingOn(second)
+        val stuck = compose.onNodeWithTag("piano-stuck-notes")
+        stuck.assertTextContains("Notes may still sound on Piano A", substring = true)
+        stuck.assertTextContains("Notes may still sound on Piano B", substring = true)
+        rig.shot("an14-two-pianos-left-sounding")
+
+        rig.connect(second)
+        assertEquals(
+            OutMessage(OutMessage.Type.ALL_OFF),
+            second.received.value
+                .last(),
+        )
+        assertEquals(
+            "Notes may still sound on Piano A",
+            rig.core.ui.value.pianoStuckNotes!!
+                .substringBefore(":"),
+        )
+        assertFalse(
+            rig.core.ui.value.pianoStuckNotes!!
+                .contains("Piano B"),
+        )
+
+        rig.connect(first)
+        compose.onNodeWithTag("piano-stuck-notes").assertDoesNotExist()
+        rig.close()
+    }
+
+    @Test
+    fun aPianoWithoutAnIdentityIsNotAssumedSilencedWhenReconnected() {
+        val piano = FakePiano(identified = false)
+        val rig = rig(connected = false, piano = piano)
+        rig.leaveNotesSoundingOn(piano)
+        compose.onNodeWithTag("piano-stuck-notes").assertTextContains("Switch it off and on", substring = true)
+
+        piano.clearReceived()
+        rig.connect()
+        assertEquals("nothing is sent to a device that may be a different one", emptyList<OutMessage>(), piano.received.value)
+        compose.onNodeWithTag("piano-stuck-notes").assertExists()
+
+        compose.onNodeWithTag("piano-stuck-dismiss").performClick()
+        rig.settle()
+        compose.onNodeWithTag("piano-stuck-notes").assertDoesNotExist()
+        rig.close()
+    }
+
+    @Test
+    fun aFinalReleaseThatFailsAfterTheLastNoteIsShown() {
+        val rig = rig(connected = true)
+        rig.startDemo()
+        // Every scheduled note and release gets through; only the final all notes off fails.
+        val notes = schedule.sumOf { it.on.size }
+        while (rig.piano.received.value
+                .ons()
+                .size < notes ||
+            rig.piano.received.value
+                .sounding()
+                .isNotEmpty()
+        ) {
+            assertTrue("the demo is still playing", rig.core.ui.value.demoPlaying)
+            rig.scope.advanceTimeBy(50)
+            rig.settle()
+        }
+        assertTrue("still in the tail after the last note", rig.core.ui.value.demoPlaying)
+        assertEquals(
+            emptySet<Int>(),
+            rig.piano.received.value
+                .sounding(),
+        )
+        rig.piano.sendFault = "port closed"
+        rig.finishDemo()
+
+        compose
+            .onNodeWithTag("piano-error")
+            .assertTextContains("The demo on ${rig.piano.name} ended with an error: all notes off did not reach the piano (port closed)", substring = true)
+        compose.onNodeWithTag("piano-stuck-notes").assertDoesNotExist()
+        rig.shot("an14-final-release-failed")
         rig.close()
     }
 

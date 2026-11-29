@@ -30,7 +30,14 @@ data class OutMessage(val type: Type, val pitch: Int = 0, val velocity: Int = 0)
  * plugged in again, and it records the MIDI the app sends to it while it is connected and plugged
  * in ([received]); an unplugged piano hears nothing.
  */
-class FakePiano(val name: String = "Fake piano (debug)", val kind: SourceKind = SourceKind.OTHER) {
+class FakePiano(
+    val name: String = "Fake piano (debug)",
+    val kind: SourceKind = SourceKind.OTHER,
+    /** Tells pianos with the same [name] apart, like a serial number. */
+    val id: String = name,
+    /** False for a device that reports no identity (no serial number): it cannot be recognised when opened again. */
+    val identified: Boolean = true,
+) {
     /**
      * One connection the app opened. Like bytes already in flight, a link still delivers after
      * the app closed it, carrying its old connection number, so tests can check they are dropped.

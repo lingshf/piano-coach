@@ -129,8 +129,12 @@ class AppCore(
     /** The piano the demo plays on, or null when it plays on this device. */
     private var demoPiano: PianoOutput.Ready? = null
 
-    /** The piano [AppUiState.pianoStuckNotes] is about. */
-    private var stuckOn: String? = null
+    /**
+     * Pianos that may still sound notes, each with its line of [AppUiState.pianoStuckNotes], by
+     * device identity, or by the connection itself for a piano without one (it cannot be
+     * recognised when opened again, so it is never assumed silenced by another connection).
+     */
+    private val stuckOwners = LinkedHashMap<Any, String>()
     private val demo =
         DemoPlayer(
             object : Synth {
@@ -185,7 +189,7 @@ class AppCore(
                 // The connection released its notes before it was retired: keep that outcome.
                 if (old != null && old !== ready) checkRelease(old)
                 _ui.update { it.copy(pianoError = (out as? PianoOutput.Unavailable)?.let { u -> cannotPlay(u.reason) }) }
-                if (ready != null && ready.name == stuckOn) {
+                if (ready?.identity != null && ready.identity in stuckOwners) {
                     // The piano is back: silence what may still be sounding on it.
                     ready.notes.allNotesOff()
                     checkRelease(ready)
@@ -603,7 +607,12 @@ class AppCore(
                 try {
                     demo.play(steps) { ids -> if (token == demoToken) _ui.update { it.copy(demoHighlight = ids) } }
                 } finally {
-                    if (token == demoToken) endDemo()
+                    if (token == demoToken) {
+                        // The player's final release has been sent: its outcome is read before the run retires.
+                        val played = demoPiano
+                        endDemo()
+                        played?.let(::demoEndedOn)
+                    }
                 }
             }
     }
@@ -615,7 +624,20 @@ class AppCore(
             val piano = demoPiano
             demoOut.allNotesOff()
             endDemo()
-            piano?.let(::checkRelease)
+            piano?.let(::demoEndedOn)
+        }
+    }
+
+    /**
+     * A demo on [piano] ended and released its notes: notes left sounding are reported, and a
+     * message that did not reach the piano (on its open connection) is shown, as no demo is left
+     * playing for [pianoFailed] to stop.
+     */
+    private fun demoEndedOn(piano: PianoOutput.Ready) {
+        checkRelease(piano)
+        val reason = piano.notes.failure.value ?: return
+        if (pianoOut.value === piano && _ui.value.pianoError == null) {
+            _ui.update { it.copy(pianoError = "The demo on ${piano.name} ended with an error: $reason. $RECONNECT_HINT") }
         }
     }
 
@@ -639,17 +661,31 @@ class AppCore(
      * it disconnects); a release that got all notes off through clears a report about that piano.
      */
     private fun checkRelease(piano: PianoOutput.Ready) {
+        val owner: Any = piano.identity ?: piano
         when {
             piano.notes.stuck -> {
-                stuckOn = piano.name
                 val reason = piano.notes.failure.value ?: "all notes off did not reach it"
-                _ui.update { it.copy(pianoStuckNotes = "Notes may still sound on ${piano.name}: $reason. Reconnect it to silence them.") }
+                val hint =
+                    if (piano.identity != null) {
+                        "Reconnect it to silence them."
+                    } else {
+                        "Switch it off and on to silence them; it cannot be recognised when reconnected."
+                    }
+                stuckOwners[owner] = "Notes may still sound on ${piano.name}: $reason. $hint"
+                publishStuck()
             }
-            piano.notes.released == true && stuckOn == piano.name -> {
-                stuckOn = null
-                _ui.update { it.copy(pianoStuckNotes = null) }
-            }
+            piano.notes.released == true && stuckOwners.remove(owner) != null -> publishStuck()
         }
+    }
+
+    private fun publishStuck() {
+        _ui.update { it.copy(pianoStuckNotes = stuckOwners.values.joinToString("\n").ifEmpty { null }) }
+    }
+
+    /** The user dealt with the notes left sounding (for example by switching the piano off). */
+    fun dismissStuckNotes() {
+        stuckOwners.clear()
+        publishStuck()
     }
 
     /**

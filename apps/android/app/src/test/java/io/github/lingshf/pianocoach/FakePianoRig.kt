@@ -8,6 +8,7 @@ import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import io.github.lingshf.pianocoach.history.HistoryStore
 import io.github.lingshf.pianocoach.history.MemoryHistoryStore
@@ -101,11 +102,13 @@ class FakePianoRig(
     val compose: ComposeContentTestRule,
     backend: ScoreBackend,
     historyStore: HistoryStore = MemoryHistoryStore(),
+    val piano: FakePiano = FakePiano(),
+    /** More simulated devices listed next to [piano]. */
+    others: List<FakePiano> = emptyList(),
 ) {
     val scope = TestScope(StandardTestDispatcher())
     var now = 0L
-    val piano = FakePiano()
-    val midi = MidiInput(ApplicationProvider.getApplicationContext(), listOf(piano))
+    val midi = MidiInput(ApplicationProvider.getApplicationContext(), listOf(piano) + others)
     private var rootView: View? = null
     val synth = SilentSynth()
     val core =
@@ -137,9 +140,11 @@ class FakePianoRig(
         }
     }
 
-    /** Picks the fake piano in the device list, as a user would. */
-    fun connect() {
-        compose.onNodeWithTag("use-fake:${piano.name}").performClick()
+    /** Picks [which] in the device list, as a user would. */
+    fun connect(which: FakePiano = piano) {
+        // The list is in the scrolling side panel: bring it into view first, as a user would.
+        compose.onNodeWithTag("device-list").performScrollTo()
+        compose.onNodeWithTag("use-fake:${which.id}").performScrollTo().performClick()
         settle()
     }
 

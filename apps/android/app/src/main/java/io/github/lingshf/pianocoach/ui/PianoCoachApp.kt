@@ -213,11 +213,10 @@ fun PianoCoachScreen(
                     state.audioError?.let { Text(it, color = Color(0xFFC62828), modifier = Modifier.padding(horizontal = 12.dp)) }
                     state.pianoError?.let { Text(it, color = Color(0xFFC62828), modifier = Modifier.padding(horizontal = 12.dp).testTag("piano-error")) }
                     state.pianoStuckNotes?.let {
-                        Text(
-                            it,
-                            color = Color(0xFFC62828),
-                            modifier = Modifier.padding(horizontal = 12.dp).testTag("piano-stuck-notes"),
-                        )
+                        Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(it, color = Color(0xFFC62828), modifier = Modifier.weight(1f).testTag("piano-stuck-notes"))
+                            TextButton(onClick = core::dismissStuckNotes, modifier = Modifier.testTag("piano-stuck-dismiss")) { Text("Dismiss") }
+                        }
                     }
                     state.error?.let { Text(it, color = Color(0xFFC62828), modifier = Modifier.padding(horizontal = 12.dp)) }
                     if (tempoMode) {
