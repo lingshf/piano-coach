@@ -12,6 +12,7 @@ import io.github.lingshf.pianocoach.score.ScoreBackend
 import io.github.lingshf.pianocoach.score.ScoreInfo
 import io.github.lingshf.pianocoach.ui.AppCore
 import io.github.lingshf.pianocoach.ui.KeyboardLayout
+import io.github.lingshf.pianocoach.ui.KidKeys
 import io.github.lingshf.pianocoach.ui.isBlackKey
 import io.github.lingshf.pianocoach.ui.keyboardRangeFor
 import kotlinx.coroutines.CompletableDeferred
@@ -110,8 +111,10 @@ class ProfilesRecoveryTest {
 
     @Test
     fun theKidKeyboardHitTargetsMeetThe56DpMinimum() {
+        // Kid keys keep their size at any width (the keyboard scrolls); UiTest measures the drawn keyboard.
         val range = keyboardRangeFor(listOf(48, 72), 4)
-        val layout = KeyboardLayout(range, Size(840f, 180f))
+        val whites = range.count { !isBlackKey(it) }
+        val layout = KeyboardLayout(range, Size(KidKeys.WhiteWidth.value * whites, KidKeys.Height.value), KidKeys.BLACK_RATIO)
         val black = range.first(::isBlackKey)
         assertEquals(black, layout.keyAt(Offset(layout.left(black) + layout.blackWidth / 2, 10f)))
         assertTrue(
