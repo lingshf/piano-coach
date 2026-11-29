@@ -150,7 +150,7 @@ public sealed partial class MainWindow
             e.Visibility = adult;
         }
 
-        ImportButton.Visibility = DeleteScoreButton.Visibility = DevicePanel.Visibility = adultOrParent;
+        ImportButton.Visibility = OmrImportButton.Visibility = FixButton.Visibility = DeleteScoreButton.Visibility = DevicePanel.Visibility = adultOrParent;
         FromPassBox.Visibility = !kid && _fromPassNeeded ? Visibility.Visible : Visibility.Collapsed;
         GoalBox.Visibility = !kid && !TempoMode ? Visibility.Visible : Visibility.Collapsed;
         HomeButton.Visibility = KidRow.Visibility = kid ? Visibility.Visible : Visibility.Collapsed;

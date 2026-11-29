@@ -33,6 +33,19 @@
                     Visibility="Collapsed" VerticalAlignment="Bottom" Style="{StaticResource PcKidButton}" Click="OnHome" />
             <ComboBox x:Name="ScoreBox" Header="Score" MinWidth="180" SelectionChanged="OnScoreChanged" />
             <Button x:Name="ImportButton" Content="Import…" VerticalAlignment="Bottom" IsEnabled="False" Click="OnImport" ToolTipService.ToolTip="Add a MusicXML (.musicxml, .xml) or compressed .mxl score, up to 20 MB" />
+            <Button x:Name="OmrImportButton" AutomationProperties.AutomationId="OmrImportButton" Content="From image/PDF…" VerticalAlignment="Bottom" IsEnabled="False" Click="OnOmrImport"
+                    ToolTipService.ToolTip="Recognise printed sheet music in a PNG, JPG, TIFF or PDF with Audiveris (free, installed separately). Proof-read the result." />
+            <DropDownButton x:Name="FixButton" AutomationProperties.AutomationId="FixButton" Content="Fix" VerticalAlignment="Bottom" IsEnabled="False"
+                            ToolTipService.ToolTip="Correct an imported score in MuseScore or Audiveris; Piano Coach reloads it when you save">
+                <DropDownButton.Flyout>
+                    <MenuFlyout Placement="Bottom">
+                        <MenuFlyoutItem x:Name="EditMuseScoreItem" Text="Edit in MuseScore…" Click="OnEditInMuseScore" />
+                        <MenuFlyoutItem x:Name="FixAudiverisItem" Text="Fix recognition in Audiveris…" Click="OnFixInAudiveris" />
+                        <MenuFlyoutSeparator />
+                        <MenuFlyoutItem x:Name="SaveScoreAsItem" Text="Save MusicXML as…" Click="OnSaveScoreAs" />
+                    </MenuFlyout>
+                </DropDownButton.Flyout>
+            </DropDownButton>
             <Button x:Name="DeleteScoreButton" Content="Delete" VerticalAlignment="Bottom" IsEnabled="False" Click="OnDeleteScore" ToolTipService.ToolTip="Remove an imported score" />
             <ComboBox x:Name="HandsBox" Header="Hands" SelectedIndex="0" SelectionChanged="OnSettingsChanged">
                 <x:String>Both</x:String>

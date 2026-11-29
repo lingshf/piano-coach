@@ -249,6 +249,21 @@ public sealed partial class ScoreView : UserControl
         FollowChanged?.Invoke(this, EventArgs.Empty);
     }
 
+    /// <summary>The scroll position in DIPs, kept across a reload with <see cref="KeepScroll"/>.</summary>
+    public double ScrollOffset => _scroller.VerticalOffset;
+
+    /// <summary>After <see cref="SetPages"/> of a reloaded score: back to the old scroll position and follow state, once laid out.</summary>
+    public void KeepScroll(double offset, bool following)
+    {
+        SetFollowing(following);
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            _quietUntil = Environment.TickCount64 + 500;
+            ScrollTo(offset, disableAnimation: true);
+            ShowFollowState();
+        });
+    }
+
     private double PageTop(int page) => Enumerable.Range(0, page).Sum(PageHeight);
 
     private void BuildSystems()

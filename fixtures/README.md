@@ -16,6 +16,7 @@ Every platform's unit tests read these files directly.
 | `complex/practice/*.json` | Wait-mode cases on a complex score (`score`, `hands`, optional `section` with `fromOccurrence`), R8.8 and R8.10 | `tools/gen_complex.py`, hand-written cases checked against a reference grader |
 | `stars/stars.json` | Star cases for rule R9: report counts, passes or finished, and the expected 0–3 stars, including the 60/80/95 % edges | Written by hand, checked against a reference implementation of R9 |
 | `complex/tempo/*.json` | Tempo-mode cases with `tempoMap`, arpeggios, graces and ornaments, R8.9 | `tools/gen_complex.py`, hand-written cases checked against a reference grader |
+| `omr/twinkle.png`, `omr/twinkle-canon.pdf` | Sheet-music images for the OMR import tests: Twinkle on one A4 page at 300 dpi, and a two-page PDF (Twinkle, Canon in D) that Audiveris reads as two movements. Rendered from this project's own arrangements in `scores/` | `../tools/omr/render_fixtures.py` (Verovio) |
 
 ## Score provenance
 
