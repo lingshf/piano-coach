@@ -21,6 +21,29 @@ public class VerovioTests
     });
 
     [Theory]
+    [MemberData(nameof(ComplexFixtureTests.Scores), MemberType = typeof(ComplexFixtureTests))]
+    public void RealVerovioLoadsComplexScoresInPerformanceOrder(string name)
+    {
+        if (!Init.Value)
+        {
+            return;
+        }
+
+        using var tk = new VerovioToolkit(Path.Combine(Dir!, "data"));
+        var xml = File.ReadAllText(Path.Combine(FixtureTests.FixturesDir, "complex", "scores", name + ".musicxml"));
+        var live = tk.LoadTimeline(xml);
+        var performance = PerformanceScore.TryParse(xml)!;
+        foreach (var hands in Enum.GetValues<Hands>())
+        {
+            var want = performance.Events(hands);
+            var got = live.ExpectedEvents(hands);
+            Assert.Equal(want.Select(e => (e.Measure, e.Occurrence, string.Join(",", e.Pitches))), got.Select(e => (e.Measure, e.Occurrence, string.Join(",", e.Pitches))));
+            var undrawn = got.Where(e => e.NoteIds.Count == 0).ToList();
+            Assert.True(undrawn.Count == 0, $"{hands}: {undrawn.Count} events without drawn notes, e.g. {string.Join("; ", undrawn.Take(4).Select(e => $"q{e.Quarter} m{e.Measure} b{e.Beat} [{string.Join(",", e.Pitches)}]"))}");
+        }
+    }
+
+    [Theory]
     [MemberData(nameof(FixtureTests.Scores), MemberType = typeof(FixtureTests))]
     public void RealVerovioMatchesExpectedEvents(string name)
     {
@@ -85,5 +108,39 @@ public class VerovioTests
 
         loader.Dispose();
         await Assert.ThrowsAsync<ObjectDisposedException>(() => loader.LoadAsync("<score-partwise/>"));
+    }
+
+    [Fact]
+    public void GracedPrincipalsInTwoVoicesKeepTheirOwnDrawnNotes()
+    {
+        if (!Init.Value)
+        {
+            return;
+        }
+
+        // Verovio plays each on-beat grace first, moving the C4 principals (written q0 and q0.01) to q0.5 and q0.508.
+        const string xml = """
+            <score-partwise version="4.0">
+              <part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+              <part id="P1"><measure number="1">
+                <attributes><divisions>100</divisions><staves>1</staves>
+                  <time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef>
+                </attributes>
+                <note><grace steal-time-following="50"/><pitch><step>G</step><octave>4</octave></pitch><voice>1</voice><type>eighth</type><staff>1</staff></note>
+                <note><pitch><step>C</step><octave>4</octave></pitch><duration>100</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+                <backup><duration>100</duration></backup><forward><duration>1</duration></forward>
+                <note><grace steal-time-following="50"/><pitch><step>A</step><octave>4</octave></pitch><voice>2</voice><type>eighth</type><staff>1</staff></note>
+                <note><pitch><step>C</step><octave>4</octave></pitch><duration>100</duration><voice>2</voice><type>quarter</type><staff>1</staff></note>
+              </measure></part>
+            </score-partwise>
+            """;
+        using var tk = new VerovioToolkit(Path.Combine(Dir!, "data"));
+        var events = tk.LoadTimeline(xml).ExpectedEvents(Hands.Both);
+        System.Xml.Linq.XNamespace mei = "http://www.music-encoding.org/ns/mei";
+        var principals = System.Xml.Linq.XDocument.Parse(tk.GetMei()).Descendants(mei + "layer")
+            .OrderBy(l => (string?)l.Attribute("n"))
+            .Select(l => (string)l.Descendants(mei + "note").Single(n => (string?)n.Attribute("pname") == "c").Attribute(System.Xml.Linq.XNamespace.Xml + "id")!);
+        Assert.Equal([0.0, 0.01], events.Select(e => e.Quarter));
+        Assert.Equal(principals, events.Select(e => Assert.Single(e.NoteIds)));
     }
 }

@@ -32,14 +32,19 @@ public sealed class PracticeSession
 
         Section = section;
         Goal = goal;
-        Events = section is null
-            ? [.. scoreEvents]
-            : [.. scoreEvents.Where(e => e.Measure >= section.From && e.Measure <= section.To)];
+        Events = section is null ? [.. scoreEvents] : section.Select(scoreEvents);
         if (Events.Count == 0)
         {
             throw new ArgumentException("The section has no expected events.", nameof(section));
         }
     }
+
+    /// <summary>Semitones around an ornament's main note that are ignored (R8.8).</summary>
+    public const int OrnamentRange = 2;
+
+    private readonly HashSet<int> _carry = [];
+
+    private static bool NearOrnament(int pitch, IEnumerable<int> ornaments) => ornaments.Any(o => Math.Abs(pitch - o) <= OrnamentRange);
 
     /// <summary>The section's expected events, in order.</summary>
     public IReadOnlyList<PracticeEvent> Events { get; }
@@ -63,15 +68,30 @@ public sealed class PracticeSession
             return GradeResult.Ignored;
         }
 
-        if (!_clockStarted)
+        var result = Grade(pitch, timeMs);
+        if (result != GradeResult.Ignored && !_clockStarted)
         {
             _clockStarted = true;
             _runningSince = timeMs;
+            if (Finished)
+            {
+                StopClock(timeMs);
+            }
         }
 
+        return result;
+    }
+
+    private GradeResult Grade(int pitch, long timeMs)
+    {
         var ev = CurrentEvent;
         if (!ev.Pitches.Contains(pitch))
         {
+            if (ev.GraceNotes.Contains(pitch) || NearOrnament(pitch, ev.OrnamentNotes.Concat(_carry)))
+            {
+                return GradeResult.Ignored;
+            }
+
             _wrongInEvent++;
             _wrongInPass++;
             _wrongNoteCount++;
@@ -89,6 +109,11 @@ public sealed class PracticeSession
             return GradeResult.Ignored;
         }
 
+        if (!NearOrnament(pitch, _carry))
+        {
+            _carry.Clear();
+        }
+
         if (ev.Pitches.Any(p => !_matched.Contains(p)))
         {
             return GradeResult.Match;
@@ -102,6 +127,11 @@ public sealed class PracticeSession
 
         _matched.Clear();
         _wrongInEvent = 0;
+        if (ev.OrnamentNotes.Count > 0)
+        {
+            _carry.Clear();
+            _carry.UnionWith(ev.OrnamentNotes);
+        }
 
         if (CurrentIndex < Events.Count - 1)
         {
@@ -118,6 +148,7 @@ public sealed class PracticeSession
         Streak = clean ? Streak + 1 : 0;
         _wrongInPass = 0;
         CurrentIndex = 0;
+        _carry.Clear();
 
         if (Streak >= Goal)
         {
@@ -169,6 +200,7 @@ public sealed class PracticeSession
     public void Restart()
     {
         _matched.Clear();
+        _carry.Clear();
         _passes.Clear();
         _wrongNotes.Clear();
         _measureErrors.Clear();

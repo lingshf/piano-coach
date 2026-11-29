@@ -1,0 +1,62 @@
+{
+ "description": "synthetic-ds-coda, right hand, section from measure 5 to the coda (5, 1, 3, 4, 6) at 50 %. The count-in uses the tempo at the section start (80 BPM x 50 % = 1500 ms per beat); later dues follow the scaled tempo map. An event is missed and an arpeggio is graded by its earliest note.",
+ "score": "synthetic-ds-coda",
+ "hands": "right",
+ "section": {"from": 5, "to": 6},
+ "tempoMap": [
+  {"quarter": 0.0, "bpm": 100},
+  {"quarter": 9.0, "bpm": 80},
+  {"quarter": 12.0, "bpm": 100},
+  {"quarter": 17.0, "bpm": 80},
+  {"quarter": 18.0, "bpm": 120}
+ ],
+ "tempoPercent": 50,
+ "countInBeats": 2,
+ "expected": [
+  {"quarter": 0.0, "measure": 1, "occurrence": 1, "beat": 1.0, "pitches": [72]},
+  {"quarter": 1.0, "measure": 1, "occurrence": 1, "beat": 2.0, "pitches": [74]},
+  {"quarter": 2.0, "measure": 2, "occurrence": 1, "beat": 1.0, "pitches": [76], "ornaments": [76]},
+  {"quarter": 3.0, "measure": 2, "occurrence": 1, "beat": 2.0, "pitches": [77], "graces": [79]},
+  {"quarter": 4.0, "measure": 1, "occurrence": 2, "beat": 1.0, "pitches": [72]},
+  {"quarter": 5.0, "measure": 1, "occurrence": 2, "beat": 2.0, "pitches": [74]},
+  {"quarter": 6.0, "measure": 3, "occurrence": 1, "beat": 1.0, "pitches": [74]},
+  {"quarter": 8.0, "measure": 4, "occurrence": 1, "beat": 1.0, "pitches": [60, 64, 67], "arpeggio": true},
+  {"quarter": 10.0, "measure": 5, "occurrence": 1, "beat": 1.0, "pitches": [79]},
+  {"quarter": 12.0, "measure": 1, "occurrence": 3, "beat": 1.0, "pitches": [72]},
+  {"quarter": 13.0, "measure": 1, "occurrence": 3, "beat": 2.0, "pitches": [74]},
+  {"quarter": 14.0, "measure": 3, "occurrence": 2, "beat": 1.0, "pitches": [74]},
+  {"quarter": 16.0, "measure": 4, "occurrence": 2, "beat": 1.0, "pitches": [60, 64, 67], "arpeggio": true},
+  {"quarter": 18.0, "measure": 6, "occurrence": 1, "beat": 1.0, "pitches": [72]}
+ ],
+ "input": [
+  {"t": 1000, "type": "start"},
+  {"t": 4000, "type": "on", "pitch": 79, "velocity": 64, "result": "onTime"},
+  {"t": 8200, "type": "on", "pitch": 74, "velocity": 64, "result": "onTime"},
+  {"t": 9450, "type": "on", "pitch": 74, "velocity": 64, "result": "onTime"},
+  {"t": 11750, "type": "on", "pitch": 67, "velocity": 64, "result": "match"},
+  {"t": 11900, "type": "on", "pitch": 64, "velocity": 64, "result": "match"},
+  {"t": 12000, "type": "on", "pitch": 60, "velocity": 64, "result": "onTime"},
+  {"t": 14600, "type": "on", "pitch": 72, "velocity": 64, "result": "onTime"}
+ ],
+ "reportAt": 15000,
+ "report": {
+  "totalEvents": 6,
+  "completedEvents": 5,
+  "firstTryEvents": 5,
+  "accuracy": 1.0,
+  "wrongNoteCount": 0,
+  "elapsedMs": 13600.0,
+  "finished": true,
+  "grades": [
+   {"event": 0, "measure": 5, "beat": 1.0, "grade": "onTime", "offsetMs": 0.0},
+   {"event": 1, "measure": 1, "beat": 1.0, "grade": "missed", "offsetMs": null},
+   {"event": 2, "measure": 1, "beat": 2.0, "grade": "onTime", "offsetMs": 0.0},
+   {"event": 3, "measure": 3, "beat": 1.0, "grade": "onTime", "offsetMs": 50.0},
+   {"event": 4, "measure": 4, "beat": 1.0, "grade": "onTime", "offsetMs": -50.0},
+   {"event": 5, "measure": 6, "beat": 1.0, "grade": "onTime", "offsetMs": 100.0}
+  ],
+  "timing": {"onTime": 5, "early": 0, "late": 0, "missed": 1, "meanOffsetMs": 20.0, "meanAbsOffsetMs": 40.0},
+  "wrongNotes": [],
+  "measureErrors": []
+ }
+}

@@ -1,0 +1,62 @@
+{
+ "description": "synthetic-single-staff, right hand (the one-staff piano part), default goal 3: D.C. al Fine with a pickup and a repeat played 3 times; pause stops the clock; mid-pass report.",
+ "score": "synthetic-single-staff",
+ "hands": "right",
+ "expected": [
+  {"quarter": 0.0, "measure": 0, "occurrence": 1, "beat": 1.0, "pitches": [62]},
+  {"quarter": 1.0, "measure": 1, "occurrence": 1, "beat": 1.0, "pitches": [60]},
+  {"quarter": 2.0, "measure": 1, "occurrence": 1, "beat": 2.0, "pitches": [64]},
+  {"quarter": 3.0, "measure": 1, "occurrence": 1, "beat": 3.0, "pitches": [67]},
+  {"quarter": 4.0, "measure": 2, "occurrence": 1, "beat": 1.0, "pitches": [65]},
+  {"quarter": 7.0, "measure": 3, "occurrence": 1, "beat": 1.0, "pitches": [69], "ornaments": [69]},
+  {"quarter": 8.0, "measure": 3, "occurrence": 1, "beat": 2.0, "pitches": [71]},
+  {"quarter": 9.0, "measure": 3, "occurrence": 1, "beat": 3.0, "pitches": [72]},
+  {"quarter": 10.0, "measure": 3, "occurrence": 2, "beat": 1.0, "pitches": [69], "ornaments": [69]},
+  {"quarter": 11.0, "measure": 3, "occurrence": 2, "beat": 2.0, "pitches": [71]},
+  {"quarter": 12.0, "measure": 3, "occurrence": 2, "beat": 3.0, "pitches": [72]},
+  {"quarter": 13.0, "measure": 3, "occurrence": 3, "beat": 1.0, "pitches": [69], "ornaments": [69]},
+  {"quarter": 14.0, "measure": 3, "occurrence": 3, "beat": 2.0, "pitches": [71]},
+  {"quarter": 15.0, "measure": 3, "occurrence": 3, "beat": 3.0, "pitches": [72]},
+  {"quarter": 16.0, "measure": 4, "occurrence": 1, "beat": 1.0, "pitches": [67]},
+  {"quarter": 19.0, "measure": 0, "occurrence": 2, "beat": 1.0, "pitches": [62]},
+  {"quarter": 20.0, "measure": 1, "occurrence": 2, "beat": 1.0, "pitches": [60]},
+  {"quarter": 21.0, "measure": 1, "occurrence": 2, "beat": 2.0, "pitches": [64]},
+  {"quarter": 22.0, "measure": 1, "occurrence": 2, "beat": 3.0, "pitches": [67]},
+  {"quarter": 23.0, "measure": 2, "occurrence": 2, "beat": 1.0, "pitches": [65]}
+ ],
+ "input": [
+  {"t": 1000, "type": "on", "pitch": 62, "velocity": 64, "result": "eventCompleted"},
+  {"t": 1100, "type": "on", "pitch": 60, "velocity": 64, "result": "eventCompleted"},
+  {"t": 1250, "type": "pause"},
+  {"t": 1300, "type": "on", "pitch": 64, "velocity": 64, "result": "ignored"},
+  {"t": 2000, "type": "resume"},
+  {"t": 2100, "type": "on", "pitch": 64, "velocity": 64, "result": "eventCompleted"},
+  {"t": 2200, "type": "on", "pitch": 67, "velocity": 64, "result": "eventCompleted"},
+  {"t": 2300, "type": "on", "pitch": 65, "velocity": 64, "result": "eventCompleted"},
+  {"t": 2400, "type": "on", "pitch": 69, "velocity": 64, "result": "eventCompleted"},
+  {"t": 2500, "type": "on", "pitch": 70, "velocity": 64, "result": "ignored"},
+  {"t": 2600, "type": "on", "pitch": 71, "velocity": 64, "result": "eventCompleted"},
+  {"t": 2700, "type": "on", "pitch": 72, "velocity": 64, "result": "eventCompleted"},
+  {"t": 2800, "type": "on", "pitch": 69, "velocity": 64, "result": "eventCompleted"},
+  {"t": 2900, "type": "on", "pitch": 66, "velocity": 64, "result": "wrong"}
+ ],
+ "reportAt": 4000,
+ "report": {
+  "totalEvents": 20,
+  "completedEvents": 9,
+  "firstTryEvents": 9,
+  "accuracy": 1.0,
+  "wrongNoteCount": 1,
+  "elapsedMs": 2250,
+  "streak": 0,
+  "goalReached": false,
+  "finished": false,
+  "passes": [],
+  "wrongNotes": [
+   {"pass": 1, "event": 9, "measure": 3, "beat": 2.0, "expected": [71], "played": 66}
+  ],
+  "measureErrors": [
+   {"measure": 3, "errors": 1}
+  ]
+ }
+}

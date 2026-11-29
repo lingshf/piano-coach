@@ -1,0 +1,52 @@
+{
+ "description": "synthetic-nested-repeats, right hand, goal 1, section from measure 1 to measure 2 (C4, D4, E4). A grace note and a grace chord before D4 both belong to D4 and are ignored while it is current; they are not wrong for C4.",
+ "score": "synthetic-nested-repeats",
+ "hands": "right",
+ "goal": 1,
+ "section": {"from": 1, "to": 2},
+ "expected": [
+  {"quarter": 0.0, "measure": 1, "occurrence": 1, "beat": 1.0, "pitches": [60]},
+  {"quarter": 1.0, "measure": 1, "occurrence": 1, "beat": 2.0, "pitches": [62], "graces": [76, 79]},
+  {"quarter": 2.0, "measure": 2, "occurrence": 1, "beat": 1.0, "pitches": [64]},
+  {"quarter": 4.0, "measure": 3, "occurrence": 1, "beat": 1.0, "pitches": [65]},
+  {"quarter": 6.0, "measure": 2, "occurrence": 2, "beat": 1.0, "pitches": [64]},
+  {"quarter": 8.0, "measure": 3, "occurrence": 2, "beat": 1.0, "pitches": [65]},
+  {"quarter": 10.0, "measure": 4, "occurrence": 1, "beat": 1.0, "pitches": [67]},
+  {"quarter": 12.0, "measure": 1, "occurrence": 2, "beat": 1.0, "pitches": [60]},
+  {"quarter": 13.0, "measure": 1, "occurrence": 2, "beat": 2.0, "pitches": [62], "graces": [76, 79]},
+  {"quarter": 14.0, "measure": 2, "occurrence": 3, "beat": 1.0, "pitches": [64]},
+  {"quarter": 16.0, "measure": 3, "occurrence": 3, "beat": 1.0, "pitches": [65]},
+  {"quarter": 18.0, "measure": 2, "occurrence": 4, "beat": 1.0, "pitches": [64]},
+  {"quarter": 20.0, "measure": 3, "occurrence": 4, "beat": 1.0, "pitches": [65]},
+  {"quarter": 22.0, "measure": 5, "occurrence": 1, "beat": 1.0, "pitches": [69]},
+  {"quarter": 24.0, "measure": 6, "occurrence": 1, "beat": 1.0, "pitches": [71]},
+  {"quarter": 26.0, "measure": 7, "occurrence": 1, "beat": 1.0, "pitches": [72]},
+  {"quarter": 28.0, "measure": 6, "occurrence": 2, "beat": 1.0, "pitches": [71]},
+  {"quarter": 30.0, "measure": 7, "occurrence": 2, "beat": 1.0, "pitches": [72]},
+  {"quarter": 32.0, "measure": 8, "occurrence": 1, "beat": 1.0, "pitches": [74]}
+ ],
+ "input": [
+  {"t": 500, "type": "on", "pitch": 60, "velocity": 64, "result": "eventCompleted"},
+  {"t": 600, "type": "on", "pitch": 76, "velocity": 64, "result": "ignored"},
+  {"t": 700, "type": "on", "pitch": 79, "velocity": 64, "result": "ignored"},
+  {"t": 800, "type": "on", "pitch": 62, "velocity": 64, "result": "eventCompleted"},
+  {"t": 900, "type": "on", "pitch": 64, "velocity": 64, "result": "goalReached"}
+ ],
+ "reportAt": 2000,
+ "report": {
+  "totalEvents": 3,
+  "completedEvents": 3,
+  "firstTryEvents": 3,
+  "accuracy": 1.0,
+  "wrongNoteCount": 0,
+  "elapsedMs": 400,
+  "streak": 1,
+  "goalReached": true,
+  "finished": true,
+  "passes": [
+   {"wrongNotes": 0, "clean": true}
+  ],
+  "wrongNotes": [],
+  "measureErrors": []
+ }
+}

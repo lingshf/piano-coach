@@ -26,6 +26,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Fixture tools (ruff, complex fixtures regenerate without diff)
+        working-directory: .
+        run: |
+          python -m pip install -q "ruff==0.17.*"
+          python -m ruff format --check fixtures/tools
+          python -m ruff check fixtures/tools
+          python fixtures/tools/gen_complex.py
+          git diff --exit-code -- fixtures/complex
+
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: apps/windows/global.json
