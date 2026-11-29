@@ -84,6 +84,15 @@
 
                 <TextBlock Style="{ThemeResource SubtitleTextBlockStyle}" Text="Report" Margin="0,12,0,0" />
                 <TextBlock x:Name="ReportText" TextWrapping="Wrap" IsTextSelectionEnabled="True" FontFamily="Consolas" FontSize="12" />
+
+                <!-- Finished sessions, kept on this PC only (R4.4) -->
+                <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,12,0,0">
+                    <TextBlock Style="{ThemeResource SubtitleTextBlockStyle}" Text="History" VerticalAlignment="Center" />
+                    <Button x:Name="DeleteHistoryButton" Content="Delete" IsEnabled="False" Click="OnDeleteHistory" ToolTipService.ToolTip="Delete the selected session" />
+                    <Button x:Name="ClearHistoryButton" Content="Clear all…" IsEnabled="False" Click="OnClearHistory" />
+                </StackPanel>
+                <TextBlock x:Name="HistoryStatus" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Loading…" />
+                <ListView x:Name="HistoryList" MaxHeight="240" SelectionMode="Single" SelectionChanged="OnHistorySelectionChanged" />
             </StackPanel>
         </ScrollViewer>
         <HyperlinkButton x:Name="AboutButton" Grid.Row="1" Content="About and open-source licenses" Click="OnAbout" />

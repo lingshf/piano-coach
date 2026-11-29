@@ -56,6 +56,11 @@ the app and uploads it as the `PianoCoach-win-x64` artifact: unzip and run `Pian
    nothing behind). **Delete** removes an imported copy; the original file is never touched. While a score loads
    (file read and Verovio run off the UI thread, one at a time), the current score stays, notes are not graded and the
    practice settings wait; if it fails, the previous score stays selected.
+7. **History** (below the report) lists every finished session: date, score and part, Wait or Tempo %, the result
+   (goal reached with clean passes, or the timing counts), accuracy, wrong notes and time. It is kept only on this PC
+   in `%LOCALAPPDATA%\PianoCoach\history.json` and never uploaded. **Delete** removes the selected session, **Clear
+   all…** every one; deleting an imported score also removes its sessions. Saves go to a temporary file that is
+   renamed into place; a file that cannot be read is kept as `history.json.unreadable` and a new history starts.
 
 ### Roland FP-10
 
@@ -80,12 +85,17 @@ pressed note by note; the metronome only counts its clicks.
   than a drain's time.
 - `FakePianoTests` (CI) drive the same `InputConnections`/`FakePianoLink` code the app uses: the practice fixtures,
   a score to the goal with a drop, a reconnect where a late note of the old connection is not graded, demo mirroring.
+- `HistoryTests` check which reports become history entries, order, cap, delete and clear, strict JSON decoding, and
+  the store: atomic save with no partial left, a delete before the first read applied to the saved file, concurrent
+  saves all kept, an unreadable file set aside without overwriting an earlier one, a failed save keeping the old file.
 - `tests/ui/FakePianoE2E.ps1` drives the published app with UI Automation (find, practise to the goal, demo-out
   count from the score, lost notice, reconnect, Import… of a bad file and of an `.mxl` through the real file picker,
-  Delete, About with the Verovio notices, tempo mode at 80% with one early/late/missed event) and saves screenshots; CI runs it after publishing and uploads `ui-screenshots`. The picker is hosted by
+  Delete, About with the Verovio notices, tempo mode at 80% with one early/late/missed event, history: both sessions
+  listed and saved, delete one and restart, clear all) and saves screenshots; CI runs it after publishing and uploads `ui-screenshots`. The picker is hosted by
   `PickerHost.exe`, which UI Automation cannot drive across processes, so the script types into it with window messages;
   it only touches a dialog owned by the app's window (in-process or from a PickerHost started after the click). In test
-  mode `PIANOCOACH_SCORES_DIR` redirects imported scores, so the script uses a scratch folder and never the user's scores.
+  mode `PIANOCOACH_SCORES_DIR` redirects imported scores and `PIANOCOACH_HISTORY_DIR` the history, so the script uses
+  a scratch folder and never the user's scores or history.
   Locally: `pwsh tests/ui/FakePianoE2E.ps1 -App <publish dir>\PianoCoach.exe -Shots <dir>`.
 
 ## Design notes

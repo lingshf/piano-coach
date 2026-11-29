@@ -1,0 +1,116 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace PianoCoach.Practice;
+
+public enum PracticeMode
+{
+    Wait,
+    Tempo,
+}
+
+/// <summary>Tempo-mode grade counts of a saved session (R6).</summary>
+public sealed record TimingCounts(int OnTime, int Early, int Late, int Missed);
+
+/// <summary>
+/// One finished practice session as kept on this PC (R4.4). <paramref name="Section"/> null = the whole score.
+/// <paramref name="Goal"/> is set in wait mode, <paramref name="TempoPercent"/> and <paramref name="Timing"/> in tempo mode.
+/// </summary>
+public sealed record HistoryEntry(
+    string Id,
+    string ScoreId,
+    string ScoreTitle,
+    PracticeMode Mode,
+    string Hands,
+    Section? Section,
+    int? Goal,
+    int? TempoPercent,
+    int Passes,
+    int CleanPasses,
+    bool GoalReached,
+    double Accuracy,
+    int WrongNotes,
+    TimingCounts? Timing,
+    long DurationMs,
+    DateTimeOffset FinishedAt);
+
+/// <summary>Practice history rules (R4.4): finished reports only, newest first, at most <see cref="MaxEntries"/>; never uploaded.</summary>
+public static class PracticeHistory
+{
+    public const int MaxEntries = 1000;
+    private const int Version = 1;
+
+    private static readonly JsonSerializerOptions Json = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        Converters = { new JsonStringEnumConverter() },
+        RespectNullableAnnotations = true,
+        RespectRequiredConstructorParameters = true,
+    };
+
+    /// <summary>The entry for a finished wait-mode report, or null if the session has not finished.</summary>
+    public static HistoryEntry? FromWait(string id, string scoreId, string scoreTitle, string hands, Section? section, int goal,
+        PracticeReport report, DateTimeOffset finishedAt)
+    {
+        ArgumentNullException.ThrowIfNull(report);
+        return report.Finished
+            ? new HistoryEntry(id, scoreId, scoreTitle, PracticeMode.Wait, hands, section, goal, null, report.Passes.Count,
+                report.Passes.Count(p => p.Clean), report.GoalReached, report.Accuracy, report.WrongNoteCount, null, report.ElapsedMs, finishedAt)
+            : null;
+    }
+
+    /// <summary>The entry for a finished tempo-mode report, or null if the run has not finished. A run is one pass, clean with zero wrong notes (R4.2).</summary>
+    public static HistoryEntry? FromTempo(string id, string scoreId, string scoreTitle, string hands, Section? section, int tempoPercent,
+        TempoReport report, DateTimeOffset finishedAt)
+    {
+        ArgumentNullException.ThrowIfNull(report);
+        var t = report.Timing;
+        return report.Finished
+            ? new HistoryEntry(id, scoreId, scoreTitle, PracticeMode.Tempo, hands, section, null, tempoPercent, 1,
+                report.WrongNoteCount == 0 ? 1 : 0, false, report.Accuracy, report.WrongNoteCount,
+                new TimingCounts(t.OnTime, t.Early, t.Late, t.Missed), (long)Math.Round(report.ElapsedMs), finishedAt)
+            : null;
+    }
+
+    /// <summary><paramref name="entries"/> plus <paramref name="entry"/> (replacing one with its id), newest first; only the newest <see cref="MaxEntries"/> are kept.</summary>
+    public static IReadOnlyList<HistoryEntry> Add(IReadOnlyList<HistoryEntry> entries, HistoryEntry entry)
+    {
+        ArgumentNullException.ThrowIfNull(entries);
+        ArgumentNullException.ThrowIfNull(entry);
+        return NewestFirst(entries.Where(e => e.Id != entry.Id).Append(entry)).Take(MaxEntries).ToList();
+    }
+
+    public static IReadOnlyList<HistoryEntry> Remove(IReadOnlyList<HistoryEntry> entries, string id) =>
+        [.. entries.Where(e => e.Id != id)];
+
+    public static IReadOnlyList<HistoryEntry> RemoveScore(IReadOnlyList<HistoryEntry> entries, string scoreId) =>
+        [.. entries.Where(e => e.ScoreId != scoreId)];
+
+    public static IEnumerable<HistoryEntry> NewestFirst(IEnumerable<HistoryEntry> entries) =>
+        entries.OrderByDescending(e => e.FinishedAt).ThenBy(e => e.Id, StringComparer.Ordinal);
+
+    public static string Encode(IReadOnlyList<HistoryEntry> entries) => JsonSerializer.Serialize(new HistoryDocument(Version, entries), Json);
+
+    /// <summary>The entries in <paramref name="text"/>; throws <see cref="FormatException"/> if it is not a history file of this version.</summary>
+    public static IReadOnlyList<HistoryEntry> Decode(string text)
+    {
+        HistoryDocument? doc;
+        try
+        {
+            doc = JsonSerializer.Deserialize<HistoryDocument>(text, Json);
+        }
+        catch (JsonException e)
+        {
+            throw new FormatException("Not a practice history file.", e);
+        }
+
+        if (doc is null || doc.Version != Version || doc.Entries is null || doc.Entries.Any(e => e is null))
+        {
+            throw new FormatException("Not a practice history file of a known version.");
+        }
+
+        return [.. NewestFirst(doc.Entries).Take(MaxEntries)];
+    }
+
+    private sealed record HistoryDocument(int Version, IReadOnlyList<HistoryEntry> Entries);
+}
