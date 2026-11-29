@@ -30,8 +30,13 @@ final class MIDIManager {
     /// Last failure sending to a destination (demo through the piano).
     private(set) var outputError: String?
 
-    /// Called on the main actor for every decoded note message, in arrival order.
-    @ObservationIgnored var onNote: ((NoteMessage) -> Void)?
+    /// Called on the main actor with each callback's decoded note messages, in arrival order, and the
+    /// arrival receipt `inputTimeline` stamped in the CoreMIDI callback before decoding and the
+    /// main-thread hop. Only queue the notes here; grade them in `onDelivered`.
+    @ObservationIgnored var onNotes: (([NoteMessage], InputTimeline.Receipt) -> Void)?
+    /// Called on the main actor once each callback's receipt is released (also for empty or ignored
+    /// callbacks), so queued notes can be graded.
+    @ObservationIgnored var onDelivered: (() -> Void)?
     /// Called once when the connected source goes away.
     @ObservationIgnored var onConnectionLost: (() -> Void)?
 
@@ -64,17 +69,19 @@ final class MIDIManager {
         }
         let inputStatus = MIDIInputPortCreateWithProtocol(client, "Input" as CFString, ._1_0, &inputPort) {
             @Sendable [weak self] list, refCon in
+            let receipt = inputTimeline.receive()
             let messages = Self.decode(list)
             let source = Int(bitPattern: refCon)
-            guard !messages.isEmpty else { return }
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
-                    guard let self, self.gate.accepts(tag: source) else {
-                        return
-                    }
-                    for message in messages {
-                        self.onNote?(message)
-                    }
+                    // The whole batch is queued before the receipt is released, then graded once.
+                    inputTimeline.deliver(
+                        receipt,
+                        enqueue: {
+                            guard let self, !messages.isEmpty, self.gate.accepts(tag: source) else { return }
+                            self.onNotes?(messages, receipt)
+                        },
+                        completed: { self?.onDelivered?() })
                 }
             }
         }
@@ -211,3 +218,6 @@ final class MIDIManager {
 func monotonicMilliseconds() -> Int64 {
     Int64(ProcessInfo.processInfo.systemUptime * 1000)
 }
+
+/// Arrival stamps for every played note (CoreMIDI and the on-screen keyboard), on the same clock.
+let inputTimeline = InputTimeline { monotonicMilliseconds() }

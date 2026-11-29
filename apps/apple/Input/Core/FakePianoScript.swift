@@ -100,6 +100,30 @@ public struct FakePianoScript: Sendable, Equatable {
         return FakePianoScript(name: name, steps: steps)
     }
 
+    /// Starts a tempo-mode session, then plays each chord at its due time (song milliseconds after
+    /// `start`), releasing it just before the next one. With `wrongBefore`, one wrong note is played
+    /// halfway between the previous chord and chord `wrongBefore`.
+    public static func inTime(
+        name: String, chords: [[UInt8]], dueMs: [Double], wrongBefore: Int? = nil
+    ) -> FakePianoScript {
+        var steps = [Step(atMs: 0, action: .start)]
+        let due = dueMs.map { Int64($0.rounded()) }
+        for (index, chord) in chords.enumerated() where index < due.count {
+            let next = index + 1 < due.count ? due[index + 1] : due[index] + 500
+            if index == wrongBefore, let wrong = wrongPitch(avoiding: chord) {
+                let previous = index > 0 ? due[index - 1] : 0
+                let at = (previous + due[index]) / 2
+                steps.append(Step(atMs: at, action: .noteOn(pitch: wrong, velocity: 80)))
+                steps.append(Step(atMs: at + 30, action: .noteOff(pitch: wrong)))
+            }
+            for pitch in chord {
+                steps.append(Step(atMs: due[index], action: .noteOn(pitch: pitch, velocity: 80)))
+                steps.append(Step(atMs: max(due[index] + 1, next - 10), action: .noteOff(pitch: pitch)))
+            }
+        }
+        return FakePianoScript(name: name, steps: steps)
+    }
+
     /// Time of the last step.
     public var durationMs: Int64 { steps.last?.atMs ?? 0 }
 
