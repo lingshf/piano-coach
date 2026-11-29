@@ -13,15 +13,15 @@ public static class Stars
     /// pass was completed. Tempo mode: <paramref name="firstTry"/> of <paramref name="total"/>, so a missed event counts
     /// against the player, and only a finished run earns stars.
     /// </summary>
-    public static int For(PracticeMode mode, int total, int completed, int firstTry, int passes, bool finished)
+    public static int For(PracticeMode mode, long total, long completed, long firstTry, int passes, bool finished)
     {
         if (mode == PracticeMode.Wait ? passes < 1 : !finished)
         {
             return 0;
         }
 
-        long f = firstTry;
-        long n = mode == PracticeMode.Wait ? completed : total;
+        var f = firstTry;
+        var n = mode == PracticeMode.Wait ? completed : total;
         return n <= 0 ? 0 : 100 * f >= 95 * n ? 3 : 100 * f >= 80 * n ? 2 : 100 * f >= 60 * n ? 1 : 0;
     }
 
@@ -51,9 +51,9 @@ public static class Stars
         // Older tempo entries: their accuracy left missed events out (R6.8); rebuild the R9 counts from the timing counts.
         if (entry is { Mode: PracticeMode.Tempo, Timing: { } t })
         {
-            var all = t.OnTime + t.Early + t.Late + t.Missed;
+            var all = (long)t.OnTime + t.Early + t.Late + t.Missed; // four Int32 counts can sum past Int32
             var done = all - t.Missed;
-            return For(PracticeMode.Tempo, all, done, (int)Math.Round(entry.Accuracy * done), 1, finished: true);
+            return For(PracticeMode.Tempo, all, done, (long)Math.Round(entry.Accuracy * done), 1, finished: true);
         }
 
         return For(entry.Accuracy);
