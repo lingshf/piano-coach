@@ -473,6 +473,7 @@ struct ScoreScreen: View {
             .labelStyle(.titleAndIcon)
             .foregroundStyle(.orange)
             .font(.callout)
+            .accessibilityElement(children: .combine)
             .accessibilityIdentifier("releaseWarning")
         }
         if let error = demoError ?? (piano == nil ? sampler.lastError : pianoOutput?.failure) {
