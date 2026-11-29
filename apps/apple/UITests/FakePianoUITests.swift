@@ -51,15 +51,16 @@ final class FakePianoUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Pass 3 · Clean in a row 1/3"].waitForExistence(timeout: 30))
         snapshot("3-practice-clean-pass")
 
-        // The whole demo reaches the fake piano: exactly the right-hand notes, each released, then CC123.
+        // The whole demo reaches the fake piano: the output check (CC123), exactly the right-hand notes,
+        // each released, then CC123.
         tap(app.buttons["Demo"])
         playFromMenu("Clear demo-out log")
         tap(app.buttons["Play"])
         XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 40), "the demo did not finish")
-        let fullDemo = waitForLog(timeout: 5) { $0 == Self.scaleDemoLog + " cc123" }
+        let fullDemo = waitForLog(timeout: 5) { $0 == "cc123 " + Self.scaleDemoLog + " cc123" }
         snapshot("4-demo-through-fake-piano")
-        XCTAssertEqual(fullDemo, Self.scaleDemoLog + " cc123")
+        XCTAssertEqual(fullDemo, "cc123 " + Self.scaleDemoLog + " cc123")
 
         // Playing the fake piano during the demo does not count as practice.
         playFromMenu("Play this piece")
@@ -185,7 +186,7 @@ final class FakePianoUITests: XCTestCase {
         tap(app.buttons["Pause"])
         let paused = waitForLog(timeout: 5, Self.isBalanced)
         XCTAssertTrue(Self.isBalanced(paused), "Pause did not release everything with CC123: \(paused)")
-        XCTAssertTrue(paused.hasPrefix("+48 +60 "), "the demo did not start on the piano: \(paused)")
+        XCTAssertTrue(paused.hasPrefix("cc123 +48 +60 "), "the demo did not start on the piano: \(paused)")
         snapshot("11-demo-on-piano-paused")
 
         // The rest uses Twinkle (about 30 s), so the demo is still playing (and has some left after a
@@ -209,8 +210,9 @@ final class FakePianoUITests: XCTestCase {
         XCTAssertTrue(textContaining("The piano disconnected. Demo paused").exists)
         let released = waitForLog(timeout: 5, Self.isBalanced)
         XCTAssertTrue(Self.isBalanced(released), "notes left sounding on the piano: \(released)")
-        // Disconnecting retires the run at once: no note-on reaches the piano after its release.
-        let afterRelease = released.split(separator: " ").drop { $0 != "cc123" }
+        // Disconnecting retires the run at once: no note-on reaches the piano after its release (the
+        // first CC123 is the output check before the demo).
+        let afterRelease = released.split(separator: " ").dropFirst().drop { $0 != "cc123" }
         XCTAssertFalse(afterRelease.contains { $0.hasPrefix("+") }, "a note-on followed the release: \(released)")
         snapshot("12-demo-paused-on-disconnect")
 
