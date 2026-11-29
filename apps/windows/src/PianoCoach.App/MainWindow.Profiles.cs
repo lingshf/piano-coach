@@ -155,6 +155,7 @@ public sealed partial class MainWindow
         }
 
         ImportButton.Visibility = DeleteScoreButton.Visibility = DevicePanel.Visibility = adultOrParent;
+        LibraryButton.Visibility = kid ? Visibility.Collapsed : Visibility.Visible; // a kid picks from the shelves
         FromPassBox.Visibility = !kid && _fromPassNeeded ? Visibility.Visible : Visibility.Collapsed;
         GoalBox.Visibility = !kid && !TempoMode ? Visibility.Visible : Visibility.Collapsed;
         HomeButton.Visibility = KidRow.Visibility = kid ? Visibility.Visible : Visibility.Collapsed;
@@ -231,43 +232,13 @@ public sealed partial class MainWindow
         if (ContinueScore is { } next)
         {
             var stars = Stars.Text(Stars.Best(_entries, ScoreIdOf(next)));
-            ContinueTitle.Text = $"{next.Title}   {stars}";
+            var title = next.Piece.Title.Zh != next.Title ? $"{next.Piece.Title.Zh} · {next.Title}" : next.Title;
+            ContinueTitle.Text = $"{title}   {stars}";
             ContinueButton.Tag = next;
-            AutomationProperties.SetName(ContinueButton, $"Continue: {next.Title} {stars}");
+            AutomationProperties.SetName(ContinueButton, $"Continue: {title} {stars}");
         }
 
-        Shelf.Children.Clear();
-        foreach (var score in Scores)
-        {
-            var stars = Stars.Text(Stars.Best(_entries, ScoreIdOf(score)));
-            var card = new Button
-            {
-                Style = (Style)Application.Current.Resources["PcKidButton"],
-                Margin = new Thickness(8),
-                HorizontalAlignment = HorizontalAlignment.Stretch,
-                VerticalAlignment = VerticalAlignment.Stretch,
-                HorizontalContentAlignment = HorizontalAlignment.Left,
-                Tag = score,
-                Content = new StackPanel
-                {
-                    Spacing = 6,
-                    Children =
-                    {
-                        new TextBlock { Text = score.Title, FontSize = 20, TextWrapping = TextWrapping.Wrap, MaxLines = 2 },
-                        new TextBlock { Text = stars, FontSize = 30, Foreground = (Brush)Application.Current.Resources["PcStarBrush"] },
-                    },
-                },
-            };
-            AutomationProperties.SetName(card, $"{score.Title} {stars}");
-            if (score.Attribution is { } attribution)
-            {
-                ToolTipService.SetToolTip(card, attribution);
-            }
-
-            AutomationProperties.SetAutomationId(card, "ShelfCard");
-            card.Click += OnShelfCard;
-            Shelf.Children.Add(card);
-        }
+        FillShelves();
 
         var today = DateOnly.FromDateTime(DateTime.Now);
         var zone = TimeZoneInfo.Local;

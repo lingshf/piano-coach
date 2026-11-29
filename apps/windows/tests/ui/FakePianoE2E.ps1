@@ -181,6 +181,10 @@ function Score-Items {
     Start-Sleep -Milliseconds 300
     return $names
 }
+function Library-Rows {
+    $list = Find 'LibraryList'
+    @($list.FindAll('Children', (New-Object $PC ($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem))))
+}
 function History-Items {
     $list = Find 'HistoryList'
     , @($list.FindAll('Descendants', (New-Object $PC ($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem))) |
@@ -588,15 +592,28 @@ try {
     Shot '7-about'
     Click 'CloseButton'
 
-    # The three bundled full pieces (PDMX, CC0/PDM) are on the shelf and show their attribution while loaded.
-    $items = Score-Items
-    $pieces = 'Für Elise (Beethoven)', 'Nocturne Op. 9 No. 2 (Chopin)', 'Gymnopédie No. 1 (Satie)'
-    Check (-not ($pieces | Where-Object { $items -notcontains $_ })) "the bundled full pieces are listed: $($items -join ', ')"
+    # The song library (D12): both titles, pinyin search and tag filters; opening a piece loads it with its attribution.
     $current = (Find 'ScoreBox').GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection()[0].Current.Name
-    Select-Item 'ScoreBox' 'Gymnopédie No. 1 (Satie)'
+    Click 'LibraryButton'
+    $count = Wait-Until { $t = Text 'LibraryCount'; if ($t -match '^(\d+) of \1 pieces$') { $t } } 15 'the library with every piece'
+    $all = [int]($count -replace ' of.*')
+    Check ($all -ge 40) "the library lists the catalog: $count"
+    Set-Text 'LibrarySearch' 'mlh'
+    $rows = Wait-Until { $r = @(Library-Rows); if ($r.Count -eq 1) { , $r } } 10 "the pinyin initials 'mlh' to leave one piece"
+    Check ($rows[0].Current.Name -like 'Jasmine Flower · 茉莉花 — *') "pinyin initials find 茉莉花 with both titles: $($rows[0].Current.Name)"
+    Set-Text 'LibrarySearch' ''
+    (Wait-Until { Find 'Tag-japan' } 10 'the Japan tag').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    $japan = Wait-Until { $t = Text 'LibraryCount'; if ($t -match '^(\d+) of') { if ([int]$Matches[1] -lt $all -and [int]$Matches[1] -gt 0) { $t } } } 10 'the Japan tag to narrow the list'
+    Check ([bool]$japan) "a tag filter narrows the library: $japan"
+    Shot '7b-library' 800
+    (Find 'Tag-japan').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    Set-Text 'LibrarySearch' 'satie'
+    $row = Wait-Until { $r = @(Library-Rows); if ($r.Count -eq 1) { $r[0] } } 10 "'satie' to leave one piece"
+    $row.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    Click 'PrimaryButton'
     $credit = Wait-Until { $t = Text 'ScoreAttribution'; if ($t) { $t } } 60 'the Gymnopédie attribution'
-    Check ($credit -eq 'Satie, Gymnopédie No. 1 (1888) · from PDMX / MuseScore.com · CC0 1.0') "a bundled piece shows its attribution: $credit"
-    Shot '7b-bundled-piece' 1000
+    Check ($credit -eq 'Satie, Gymnopédie No. 1 (1888) · from PDMX / MuseScore.com · CC0 1.0') "a library piece opens and shows its attribution: $credit"
+    Shot '7c-library-piece' 1000
     Select-Item 'ScoreBox' $current
     Wait-Until { -not (Text 'ScoreAttribution') } 60 'the attribution to go with the piece' | Out-Null
     Wait-Until { (Text 'ProgressText') -like 'Pass 1*' } 30 "'$current' to load again" | Out-Null
@@ -671,6 +688,10 @@ try {
     Wait-Until { (Text 'KidGreeting') -like '*Mia*' } 15 'the kid home' | Out-Null
     Check ((Text 'ContinueButton') -like 'Continue: *☆*' -and (Text 'WeekStickers') -like 'This week: 0 days*') "a new kid starts on the kid home with no stars: $(Text 'ContinueButton')"
     Shot '13-kid-home' 1500
+$shelves = @('ShelfLevel1', 'ShelfLevel2', 'ShelfLevel3') | Where-Object { Find $_ }
+$cards = @($script:Window.FindAll('Descendants', (New-Object $PC ($AE::AutomationIdProperty, 'ShelfCard'))) | ForEach-Object { $_.Current.Name })
+Check ($shelves.Count -eq 3 -and ($cards -like '茉莉花 Jasmine Flower *')) "the kid home has a shelf per level with both titles ($($cards.Count) cards; $($shelves -join ', '))"
+Check (-not (Find 'LibraryButton')) 'a kid picks from the shelves, not the adult library'
     Click 'KidParentButton'
     Wait-Until { Find 'GateQuestion' } 15 'the parent check for a kid' | Out-Null
     Click 'CloseButton'

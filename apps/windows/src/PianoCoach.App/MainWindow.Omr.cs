@@ -334,8 +334,8 @@ public sealed partial class MainWindow
                     meta.Save(stored);
                     return stored;
                 });
-                var entry = new ScoreEntry(meta.Title.Display(Path.GetFileNameWithoutExtension(path)), path, true);
-                ScoreBox.Items.Add(entry);
+                var entry = ScoreEntry.Import(path, meta);
+                AddImported(entry);
                 first ??= entry;
             }
         }
