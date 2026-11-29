@@ -615,11 +615,21 @@ class EmulatorJourneyTest {
         val (current, next) = ScoreFollow.spans(layouts, vm.ui.value.followMeasure!!, widthPx)!!
         val top = current.top - scrollPx
         val bottom = current.bottom - scrollPx
-        assertTrue("$what: the system's top ($top px) is in view", top >= -2f)
+        val page0 = compose.onNodeWithTag("score-page-0").getBoundsInRoot()
+        val measure = compose.onNodeWithTag("score-measure").getBoundsInRoot()
+        val state =
+            "scroll $scrollPx px, page 0 drawn ${(page0.bottom - page0.top).value * density} px vs " +
+                "${widthPx / layouts[0].aspect} px, measure ${vm.ui.value.followMeasure} at " +
+                "${(measure.top - view.top).value * density}..${(measure.bottom - view.top).value * density} px, " +
+                "system $current, following ${vm.ui.value.following}"
+        assertTrue("$what: the system's top ($top px) is in view; $state", top >= -2f)
         // A system taller than the view shows from its top; otherwise all of it is in view.
-        assertTrue("$what: its bottom ($bottom px) is in the view ($heightPx px)", bottom <= heightPx + 2f || current.bottom - current.top > heightPx)
+        assertTrue(
+            "$what: its bottom ($bottom px) is in the view ($heightPx px); $state",
+            bottom <= heightPx + 2f || current.bottom - current.top > heightPx,
+        )
         if (next.bottom - current.top <= heightPx) {
-            assertTrue("$what: the next system (to ${next.bottom - scrollPx} px) is in view too", next.bottom - scrollPx <= heightPx + 2f)
+            assertTrue("$what: the next system (to ${next.bottom - scrollPx} px) is in view too; $state", next.bottom - scrollPx <= heightPx + 2f)
         }
     }
 
