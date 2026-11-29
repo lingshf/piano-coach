@@ -250,7 +250,7 @@ public enum PerformanceNoteIDs {
         // come a little later than its written offset: take the nearest unused drawn note of that pitch up
         // to half a quarter later (or 1/32 earlier, for written durations that do not quite add up, as in
         // irregular cadenza runs), or, after grace notes (which Verovio may play for longer), up to the next
-        // written onset of that measure. Each written note gets its fallback once, in written order, and
+        // written onset of that pitch in the measure. Each written note gets its fallback once, in written order, and
         // reserves it; repeat occurrences reuse it.
         struct FallbackKey: Hashable {
             var measure: Int
@@ -269,15 +269,20 @@ public enum PerformanceNoteIDs {
             let e = events[i]
             let staves = exact[i].staves.sorted()
             let offset = offsetKey(e.offset)
-            var limit = offset + late
-            if !e.event.graces.isEmpty {
-                let next = writtenOrder[(n + 1)...].lazy.map { events[$0] }
-                    .first { $0.measureIndex != e.measureIndex || offsetKey($0.offset) > offset }
-                limit =
-                    next.flatMap { $0.measureIndex == e.measureIndex ? offsetKey($0.offset) - 1 : nil }
-                    ?? offset + offsetKey(4)
-            }
             for pitch in e.event.pitches where exact[i].found[pitch]?.isEmpty ?? true {
+                var limit = offset + late
+                if !e.event.graces.isEmpty {
+                    // Up to the next written onset of this pitch: Verovio can delay the principal past the
+                    // other hand's next notes (K545 m23, Nocturne in C# minor m6).
+                    let next = writtenOrder[(n + 1)...].lazy.map { events[$0] }
+                        .first {
+                            $0.measureIndex != e.measureIndex
+                                || (offsetKey($0.offset) > offset && $0.event.pitches.contains(pitch))
+                        }
+                    limit =
+                        next.flatMap { $0.measureIndex == e.measureIndex ? offsetKey($0.offset) - 1 : nil }
+                        ?? offset + offsetKey(4)
+                }
                 let key = FallbackKey(measure: e.measureIndex, offset: offset, pitch: pitch, staves: staves)
                 guard fallback[key] == nil else { continue }
                 let candidates = drawn.filter {
