@@ -188,6 +188,14 @@ final class FakePianoUITests: XCTestCase {
         XCTAssertTrue(paused.hasPrefix("+48 +60 "), "the demo did not start on the piano: \(paused)")
         snapshot("11-demo-on-piano-paused")
 
+        // The rest uses Twinkle (about 30 s), so the demo is still playing (and has some left after a
+        // pause) when the slow runner's taps get there; the scale demo (about 8 s) reached its last note
+        // during the disconnect taps in run 46238236394, leaving too short a tail to see playing resume.
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        openScore("Twinkle")
+        tap(app.buttons["Demo"])
+        XCTAssertTrue(routeLabel("Plays on Fake Piano").waitForExistence(timeout: 5))
+
         // Disconnect the piano mid-demo: the demo pauses, its notes are released with CC123, and
         // nothing more reaches the piano.
         playFromMenu("Clear demo-out log")
@@ -210,12 +218,8 @@ final class FakePianoUITests: XCTestCase {
         XCTAssertEqual(demoLog, released, "the demo still went to the disconnected piano")
         tap(app.buttons["Stop"])
 
-        // Pulling the cable mid-demo pauses it as well. Twinkle (about 30 s) and no wait before the menu
-        // step, so the demo is still playing when the slow runner gets there (the scale demo finished
-        // first in run 46227763811).
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        openScore("Twinkle")
-        tap(app.buttons["Demo"])
+        // Pulling the cable mid-demo pauses it as well; no wait before the menu step, so the demo is
+        // still playing when the slow runner gets there (the scale demo finished first in run 46227763811).
         tap(routeLabel("Plays on this device"))
         tap(app.buttons["source.Fake Piano"])
         tap(app.buttons["Done"])
