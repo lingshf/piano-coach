@@ -30,7 +30,7 @@ final class ScoreFollowUITests: XCTestCase {
         XCTAssertTrue(from.label.contains("18"), from.label)
         dismissPopover()
         XCTAssertTrue(waitUntil { self.currentMeasure == 18 && self.measureInView }, describe())
-        snapshot("15-section-start-in-view")
+        snapshot("20-section-start-in-view")
 
         // Back to the whole piece: wait mode starts at measure 1, highlighted and in view.
         tap(app.buttons["Measures 18–31"])
@@ -39,14 +39,14 @@ final class ScoreFollowUITests: XCTestCase {
         tap(app.buttons["Start"])
         XCTAssertTrue(waitUntil { self.currentMeasure == 1 && self.measureInView }, describe())
         XCTAssertEqual(measure.value as? String, "Following")
-        snapshot("16-wait-mode-measure")
+        snapshot("21-wait-mode-measure")
 
         // The demo turns the page: well past the first screen the current measure is still in view.
         tap(app.buttons["Demo"])
         tap(app.buttons["Play"])
         XCTAssertTrue(waitUntil(timeout: 60) { (self.currentMeasure ?? 0) >= 14 }, describe())
         XCTAssertTrue(waitUntil { self.measureInView }, describe())
-        snapshot("17-demo-page-turned")
+        snapshot("22-demo-page-turned")
 
         // Scrolling by hand stops following: the demo moves on out of view and Follow appears.
         score.swipeDown(velocity: .fast)
@@ -56,14 +56,14 @@ final class ScoreFollowUITests: XCTestCase {
         XCTAssertEqual(measure.value as? String, "Not following")
         sleep(3)
         XCTAssertTrue(waitUntil { self.measure.exists && !self.measureInView }, describe())
-        snapshot("18-follow-paused")
+        snapshot("23-follow-paused")
 
         // Follow brings the current measure back.
         tap(follow)
         XCTAssertTrue(waitUntil { self.measureInView }, describe())
         XCTAssertFalse(follow.exists)
         XCTAssertEqual(measure.value as? String, "Following")
-        snapshot("19-follow-resumed")
+        snapshot("24-follow-resumed")
         tap(app.buttons["Stop"])
     }
 

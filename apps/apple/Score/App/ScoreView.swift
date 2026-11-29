@@ -144,11 +144,13 @@ private struct PageCanvas: View {
         .accessibilityHidden(true)
         .background(alignment: .topLeading) {
             if let follow {
-                // The region kept in view: the current system and the next one, with a margin.
+                // The region kept in view: the current system and the next one, with a margin. Placed with
+                // padding, not offset, because scrollTo uses the layout frame.
                 Color.clear
                     .frame(width: width, height: follow.view.height * scale + 16)
-                    .offset(y: follow.view.minY * scale - 12)
                     .id(FollowAnchor.id)
+                    .padding(.top, max(0, follow.view.minY * scale - 12))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 RoundedRectangle(cornerRadius: 6)
                     .fill(highlightColor.opacity(0.07))
                     .stroke(highlightColor.opacity(0.35), lineWidth: 1)
