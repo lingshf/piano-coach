@@ -519,6 +519,20 @@ public sealed partial class MainWindow
 
         if (_quickFix is { } quick)
         {
+            string? text = null;
+            try
+            {
+                text = await Task.Run(() => ScoreImport.MusicXml(content));
+            }
+            catch (ScoreImportException)
+            {
+            }
+
+            if (text == _quickFixOnDisk)
+            {
+                return; // a late or repeated change notice for the version quick fix is editing
+            }
+
             if (quick.Dirty)
             {
                 Show(InfoBarSeverity.Warning, $"\"{entry.Title}\" changed in another program", "Your unsaved quick fixes are kept; saving them replaces that change.");

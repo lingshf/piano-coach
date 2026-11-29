@@ -21,6 +21,7 @@ public sealed partial class MainWindow
 
     private QuickFixEditor? _quickFix;
     private ScoreEntry? _quickFixEntry;
+    private string? _quickFixOnDisk; // the stored MusicXML quick fix opened or last saved
     private string? _quickFixSelected;
     private IReadOnlyList<MeasureIssue> _quickFixIssues = [];
     private IDemoOutput? _quickFixSound;
@@ -38,6 +39,7 @@ public sealed partial class MainWindow
         {
             var xml = await Task.Run(() => ScoreImport.MusicXml(File.ReadAllBytes(entry.Path)));
             _quickFix = new QuickFixEditor(xml);
+            _quickFixOnDisk = xml;
         }
         catch (Exception ex) when (ex is ScoreImportException or FormatException or IOException or UnauthorizedAccessException or System.Xml.XmlException)
         {
@@ -343,6 +345,7 @@ public sealed partial class MainWindow
             _scoreWatch?.Expect(new System.Text.UTF8Encoding(false).GetBytes(xml));
             ScoreImport.Overwrite(entry.Path, xml);
             q.MarkSaved();
+            _quickFixOnDisk = xml;
             ShowQuickFix();
             Show(InfoBarSeverity.Success, $"Saved \"{entry.Title}\"", "Your fixes are in the stored MusicXML.");
             return true;
