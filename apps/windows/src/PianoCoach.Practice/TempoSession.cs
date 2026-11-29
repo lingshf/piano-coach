@@ -49,13 +49,11 @@ public sealed class TempoSession
     private long _pausedTotal;
     private double? _finishedAt;
 
-    public TempoSession(IReadOnlyList<PracticeEvent> scoreEvents, Section? section, double markedBpm, int tempoPercent, int countInBeats)
+    public TempoSession(IReadOnlyList<PracticeEvent> scoreEvents, Section? section, double markedBpm, int tempoPercent, int countInBeats, IReadOnlyList<TempoPoint>? tempoMap = null)
     {
         ArgumentNullException.ThrowIfNull(scoreEvents);
         ArgumentOutOfRangeException.ThrowIfLessThan(countInBeats, 0);
-        Events = section is null
-            ? [.. scoreEvents]
-            : [.. scoreEvents.Where(e => e.Measure >= section.From && e.Measure <= section.To)];
+        Events = section is null ? [.. scoreEvents] : section.Select(scoreEvents);
         if (Events.Count == 0)
         {
             throw new ArgumentException("The section has no expected events.", nameof(section));
@@ -65,13 +63,50 @@ public sealed class TempoSession
         MarkedBpm = markedBpm > 0 ? markedBpm : DefaultMarkedBpm;
         TempoPercent = Math.Clamp(tempoPercent, MinPercent, MaxPercent);
         CountInBeats = countInBeats;
-        BeatMs = 60000 / (MarkedBpm * TempoPercent / 100);
+        _map = tempoMap is { Count: > 0 } && tempoMap.All(t => t.Bpm > 0 && double.IsFinite(t.Bpm))
+            ? [.. tempoMap.OrderBy(t => t.Quarter)]
+            : [new TempoPoint(0, MarkedBpm)];
+        var p = TempoPercent / 100.0;
         var first = Events[0].Quarter;
-        _due = [.. Events.Select(e => (CountInBeats + e.Quarter - first) * BeatMs)];
+        StartBpm = BpmAt(first);
+        BeatMs = 60000 / (StartBpm * p);
+        var baseMs = MapMs(first);
+        _due = [.. Events.Select(e => (CountInBeats * BeatMs) + ((MapMs(e.Quarter) - baseMs) / p))];
         _need = [.. Events.Select(e => new HashSet<int>(e.Pitches))];
+        _firstOffset = new double?[Events.Count];
         _grades = new TempoGradeRecord?[Events.Count];
         _wrongPerEvent = new int[Events.Count];
     }
+
+    /// <summary>Earliest a grace note before its event is ignored (R8.9).</summary>
+    public const double GraceLeadMs = 500;
+
+    private readonly TempoPoint[] _map;
+    private readonly double?[] _firstOffset;
+
+    private double BpmAt(double quarter) => _map.LastOrDefault(t => t.Quarter <= quarter)?.Bpm ?? _map[0].Bpm;
+
+    /// <summary>Milliseconds from quarter 0 to <paramref name="quarter"/> at 100 %, following the tempo map (R8.7).</summary>
+    private double MapMs(double quarter)
+    {
+        var ms = 0.0;
+        for (var k = 0; k < _map.Length; k++)
+        {
+            var start = _map[k].Quarter;
+            var end = k + 1 < _map.Length ? _map[k + 1].Quarter : double.PositiveInfinity;
+            if (quarter <= start)
+            {
+                break;
+            }
+
+            ms += (Math.Min(quarter, end) - start) * 60000 / _map[k].Bpm;
+        }
+
+        return ms;
+    }
+
+    /// <summary>Score tempo at the section start (count-in and metronome beat, R8.9).</summary>
+    public double StartBpm { get; }
 
     /// <summary>Count-in beats by default (R6.3): the quarters in the section's first measure, at least one.</summary>
     public static int DefaultCountIn(double firstMeasureQuarters) => Math.Max(1, (int)Math.Round(firstMeasureQuarters, MidpointRounding.AwayFromZero));
@@ -171,12 +206,18 @@ public sealed class TempoSession
         {
             if (_grades[i] is null && _need[i].Remove(pitch))
             {
+                var offset = now - _due[i];
+                _firstOffset[i] ??= offset;
                 if (_need[i].Count > 0)
                 {
                     return TempoResult.Match;
                 }
 
-                var offset = now - _due[i];
+                if (Events[i].Arpeggio)
+                {
+                    offset = _firstOffset[i]!.Value;
+                }
+
                 var grade = Math.Abs(offset) <= OnTimeMs ? TempoGrade.OnTime : offset < 0 ? TempoGrade.Early : TempoGrade.Late;
                 Grade(i, grade, offset, now);
                 return grade switch { TempoGrade.OnTime => TempoResult.OnTime, TempoGrade.Early => TempoResult.Early, _ => TempoResult.Late };
@@ -186,6 +227,21 @@ public sealed class TempoSession
         if (inWindow.Any(i => Events[i].Pitches.Contains(pitch)))
         {
             return TempoResult.Ignored;
+        }
+
+        for (var i = 0; i < _due.Length; i++)
+        {
+            if (Events[i].GraceNotes.Contains(pitch) && _due[i] - GraceLeadMs <= now && now <= _due[i] + AcceptMs)
+            {
+                return TempoResult.Ignored;
+            }
+
+            var later = i + 1 < _due.Length ? _due[i + 1] : _due[i];
+            if (Events[i].OrnamentNotes.Any(o => Math.Abs(pitch - o) <= PracticeSession.OrnamentRange)
+                && _due[i] - AcceptMs <= now && now <= Math.Max(_due[i] + AcceptMs, later))
+            {
+                return TempoResult.Ignored;
+            }
         }
 
         var nearest = 0;

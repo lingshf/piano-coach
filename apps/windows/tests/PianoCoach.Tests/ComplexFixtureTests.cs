@@ -1,0 +1,223 @@
+using System.Text.Json.Nodes;
+using PianoCoach.Input;
+using PianoCoach.Practice;
+using PianoCoach.Score;
+
+namespace PianoCoach.Tests;
+
+/// <summary>Complex scores (R8) against fixtures/complex.</summary>
+public class ComplexFixtureTests
+{
+    private static readonly string Dir = Path.Combine(FixtureTests.FixturesDir, "complex");
+
+    public static TheoryData<string> Scores() =>
+        [.. Directory.GetFiles(Path.Combine(Dir, "scores"), "*.musicxml").Select(p => Path.GetFileNameWithoutExtension(p))];
+
+    public static TheoryData<string> PracticeFiles() =>
+        [.. Directory.GetFiles(Path.Combine(Dir, "practice"), "*.json").Select(p => Path.GetFileName(p))];
+
+    public static TheoryData<string> TempoFiles() =>
+        [.. Directory.GetFiles(Path.Combine(Dir, "tempo"), "*.json").Select(p => Path.GetFileName(p))];
+
+    private static readonly Dictionary<string, PerformanceScore> Cache = [];
+
+    private static PerformanceScore Load(string name)
+    {
+        lock (Cache)
+        {
+            if (!Cache.TryGetValue(name, out var score))
+            {
+                score = PerformanceScore.TryParse(File.ReadAllText(Path.Combine(Dir, "scores", name + ".musicxml")))
+                    ?? throw new InvalidDataException(name);
+                Cache[name] = score;
+            }
+
+            return score;
+        }
+    }
+
+    private static void Near(double want, double got, string what) => Assert.True(Math.Abs(want - got) < 1e-6, $"{what}: got {got}, want {want}");
+
+    private static int[] Ints(JsonNode? node) => node is null ? [] : [.. node.AsArray().Select(p => p!.GetValue<int>())];
+
+    private static Hands ParseHands(string hands) => hands switch { "right" => Hands.Right, "left" => Hands.Left, _ => Hands.Both };
+
+    private static PracticeEvent ToPractice(JsonNode e) => new(
+        e["measure"]!.GetValue<int>(),
+        e["beat"]!.GetValue<double>(),
+        Ints(e["pitches"]),
+        e["quarter"]!.GetValue<double>(),
+        e["occurrence"]!.GetValue<int>(),
+        Ints(e["graces"]),
+        Ints(e["ornaments"]),
+        e["arpeggio"]?.GetValue<bool>() ?? false);
+
+    private static void AssertEvents(JsonArray want, IReadOnlyList<PerformanceEvent> got, string where)
+    {
+        Assert.True(want.Count == got.Count, $"{where}: {got.Count} events, want {want.Count}");
+        for (var i = 0; i < want.Count; i++)
+        {
+            var w = want[i]!;
+            var g = got[i];
+            var at = $"{where}[{i}]";
+            Near(w["quarter"]!.GetValue<double>(), g.Quarter, $"{at} quarter");
+            Assert.True(w["measure"]!.GetValue<int>() == g.Measure, $"{at} measure {g.Measure}");
+            Assert.True(w["occurrence"]!.GetValue<int>() == g.Occurrence, $"{at} occurrence {g.Occurrence}");
+            Near(w["beat"]!.GetValue<double>(), g.Beat, $"{at} beat");
+            Assert.Equal(Ints(w["pitches"]), g.Pitches);
+            Assert.Equal(Ints(w["graces"]), g.Graces);
+            Assert.Equal(Ints(w["ornaments"]), g.Ornaments);
+            Assert.True((w["arpeggio"]?.GetValue<bool>() ?? false) == g.Arpeggio, $"{at} arpeggio");
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Scores))]
+    public void PerformanceOrderMatchesFixture(string name)
+    {
+        var score = Load(name);
+        var want = JsonNode.Parse(File.ReadAllText(Path.Combine(Dir, "expected", name + ".expected-events.json")))!;
+
+        Near(want["tempo"]!.GetValue<double>(), score.Tempo, $"{name} tempo");
+        var map = want["tempoMap"]!.AsArray();
+        Assert.Equal(map.Count, score.TempoMap.Count);
+        for (var i = 0; i < map.Count; i++)
+        {
+            Near(map[i]!["quarter"]!.GetValue<double>(), score.TempoMap[i].Quarter, $"{name} tempoMap[{i}].quarter");
+            Near(map[i]!["bpm"]!.GetValue<double>(), score.TempoMap[i].Bpm, $"{name} tempoMap[{i}].bpm");
+        }
+
+        var measures = want["measures"]!.AsArray();
+        Assert.Equal(measures.Count, score.Measures.Count);
+        for (var i = 0; i < measures.Count; i++)
+        {
+            var m = measures[i]!;
+            var g = score.Measures[i];
+            Assert.True(m["measure"]!.GetValue<int>() == g.Measure && m["occurrence"]!.GetValue<int>() == g.Occurrence, $"{name} measures[{i}] = m{g.Measure}/{g.Occurrence}");
+            Near(m["quarter"]!.GetValue<double>(), g.Quarter, $"{name} measures[{i}].quarter");
+            Near(m["length"]!.GetValue<double>(), g.Length, $"{name} measures[{i}].length");
+        }
+
+        foreach (var (key, hands) in new[] { ("both", Hands.Both), ("right", Hands.Right), ("left", Hands.Left) })
+        {
+            AssertEvents(want[key]!.AsArray(), score.Events(hands), $"{name}/{key}");
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(PracticeFiles))]
+    public void WaitModeMatchesFixture(string file)
+    {
+        var fx = JsonNode.Parse(File.ReadAllText(Path.Combine(Dir, "practice", file)))!;
+        AssertEvents(fx["expected"]!.AsArray(), Load(fx["score"]!.GetValue<string>()).Events(ParseHands(fx["hands"]!.GetValue<string>())), file);
+        var events = fx["expected"]!.AsArray().Select(e => ToPractice(e!)).ToList();
+        var section = fx["section"] is { } s
+            ? new Section(s["from"]!.GetValue<int>(), s["to"]!.GetValue<int>(), s["fromOccurrence"]?.GetValue<int>() ?? 1)
+            : null;
+        var session = new PracticeSession(events, section, fx["goal"]?.GetValue<int>() ?? PracticeSession.DefaultGoal);
+
+        var step = 0;
+        foreach (var input in fx["input"]!.AsArray())
+        {
+            var t = input!["t"]!.GetValue<long>();
+            var type = input["type"]!.GetValue<string>();
+            var where = $"{file} input[{step++}] t={t}";
+            switch (type)
+            {
+                case "pause": session.Pause(t); continue;
+                case "resume": session.Resume(t); continue;
+            }
+
+            var note = Note(type, input);
+            var want = input["result"]?.GetValue<string>();
+            if (!note.IsPlayedNote)
+            {
+                Assert.True(want is null, $"{where}: not a played note but fixture expects {want}");
+                continue;
+            }
+
+            var got = Name(session.Play(note.Pitch, t));
+            Assert.True(want == got, $"{where}: got {got}, want {want}");
+        }
+
+        FixtureTests.AssertReport(fx["report"]!, session.Report(fx["reportAt"]!.GetValue<long>()), file);
+    }
+
+    [Theory]
+    [MemberData(nameof(TempoFiles))]
+    public void TempoModeMatchesFixture(string file)
+    {
+        var fx = JsonNode.Parse(File.ReadAllText(Path.Combine(Dir, "tempo", file)))!;
+        var score = Load(fx["score"]!.GetValue<string>());
+        AssertEvents(fx["expected"]!.AsArray(), score.Events(ParseHands(fx["hands"]!.GetValue<string>())), file);
+        var map = fx["tempoMap"]!.AsArray().Select(t => new TempoPoint(t!["quarter"]!.GetValue<double>(), t["bpm"]!.GetValue<double>())).ToList();
+        Assert.Equal(map, score.TempoMap.Select(t => new TempoPoint(t.Quarter, t.Bpm)));
+        var section = fx["section"] is { } s
+            ? new Section(s["from"]!.GetValue<int>(), s["to"]!.GetValue<int>(), s["fromOccurrence"]?.GetValue<int>() ?? 1)
+            : null;
+        var session = new TempoSession(
+            [.. fx["expected"]!.AsArray().Select(e => ToPractice(e!))], section, map[0].Bpm,
+            fx["tempoPercent"]!.GetValue<int>(), fx["countInBeats"]!.GetValue<int>(), map);
+
+        var step = 0;
+        foreach (var input in fx["input"]!.AsArray())
+        {
+            var t = input!["t"]!.GetValue<long>();
+            var type = input["type"]!.GetValue<string>();
+            var where = $"{file} input[{step++}] t={t}";
+            switch (type)
+            {
+                case "start": session.Start(t); continue;
+                case "pause": session.Pause(t); continue;
+                case "resume": session.Resume(t); continue;
+            }
+
+            var note = Note(type, input);
+            var got = note.IsPlayedNote ? Name(session.Play(note.Pitch, t)) : "ignored";
+            Assert.True(input["result"]!.GetValue<string>() == got, $"{where}: got {got}, want {input["result"]}");
+        }
+
+        TempoTests.AssertReport(fx["report"]!, session.Report(fx["reportAt"]!.GetValue<long>()), file);
+    }
+
+    public static TheoryData<string> RejectedFiles() =>
+        [.. Directory.GetFiles(Path.Combine(Dir, "rejected"), "*.musicxml").Select(p => Path.GetFileNameWithoutExtension(p))];
+
+    [Theory]
+    [MemberData(nameof(RejectedFiles))]
+    public void AmbiguousStructureIsRejected(string name)
+    {
+        var reasons = JsonNode.Parse(File.ReadAllText(Path.Combine(Dir, "rejected", "rejected.json")))!.AsObject();
+        Assert.True(reasons.ContainsKey(name), $"{name} missing from rejected.json");
+        var xml = File.ReadAllText(Path.Combine(Dir, "rejected", name + ".musicxml"));
+        var e = Assert.Throws<UnsupportedScoreException>(() => PerformanceScore.TryParse(xml));
+        Assert.False(string.IsNullOrWhiteSpace(e.Message));
+    }
+
+    [Fact]
+    public void SectionWithoutRepeatsKeepsTheMeasureRange()
+    {
+        PracticeEvent[] events = [new(1, 1, [60]), new(2, 1, [62]), new(3, 1, [64])];
+        Assert.Equal([events[1], events[2]], new Section(2, 3).Select(events));
+    }
+
+    [Fact]
+    public void SectionFollowsPerformanceOrderFromTheChosenOccurrence()
+    {
+        PracticeEvent[] events = [new(1, 1, [60]), new(2, 1, [62]), new(1, 1, [60], Occurrence: 2), new(2, 1, [62], Occurrence: 2), new(3, 1, [64])];
+        Assert.Equal([events[2], events[3], events[4]], new Section(1, 3, 2).Select(events));
+        Assert.Equal([events[0], events[1]], new Section(1, 2).Select(events));
+        Assert.Empty(new Section(1, 3, 3).Select(events));
+    }
+
+    private static NoteMessage Note(string type, JsonNode input)
+    {
+        var pitch = (byte)input["pitch"]!.GetValue<int>();
+        var bytes = type == "on"
+            ? new byte[] { 0x90, pitch, (byte)input["velocity"]!.GetValue<int>() }
+            : new byte[] { 0x80, pitch, 0 };
+        return MidiParser.ParseMidi1(bytes)!.Value;
+    }
+
+    private static string Name<T>(T value) where T : Enum => char.ToLowerInvariant(value.ToString()[0]) + value.ToString()[1..];
+}

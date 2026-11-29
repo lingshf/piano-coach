@@ -62,7 +62,7 @@ public sealed partial class VerovioToolkit : IDisposable
     public ScoreTimeline LoadTimeline(string musicXml)
     {
         LoadData(musicXml);
-        return ScoreTimeline.Parse(RenderToTimemap(), GetMei(), GetMidiPitch);
+        return ScoreTimeline.Parse(RenderToTimemap(), GetMei(), GetMidiPitch, musicXml);
     }
 
     private string Log() => Str(Native.GetLog(Handle));
