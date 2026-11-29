@@ -182,6 +182,7 @@ fun PianoCoachScreen(
                             onFollow = core::resumeFollow,
                             onViewport = { w, h -> core.setViewport(w, h, verovioScaleFor(widthDp)) },
                             modifier = Modifier.fillMaxSize(),
+                            onPageError = core::pageFailed,
                         )
                         if (state.loading) CircularProgressIndicator(Modifier.align(Alignment.Center))
                     }

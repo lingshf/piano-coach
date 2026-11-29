@@ -8,6 +8,7 @@ import io.github.lingshf.pianocoach.score.ScorePage
 import io.github.lingshf.pianocoach.ui.AppCore
 import io.github.lingshf.pianocoach.ui.PracticeMode
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.TestScope
@@ -28,6 +29,9 @@ import pianocoach.score.HandSelection
 import pianocoach.score.ScoreImport
 import java.io.File
 import java.io.InputStream
+import java.util.concurrent.ConcurrentLinkedDeque
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 
 /** AppCore orchestration with a fake Score backend and synth: no Verovio, audio or device. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -90,6 +94,7 @@ class AppCoreTest {
     private class FakeSynth(var error: String? = null) : Synth {
         val on = mutableListOf<Int>()
         val off = mutableListOf<Int>()
+        val sounding = mutableSetOf<Int>()
 
         override fun start() = error
 
@@ -100,13 +105,33 @@ class AppCoreTest {
             velocity: Int,
         ) {
             on += pitch
+            sounding += pitch
         }
 
         override fun noteOff(pitch: Int) {
             off += pitch
+            sounding -= pitch
         }
 
-        override fun allNotesOff() {}
+        override fun allNotesOff() {
+            sounding.clear()
+        }
+    }
+
+    /** Runs queued work newest first, so a retired run's leftover work can come after a new run's. */
+    private class NewestFirstDispatcher : CoroutineDispatcher() {
+        val tasks = ConcurrentLinkedDeque<Runnable>()
+
+        override fun dispatch(
+            context: CoroutineContext,
+            block: Runnable,
+        ) {
+            tasks.addLast(block)
+        }
+
+        fun runNewestFirst() {
+            while (true) (tasks.pollLast() ?: return).run()
+        }
     }
 
     private class Harness(
@@ -114,9 +139,10 @@ class AppCoreTest {
         val backend: FakeBackend,
         val synth: FakeSynth = FakeSynth(),
         clock: () -> Long = { 1000 },
+        demoContext: CoroutineContext = EmptyCoroutineContext,
     ) {
         val keys = MutableSharedFlow<KeyEvent>(extraBufferCapacity = 64)
-        val core = AppCore(scope.backgroundScope, backend, synth, keys, clockMs = clock)
+        val core = AppCore(scope.backgroundScope, backend, synth, keys, clockMs = clock, demoContext = demoContext)
 
         fun expected() =
             core.practice.view.value!!
@@ -199,6 +225,58 @@ class AppCoreTest {
                     .paused,
             )
             assertTrue(h.synth.on.isNotEmpty())
+        }
+
+    @Test
+    fun aStoppedDemoFinishingLateNeverReleasesTheNextDemosNotes() =
+        runTest(UnconfinedTestDispatcher()) {
+            val demoThread = NewestFirstDispatcher()
+            val h = Harness(this, FakeBackend(listOf(cMajor)), demoContext = demoThread)
+            runCurrent()
+            h.backend.finishLoad(cMajor)
+            runCurrent()
+            val first =
+                h.core
+                    .demoSteps()
+                    .first()
+                    .on
+                    .toSet()
+            assertTrue(first.isNotEmpty())
+
+            h.core.toggleDemo()
+            demoThread.runNewestFirst()
+            assertEquals(first, h.synth.sounding)
+
+            // Stop, then start again before the stopped run has finished: the new run goes first.
+            h.core.toggleDemo()
+            h.core.toggleDemo()
+            assertTrue(h.core.ui.value.demoPlaying)
+            demoThread.runNewestFirst()
+            runCurrent()
+            assertTrue(h.core.ui.value.demoPlaying)
+            assertEquals("the old run's final release does not silence the new run", first, h.synth.sounding)
+        }
+
+    @Test
+    fun aPageThatCannotBeDrawnIsShownUnlessItsEngravingWasReplaced() =
+        runTest(UnconfinedTestDispatcher()) {
+            val h = harness(twinkle)
+            h.backend.svgs = listOf(File(fixtures, "verovio/twinkle.page1.svg").readText())
+            h.backend.finishLoad(twinkle)
+            runCurrent()
+            h.core.setViewport(800, 600, 40)
+            runCurrent()
+            val old =
+                h.core.ui.value.pages
+                    .single()
+            h.backend.svgs = listOf(File(fixtures, "verovio/twinkle.page1.svg").readText() + "<!-- re-engraved -->")
+            h.core.setViewport(900, 600, 40)
+            runCurrent()
+            h.core.pageFailed(old, "bad")
+            assertNull("a replaced page's failure is not shown", h.core.ui.value.error)
+
+            h.core.pageFailed(h.core.ui.value.pages[0], "bad")
+            assertEquals("Could not draw page 1 of the score: bad", h.core.ui.value.error)
         }
 
     @Test

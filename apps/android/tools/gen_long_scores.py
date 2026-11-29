@@ -8,6 +8,7 @@ turns, which the shared fixture scores are not.
 
 import sys
 from pathlib import Path
+from typing import TypedDict
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "fixtures" / "tools"))
@@ -52,8 +53,21 @@ PRELUDE_CHORDS = [
 ]
 
 
-def prelude() -> dict[str, object]:
-    rh, lh = [], []
+class Score(TypedDict):
+    """The fields `score_xml` reads from a score."""
+
+    title: str
+    composer: str
+    tempo: int
+    beats: int
+    fifths: int
+    rh: list[str]
+    lh: list[str]
+
+
+def prelude() -> Score:
+    rh: list[str] = []
+    lh: list[str] = []
     for chord in PRELUDE_CHORDS:
         p1, p2, p3, p4, p5 = chord.split()
         half = f"r:e {p3}:s {p4}:s {p5}:s {p3}:s {p4}:s {p5}:s"
@@ -92,7 +106,7 @@ CANON_VARIATIONS = [
 ]
 
 
-def canon() -> dict[str, object]:
+def canon() -> Score:
     rh = [m for v in CANON_VARIATIONS for m in v] + ["D5+F#5+A5:w"]
     lh = CANON_BASS * len(CANON_VARIATIONS) + ["D2+D3:w"]
     return {
@@ -111,7 +125,7 @@ def main() -> None:
     out.mkdir(exist_ok=True)
     for name, s in {"prelude-in-c": prelude(), "pachelbel-canon": canon()}.items():
         (out / f"{name}.musicxml").write_text(
-            score_xml(s), encoding="utf-8", newline="\n"
+            score_xml(dict(s)), encoding="utf-8", newline="\n"
         )
         print("wrote", name)
 

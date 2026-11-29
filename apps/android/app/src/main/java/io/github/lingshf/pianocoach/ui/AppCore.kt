@@ -150,28 +150,31 @@ class AppCore(
 
     /**
      * Guards [demoOut] between the demo's timing thread ([demoContext]) and this scope, which
-     * switches and releases it: once a run is released or ended ([demoLive] false) none of its
-     * notes go out, and no note lands on a piano after that piano was released.
+     * switches and releases it. Only the run numbered [demoLiveRun] reaches [demoOut]: once a run
+     * is released or ended none of its notes (nor its final release) go out, so a stopped run
+     * finishing late cannot touch the next run's notes, and no note lands on a released piano.
      */
     private val demoLock = Any()
-    private var demoLive = false
-    private val demo =
+    private var demoLiveRun = 0
+
+    private fun demoPlayer(run: Int) =
         DemoPlayer(
             object : Synth {
-                override fun start() = demoOut.start()
+                override fun start() = null
 
-                override fun stop() = demoOut.stop()
+                override fun stop() = Unit
 
                 override fun noteOn(
                     pitch: Int,
                     velocity: Int,
-                ) = synchronized(demoLock) { if (demoLive) demoOut.noteOn(pitch, velocity) }
+                ) = synchronized(demoLock) { if (demoLiveRun == run) demoOut.noteOn(pitch, velocity) }
 
-                override fun noteOff(pitch: Int) = synchronized(demoLock) { if (demoLive) demoOut.noteOff(pitch) }
+                override fun noteOff(pitch: Int) = synchronized(demoLock) { if (demoLiveRun == run) demoOut.noteOff(pitch) }
 
-                override fun allNotesOff() = synchronized(demoLock) { if (demoLive) demoOut.allNotesOff() }
+                override fun allNotesOff() = synchronized(demoLock) { if (demoLiveRun == run) demoOut.allNotesOff() }
             },
         )
+
     private val _ui = MutableStateFlow(AppUiState())
     val ui: StateFlow<AppUiState> = _ui.asStateFlow()
 
@@ -383,6 +386,19 @@ class AppCore(
 
     fun dismissImportError() {
         _ui.update { it.copy(importError = null) }
+    }
+
+    /**
+     * The score view could not draw [page] (for example AndroidSVG rejected it): the error is shown
+     * rather than a silently blank page. A page from an engraving already replaced is ignored.
+     */
+    fun pageFailed(
+        page: ScorePage,
+        reason: String,
+    ) {
+        val index = _ui.value.pages.indexOfFirst { it === page }
+        if (index < 0) return
+        _ui.update { it.copy(error = "Could not draw page ${index + 1} of the score: $reason") }
     }
 
     /** Called by the score view with its size; re-engraves only when the size changes. */
@@ -654,14 +670,14 @@ class AppCore(
         synchronized(demoLock) {
             demoPiano = piano
             demoOut = piano?.notes ?: synth
-            demoLive = true
+            demoLiveRun = token
         }
         _ui.update { it.copy(audioError = null, demoPlaying = true, demoOnPiano = piano != null, following = true) }
         demoJob =
             scope.launch {
                 try {
                     withContext(demoContext) {
-                        demo.play(steps) { ids, m ->
+                        demoPlayer(token).play(steps) { ids, m ->
                             scope.launch {
                                 if (token == demoToken) {
                                     _ui.update { it.copy(demoHighlight = ids, followMeasure = m ?: it.followMeasure) }
@@ -690,7 +706,7 @@ class AppCore(
     private fun stopDemo() {
         demoJob?.cancel()
         demoJob = null
-        synchronized(demoLock) { demoLive = false }
+        synchronized(demoLock) { demoLiveRun = 0 }
         if (_ui.value.demoPlaying) {
             val piano = demoPiano
             demoOut.allNotesOff()
@@ -784,7 +800,7 @@ class AppCore(
     private fun endDemo() {
         demoToken++
         synchronized(demoLock) {
-            demoLive = false
+            demoLiveRun = 0
             demoOut = synth
             demoPiano = null
         }

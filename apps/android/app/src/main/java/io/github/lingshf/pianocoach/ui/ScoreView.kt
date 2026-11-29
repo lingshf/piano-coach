@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import com.caverock.androidsvg.RenderOptions
 import com.caverock.androidsvg.SVG
 import io.github.lingshf.pianocoach.score.ScorePage
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -77,7 +78,8 @@ data class Highlight(
 /**
  * The engraved pages, stacked. While [following], the view keeps the system of [measure] and the
  * next one in sight (AN15) and tints [measure]; dragging the score calls [onUserScroll], and the
- * follow button ([onFollow]) shows until following resumes.
+ * follow button ([onFollow]) shows until following resumes. A page that cannot be drawn is
+ * reported through [onPageError] rather than left blank.
  */
 @Composable
 fun ScoreView(
@@ -89,6 +91,7 @@ fun ScoreView(
     onFollow: () -> Unit,
     onViewport: (widthDp: Int, heightDp: Int) -> Unit,
     modifier: Modifier = Modifier,
+    onPageError: (page: ScorePage, reason: String) -> Unit = { _, _ -> },
 ) {
     BoxWithConstraints(modifier.background(Color.White).testTag("score")) {
         val w = maxWidth.value.toInt()
@@ -109,7 +112,7 @@ fun ScoreView(
         Column(Modifier.fillMaxSize().verticalScroll(scroll).testTag("score-scroll")) {
             pages.forEachIndexed { i, page ->
                 val css = remember(page, highlight) { highlight.cssFor(page.layout.noteIds) }
-                SvgPage(page, css, measure, Modifier.testTag("score-page-$i"))
+                SvgPage(page, css, measure, onPageError, Modifier.testTag("score-page-$i"))
             }
         }
         if (!following) {
@@ -136,15 +139,21 @@ private fun SvgPage(
     page: ScorePage,
     css: String,
     measure: String?,
+    onPageError: (page: ScorePage, reason: String) -> Unit,
     modifier: Modifier,
 ) {
+    val pageError by rememberUpdatedState(onPageError)
     // Until a page is parsed, its layout gives the shape; the last picture stays until the next is ready.
     var svg by remember(page.svg) { mutableStateOf<SVG?>(null) }
     var picture by remember(page.svg) { mutableStateOf<Picture?>(null) }
     LaunchedEffect(page.svg) {
         PageRenderer.pending.incrementAndGet()
         try {
-            svg = withContext(PageRenderer.dispatcher) { runCatching { SVG.getFromString(page.svg) }.getOrNull() }
+            svg = withContext(PageRenderer.dispatcher) { SVG.getFromString(page.svg) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            pageError(page, "the page is not drawable SVG (${e.message ?: e.javaClass.simpleName})")
         } finally {
             PageRenderer.pending.decrementAndGet()
         }
@@ -155,6 +164,10 @@ private fun SvgPage(
         try {
             // A newer highlight cancels this one; a cancelled render is never shown.
             picture = withContext(PageRenderer.dispatcher) { render(doc, css) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            pageError(page, "the page could not be rendered (${e.message ?: e.javaClass.simpleName})")
         } finally {
             PageRenderer.pending.decrementAndGet()
         }

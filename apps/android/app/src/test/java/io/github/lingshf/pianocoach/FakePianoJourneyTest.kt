@@ -66,6 +66,24 @@ class FakePianoJourneyTest {
     }
 
     @Test
+    fun aPageThatFollowsButCannotBeDrawnIsShownAsAnError() {
+        // The layout is valid, but AndroidSVG rejects the page: it must not stay silently blank.
+        val page = File(fixturesDir, "verovio/twinkle.page1.svg").readText()
+        val end = page.lastIndexOf("</svg>")
+        val bad = page.substring(0, end) + "<rect x=\"not-a-length\" y=\"0\" width=\"1\" height=\"1\"/>" + page.substring(end)
+        val rig = FakePianoRig(compose, ReadyBackend(twinkle, bad))
+        rig.settle()
+        rig.shot("an15-page-not-drawable")
+        assertTrue(
+            rig.core.ui.value.pages
+                .single()
+                .layout.systems
+                .isNotEmpty(),
+        )
+        compose.onNodeWithText("Could not draw page 1 of the score: the page is not drawable SVG", substring = true).assertIsDisplayed()
+    }
+
+    @Test
     fun chordsAWrongNoteAGoalAndTheDemoSentToThePiano() {
         val rig = twinkleRig()
         rig.core.setSection(Section(1, 4))
