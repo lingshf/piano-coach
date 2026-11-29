@@ -54,6 +54,10 @@ public sealed partial class MainWindow : Window
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _tempoTimer;
     private readonly InputInbox<QueuedInput> _played;
     private ScoreLoader? _loader;
+    private static readonly TimeSpan CloseSaveLimit = TimeSpan.FromSeconds(3);
+    private PendingSave? _closeSave;
+    private bool _closeSaving;
+    private bool _closeAnyway;
     private ScoreDocument? _score;
     private PracticeSession? _session;
     private TempoSession? _tempo;
@@ -105,19 +109,22 @@ public sealed partial class MainWindow : Window
                 _input.ConnectedKeyboard?.ReleaseAll(); // its key-up events go to another window now
             }
         };
-        Closed += (_, _) =>
+        Closed += (_, e) =>
         {
+            if (!_closeAnyway && (_closeSave ??= StoppedSave()) is not null)
+            {
+                // A stopped practice is being saved (R4.4): the window stays until it is, or the player says to close anyway.
+                e.Handled = true;
+                if (!_closeSaving)
+                {
+                    _ = CloseAfterSaveAsync();
+                }
+
+                return;
+            }
+
             _closed = true;
             _tempoTimer.Stop();
-            try
-            {
-                // The history file is written on a worker; give it a moment so a stopped practice is not lost.
-                SaveStoppedSession(closing: true)?.Wait(TimeSpan.FromSeconds(3));
-            }
-            catch (AggregateException)
-            {
-                // Could not be saved while closing (file in use or unwritable); nothing to show it on any more.
-            }
             _selection.Close();
             _demo.Dispose();
             _input.Dispose();
@@ -180,6 +187,62 @@ public sealed partial class MainWindow : Window
 
         ImportButton.IsEnabled = true;
         _ = AddImportedScoresAsync();
+    }
+
+    /// <summary>
+    /// Saves the stopped practice before closing, waiting up to <see cref="CloseSaveLimit"/>; if it fails or is still
+    /// waiting, asks whether to try again or close without it ("Practice not saved").
+    /// </summary>
+    private async Task CloseAfterSaveAsync()
+    {
+        _closeSaving = true;
+        try
+        {
+            while (_closeSave is { } save)
+            {
+                ProgressText.Text = "Saving your practice…";
+                var outcome = await save.TryAsync(CloseSaveLimit);
+                ProgressText.Text = "";
+                if (outcome == SaveOutcome.Saved)
+                {
+                    break;
+                }
+
+                foreach (var popup in Microsoft.UI.Xaml.Media.VisualTreeHelper.GetOpenPopupsForXamlRoot(Root.XamlRoot))
+                {
+                    if (popup.Child is ContentDialog open)
+                    {
+                        open.Hide(); // only one dialog can be shown
+                    }
+                }
+
+                var dialog = new ContentDialog
+                {
+                    XamlRoot = Root.XamlRoot,
+                    Title = "Practice not saved",
+                    Content = new TextBlock
+                    {
+                        Text = $"This practice could not be saved to {OwnerOf(save.Store)}'s history. {save.Error}",
+                        TextWrapping = TextWrapping.Wrap,
+                    },
+                    PrimaryButtonText = "Retry",
+                    CloseButtonText = "Close anyway",
+                    DefaultButton = ContentDialogButton.Primary,
+                };
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(dialog, "PracticeNotSaved");
+                if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+                {
+                    break;
+                }
+            }
+        }
+        finally
+        {
+            _closeSaving = false;
+        }
+
+        _closeAnyway = true;
+        Close();
     }
 
     /// <summary>A score in the picker: bundled with the app, or imported by the user into <see cref="ImportedScoresDir"/>.</summary>

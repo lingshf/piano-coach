@@ -40,6 +40,10 @@ public sealed partial class MainWindow
 
     private HistoryStore? CurrentStore => _profile is { } p ? Store(p) : null;
 
+    /// <summary>The name of the profile whose history <paramref name="store"/> is ("Another profile" if it was deleted).</summary>
+    private string OwnerOf(HistoryStore store) =>
+        _profileList.FirstOrDefault(p => _stores.TryGetValue(p.Id, out var s) && s == store)?.Name ?? "Another profile";
+
     private void DisposeProfiles()
     {
         foreach (var store in _stores.Values)
