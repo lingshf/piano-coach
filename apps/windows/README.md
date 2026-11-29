@@ -9,7 +9,7 @@ It passes the shared [fixtures](../../fixtures/README.md) for the [matching rule
 | --- | --- | --- |
 | `src/PianoCoach.Score` | Verovio (P/Invoke to `verovio.dll`), R1 expected events, tie-merged playback notes, SVG for Direct2D | — |
 | `src/PianoCoach.Input` | MIDI 1.0 / UMP decoding to played notes (R2), BLE-MIDI packet decoder, `ConnectionGate` (R2.3: notes from an old, switched or lost connection are dropped) | — |
-| `src/PianoCoach.Practice` | Wait mode, sections, passes, goal, report (R3–R5). The only judge (D1); plain .NET, no WinUI/WinRT | — |
+| `src/PianoCoach.Practice` | Wait mode, sections, passes, goal, report (R3–R5); tempo mode (`TempoSession`, R6/D7). The only judge (D1); plain .NET, no WinUI/WinRT | — |
 | `src/PianoCoach.Playback` | Demo schedule (`DemoPlan`) and `DemoPlayer` (lifetime: a pending start can be cancelled, a new run starts only after the old one released its notes) behind `IDemoOutput` | Score |
 | `src/PianoCoach.App` | WinUI 3 UI, device connection (`MidiInputService`), demo audio (`SynthOutput`, Windows GS synth), score and keyboard views | all |
 | `tests/PianoCoach.Tests` | xUnit: every shared fixture, unit tests, and real-Verovio tests (when `VEROVIO_DIR` is set) | Score, Input, Practice, Playback |
@@ -42,9 +42,14 @@ the app and uploads it as the `PianoCoach-win-x64` artifact: unzip and run `Pian
 3. Play. The current event is blue in the score and on the keyboard; matched keys turn green, a wrong note red.
    The score waits until the whole event is played. The report (accuracy, passes, errors by measure, last wrong
    notes) updates as you play. **Pause**/**Resume** stops the clock; **Restart** starts the section again.
-4. **Demo** plays the selected hands at the chosen speed and highlights notes in orange. It never counts as a pass;
+4. **Tempo mode** (Practice panel, Mode: Tempo) plays along instead of waiting: pick 50–120% of the score's marked tempo, press
+   **Start**, and after a count-in of one measure (metronome clicks; **Metronome** keeps clicking while you play)
+   each event is graded on time (±100 ms), early or late (up to ±250 ms) or missed. A chord counts at its last note.
+   The report adds the timing line (on time, early, late, missed; mean offset) and lists the events that were not
+   on time. **Pause** freezes the song clock.
+5. **Demo** plays the selected hands at the chosen speed and highlights notes in orange. It never counts as a pass;
    practice input is ignored while it plays.
-5. **Import…** adds your own MusicXML (`.musicxml`, `.xml`) or compressed `.mxl` score, up to 20 MB. The app checks
+6. **Import…** adds your own MusicXML (`.musicxml`, `.xml`) or compressed `.mxl` score, up to 20 MB. The app checks
    it strictly (UTF-8 or UTF-16 with a BOM, a `score-partwise`/`score-timewise` root, the `.mxl` rootfile from
    `META-INF/container.xml`, at most 1000 ZIP entries and 20 MB unpacked), test-loads it with Verovio and keeps a copy
    in `%LOCALAPPDATA%\PianoCoach\Scores` (written to a temporary file and renamed into place, so a failed write leaves
@@ -64,13 +69,20 @@ Start the app with `PIANOCOACH_FAKE_PIANO=1` set for a silent test mode: **Find 
 (test)** and **Fake piano, drops after playing (test)** (no USB/Bluetooth scan), and the demo makes no sound. On
 Connect the fake piano plays the current section as raw MIDI through the same input path as a real piano: the first
 pass has one wrong note, then clean passes up to the goal; the second one then drops the connection. A demo while it
-is connected is sent to it, and the activity line shows how many messages it received.
+is connected is sent to it, and the activity line shows how many messages it received. In tempo mode Connect starts
+a run and the fake piano plays it in time with one early, one late and one missed event, a wrong note and a chord
+pressed note by note; the metronome only counts its clicks.
 
+- `TempoTests` run every `fixtures/tempo` case through `TempoSession`, plus the tempo clamp, count-in and due times,
+  and the fake piano playing a score in tempo with each kind of grade, also when its worker starts 254 or 900 ms
+  after the tempo start (the fake schedules from the shared `FakeOrigin`, not its own clock). InputInbox tests check that input waiting for
+  the UI thread is graded before a timer tick or report closes its window, and that concurrent input is never older
+  than a drain's time.
 - `FakePianoTests` (CI) drive the same `InputConnections`/`FakePianoLink` code the app uses: the practice fixtures,
   a score to the goal with a drop, a reconnect where a late note of the old connection is not graded, demo mirroring.
 - `tests/ui/FakePianoE2E.ps1` drives the published app with UI Automation (find, practise to the goal, demo-out
   count from the score, lost notice, reconnect, Import… of a bad file and of an `.mxl` through the real file picker,
-  Delete, About with the Verovio notices) and saves screenshots; CI runs it after publishing and uploads `ui-screenshots`. The picker is hosted by
+  Delete, About with the Verovio notices, tempo mode at 80% with one early/late/missed event) and saves screenshots; CI runs it after publishing and uploads `ui-screenshots`. The picker is hosted by
   `PickerHost.exe`, which UI Automation cannot drive across processes, so the script types into it with window messages;
   it only touches a dialog owned by the app's window (in-process or from a PickerHost started after the click). In test
   mode `PIANOCOACH_SCORES_DIR` redirects imported scores, so the script uses a scratch folder and never the user's scores.
