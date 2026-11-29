@@ -158,6 +158,52 @@ public class UnitTests
     }
 
     [Fact]
+    public void SystemExtentsCoverWhatIsDrawnButNotTheNeighbourStaves()
+    {
+        // Two systems on a 1000-high page: staff lines at y 200–300 and 600–700. The first has a slur arching to y 100
+        // and a glyph (scale 0.5: em 500) at y 400; the second has a slur whose control points overshoot into the
+        // first system's staff (to y 250) and a pedal mark at y 850.
+        const string svg = """
+            <svg width="100px" height="100px" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+              <svg viewBox="0 0 1000 1000">
+                <g class="system">
+                  <g id="m1" class="measure"><g class="staff"><path d="M0 200 L900 200"/><path d="M0 300 L900 300"/></g>
+                    <g class="slur"><path d="M100 190 C200 100 300 100 400 190"/></g>
+                    <use xlink:href="#E050" transform="translate(50, 400) scale(0.5, 0.5)"/></g>
+                </g>
+                <g class="system" transform="translate(0, 400)">
+                  <g id="m2" class="measure"><g class="staff"><path d="M0 200 L900 200"/><path d="M0 300 L900 300"/></g>
+                    <g class="slur"><path d="M100 190 C200 -150 300 -150 400 190"/></g>
+                    <g class="pedal"><ellipse cx="80" cy="440" rx="10" ry="10"/></g>
+                    <g class="relative"><path d="m0 0 l0 900"/></g></g>
+                </g>
+              </svg>
+            </svg>
+            """;
+        var page = SvgForDirect2D.Normalize(svg);
+        var systems = page.Systems!;
+        Assert.Equal([0, 1], systems.Select(s => s.Index));
+        // First: the glyph reaches 0.75 em (375) above y 400 (0.025, above the slur's 0.1) and half an em below, cut at the
+        // second system's top staff line (0.6).
+        Assert.Equal((0.025, 0.6, 0.2, 0.3), (Math.Round(systems[0].Top, 3), Math.Round(systems[0].Bottom, 3), systems[0].StaffTop, systems[0].StaffBottom));
+        // Second: the overshooting slur is cut at the first system's bottom staff line; the pedal mark (850) is included.
+        Assert.Equal((0.3, 0.85, 0.6, 0.7), (Math.Round(systems[1].Top, 3), Math.Round(systems[1].Bottom, 3), systems[1].StaffTop, systems[1].StaffBottom));
+    }
+
+    [Fact]
+    public void ScoreZoomStepsClampsAndRemembersPerProfile()
+    {
+        Assert.Equal((110, 90, 200, 50), (ScoreZoom.In(100), ScoreZoom.Out(100), ScoreZoom.In(200), ScoreZoom.Out(50)));
+        Assert.Equal((125, 110), (ScoreZoom.In(112), ScoreZoom.Out(112)));
+        Assert.Equal((50, 200, 100, 133), (ScoreZoom.Clamp(10), ScoreZoom.Clamp(999), ScoreZoom.Clamp(double.NaN), ScoreZoom.Clamp(133.4)));
+        var map = ScoreZoom.Parse(ScoreZoom.Serialize(new Dictionary<string, int> { ["kid"] = 150, ["parent"] = 75 }));
+        Assert.Equal(new Dictionary<string, int> { ["kid"] = 150, ["parent"] = 75 }, map);
+        Assert.Equal(new Dictionary<string, int> { ["a"] = 200, ["b"] = 50 }, ScoreZoom.Parse("{\"a\": 400, \"b\": 1}"));
+        Assert.Empty(ScoreZoom.Parse("not json"));
+        Assert.Empty(ScoreZoom.Parse(null));
+    }
+
+    [Fact]
     public void BleScanTakesTheNameFromAPacketWithoutTheMidiService()
     {
         // As captured from a Roland FP-10: UUID in the scan response, name in the plain advertisement.

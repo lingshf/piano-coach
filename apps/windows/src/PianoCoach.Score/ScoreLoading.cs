@@ -100,12 +100,22 @@ public sealed class ScoreLoader : IDisposable
         _toolkit = toolkit;
     }
 
-    public Task<ScoreDocument> LoadAsync(string musicXml) => Task.Run(() =>
+    public Task<ScoreDocument> LoadAsync(string musicXml, int pageWidth = 2100) => Task.Run(() =>
     {
         lock (_lock)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            return ScoreDocument.Load(_toolkit, musicXml);
+            return ScoreDocument.Load(_toolkit, musicXml, pageWidth);
+        }
+    });
+
+    /// <summary>Lays a loaded score out again at another page width (see <see cref="ScoreDocument.Render"/>).</summary>
+    public Task<IReadOnlyList<SvgForDirect2D.Page>> RenderAsync(string musicXml, int pageWidth) => Task.Run(() =>
+    {
+        lock (_lock)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            return ScoreDocument.Render(_toolkit, musicXml, pageWidth);
         }
     });
 

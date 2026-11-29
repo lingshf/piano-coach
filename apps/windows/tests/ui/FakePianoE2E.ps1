@@ -446,6 +446,21 @@ try {
         Check $inside "follow at $($size[0])x$($size[1]): the current system is whole in the score view, which is in the window ($state)"
         Shot "7-follow-$($size[0])x$($size[1])" 500
     }
+    # Zoom at the CI size: the − / % / + buttons re-render at 50%, 100% and 200% and follow keeps the current system whole.
+    [void][PcWin]::SetWindowPos($h, [IntPtr]::Zero, 0, 0, [int](1044 * $scale), [int](780 * $scale), 0x0016)
+    foreach ($z in @(@('ZoomOutButton', 50), @('ZoomResetButton', 100), @('ZoomInButton', 200))) {
+        $want = $z[1]
+        $state = Wait-Until {
+            $t = (Find 'ScoreScroller').Current.HelpText
+            if ($t -match "zoom $want%" -and $t -match 'current system (-?\d+)-(-?\d+) of (\d+)' -and [int]$Matches[1] -ge 0 -and
+                [int]$Matches[2] -le [int]$Matches[3]) { $t }
+            elseif ((Find $z[0]).Current.IsEnabled) { Click $z[0] }
+        } 60 "zoom $want% with the current system in view"
+        Check ([bool]$state -and (Text 'ZoomResetButton') -like "Zoom $want%*") "zoom $($want)%: re-rendered and the current system is whole in view ($state)"
+        Shot "7-zoom-$want" 500
+    }
+    Click 'ZoomResetButton'
+    Wait-Until { if ((Find 'ScoreScroller').Current.HelpText -match 'zoom 100%') { $true } } 20 'zoom back to 100%' | Out-Null
     [void][PcWin]::SetWindowPos($h, [IntPtr]::Zero, 0, 0, $r.R - $r.L, $r.B - $r.T, 0x0016)
     Click 'DemoButton'
     Wait-Until { (Text 'DemoButton') -notmatch 'Stop|Cancel' } 15 'the follow demo to stop' | Out-Null
@@ -596,13 +611,13 @@ try {
     Start-Sleep -Milliseconds 1500
     $win = $script:Window.Current.BoundingRectangle
     $profileLeft = (Find 'ProfileButton').Current.BoundingRectangle.Left
-    $kidTargets = 'HomeButton', 'RestartButton', 'DemoButton', 'ProfileButton', 'ParentButton', 'KidBoth', 'KidRight', 'KidLeft', 'KidSlow', 'KidMedium', 'KidFast'
+    $kidTargets = 'HomeButton', 'RestartButton', 'DemoButton', 'ProfileButton', 'ParentButton', 'KidBoth', 'KidRight', 'KidLeft', 'KidSlow', 'KidMedium', 'KidFast', 'ZoomOutButton', 'ZoomResetButton', 'ZoomInButton'
     foreach ($id in $kidTargets + 'ImportButton', 'DeleteScoreButton') {
         $e = Find $id
         Check ([bool]$e) "kid toolbar: $id is shown"
         $b = $e.Current.BoundingRectangle
         $inside = -not $e.Current.IsOffscreen -and $b.Left -ge $win.Left -and $b.Right -le $win.Right -and $b.Top -ge $win.Top -and $b.Bottom -le $win.Bottom
-        $clear = $id -in 'ProfileButton', 'ParentButton' -or $id -like 'Kid*' -or $b.Right -le $profileLeft
+        $clear = $id -in 'ProfileButton', 'ParentButton' -or $id -like 'Kid*' -or $id -like 'Zoom*' -or $b.Right -le $profileLeft
         $tall = $id -notin $kidTargets -or $b.Height -ge 56 * $scale - 1
         Check ($inside -and $clear -and $tall) "kid toolbar at 1044x780: $id is whole and in the window$(if ($id -in $kidTargets) { ', 56 px high' }) ($([int]($b.Width / $scale))x$([int]($b.Height / $scale)) at $([int](($b.Left - $win.Left) / $scale)),$([int](($b.Top - $win.Top) / $scale)))"
     }

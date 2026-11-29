@@ -93,6 +93,7 @@ public sealed partial class MainWindow : Window
         DeviceBox.ItemsSource = new[] { MidiInputService.ComputerKeyboardDevice };
         Root.PreviewKeyDown += (_, e) => OnKey(e, down: true);
         Root.PreviewKeyUp += (_, e) => OnKey(e, down: false);
+        InitZoom();
         Activated += (_, a) =>
         {
             if (a.WindowActivationState == WindowActivationState.Deactivated)
@@ -318,7 +319,7 @@ public sealed partial class MainWindow : Window
             var select = _selection.SelectAsync(entry, async () =>
             {
                 var xml = await Task.Run(() => File.ReadAllText(entry.Path));
-                var doc = await loader.LoadAsync(xml);
+                var doc = await loader.LoadAsync(xml, Score.WantedPageWidth);
                 return doc.Timeline.ExpectedEvents(Hands.Both).Any() ? doc : throw new FormatException("The score has no notes to practise.");
             });
             SetLoading(_selection.Loading);
@@ -340,8 +341,9 @@ public sealed partial class MainWindow : Window
 
     private void CommitScore(ScoreDocument score)
     {
+        var loader = _loader!;
         _score = score;
-        Score.SetPages(_score.Pages);
+        Score.SetPages(_score.Pages, width => loader.RenderAsync(score.MusicXml, width));
         var attribution = (_selection.CurrentKey as ScoreEntry)?.Attribution;
         ScoreAttribution.Text = attribution ?? "";
         ScoreAttribution.Visibility = attribution is null ? Visibility.Collapsed : Visibility.Visible;
