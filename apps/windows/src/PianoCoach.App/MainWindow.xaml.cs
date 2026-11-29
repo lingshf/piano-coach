@@ -99,6 +99,7 @@ public sealed partial class MainWindow : Window
         DeviceBox.ItemsSource = new[] { MidiInputService.ComputerKeyboardDevice };
         DeviceBox.SelectionChanged += (_, _) => UpdateConnectButton();
         UpdateConnectButton();
+        Root.PreviewKeyDown += OnQuickFixKey;
         Root.PreviewKeyDown += (_, e) => OnKey(e, down: true);
         Root.PreviewKeyUp += (_, e) => OnKey(e, down: false);
         InitZoom();
@@ -128,6 +129,8 @@ public sealed partial class MainWindow : Window
                 return;
             }
 
+            LeaveQuickFixForAnotherScore();
+            (_quickFixSound as IDisposable)?.Dispose();
             _closed = true;
             _tempoTimer.Stop();
             _selection.Close();
@@ -389,7 +392,7 @@ public sealed partial class MainWindow : Window
     private async void OnScoreChanged(object sender, SelectionChangedEventArgs e)
     {
         var entry = ScoreBox.SelectedItem as ScoreEntry;
-        DeleteScoreButton.IsEnabled = EditMuseScoreItem.IsEnabled = FixAudiverisItem.IsEnabled = SaveScoreAsItem.IsEnabled = entry?.Imported == true;
+        DeleteScoreButton.IsEnabled = QuickFixItem.IsEnabled = EditMuseScoreItem.IsEnabled = FixAudiverisItem.IsEnabled = SaveScoreAsItem.IsEnabled = entry?.Imported == true;
         if (_loader is not { } loader || entry is null)
         {
             return;
@@ -397,6 +400,7 @@ public sealed partial class MainWindow : Window
 
         if (!Equals(entry, _selection.CurrentKey))
         {
+            LeaveQuickFixForAnotherScore();
             if (_demo.Active)
             {
                 _demoStoppedBy = $"score change to {entry.Title}";
@@ -766,6 +770,12 @@ public sealed partial class MainWindow : Window
 
     private void UpdateHighlights()
     {
+        if (_quickFix is not null)
+        {
+            QuickFixHighlights();
+            return;
+        }
+
         var notes = new Dictionary<string, Color>();
         var keys = new Dictionary<int, Color>();
         string? follow = null;
@@ -1323,7 +1333,7 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private void OnKey(Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e, bool down)
     {
-        if (_input.ConnectedKeyboard is not { } keys || e.Key is < Windows.System.VirtualKey.A or > Windows.System.VirtualKey.Z)
+        if (_input.ConnectedKeyboard is not { } keys || e.Key is < Windows.System.VirtualKey.A or > Windows.System.VirtualKey.Z || (down && _quickFix is not null))
         {
             return;
         }
