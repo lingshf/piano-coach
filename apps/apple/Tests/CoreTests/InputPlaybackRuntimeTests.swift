@@ -284,6 +284,45 @@ struct PianoCleanupTests {
         #expect(outputs.health.cleanupFailures.isEmpty)
     }
 
+    @Test func aFailedNoteOffIsTriedAgainWhenThePianoIsLetGo() {
+        let wire = Wire()
+        let outputs = outputs(wire)
+        let run = outputs.startRun(on: piano)
+        run.noteOn(60, velocity: 80)
+        wire.failing = { $0 == .noteOff(60) }
+        run.noteOff(60)
+        wire.failing = { $0 == .allNotesOff }
+
+        outputs.cleanUp(piano)
+
+        #expect(
+            wire.sent == [
+                .noteOn(60, velocity: 80), .noteOff(60), .noteOff(60), .allNotesOff, .allNotesOff,
+            ])
+        #expect(run.failure == "Could not send")
+    }
+
+    @Test func aFailedAllNotesOffFallsBackToEachHeldNote() {
+        let wire = Wire()
+        let outputs = outputs(wire)
+        let run = outputs.startRun(on: piano)
+        run.noteOn(60, velocity: 80)
+        run.noteOn(64, velocity: 80)
+        wire.failing = { $0 == .allNotesOff || $0 == .noteOff(64) }
+        run.allNotesOff()
+        #expect(
+            wire.sent == [
+                .noteOn(60, velocity: 80), .noteOn(64, velocity: 80), .allNotesOff, .noteOff(60), .noteOff(64),
+            ])
+
+        // 60 was released; 64 is still unconfirmed, so letting go tries it again before CC123.
+        wire.sent = []
+        wire.failing = { _ in false }
+        outputs.cleanUp(piano)
+        #expect(wire.sent == [.noteOff(64), .allNotesOff, .allNotesOff])
+        #expect(run.isRetired)
+    }
+
     @Test func runsOnOtherPianosKeepPlaying() {
         let wire = Wire()
         let outputs = outputs(wire)

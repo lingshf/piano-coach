@@ -83,7 +83,7 @@ public final class PianoRun {
     public var onFailure: ((String) -> Void)?
 
     private weak var outputs: PianoOutputs?
-    /// Notes sent on and not yet off, in order.
+    /// Notes sent on whose release has not been confirmed (a failed note-off or CC123 keeps them), in order.
     private var held: [UInt8] = []
 
     init(piano: DemoEndpoint, outputs: PianoOutputs) {
@@ -99,31 +99,37 @@ public final class PianoRun {
 
     public func noteOff(_ pitch: UInt8) {
         guard !isRetired else { return }
-        held.removeAll { $0 == pitch }
-        send(.noteOff(pitch))
+        release(pitch)
     }
 
+    /// CC123; if it fails, each held note is released on its own instead.
     public func allNotesOff() {
         guard !isRetired else { return }
-        held.removeAll()
-        send(.allNotesOff)
+        if send(.allNotesOff) {
+            held.removeAll()
+        } else {
+            for pitch in held { release(pitch) }
+        }
     }
 
-    /// Releases the held notes, sends CC123, and refuses anything after.
+    /// Releases every note not yet confirmed released, sends CC123, and refuses anything after.
     func retire() {
         guard !isRetired else { return }
-        for pitch in held {
-            send(.noteOff(pitch))
-        }
-        held.removeAll()
-        send(.allNotesOff)
+        for pitch in held { release(pitch) }
+        if send(.allNotesOff) { held.removeAll() }
         isRetired = true
     }
 
-    private func send(_ message: PianoMessage) {
-        guard let outputs else { return }
-        if let error = outputs.send(message, to: piano), failure == nil {
-            failure = error
-        }
+    private func release(_ pitch: UInt8) {
+        if send(.noteOff(pitch)) { held.removeAll { $0 == pitch } }
+    }
+
+    /// Returns whether the message was sent.
+    @discardableResult
+    private func send(_ message: PianoMessage) -> Bool {
+        guard let outputs else { return false }
+        guard let error = outputs.send(message, to: piano) else { return true }
+        if failure == nil { failure = error }
+        return false
     }
 }
