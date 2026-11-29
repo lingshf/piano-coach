@@ -1,0 +1,121 @@
+import XCTest
+
+/// Measure follow on a long score (A16): the current measure is highlighted and kept in view in wait
+/// mode and the demo, a section jumps to its start, and scrolling by hand stops following until Follow.
+@MainActor
+final class ScoreFollowUITests: XCTestCase {
+    private var app: XCUIApplication!
+
+    private var measure: XCUIElement { app.descendants(matching: .any)["currentMeasure"].firstMatch }
+    private var score: XCUIElement { app.scrollViews["scoreScroll"].firstMatch }
+
+    func testLongScoreFollowsTheMeasureAndTurnsPages() {
+        continueAfterFailure = false
+        app = XCUIApplication()
+        app.launch()
+
+        let row = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Für Elise'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 30))
+        row.tap()
+        tap(app.buttons["Hide keyboard"])
+        XCTAssertTrue(score.waitForExistence(timeout: 30))
+
+        // Choosing a section jumps to its start, far down the score.
+        tap(app.buttons["Whole piece"])
+        let from = app.steppers.matching(NSPredicate(format: "label BEGINSWITH 'From measure'")).firstMatch
+        XCTAssertTrue(from.waitForExistence(timeout: 10))
+        for _ in 1..<18 {
+            from.buttons.element(boundBy: 1).tap()
+        }
+        XCTAssertTrue(from.label.contains("18"), from.label)
+        dismissPopover()
+        XCTAssertTrue(waitUntil { self.currentMeasure == 18 && self.measureInView }, describe())
+        snapshot("15-section-start-in-view")
+
+        // Back to the whole piece: wait mode starts at measure 1, highlighted and in view.
+        tap(app.buttons["Measures 18–31"])
+        tap(app.buttons["Whole piece"])
+        dismissPopover()
+        tap(app.buttons["Start"])
+        XCTAssertTrue(waitUntil { self.currentMeasure == 1 && self.measureInView }, describe())
+        XCTAssertEqual(measure.value as? String, "Following")
+        snapshot("16-wait-mode-measure")
+
+        // The demo turns the page: well past the first screen the current measure is still in view.
+        tap(app.buttons["Demo"])
+        tap(app.buttons["Play"])
+        XCTAssertTrue(waitUntil(timeout: 60) { (self.currentMeasure ?? 0) >= 14 }, describe())
+        XCTAssertTrue(waitUntil { self.measureInView }, describe())
+        snapshot("17-demo-page-turned")
+
+        // Scrolling by hand stops following: the demo moves on out of view and Follow appears.
+        score.swipeDown(velocity: .fast)
+        score.swipeDown(velocity: .fast)
+        let follow = app.buttons["followButton"]
+        XCTAssertTrue(follow.waitForExistence(timeout: 5), "manual scrolling did not stop following")
+        XCTAssertEqual(measure.value as? String, "Not following")
+        sleep(3)
+        XCTAssertTrue(waitUntil { self.measure.exists && !self.measureInView }, describe())
+        snapshot("18-follow-paused")
+
+        // Follow brings the current measure back.
+        tap(follow)
+        XCTAssertTrue(waitUntil { self.measureInView }, describe())
+        XCTAssertFalse(follow.exists)
+        XCTAssertEqual(measure.value as? String, "Following")
+        snapshot("19-follow-resumed")
+        tap(app.buttons["Stop"])
+    }
+
+    private var currentMeasure: Int? {
+        guard measure.exists else { return nil }
+        return Int(measure.label.replacingOccurrences(of: "Measure ", with: ""))
+    }
+
+    /// The current measure's centre is inside the visible score.
+    private var measureInView: Bool {
+        guard measure.exists else { return false }
+        let box = measure.frame
+        return score.frame.contains(CGPoint(x: box.midX, y: box.midY))
+    }
+
+    private func describe() -> String {
+        "measure \(measure.exists ? measure.label : "none") at \(measure.exists ? measure.frame : .zero), "
+            + "score \(score.frame)"
+    }
+
+    private func waitUntil(timeout: TimeInterval = 10, _ condition: () -> Bool) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !condition(), Date() < deadline {
+            usleep(250_000)
+        }
+        return condition()
+    }
+
+    /// Taps outside the section popover, on the score below it.
+    private func dismissPopover() {
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.92)).tap()
+        XCTAssertTrue(
+            waitUntil {
+                !self.app.steppers.matching(NSPredicate(format: "label BEGINSWITH 'From measure'")).firstMatch.exists
+            },
+            "the section popover stayed open")
+    }
+
+    private func tap(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(element.waitForExistence(timeout: 15), "missing \(element)", file: file, line: line)
+        let frame = element.frame
+        if !frame.isEmpty, app.windows.firstMatch.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) {
+            element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        } else {
+            element.tap()
+        }
+    }
+
+    private func snapshot(_ name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+}

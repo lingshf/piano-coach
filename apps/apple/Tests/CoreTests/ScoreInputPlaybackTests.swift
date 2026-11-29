@@ -66,6 +66,33 @@ struct SVGTests {
         #expect(texts.contains("Piano"))
     }
 
+    @Test func followsMeasuresAndKeepsTheNextSystemInView() throws {
+        let page = try ScorePage(svg: Fixtures.data("verovio/fur-elise.page1.svg"))
+        let (timemap, mei, _) = try Fixtures.verovio("fur-elise")
+        #expect(page.systems.count == 7)
+        #expect(zip(page.systems, page.systems.dropFirst()).allSatisfy { $0.maxY <= $1.minY })
+        let onsets = timemap.compactMap { $0.on }.filter { !$0.isEmpty }
+        for notes in onsets {
+            let follow = try #require(page.follow(Set(notes)))
+            #expect(follow.measureIDs.count == 1, "\(notes)")
+            let measure = follow.measureIDs[0]
+            #expect(follow.measureIDs.map { mei.measureNumberByID[$0] } == [mei.measureOfNote[notes[0]]])
+            for note in notes {
+                let box = try #require(page.noteBounds[note])
+                #expect(follow.highlight.minX <= box.minX && box.maxX <= follow.highlight.maxX)
+            }
+            let system = try #require(page.systemOfMeasure[measure])
+            let next = system + 1 < page.systems.count ? page.systems[system + 1] : page.systems[system]
+            #expect(follow.view.minY <= page.systems[system].minY && follow.view.maxY >= next.maxY)
+            #expect(follow.view.maxY <= (system + 2 < page.systems.count ? page.systems[system + 2].minY : .infinity))
+        }
+        let last = try #require(onsets.last)
+        #expect(page.follow(Set(last))?.view.maxY == page.systems.last?.maxY)
+        #expect(page.follow(["not-a-note"]) == nil)
+        let sectionStart = try #require(mei.measureNumberByID.first { $0.value == 18 }?.key)
+        #expect(page.follow(measures: [sectionStart, "elsewhere"])?.highlight == page.measureBounds[sectionStart])
+    }
+
     @Test func pathDataCommands() {
         let path = PathDataParser.parse("M10 20l5-5h10v10Q1 2 3 4t5 6C1 1 2 2 3 3s4 4 5 5z")
         #expect(path.first == .move(Point(10, 20)))

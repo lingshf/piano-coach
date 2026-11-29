@@ -28,6 +28,14 @@ public struct ScorePage: Sendable {
     public var items: [DisplayItem]
     /// Bounding box of every engraved note, for scrolling to the cursor.
     public var noteBounds: [String: Rect]
+    /// Bounding box of every engraved measure (`g.measure`), by its id.
+    public var measureBounds: [String: Rect] = [:]
+    /// The measure (`g.measure` id) each note is engraved in.
+    public var measureOfNote: [String: String] = [:]
+    /// Bounding box of each system (`g.system`), top to bottom.
+    public var systems: [Rect] = []
+    /// Index into `systems` of each measure.
+    public var systemOfMeasure: [String: Int] = [:]
 
     public init(svg: Data) throws {
         let parser = SVGParser()
@@ -39,6 +47,44 @@ public struct ScorePage: Sendable {
         self.items = items
         self.noteBounds = noteBounds
     }
+
+    /// Where the score follows `notes`: the measures they are in (highlighted) and the region to
+    /// keep on screen, the current system and the next one. `nil` when none of the notes is here.
+    public func follow(_ notes: Set<String>) -> ScoreFollow? {
+        follow(measures: Set(notes.compactMap { measureOfNote[$0] }))
+    }
+
+    /// Like `follow(_:)` for measures given by id; ids not on this page are ignored.
+    public func follow(measures: Set<String>) -> ScoreFollow? {
+        let measures = measures.filter { measureBounds[$0] != nil }
+        guard !measures.isEmpty else { return nil }
+        let ordered = measures.sorted {
+            (measureBounds[$0]?.minY ?? 0, measureBounds[$0]?.minX ?? 0)
+                < (measureBounds[$1]?.minY ?? 0, measureBounds[$1]?.minX ?? 0)
+        }
+        let highlight = ordered.compactMap { measureBounds[$0] }.reduce(nil) { (union: Rect?, box: Rect) in
+            union.map { $0.union(box) } ?? box
+        }
+        guard let highlight else { return nil }
+        var view = highlight
+        if let system = ordered.compactMap({ systemOfMeasure[$0] }).first {
+            view = view.union(systems[system])
+            if system + 1 < systems.count {
+                view = view.union(systems[system + 1])
+            }
+        }
+        return ScoreFollow(measureIDs: ordered, highlight: highlight, view: view)
+    }
+}
+
+/// The current measure on a page and the part of the page that must stay visible.
+public struct ScoreFollow: Sendable, Equatable {
+    /// Ids of the current measures, in reading order.
+    public var measureIDs: [String]
+    /// Union of the current measures' boxes.
+    public var highlight: Rect
+    /// The current measures' system and the next system on the page.
+    public var view: Rect
 }
 
 public enum SVGError: Error {
@@ -89,6 +135,12 @@ final class SVGParser {
     private var definitions: [String: Node] = [:]
     private var items: [DisplayItem] = []
     private var noteBounds: [String: Rect] = [:]
+    private var measureBounds: [String: Rect] = [:]
+    private var measureOfNote: [String: String] = [:]
+    private var systems: [Rect?] = []
+    private var systemOfMeasure: [String: Int] = [:]
+    private var measure: String?
+    private var system: Int?
 
     func parse(_ data: Data) throws -> ScorePage {
         let builder = TreeBuilder()
@@ -103,9 +155,20 @@ final class SVGParser {
         for child in root.children {
             visit(child, transform: base, viewport: viewBox, noteID: nil, style: TextStyle())
         }
-        return ScorePage(
+        var page = ScorePage(
             viewBox: Rect(x: 0, y: 0, width: viewBox.width, height: viewBox.height), items: items,
             noteBounds: noteBounds)
+        // Drop empty systems and renumber the measures' system indexes to match.
+        var index: [Int: Int] = [:]
+        for (old, box) in systems.enumerated() {
+            guard let box else { continue }
+            index[old] = page.systems.count
+            page.systems.append(box)
+        }
+        page.systemOfMeasure = systemOfMeasure.compactMapValues { index[$0] }
+        page.measureBounds = measureBounds
+        page.measureOfNote = measureOfNote
+        return page
     }
 
     private struct TextStyle {
@@ -131,6 +194,17 @@ final class SVGParser {
         var noteID = noteID
         if classes.contains("note"), let id = node.attributes["id"] {
             noteID = id
+            if let measure { measureOfNote[id] = measure }
+        }
+        let outer = (measure, system)
+        defer { (measure, system) = outer }
+        if classes.contains("system") {
+            system = systems.count
+            systems.append(nil)
+        }
+        if classes.contains("measure"), let id = node.attributes["id"] {
+            measure = id
+            if let system { systemOfMeasure[id] = system }
         }
         var style = style
         if classes.contains("tempo") || classes.contains("reh") || classes.contains("fing") { style.bold = true }
@@ -224,7 +298,14 @@ final class SVGParser {
     }
 
     private func record(_ bounds: Rect?, for noteID: String?) {
-        guard let noteID, let bounds else { return }
+        guard let bounds else { return }
+        if let measure {
+            measureBounds[measure] = measureBounds[measure].map { $0.union(bounds) } ?? bounds
+        }
+        if let system {
+            systems[system] = systems[system].map { $0.union(bounds) } ?? bounds
+        }
+        guard let noteID else { return }
         noteBounds[noteID] = noteBounds[noteID].map { $0.union(bounds) } ?? bounds
     }
 

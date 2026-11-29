@@ -145,7 +145,7 @@ struct ScoreFile: Identifiable, Hashable, Sendable {
 
     static func bundled() -> [ScoreFile] {
         let urls = Bundle.main.urls(forResourcesWithExtension: "musicxml", subdirectory: "scores") ?? []
-        let order = ["c-major-scale", "twinkle", "ode-to-joy", "minuet-in-g"]
+        let order = ["c-major-scale", "twinkle", "ode-to-joy", "minuet-in-g", "fur-elise", "canon-in-d"]
         return
             urls
             .map { url in
