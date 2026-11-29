@@ -31,8 +31,7 @@ public sealed partial class ScoreView : UserControl
     private List<CanvasSvgDocument>? _documents;
     private readonly Dictionary<string, (int Page, SvgForDirect2D.MeasureBox Box)> _measureOf = [];
     private (int Page, SvgForDirect2D.MeasureBox Box)? _current;
-    private double? _target;
-    private long _quietUntil;
+    private readonly ScrollOwnership _scrolls = new();
     // Every system in score order, in SVG pixels from the score top (a page is drawn _draw DIPs per SVG pixel).
     private List<SystemBand> _systems = [];
     private readonly Dictionary<(int Page, int System), int> _systemIndex = [];
@@ -55,6 +54,9 @@ public sealed partial class ScoreView : UserControl
 
     public event EventHandler? FollowChanged;
 
+    /// <summary>Raised with the reason when the score cannot be laid out again; it keeps its previous layout.</summary>
+    public event EventHandler<string>? RenderFailed;
+
     /// <summary>Raised when the zoom changes (buttons, keys, Ctrl + wheel or pinch).</summary>
     public event EventHandler? ZoomChanged;
 
@@ -72,7 +74,7 @@ public sealed partial class ScoreView : UserControl
         Content = _scroller;
         _canvas.RegionsInvalidated += OnRegionsInvalidated;
         _canvas.CreateResources += (_, _) => _documents = null;
-        _scroller.SizeChanged += (_, _) => { Relayout(); ShowCurrent(); ScheduleRender(); };
+        _scroller.SizeChanged += (_, _) => { _scrolls.LayoutStarted(); Relayout(); ShowCurrent(); ScheduleRender(); };
         _scroller.ViewChanged += OnViewChanged;
         SetZoomLimits();
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(_scroller, "ScoreScroller");
@@ -90,6 +92,7 @@ public sealed partial class ScoreView : UserControl
         _renderer = render;
         _colors.Clear();
         _current = null;
+        _scrolls.LayoutStarted();
         UsePages(pages);
         Relayout();
         SetFollowing(true);
@@ -133,6 +136,7 @@ public sealed partial class ScoreView : UserControl
         }
 
         _zoom = percent;
+        _scrolls.LayoutStarted();
         SetZoomLimits();
         Relayout();
         ShowCurrent();
@@ -180,26 +184,37 @@ public sealed partial class ScoreView : UserControl
 
         var generation = ++_renderGeneration;
         var width = WantedPageWidth;
-        IReadOnlyList<SvgForDirect2D.Page> pages;
-        try
-        {
-            pages = await render(width);
-        }
-        catch (Exception ex) when (ex is ObjectDisposedException or FormatException or InvalidOperationException)
-        {
-            return; // the window is closing, or Verovio refused this width: keep the current layout
-        }
-
+        var (pages, error) = await ScoreRelayout.TryAsync(render, width);
         if (generation != _renderGeneration || render != _renderer)
         {
             return;
         }
 
+        if (pages is null)
+        {
+            // Null error: the window is closing. Otherwise keep the current layout and say why.
+            if (error is not null)
+            {
+                RenderFailed?.Invoke(this, error);
+            }
+            return;
+        }
+
         var currentId = _current?.Box.Id;
+        // A user who scrolled during the zoom or resize keeps their place (in proportion), not the current measure.
+        var keep = _scrolls.UserMoved && !Following ? _scroller.VerticalOffset / Math.Max(1, _canvas.Height) : (double?)null;
         UsePages(pages);
         _current = currentId is not null && _measureOf.TryGetValue(currentId, out var m) ? m : null;
         Relayout();
-        ShowCurrent();
+        if (keep is { } k)
+        {
+            ScrollTo(k * _canvas.Height, disableAnimation: true);
+            ShowFollowState();
+        }
+        else
+        {
+            ShowCurrent();
+        }
         ScheduleRender(); // the view may have changed again while Verovio worked
     }
 
@@ -283,7 +298,6 @@ public sealed partial class ScoreView : UserControl
         }
 
         var (top, _, _) = CurrentSpan();
-        _quietUntil = Environment.TickCount64 + 500;
         ScrollTo(top, disableAnimation: true);
         ShowFollowState();
     }
@@ -355,7 +369,10 @@ public sealed partial class ScoreView : UserControl
     private void ScrollTo(double offset, bool disableAnimation)
     {
         var clamped = Math.Clamp(offset, 0, Math.Max(0, _canvas.Height - _scroller.ViewportHeight));
-        _target = clamped;
+        if (Math.Abs(clamped - _scroller.VerticalOffset) > 0.5)
+        {
+            _scrolls.Ours(clamped);
+        }
         _scroller.ChangeView(null, clamped, null, disableAnimation);
     }
 
@@ -370,28 +387,15 @@ public sealed partial class ScoreView : UserControl
         if (Math.Abs(_scroller.ZoomFactor - 1) > 0.001)
         {
             var factor = _scroller.ZoomFactor;
-            _quietUntil = Environment.TickCount64 + 500;
+            _scrolls.OursAnywhere();
             _scroller.ChangeView(null, null, 1f, true);
             SetZoom(ScoreZoom.Clamp(_zoom * factor));
             return;
         }
 
-        var offset = _scroller.VerticalOffset;
         ShowFollowState();
-        if (_target is { } t && Math.Abs(offset - t) <= 2)
-        {
-            _target = null;
-            return;
-        }
-
-        if (Environment.TickCount64 < _quietUntil)
-        {
-            return; // our own relayout or zoom moved the view
-        }
-
-        // The user scrolled (possibly interrupting our own scroll).
-        _target = null;
-        if (_current is not null)
+        // The user scrolled (possibly during, or instead of, one of our own scrolls, zooms or re-layouts).
+        if (_scrolls.Settled(_scroller.VerticalOffset) && _current is not null)
         {
             SetFollowing(false);
         }
@@ -428,9 +432,14 @@ public sealed partial class ScoreView : UserControl
         var widest = _pages.Count > 0 ? Math.Max(1, _pages.Max(p => p.Width)) : Width0;
         _draw = Math.Min(_zoom / 100.0, Width0 / widest);
         _left = Math.Max(0, (Width0 - (widest * _draw)) / 2);
-        _quietUntil = Environment.TickCount64 + 500;
         _canvas.Width = Width0;
         _canvas.Height = Math.Max(1, Enumerable.Range(0, _pages.Count).Sum(PageHeight));
+        // A shorter score pulls the view up to its new end: that move is ours.
+        var end = Math.Max(0, _canvas.Height - _scroller.ViewportHeight);
+        if (_scroller.VerticalOffset > end + 0.5)
+        {
+            _scrolls.Ours(end);
+        }
         _canvas.Invalidate();
     }
 

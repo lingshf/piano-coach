@@ -242,6 +242,73 @@ public class UnitTests
     }
 
     [Fact]
+    public void ZoomPreferencesReportAWriteTheyCouldNotMake()
+    {
+        var dir = Directory.CreateTempSubdirectory("pc-zoom-").FullName;
+        try
+        {
+            var path = Path.Combine(dir, "zoom.json");
+            File.WriteAllText(path, "{\"kid\":75}");
+            Directory.CreateDirectory(path + ".tmp"); // the temp file cannot be written
+            var prefs = new ZoomPreferences(path);
+            Assert.False(prefs.Remember("default", 150));
+            Assert.NotNull(prefs.LastError);
+            Assert.Equal("{\"kid\":75}", File.ReadAllText(path));
+            Assert.Equal(150, prefs.For("default"));
+
+            Directory.Delete(path + ".tmp");
+            Assert.True(prefs.Remember("default", 150));
+            Assert.Null(prefs.LastError);
+            Assert.Equal((150, 75), (new ZoomPreferences(path).For("default"), new ZoomPreferences(path).For("kid")));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void AScrollDuringAZoomOrRelayoutIsTheUsers()
+    {
+        var scrolls = new ScrollOwnership();
+        scrolls.Ours(400);
+        Assert.False(scrolls.Settled(401)); // our follow scroll
+
+        // A zoom starts a re-layout and scrolls to the current system, but the user's scroll lands first.
+        scrolls.LayoutStarted();
+        scrolls.Ours(900);
+        Assert.True(scrolls.Settled(1500));
+        Assert.True(scrolls.UserMoved);
+        Assert.True(scrolls.Settled(900)); // the stale request was dropped: a later settle there is not ours
+
+        // Our moves settle in order; a skipped one (superseded) does not make the next one the user's.
+        scrolls.LayoutStarted();
+        scrolls.Ours(100);
+        scrolls.Ours(200);
+        Assert.False(scrolls.Settled(200));
+        Assert.False(scrolls.UserMoved);
+
+        scrolls.OursAnywhere(); // the pinch reset
+        Assert.False(scrolls.Settled(37));
+        Assert.True(scrolls.Settled(37));
+    }
+
+    [Fact]
+    public async Task ARendererFailureIsReportedButAClosedWindowIsNot()
+    {
+        var (pages, error) = await ScoreRelayout.TryAsync(_ => throw new InvalidOperationException("Verovio refused width 9000"), 9000);
+        Assert.Null(pages);
+        Assert.Equal("Verovio refused width 9000", error);
+        Assert.Equal("bad svg", (await ScoreRelayout.TryAsync(_ => throw new FormatException("bad svg"), 1)).Error);
+
+        var closed = await ScoreRelayout.TryAsync(_ => throw new ObjectDisposedException("toolkit"), 1);
+        Assert.Equal((null, null), (closed.Pages, closed.Error));
+
+        IReadOnlyList<SvgForDirect2D.Page> laid = [];
+        Assert.Same(laid, (await ScoreRelayout.TryAsync(_ => Task.FromResult(laid), 1)).Pages);
+    }
+
+    [Fact]
     public void BleScanTakesTheNameFromAPacketWithoutTheMidiService()
     {
         // As captured from a Roland FP-10: UUID in the scan response, name in the plain advertisement.
