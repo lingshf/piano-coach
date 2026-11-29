@@ -24,7 +24,9 @@ The app never opens a device by itself; you pick it under **Input**.
 - **Bluetooth:** turn on the FP-10's Bluetooth (hold the Function button and press the
   Bluetooth key, see the FP-10 manual), tap **Find Bluetooth MIDI**, allow the
   Nearby-devices permission, then tap **Use** on `FP-10` (`BT`). Do not pair it in system
-  Bluetooth settings first.
+  Bluetooth settings first: the app asks to pair it itself (confirm the Android pairing prompt),
+  because an unpaired FP-10 sends its keys but silently drops the demo's notes. It then checks the
+  piano takes MIDI with one acknowledged write (All Notes Off) before playing demos on it.
 - If the piano disconnects the app says so and keeps the on-screen keyboard; pick the piano again
   to reconnect. Without a piano you can practise with the on-screen keyboard.
 
@@ -61,16 +63,19 @@ Where the demo sounds:
 - **Stop demo**, leaving the app (home, another app) and closing it release every note on the
   piano: a note-off for each sounding note, then CC123 (All Notes Off). Closing the connection
   does the same.
-- If the piano's MIDI in cannot be opened (busy, or it fails), its keys still work but the demo is
-  refused with a red message instead of playing silently or on this device. If the piano stops
-  taking messages mid-demo, the demo stops and says so; if only the final all notes off at the
-  end of the demo fails, the error is shown too. A release that does not get through (on stop,
+- If the piano's MIDI in cannot be opened (busy, or it fails), or a Bluetooth piano fails the
+  check at connect (pairing did not succeed, it refused or did not answer the test write; only
+  "acknowledged writes not supported" passes), its keys still work and the demo plays on this
+  device with a red notice that keeps the cause. If the piano stops taking messages mid-demo,
+  that demo stops and says so, and the next demo plays on this device until the piano is
+  reconnected; if only the final all notes off at the end of the demo fails, the error is shown
+  too. A release that does not get through (on stop,
   at the end, or while disconnecting) leaves a "Notes may still sound on <piano>" warning, one
   line per piano, which stays after the piano is gone. A piano is recognised by its Bluetooth
   address or USB serial number, not its name: reconnecting that same piano sends all notes off
   and clears its line; another device with the same name does not. A piano that reports neither
   cannot be recognised, so its line says to switch it off and on, and **Dismiss** clears the
-  warning. Reconnect the piano, or disconnect it to hear the demo on this device.
+  warning. The demo is never silent.
 - The on-screen keyboard and the metronome always sound on this device.
 
 Following the score: the current measure is tinted blue in wait mode, tempo mode and the demo,
