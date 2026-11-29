@@ -86,7 +86,38 @@ public sealed partial class MainWindow
     {
         if (StoppedSave() is { } save)
         {
-            _ = ChangeHistoryAsync(save.Store, list => PracticeHistory.Add(list, save.Entry), "Could not save this session to the history");
+            _ = LeaveSaveAsync(_pendingSaves.Add(save));
+        }
+    }
+
+    /// <summary>
+    /// Writes a left practice in the background. It stays in <see cref="_pendingSaves"/> until it is written, so closing the
+    /// window waits for it (or asks) even when the new practice has nothing to save.
+    /// </summary>
+    private async Task LeaveSaveAsync(PendingSave save)
+    {
+        const string failure = "Could not save this session to the history";
+        var outcome = await save.TryAsync(Timeout.InfiniteTimeSpan);
+        if (_closed)
+        {
+            return;
+        }
+
+        if (outcome == SaveOutcome.Saved)
+        {
+            if (save.Store == CurrentStore)
+            {
+                await LoadHistoryAsync();
+            }
+        }
+        else if (save.Store == CurrentStore)
+        {
+            Show(InfoBarSeverity.Error, failure, save.Error ?? "");
+        }
+        else
+        {
+            // A profile the player just left (its stopped practice is saved after the switch): say whose it was.
+            Show(InfoBarSeverity.Warning, $"{OwnerOf(save.Store)}: {failure}", save.Error ?? "");
         }
     }
 
@@ -153,7 +184,6 @@ public sealed partial class MainWindow
             }
             else
             {
-                // A profile the player just left (its stopped practice is saved after the switch): say whose it was.
                 Show(InfoBarSeverity.Warning, $"{OwnerOf(store)}: {failure}", ex.Message);
             }
         }

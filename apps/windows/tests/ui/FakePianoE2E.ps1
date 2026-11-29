@@ -794,15 +794,19 @@ try {
     Click 'KidSwitchButton'
     (Wait-Until { Find-Name '🙂 Me' } 15 'Me in the picker').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     Wait-Until { [bool](Find 'ImportButton') } 15 'the adult layout' | Out-Null
-    Stop-After-One-Pass 'before closing'
+    # M0 #66: the practice is left by Restart (its save fails in the background) and the new one has no pass to save;
+    # closing must still wait for the earlier saves (this one and the one from the switch) and ask.
+    Stop-After-One-Pass 'before a restart'
+    Click 'RestartButton'
+    Wait-Until { (Text 'ProgressText') -like 'Pass 1*' } 15 'the restarted practice' | Out-Null
     $script:Window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close()
     Wait-Until { Find-Name 'Practice not saved' } 15 'the Practice not saved dialog on close' | Out-Null
-    Check (-not $proc.HasExited -and [bool](Find-Name 'Close anyway')) 'closing with an unsaved practice keeps the window and offers Retry or Close anyway'
+    Check (-not $proc.HasExited -and [bool](Find-Name 'Close anyway')) 'closing with a practice left unsaved by a restart keeps the window and offers Retry or Close anyway'
     Remove-Item $meFile
     Click 'PrimaryButton'
     Check ($proc.WaitForExit(15000)) 'after Retry succeeds the window closes'
     $kept = Saved-History
-    Check ($kept.Count -eq 1 -and -not $kept[0].goalReached) "Retry saved the stopped practice to Me's history ($($kept.Count) entry)"
+    Check ($kept.Count -eq 2 -and -not ($kept | Where-Object goalReached)) "Retry saved both left practices (switch and restart) to Me's history ($($kept.Count) entries)"
 
     # Dark theme (test-only override): with two profiles the app starts on the picker; the kid home and practice follow.
     if (-not $proc.HasExited) { Stop-Process -Id $proc.Id }
