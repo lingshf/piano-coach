@@ -120,7 +120,7 @@ final class FakePianoUITests: XCTestCase {
 
         // Reconnect the same fake piano mid-script (a slow script, so UI steps land inside it).
         playFromMenu("Play this piece slowly")
-        XCTAssertTrue(statusContains("playing"))
+        XCTAssertTrue(statusContains("playing"), app.staticTexts["fakePianoStatus"].label)
         playFromMenu("Unplug")
         playFromMenu("Plug in")
         tap(app.buttons["Reconnect"])
@@ -136,7 +136,7 @@ final class FakePianoUITests: XCTestCase {
 
         // Leave the score mid-script and practise another one.
         playFromMenu("Play this piece slowly")
-        XCTAssertTrue(statusContains("playing"))
+        XCTAssertTrue(statusContains("playing"), app.staticTexts["fakePianoStatus"].label)
         app.navigationBars.buttons.element(boundBy: 0).tap()
         openScore("C Major Scale")
         tap(app.buttons["Right"])
@@ -150,8 +150,11 @@ final class FakePianoUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Play the highlighted notes"].exists, "old script notes reached the new score")
     }
 
-    private func statusContains(_ text: String) -> Bool {
-        app.staticTexts["fakePianoStatus"].label.contains(text)
+    private func statusContains(_ text: String, timeout: TimeInterval = 5) -> Bool {
+        let status = app.staticTexts["fakePianoStatus"]
+        let predicate = NSPredicate(format: "label CONTAINS %@", text)
+        return XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: predicate, object: status)], timeout: timeout)
+            == .completed
     }
 
     /// Kept identical to `FakePianoScriptTests.scaleDemoLog`.
@@ -204,6 +207,48 @@ final class FakePianoUITests: XCTestCase {
         XCTAssertTrue(match.exists, "report row \(title) is not \(value)", line: line)
     }
 
+    /// Tempo mode (R6): the fake piano starts the session, plays every event on its beat plus one wrong
+    /// note, and the report shows the timing stats.
+    func testTempoModeWithFakePiano() {
+        continueAfterFailure = false
+        app = XCUIApplication()
+        app.launchArguments = ["-fakePiano", "YES"]
+        app.launch()
+
+        let scale = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'C Major Scale'")).firstMatch
+        XCTAssertTrue(scale.waitForExistence(timeout: 30))
+        scale.tap()
+        tap(app.buttons["Connect piano"])
+        tap(app.buttons["source.Fake Piano"])
+        tap(app.buttons["Done"])
+        tap(app.buttons["Right"])
+
+        let toggle = app.switches["tempoToggle"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 10))
+        // The switch sits at the trailing end; tapping the label does not flip it.
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        XCTAssertEqual(toggle.value as? String, "1", "tempo mode did not turn on")
+
+        playFromMenu("Play this piece in time (1 wrong note)")
+        let status = app.staticTexts["tempoStatus"]
+        XCTAssertTrue(status.waitForExistence(timeout: 10))
+        sleep(4)
+        snapshot("5-tempo-practice")
+
+        let report = app.navigationBars["Tempo report"]
+        XCTAssertTrue(report.waitForExistence(timeout: 60), "tempo practice did not finish: \(status.label)")
+        snapshot("6-tempo-report")
+        // The script plays all 16 events on their due times with one wrong note before event 2 (measure 1).
+        // On time vs early depends on simulator scheduling within the ±250 ms window, so only the
+        // deterministic rows are asserted: nothing late or missed, and the wrong note counted once.
+        assertReportRow("Events played", "16 of 16")
+        assertReportRow("Right first time", "15")
+        assertReportRow("Wrong notes", "1")
+        assertReportRow("Late", "0")
+        assertReportRow("Missed", "0")
+        assertReportRow("Measure 1", "1")
+    }
+
     private func playFromMenu(_ item: String) {
         tap(app.buttons["fakePianoMenu"])
         tap(app.buttons[item])
@@ -211,15 +256,13 @@ final class FakePianoUITests: XCTestCase {
 
     private func tap(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(element.waitForExistence(timeout: 15), "missing \(element)", file: file, line: line)
-        if element.isHittable {
-            element.tap()
-        } else {
-            // SwiftUI Menu labels can refuse the scroll-to-visible step of tap(); they are already on screen.
-            let frame = element.frame
-            XCTAssertTrue(
-                app.windows.firstMatch.frame.contains(CGPoint(x: frame.midX, y: frame.midY)),
-                "off screen: \(element)", file: file, line: line)
+        // Tap on-screen elements at their centre without asking `isHittable`: for SwiftUI menu items that
+        // query can itself fail ("Activation point invalid") while the menu animates in.
+        let frame = element.frame
+        if !frame.isEmpty, app.windows.firstMatch.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) {
             element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        } else {
+            element.tap()
         }
     }
 

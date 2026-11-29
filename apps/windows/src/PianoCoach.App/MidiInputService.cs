@@ -127,14 +127,14 @@ public sealed class MidiInputService : IDisposable
     private const string FakeDropsId = "fake-drops";
 
     /// <summary>The script a fake piano plays when connected; the argument tells whether it should drop the connection at the end.</summary>
-    public Func<bool, IReadOnlyList<FakeStep>>? FakeScript { get; set; }
+    public Func<bool, FakePianoScript>? FakeScript { get; set; }
 
     /// <summary>The connected fake piano, if the current device is one.</summary>
     public FakePiano? ConnectedFakePiano => _core.ConnectedLink?.Fake?.Piano;
 
     private Task OpenFake(Link link)
     {
-        link.Fake = new FakePianoLink(new FakePiano(FakeScript?.Invoke(link.Device.Id == FakeDropsId) ?? []), link.Attempt);
+        link.Fake = new FakePianoLink(new FakePiano(FakeScript?.Invoke(link.Device.Id == FakeDropsId) ?? new FakePianoScript([])), link.Attempt);
         return Task.CompletedTask;
     }
 
