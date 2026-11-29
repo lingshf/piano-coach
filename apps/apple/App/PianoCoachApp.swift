@@ -1,6 +1,7 @@
 import CoreMIDI
 import Observation
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 @main
@@ -9,6 +10,7 @@ struct PianoCoachApp: App {
     @State private var settings = AppSettings()
     @State private var fakePiano = FakePiano()
     @State private var history = HistoryModel()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
@@ -21,6 +23,13 @@ struct PianoCoachApp: App {
                     fakePiano.onTopologyChange = midi.refresh
                     if settings.fakePianoEnabled { fakePiano.plugIn() } else { fakePiano.unplug() }
                 }
+                // All notes off to the connected piano when the app leaves, demo or not (R7).
+                .onChange(of: scenePhase) { _, phase in
+                    if phase == .background { midi.cleanUpConnectedPiano() }
+                }
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.willTerminateNotification)) { _ in
+                    midi.cleanUpConnectedPiano()
+                }
         }
     }
 }
@@ -29,16 +38,6 @@ struct PianoCoachApp: App {
 @MainActor
 @Observable
 final class AppSettings {
-    /// `nil` plays the demo through the device speaker.
-    var demoDestination: MIDIUniqueID? {
-        didSet {
-            if let demoDestination {
-                UserDefaults.standard.set(Int(demoDestination), forKey: "demo.destination")
-            } else {
-                UserDefaults.standard.removeObject(forKey: "demo.destination")
-            }
-        }
-    }
 
     /// Shows the simulated test piano (`FakePiano`); also set by the launch argument `-fakePiano YES`.
     var fakePianoEnabled: Bool {
@@ -47,7 +46,8 @@ final class AppSettings {
 
     init() {
         fakePianoEnabled = UserDefaults.standard.bool(forKey: FakePiano.enabledKey)
-        demoDestination = (UserDefaults.standard.object(forKey: "demo.destination") as? Int).map { MIDIUniqueID($0) }
+        // The demo output is no longer chosen by hand; it follows the connected piano.
+        UserDefaults.standard.removeObject(forKey: "demo.destination")
     }
 }
 

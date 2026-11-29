@@ -1,6 +1,7 @@
 import AVFoundation
 import InputCore
 import Observation
+import PlaybackCore
 
 /// Where demo notes and on-screen keyboard notes sound: the device speaker or the piano over MIDI.
 @MainActor
@@ -10,6 +11,10 @@ protocol NoteOutput: AnyObject {
     func noteOn(pitch: UInt8, velocity: UInt8)
     func noteOff(pitch: UInt8)
     func allNotesOff()
+    /// Called after the demo released its own notes (pause, stop, end, switching output): a piano is
+    /// also sent all notes off (CC123) in case a note-off was lost. The speaker has nothing more to do,
+    /// so on-screen keyboard notes keep sounding.
+    func endDemo()
 }
 
 /// AVAudioEngine + AVAudioUnitSampler playing `PianoSound/Piano.sf2`, the CC0 FreePats
@@ -98,32 +103,49 @@ final class SamplerOutput: NoteOutput {
         }
         sounding.removeAll()
     }
+
+    func endDemo() {}
 }
 
-/// Sends notes to a MIDI destination, so the FP-10 itself plays the demo.
+/// Sends notes to the connected piano, so the FP-10 itself plays the demo. One per demo run on that
+/// piano; its first failure is kept (a later successful send does not clear it), and pianos whose
+/// notes could not be released stay in `MIDIManager.health`. Letting go of the piano
+/// (`MIDIManager.cleanUp`) retires the run at once: its held notes are released and nothing more
+/// reaches the piano, even before the demo itself pauses.
 @MainActor
+@Observable
 final class MIDIDeviceOutput: NoteOutput {
-    private let midi: MIDIManager
+    @ObservationIgnored private let midi: MIDIManager
+    @ObservationIgnored private let run: PianoRun?
     let destination: MIDIEndpointInfo
+    /// Why sending to the piano failed during this run; `nil` while everything was sent.
+    private(set) var failure: String?
 
     init(midi: MIDIManager, destination: MIDIEndpointInfo) {
         self.midi = midi
         self.destination = destination
+        run = midi.startRun(on: destination)
+        run?.onFailure = { [weak self] error in self?.failure = error }
     }
 
     func prepare() -> Bool {
-        midi.destinations.contains { $0.id == destination.id }
+        guard let run, !run.isRetired else { return false }
+        return midi.destinations.contains { $0.id == destination.id }
     }
 
     func noteOn(pitch: UInt8, velocity: UInt8) {
-        midi.send([MIDIEncoder.noteOn(pitch: pitch, velocity: velocity)], to: destination.id)
+        run?.noteOn(pitch, velocity: velocity)
     }
 
     func noteOff(pitch: UInt8) {
-        midi.send([MIDIEncoder.noteOff(pitch: pitch)], to: destination.id)
+        run?.noteOff(pitch)
     }
 
     func allNotesOff() {
-        midi.send([MIDIEncoder.allNotesOff()], to: destination.id)
+        run?.allNotesOff()
+    }
+
+    func endDemo() {
+        allNotesOff()
     }
 }

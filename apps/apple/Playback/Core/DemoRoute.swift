@@ -1,17 +1,101 @@
-/// Where the demo plays. The speaker is used only when the user chose it; a chosen piano that is
-/// not available is an error, never a silent switch to the speaker.
+/// A MIDI endpoint as the routing rule sees it.
+public struct DemoEndpoint: Equatable, Sendable {
+    public let id: Int32
+    public let name: String
+    /// The device (CoreMIDI entity) the endpoint belongs to; `nil` for virtual endpoints.
+    public let device: Int32?
+    public let isOffline: Bool
+
+    public init(id: Int32, name: String, device: Int32?, isOffline: Bool = false) {
+        self.id = id
+        self.name = name
+        self.device = device
+        self.isOffline = isOffline
+    }
+}
+
+/// Where the demo plays. A connected piano plays it itself, with no local sound; with no piano
+/// connected it plays on this device.
 public enum DemoRoute: Equatable, Sendable {
     case speaker
-    case device(Int32)
-    case unavailable(Int32)
+    /// The MIDI destination of the connected piano.
+    case piano(Int32)
 
-    /// `selected` is the chosen MIDI destination (nil means the speaker); `available` lists the
-    /// destinations present now.
-    public init(selected: Int32?, available: [Int32]) {
-        guard let selected else {
+    /// `connected` is the input the player connected (nil when none, or when it was lost). Its
+    /// output is the online destination of the same device; failing that, the only online destination
+    /// with the same name whose device is not known to be a different one. Anything else (no output,
+    /// e.g. a keyboard that only sends; another device; several candidates) plays on this device, so
+    /// the demo never goes to a piano that may not be the connected one.
+    public init(connected: DemoEndpoint?, destinations: [DemoEndpoint]) {
+        guard let connected else {
             self = .speaker
             return
         }
-        self = available.contains(selected) ? .device(selected) : .unavailable(selected)
+        let online = destinations.filter { !$0.isOffline }
+        if let device = connected.device, let output = online.first(where: { $0.device == device }) {
+            self = .piano(output.id)
+            return
+        }
+        let sameName = online.filter { candidate in
+            guard candidate.name == connected.name else { return false }
+            guard let device = connected.device, let other = candidate.device else { return true }
+            return device == other
+        }
+        self = sameName.count == 1 ? .piano(sameName[0].id) : .speaker
+    }
+}
+
+/// Pianos whose notes may still be sounding: they were sent a note, then a note-off or all-notes-off
+/// (CC123) could not be sent to them, and no all-notes-off has reached them since. Kept until then,
+/// so a later successful note or the speaker playing does not hide it. A piano that was never sent a
+/// note has nothing to release.
+public struct OutputHealth: Equatable, Sendable {
+    public enum Kind: Sendable {
+        case note, noteOff, allNotesOff
+    }
+
+    /// An all-notes-off that could not be sent, and why. Kept per piano, whether or not notes were
+    /// sent to it, until an all-notes-off reaches that piano.
+    public struct CleanupFailure: Equatable, Sendable {
+        public let piano: DemoEndpoint
+        public let error: String
+
+        public init(piano: DemoEndpoint, error: String) {
+            self.piano = piano
+            self.error = error
+        }
+    }
+
+    public private(set) var unreleased: [DemoEndpoint] = []
+    public private(set) var cleanupFailures: [CleanupFailure] = []
+    /// Pianos sent a note since their last confirmed all-notes-off.
+    private var played: Set<Int32> = []
+
+    public init() {}
+
+    /// Records an outcome with its error (`nil` when it was sent).
+    public mutating func record(_ kind: Kind, to piano: DemoEndpoint, error: String?) {
+        record(kind, to: piano, ok: error == nil)
+        guard kind == .allNotesOff else { return }
+        cleanupFailures.removeAll { $0.piano.id == piano.id }
+        if let error {
+            cleanupFailures.append(CleanupFailure(piano: piano, error: error))
+        }
+    }
+
+    public mutating func record(_ kind: Kind, to piano: DemoEndpoint, ok: Bool) {
+        switch (kind, ok) {
+        case (.note, true):
+            played.insert(piano.id)
+        case (.allNotesOff, true):
+            played.remove(piano.id)
+            unreleased.removeAll { $0.id == piano.id }
+        case (.noteOff, false), (.allNotesOff, false):
+            if played.contains(piano.id), !unreleased.contains(where: { $0.id == piano.id }) {
+                unreleased.append(piano)
+            }
+        default:
+            break
+        }
     }
 }

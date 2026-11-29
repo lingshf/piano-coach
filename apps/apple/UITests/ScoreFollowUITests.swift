@@ -12,6 +12,8 @@ final class ScoreFollowUITests: XCTestCase {
     func testLongScoreFollowsTheMeasureAndTurnsPages() {
         continueAfterFailure = false
         app = XCUIApplication()
+        // No piano: the demo plays on this device.
+        app.launchArguments = ["-fakePiano", "NO"]
         app.launch()
 
         let row = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Für Elise'")).firstMatch
