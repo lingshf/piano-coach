@@ -16,7 +16,7 @@ final class ProfilesUITests: XCTestCase {
         XCTAssertTrue(textContaining("C Major Scale").waitForExistence(timeout: 30))
 
         // Adding a profile is behind the parent gate.
-        tap(app.buttons["parentArea"])
+        tapToolbar("parentArea", label: "Parent area")
         answerGate()
         tap(app.buttons["addProfile"])
         let nickname = app.textFields["profileNickname"]
@@ -35,7 +35,7 @@ final class ProfilesUITests: XCTestCase {
         snapshot("17-kid-home")
 
         // Connecting the piano is for grown-ups too.
-        tap(app.buttons["Connect piano"])
+        tapToolbar("Connect piano", label: "Connect piano")
         answerGate()
         tap(app.buttons["source.Fake Piano"])
         tap(app.buttons["Done"])
@@ -65,6 +65,16 @@ final class ProfilesUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["History"].waitForExistence(timeout: 10))
         let entries = app.descendants(matching: .any).matching(identifier: "historyEntry")
         XCTAssertEqual(entries.count, 0, "another profile's session shows in this history")
+    }
+
+    /// On iPhone the toolbar keeps only some items and moves the rest into its "More" menu.
+    private func tapToolbar(_ identifier: String, label: String) {
+        let match = NSPredicate(format: "identifier == %@ OR label == %@", identifier, label)
+        let item = app.buttons.matching(match).firstMatch
+        if !item.waitForExistence(timeout: 5) {
+            tap(app.buttons["More"])
+        }
+        tap(item)
     }
 
     private func answerGate() {
