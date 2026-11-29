@@ -70,6 +70,9 @@ final class ScoreLibrary {
         }
         let data = try result.get()
         let format = try ScoreImport.format(of: data)
+        if format == .musicXML {
+            _ = try ScoreEngine.performance(of: ScoreImport.decodeMusicXML(data))
+        }
 
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let existing = Set((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? [])

@@ -12,7 +12,7 @@ struct FakePianoScriptTests {
     @Test(arguments: PracticeFixture.names)
     func practiceFixtureReplays(name: String) throws {
         let fixture = try PracticeFixture(name)
-        let script = try FakePianoScript(name: name, fixtureJSON: Fixtures.data("practice/\(name).json"))
+        let script = try FakePianoScript(name: name, fixtureJSON: Fixtures.data("\(name).json"))
         #expect(script.steps.count == fixture.input.count)
         var session = try PracticeSession(
             events: fixture.expected, section: fixture.section, goal: fixture.goal ?? PracticeSession.defaultGoal)

@@ -30,6 +30,26 @@ enum Fixtures {
         let raw = try JSONDecoder().decode([String: Int].self, from: data("verovio/\(name).pitches.json"))
         return (timemap, mei, raw.mapValues { UInt8($0) })
     }
+
+    /// An expected event row of a fixture (R1 or R8).
+    static func event(_ row: [String: Any]) -> ExpectedEvent {
+        ExpectedEvent(
+            quarter: (row["quarter"] as? NSNumber)?.doubleValue ?? 0,
+            measure: row["measure"] as! Int,
+            beat: (row["beat"] as! NSNumber).doubleValue,
+            pitches: (row["pitches"] as! [Int]).map { UInt8($0) },
+            occurrence: row["occurrence"] as? Int ?? 1,
+            graces: (row["graces"] as? [Int] ?? []).map { UInt8($0) },
+            ornaments: (row["ornaments"] as? [Int] ?? []).map { UInt8($0) },
+            arpeggio: row["arpeggio"] as? Bool ?? false
+        )
+    }
+
+    static func section(_ object: Any?) -> Section? {
+        (object as? [String: Int]).map {
+            Section(from: $0["from"]!, to: $0["to"]!, fromOccurrence: $0["fromOccurrence"] ?? 1)
+        }
+    }
 }
 
 /// A `fixtures/practice/*.json` case.
@@ -50,20 +70,19 @@ struct PracticeFixture {
     var reportAt: Int64
     var report: [String: Any]
 
-    static let names = ["chord-and-wrong-notes", "pause-and-partial-report", "section-streak"]
+    /// Paths under fixtures/ without `.json`: R1 cases and the R8 complex-score cases.
+    static let names = [
+        "practice/chord-and-wrong-notes", "practice/pause-and-partial-report", "practice/section-streak",
+        "complex/practice/ds-coda-ornaments", "complex/practice/nested-grace-chord",
+        "complex/practice/section-occurrence", "complex/practice/single-staff-dc",
+    ]
 
     init(_ name: String) throws {
-        let object = try Fixtures.json("practice/\(name).json") as! [String: Any]
+        let object = try Fixtures.json("\(name).json") as! [String: Any]
         self.name = name
         goal = object["goal"] as? Int
-        section = (object["section"] as? [String: Int]).map { Section(from: $0["from"]!, to: $0["to"]!) }
-        expected = (object["expected"] as! [[String: Any]]).map {
-            ExpectedEvent(
-                measure: $0["measure"] as! Int,
-                beat: ($0["beat"] as! NSNumber).doubleValue,
-                pitches: ($0["pitches"] as! [Int]).map { UInt8($0) }
-            )
-        }
+        section = Fixtures.section(object["section"])
+        expected = (object["expected"] as! [[String: Any]]).map(Fixtures.event)
         input = (object["input"] as! [[String: Any]]).map {
             Step(
                 t: Int64($0["t"] as! Int),

@@ -59,22 +59,29 @@ final class TempoController {
 
     /// The score's first marked tempo, or the R6 default.
     static func markedBpm(_ score: LoadedScore) -> Double {
-        score.timemap.lazy.compactMap(\.tempo).first { $0 > 0 } ?? TempoSession.defaultMarkedBpm
+        if let tempo = score.performance?.tempo { return tempo }
+        return score.timemap.lazy.compactMap(\.tempo).first { $0 > 0 } ?? TempoSession.defaultMarkedBpm
     }
 
     /// The session for a score, hands and section; also gives the fake piano's in-time script its due times.
-    /// The count-in is the length of the first played measure from the score's measure metadata.
+    /// The count-in is the length of the first played measure from the score's measure metadata;
+    /// dues follow the score's tempo map (R8.7).
     static func plan(score: LoadedScore, hands: HandSelection, section: Section?, tempoPercent: Int) throws
         -> TempoSession
     {
         let events = score.events(for: hands)
-        let first = events.first { section?.contains(measure: $0.measure) ?? true }
-        let quarters = first.flatMap {
-            ExpectedEventBuilder.measureQuarters($0.measure, timemap: score.timemap, mei: score.mei)
+        let first = section.map { $0.select(events) }?.first ?? events.first
+        let quarters: Double?
+        if let performance = score.performance {
+            quarters = first.flatMap { performance.playedMeasure(of: $0)?.length }
+        } else {
+            quarters = first.flatMap {
+                ExpectedEventBuilder.measureQuarters($0.measure, timemap: score.timemap, mei: score.mei)
+            }
         }
         return try TempoSession(
-            events: events, section: section, markedBpm: markedBpm(score), tempoPercent: tempoPercent,
-            countInBeats: TempoSession.countIn(measureQuarters: quarters))
+            events: events, section: section, markedBpm: markedBpm(score), tempoMap: score.performance?.tempoMap,
+            tempoPercent: tempoPercent, countInBeats: TempoSession.countIn(measureQuarters: quarters))
     }
 
     func start(score: LoadedScore, hands: HandSelection, section: Section?) {
@@ -215,9 +222,11 @@ final class TempoController {
         guard let session else { return false }
         songMs = session.songTime(atMs: timeline.now())
         if session.isFinished { return false }
+        // Clicks keep the start tempo's beat length on a song clock warped by the tempo map.
         send(
             clicks.advance(
-                songMs: songMs, beatMs: session.beatMs, countInBeats: session.countInBeats, metronome: metronome))
+                songMs: session.metronomeMs(atSongMs: songMs), beatMs: session.beatMs,
+                countInBeats: session.countInBeats, metronome: metronome))
         return true
     }
 
