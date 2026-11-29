@@ -294,6 +294,61 @@ public class UnitTests
         Assert.True(scrolls.Settled(80));
     }
 
+    // M0 #48 R2: a pinch queues a reset and then a scroll to the current system; if both settle as one move, the reset
+    // must not stay behind and swallow the user's next scroll.
+    [Fact]
+    public void APinchResetThatSettlesWithItsScrollDoesNotSwallowTheNextUserScroll()
+    {
+        var scrolls = new ScrollOwnership();
+        scrolls.OursAnywhere();
+        scrolls.LayoutStarted();
+        scrolls.Ours(0);
+        Assert.False(scrolls.Settled(0));
+        Assert.True(scrolls.Settled(250));
+        Assert.True(scrolls.UserMoved);
+
+        // A reset asked for after a scroll still waits for its own settle.
+        scrolls.Ours(500);
+        scrolls.OursAnywhere();
+        Assert.False(scrolls.Settled(500));
+        Assert.False(scrolls.Settled(613));
+        Assert.True(scrolls.Settled(700));
+    }
+
+    // M0 #48 R1: a zoom file locked when it is first read must not hide the notice of the first save that fails.
+    [Fact]
+    public void AFailedFirstReadStillReportsTheFirstFailedSaveOnce()
+    {
+        var dir = Directory.CreateTempSubdirectory("pc-zoom-").FullName;
+        try
+        {
+            var path = Path.Combine(dir, "zoom.json");
+            File.WriteAllText(path, "{\"default\":150,\"kid\":75}");
+            var prefs = new ZoomPreferences(path);
+            using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                Assert.Equal(100, prefs.For("default"));
+                Assert.NotNull(prefs.LastError);
+                Assert.False(prefs.Remember("default", 110));
+                Assert.True(prefs.NewSaveFailure);
+                Assert.False(prefs.Remember("default", 125));
+                Assert.False(prefs.NewSaveFailure); // once per run of failures
+            }
+
+            Assert.True(prefs.Remember("default", 125));
+            Assert.False(prefs.NewSaveFailure);
+            using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                Assert.False(prefs.Remember("default", 150));
+                Assert.True(prefs.NewSaveFailure); // a new run after a save
+            }
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
     [Fact]
     public async Task ARendererFailureIsReportedButAClosedWindowIsNot()
     {
