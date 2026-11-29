@@ -191,7 +191,30 @@ public class ComplexFixtureTests
         Assert.True(reasons.ContainsKey(name), $"{name} missing from rejected.json");
         var xml = File.ReadAllText(Path.Combine(Dir, "rejected", name + ".musicxml"));
         var e = Assert.Throws<UnsupportedScoreException>(() => PerformanceScore.TryParse(xml));
-        Assert.False(string.IsNullOrWhiteSpace(e.Message));
+        Assert.StartsWith("Measure ", e.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(99999, true)]
+    [InlineData(100000, false)]
+    public void PerformanceOrderIsCappedAtExactlyMaxMeasuresPlayed(int times, bool accepted)
+    {
+        // Measure 1 repeated `times` times, then measure 2: times + 1 played measures.
+        var xml = $$"""
+            <score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+            <part id="P1">
+            <measure number="1"><attributes><divisions>1</divisions><time><beats>1</beats><beat-type>4</beat-type></time></attributes><note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration></note><barline location="right"><repeat direction="backward" times="{{times}}"/></barline></measure>
+            <measure number="2"><note><pitch><step>D</step><octave>4</octave></pitch><duration>1</duration></note></measure>
+            </part></score-partwise>
+            """;
+        if (accepted)
+        {
+            Assert.Equal(PerformanceScore.MaxMeasuresPlayed, PerformanceScore.TryParse(xml)!.Measures.Count);
+        }
+        else
+        {
+            Assert.Throws<UnsupportedScoreException>(() => PerformanceScore.TryParse(xml));
+        }
     }
 
     [Fact]

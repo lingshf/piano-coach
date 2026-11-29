@@ -622,11 +622,6 @@ public sealed class PerformanceScore
         var i = Enter(0);
         while (i < ms.Count)
         {
-            if (order.Count > MaxMeasuresPlayed)
-            {
-                throw new UnsupportedScoreException("The score's repeats and jumps do not end.");
-            }
-
             if (!jumped && groups.TryGetValue(i, out var g) && g.First == i)
             {
                 var k = Passes(byGroup[i]).Passes;
@@ -644,6 +639,11 @@ public sealed class PerformanceScore
                     i = Enter(span.Last + 1);
                     continue;
                 }
+            }
+
+            if (order.Count == MaxMeasuresPlayed)
+            {
+                throw new UnsupportedScoreException("The score's repeats and jumps do not end.");
             }
 
             order.Add(i);
@@ -667,7 +667,7 @@ public sealed class PerformanceScore
 
             if (m.ToCoda is not null && jumped)
             {
-                i = Enter(FindMark(ms, w => w.Coda, "coda", m.ToCoda));
+                i = Enter(FindMark(ms, w => w.Coda, "coda", m.ToCoda, m.Number));
                 continue;
             }
 
@@ -681,7 +681,7 @@ public sealed class PerformanceScore
             if (m.DalSegno is not null && used.Add(('s', i)))
             {
                 jumped = true;
-                i = Enter(FindMark(ms, w => w.Segno, "segno", m.DalSegno));
+                i = Enter(FindMark(ms, w => w.Segno, "segno", m.DalSegno, m.Number));
                 continue;
             }
 
@@ -692,7 +692,7 @@ public sealed class PerformanceScore
     }
 
     // R8.3 step 4: the mark with the jump's value, else the only such mark.
-    private static int FindMark(List<WrittenMeasure> ms, Func<WrittenMeasure, string?> kind, string name, string value)
+    private static int FindMark(List<WrittenMeasure> ms, Func<WrittenMeasure, string?> kind, string name, string value, int at)
     {
         var marks = Enumerable.Range(0, ms.Count).Where(j => !string.IsNullOrEmpty(kind(ms[j]))).ToList();
         var exact = marks.Where(j => kind(ms[j]) == value).ToList();
@@ -706,7 +706,7 @@ public sealed class PerformanceScore
             return marks[0];
         }
 
-        throw new UnsupportedScoreException($"No unambiguous {name} for '{value}' ({marks.Count} {name} marks).");
+        throw new UnsupportedScoreException($"Measure {at}: no unambiguous {name} for '{value}' ({marks.Count} {name} marks).");
     }
 }
 

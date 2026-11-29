@@ -533,8 +533,6 @@ def performance_order(ms: list[Measure]) -> list[int]:
 
     i = enter(0)
     while i < len(ms):
-        if len(order) > MAX_MEASURES_PLAYED:
-            raise Unsupported("the performance order does not end")
         if i in vg and vg[i].first == i and not jumped:
             k = passes(by_group[i]).passes
             if not any(k in span.numbers for span in vg[i].spans):
@@ -547,6 +545,8 @@ def performance_order(ms: list[Measure]) -> list[int]:
             if not (span.final if jumped else k in span.numbers):
                 i = enter(span.last + 1)
                 continue
+        if len(order) == MAX_MEASURES_PLAYED:
+            raise Unsupported("the performance order does not end")
         order.append(i)
         m = ms[i]
         if m.backward is not None and not jumped:
@@ -559,7 +559,7 @@ def performance_order(ms: list[Measure]) -> list[int]:
         if m.fine and jumped:
             break
         if m.tocoda is not None and jumped:
-            i = enter(find_mark(ms, "coda", m.tocoda))
+            i = enter(find_mark(ms, "coda", m.tocoda, m.number))
             continue
         if m.dacapo and ("dc", i) not in used:
             used.add(("dc", i))
@@ -569,20 +569,20 @@ def performance_order(ms: list[Measure]) -> list[int]:
         if m.dalsegno is not None and ("ds", i) not in used:
             used.add(("ds", i))
             jumped = True
-            i = enter(find_mark(ms, "segno", m.dalsegno))
+            i = enter(find_mark(ms, "segno", m.dalsegno, m.number))
             continue
         i = enter(i + 1)
     return order
 
 
-def find_mark(ms: list[Measure], kind: str, value: str) -> int:
+def find_mark(ms: list[Measure], kind: str, value: str, at: int) -> int:
     """The segno/coda a jump goes to: the mark with the same value, else the only such mark."""
     marks = [(j, getattr(m, kind)) for j, m in enumerate(ms) if getattr(m, kind)]
     exact = [j for j, v in marks if v == value]
     if len(exact) == 1 or (not exact and len(marks) == 1):
         return exact[0] if exact else marks[0][0]
     raise Unsupported(
-        f"no unambiguous {kind} for '{value}' ({len(marks)} {kind} marks)"
+        f"measure {at}: no unambiguous {kind} for '{value}' ({len(marks)} {kind} marks)"
     )
 
 
