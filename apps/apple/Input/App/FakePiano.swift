@@ -26,6 +26,8 @@ final class FakePiano {
     /// Everything the app sent to the fake piano (the demo on the piano), as `MIDIDecoder.describe` entries.
     private(set) var received: [String] = []
     private(set) var error: String?
+    /// The piano refuses everything the app sends (a failed output check, or a fault mid-demo).
+    var failsOutput = false
 
     /// Script `start`/`pause`/`resume` steps, which a player would do on screen.
     @ObservationIgnored var onControl: ((FakePianoScript.Action) -> Void)?
@@ -93,6 +95,12 @@ final class FakePiano {
         disposeEndpoints()
         isPlugged = false
         onTopologyChange?()
+    }
+
+    /// What `MIDIManager` reports when sending to `destination` while the output fails.
+    func refusal(for destination: MIDIUniqueID) -> String? {
+        guard failsOutput, isPlugged, destination == Self.destinationID else { return nil }
+        return String(localized: "the fake piano refused it")
     }
 
     func play(_ script: FakePianoScript) {

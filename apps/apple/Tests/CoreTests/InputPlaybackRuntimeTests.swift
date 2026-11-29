@@ -234,6 +234,62 @@ struct PianoCleanupTests {
         }
     }
 
+    @Test func theDemoPlaysOnThePianoOnlyWhenItsOutputChecksOut() {
+        let wire = Wire()
+        let outputs = outputs(wire)
+        #expect(outputs.demoOutput(for: nil) == .device(notice: nil))
+        #expect(outputs.demoOutput(for: piano) == .piano(piano))
+        #expect(wire.sent == [.allNotesOff])
+
+        // Refused or not openable: this device, with the cause; the input stays (not this type's job).
+        wire.failing = { _ in true }
+        #expect(outputs.demoOutput(for: piano) == .device(notice: .notUsable(piano: "FP-10", cause: "Could not send")))
+        // A failed check is not a fault: once the output works the demo goes back to the piano.
+        wire.failing = { _ in false }
+        #expect(outputs.demoOutput(for: piano) == .piano(piano))
+        #expect(outputs.health == OutputHealth())
+    }
+
+    @Test func anOutputFaultMidDemoSendsLaterDemosToThisDeviceUntilReconnected() {
+        let wire = Wire()
+        let outputs = outputs(wire)
+        var faults: [[Int32: String]] = []
+        outputs.onFaultsChange = { faults.append($0) }
+        let run = outputs.startRun(on: piano)
+        var reported: [String] = []
+        run.onFailure = { reported.append($0) }
+        run.noteOn(60, velocity: 80)
+        wire.failing = { $0 == .noteOn(62, velocity: 80) }
+        run.noteOn(62, velocity: 80)
+        // The demo stops: its notes are released best effort.
+        wire.failing = { _ in false }
+        run.allNotesOff()
+
+        #expect(reported == ["Could not send"])
+        #expect(outputs.faults == [2: "Could not send"])
+        let sentBefore = wire.sent.count
+        #expect(outputs.demoOutput(for: piano) == .device(notice: .faulted(piano: "FP-10", cause: "Could not send")))
+        #expect(wire.sent.count == sentBefore, "a faulted piano was checked again")
+        // Another piano is not affected.
+        let other = DemoEndpoint(id: 9, name: "Other", device: nil)
+        #expect(outputs.demoOutput(for: other) == .piano(other))
+
+        outputs.reconnected()
+        #expect(outputs.demoOutput(for: piano) == .piano(piano))
+        #expect(faults == [[2: "Could not send"], [:]])
+    }
+
+    @Test func lettingGoOfAPianoThatIsGoneIsNotAnOutputFault() {
+        let wire = Wire()
+        let outputs = outputs(wire)
+        let run = outputs.startRun(on: piano)
+        run.noteOn(60, velocity: 80)
+        wire.failing = { _ in true }
+        outputs.cleanUp(piano)
+        #expect(run.failure == "Could not send")
+        #expect(outputs.faults.isEmpty)
+    }
+
     @Test func lettingGoRetiresTheRunBeforeItsNextDueNote() {
         let wire = Wire()
         let outputs = outputs(wire)

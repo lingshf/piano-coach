@@ -185,10 +185,16 @@ struct ScoreScreen: View {
             }
         }
         .onChange(of: pianoOutput?.failure) { _, error in
-            guard let error, demo.state == .playing else { return }
-            demo.pause()
-            demoPausedByPiano = true
-            demoError = error
+            // The piano's output failed mid-demo (not because it went away, handled below): that demo
+            // stops, releasing its notes best effort, and the next one plays on this device (R7.1).
+            guard let error, demo.state == .playing, let run = pianoOutput,
+                midi.demoDestination?.id == run.destination.id
+            else { return }
+            demo.stop()
+            demoError = String(
+                localized:
+                    "\(run.destination.name) stopped responding (\(error)). Demo stopped; the next demo plays on this device."
+            )
         }
         .onChange(of: sampler.lastError) { _, error in
             if error != nil, midi.demoDestination == nil {
@@ -578,7 +584,7 @@ struct ScoreScreen: View {
     }
 
     @ViewBuilder private var demoStatus: some View {
-        let piano = midi.demoDestination
+        let piano = midi.demoPiano
         // Where the demo plays follows the piano connection, so this opens it.
         Button {
             showDevices = true
@@ -773,6 +779,15 @@ struct ScoreScreen: View {
                 }
             }
             .labelStyle(.iconOnly)
+            Button {
+                fakePiano.failsOutput.toggle()
+            } label: {
+                Label(
+                    fakePiano.failsOutput ? "Output fails" : "Output works",
+                    systemImage: fakePiano.failsOutput ? "speaker.slash" : "speaker.wave.1")
+            }
+            .labelStyle(.iconOnly)
+            .accessibilityIdentifier("fakePianoFailOutput")
             Text(fakePianoStatus)
                 .font(.caption)
                 .monospacedDigit()
@@ -863,21 +878,44 @@ struct ScoreScreen: View {
     private func playDemo() {
         following = true
         demoPausedByPiano = false
-        let piano = midi.demoDestination
-        let pianoRun = piano.map { MIDIDeviceOutput(midi: midi, destination: $0) }
+        // The piano's output is checked first; if it can't be used the demo plays here, saying why (R7.1).
+        var notice: String?
+        var pianoRun: MIDIDeviceOutput?
+        switch midi.demoOutput() {
+        case .piano(let endpoint):
+            if let piano = midi.destinations.first(where: { $0.id == endpoint.id }) {
+                let run = MIDIDeviceOutput(midi: midi, destination: piano)
+                if run.prepare() {
+                    pianoRun = run
+                } else {
+                    notice = Self.describe(
+                        .notUsable(piano: piano.name, cause: String(localized: "its MIDI output is unavailable")))
+                }
+            }
+        case .device(let reason):
+            notice = reason.map(Self.describe)
+        }
         let output: NoteOutput = pianoRun ?? sampler
         guard output.prepare() else {
             demo.pause()
-            demoError =
-                piano == nil
-                ? (sampler.lastError ?? String(localized: "Sound is unavailable."))
-                : String(localized: "The piano's MIDI output is unavailable.")
+            demoError = sampler.lastError ?? String(localized: "Sound is unavailable.")
             return
         }
-        demoError = nil
+        demoError = notice
         // The previous run's failure was shown when it paused; its unreleased notes stay in `midi.health`.
         pianoOutput = pianoRun
         demo.play(through: output)
+    }
+
+    static func describe(_ notice: DemoNotice) -> String {
+        switch notice {
+        case .notUsable(let piano, let cause):
+            String(localized: "\(piano)'s output can't be used (\(cause)). The demo plays on this device.")
+        case .faulted(let piano, let cause):
+            String(
+                localized:
+                    "\(piano) stopped responding (\(cause)). Demos play on this device until you reconnect it.")
+        }
     }
 
     private func startPractice() {

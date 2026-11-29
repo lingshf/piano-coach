@@ -22,6 +22,7 @@ struct PianoCoachApp: App {
                 .environment(profiles)
                 .task(id: settings.fakePianoEnabled) {
                     fakePiano.onTopologyChange = midi.refresh
+                    midi.outputRefusal = { [fakePiano] id in fakePiano.refusal(for: id) }
                     if settings.fakePianoEnabled { fakePiano.plugIn() } else { fakePiano.unplug() }
                 }
                 // All notes off to the connected piano when the app leaves, demo or not (R7).
