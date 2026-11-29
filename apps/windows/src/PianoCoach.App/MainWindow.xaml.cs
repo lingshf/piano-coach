@@ -31,6 +31,7 @@ public sealed partial class MainWindow : Window
     // The piano the running demo plays on (null: this PC). Routing is automatic (D8): a connected piano, else the PC.
     private MidiDeviceEntry? _demoPiano;
     private FakePiano? _connectedFake;
+    private PianoOut? _connectedOut;
 
     // Test mode reports why a demo stopped and how much of it played (diagnoses short demo-out counts in the UIA run).
     private string _demoStoppedBy = "end";
@@ -865,6 +866,13 @@ public sealed partial class MainWindow : Window
         {
             return;
         }
+        if (_input.ConnectedOutProblem is { } problem && _input.Connected is { } connected)
+        {
+            // The piano may have MIDI in: do not quietly play the demo on the PC instead (D8).
+            Show(InfoBarSeverity.Error, "Demo unavailable",
+                $"The demo plays on the connected piano, but {problem}. Reconnect {connected} to try again, or Disconnect to play the demo on this PC.");
+            return;
+        }
         var speed = SpeedBox.SelectedIndex switch { 0 => 0.5, 1 => 0.75, _ => 1.0 };
         var plan = new DemoPlan(_score.Timeline.PlaybackNotes(), speed, SelectedHands);
         _demoStoppedBy = "end";
@@ -1043,15 +1051,23 @@ public sealed partial class MainWindow : Window
         ConnectButton.IsEnabled = false;
         DeviceStatus.Text = $"Connecting to {device}…";
         StopDemoOnPiano("switching device");
+        var previousOut = _connectedOut;
         try
         {
-            if (!await _input.ConnectAsync(device))
+            var connected = await _input.ConnectAsync(device);
+            ForgetClosedOut(previousOut);
+            if (!connected)
             {
                 return; // replaced by a later connect, a disconnect or closing the window
             }
-            DeviceStatus.Text = $"Connected: {device}. " + (_input.ConnectedOut is null
-                ? "It has no MIDI in, so the demo plays on this PC."
-                : "The demo plays on the piano.");
+            _connectedOut = _input.ConnectedOut;
+            DeviceStatus.Text = $"Connected: {device}. " + (_connectedOut is not null ? "The demo plays on the piano."
+                : _input.ConnectedOutProblem is { } problem ? $"The demo is off: {problem}."
+                : "It has no MIDI in, so the demo plays on this PC.");
+            if (_connectedOut is { } pianoOut)
+            {
+                pianoOut.Faulted += ex => DispatcherQueue.TryEnqueue(() => OnPianoOutFaulted(device, pianoOut, ex));
+            }
             _connectedFake = _input.ConnectedFakePiano;
             _receivedNotes = 0;
             MidiActivity.Text = "Waiting for notes… play a key on the piano.";
@@ -1060,6 +1076,7 @@ public sealed partial class MainWindow : Window
         }
         catch (Exception ex) when (ex is InvalidOperationException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
         {
+            ForgetClosedOut(previousOut);
             DeviceStatus.Text = "Could not connect: " + ex.Message;
         }
         finally
@@ -1074,6 +1091,8 @@ public sealed partial class MainWindow : Window
         var before = fake?.Received.Count ?? 0;
         StopDemoOnPiano("disconnect");
         _input.Disconnect();
+        ReportUnconfirmedRelease(_connectedOut);
+        _connectedOut = null;
         DisconnectButton.IsEnabled = false;
         MidiActivity.Text = fake is null ? "" : $"Disconnected: on closing the fake piano received {DescribeOut(fake.Received.Skip(before))}.";
         DeviceStatus.Text = "Not connected. The on-screen keyboard works without a device; the demo plays on this PC.";
@@ -1086,8 +1105,44 @@ public sealed partial class MainWindow : Window
         DisconnectButton.IsEnabled = false;
         MidiActivity.Text = _connectedFake?.Received is [.., [0xB0, 123, 0]] ? "Lost: the fake piano's last message was All Notes Off." : "";
         DeviceStatus.Text = $"Lost connection to {device}.";
+        var unconfirmed = _connectedOut?.CloseError is not null && demoStopped;
+        _connectedOut = null;
         Show(InfoBarSeverity.Warning, "Piano disconnected",
-            $"{device} is no longer connected.{(demoStopped ? " The demo on it stopped." : "")} Pick a device and press Connect to continue. The on-screen keyboard still works.");
+            $"{device} is no longer connected.{(demoStopped ? " The demo on it stopped." : "")}" +
+            $"{(unconfirmed ? " Releasing its notes could not be confirmed; if a note keeps sounding, switch the piano off and on." : "")}" +
+            " Pick a device and press Connect to continue. The on-screen keyboard still works.");
+    }
+
+    /// <summary>The piano stopped accepting MIDI out (e.g. a refused Bluetooth write): stop a demo on it and say so.</summary>
+    private void OnPianoOutFaulted(MidiDeviceEntry device, PianoOut pianoOut, Exception error)
+    {
+        if (_connectedOut != pianoOut)
+        {
+            return;
+        }
+        StopDemoOnPiano("piano MIDI out failed");
+        Show(InfoBarSeverity.Error, "Piano MIDI out failed",
+            $"{device} stopped accepting MIDI: {error.Message}. The demo does not play until you reconnect it.");
+    }
+
+    /// <summary>After a connect closed the previous link: report its release and stop treating it as the current out.</summary>
+    private void ForgetClosedOut(PianoOut? previous)
+    {
+        ReportUnconfirmedRelease(previous);
+        if (_connectedOut == previous)
+        {
+            _connectedOut = null;
+        }
+    }
+
+    /// <summary>A closed piano output whose note release (All Notes Off) could not be confirmed is reported, not hidden.</summary>
+    private void ReportUnconfirmedRelease(PianoOut? closed)
+    {
+        if (closed is { CloseError: { } error } && _input.ConnectedOut != closed)
+        {
+            Show(InfoBarSeverity.Warning, "Notes may still sound",
+                $"{error.Message} If a note keeps sounding on the piano, switch it off and on.");
+        }
     }
 
     private void Show(InfoBarSeverity severity, string title, string message)

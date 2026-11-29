@@ -1,0 +1,166 @@
+using System.Diagnostics;
+using PianoCoach.Input;
+
+namespace PianoCoach.Tests;
+
+public class PianoOutTests
+{
+    [Fact]
+    public void ReleaseAllAttemptsEveryHeldNoteAndCc123BeforeReportingFailure()
+    {
+        using var output = new FailingOutput();
+        output.Send([0x90, 60, 90]);
+        output.Send([0x90, 64, 90]);
+        output.FailOff60 = true;
+
+        Assert.IsType<IOException>(Record.Exception(output.ReleaseAll));
+        Assert.Equal(new byte[][] { [0x80, 60, 0], [0x80, 64, 0], [0xB0, 123, 0] }, output.Attempts.Skip(2));
+    }
+
+    [Fact]
+    public void FailedNoteOffStaysTrackedForTheNextReleaseAttempt()
+    {
+        using var output = new FailingOutput();
+        output.Send([0x90, 60, 90]);
+        output.FailOff60 = true;
+        Assert.NotNull(Record.Exception(() => output.Send([0x80, 60, 0])));
+
+        output.FailOff60 = false;
+        output.Attempts.Clear();
+        output.ReleaseAll();
+
+        Assert.Equal(new byte[][] { [0x80, 60, 0], [0xB0, 123, 0] }, output.Attempts);
+    }
+
+    [Fact]
+    public void DisposeNeverThrowsButKeepsAnUnconfirmedRelease()
+    {
+        var output = new FailingOutput();
+        output.Send([0x90, 60, 90]);
+        output.FailOff60 = true;
+
+        output.Dispose();
+
+        Assert.IsType<IOException>(output.CloseError);
+        Assert.Equal(new byte[][] { [0x80, 60, 0], [0xB0, 123, 0] }, output.Attempts.Skip(1));
+    }
+
+    [Fact]
+    public void QueuedOutSendsInOrderAndClosesCleanly()
+    {
+        var sent = new List<byte[]>();
+        var output = new QueuedPianoOut(m => { lock (sent) { sent.Add(m); } return Task.CompletedTask; }, TimeSpan.FromSeconds(5));
+        output.Send([0x90, 60, 90]);
+        output.Send([0x80, 60, 0]);
+
+        output.Dispose();
+
+        Assert.Null(output.CloseError);
+        Assert.Equal(new byte[][] { [0x90, 60, 90], [0x80, 60, 0], [0xB0, 123, 0] }, sent);
+    }
+
+    [Fact]
+    public async Task QueuedOutReportsARefusedWriteAndThenRejectsMessages()
+    {
+        var faulted = new TaskCompletionSource<Exception>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var output = new QueuedPianoOut(_ => throw new IOException("write not accepted (ProtocolError)"), TimeSpan.FromSeconds(5));
+        output.Faulted += e => faulted.TrySetResult(e);
+
+        output.Send([0x90, 60, 90]);
+        Assert.Contains("ProtocolError", (await faulted.Task.WaitAsync(TimeSpan.FromSeconds(5))).Message);
+
+        Assert.IsType<IOException>(Record.Exception(() => output.Send([0x90, 62, 90])));
+        Assert.IsType<IOException>(Record.Exception(output.ReleaseAll));
+        output.Dispose();
+        Assert.NotNull(output.Fault);
+        Assert.IsType<IOException>(output.CloseError);
+    }
+
+    [Fact]
+    public void QueuedOutCloseIsBoundedAndReportsAnUndrainedQueue()
+    {
+        using var stuck = new ManualResetEventSlim();
+        var output = new QueuedPianoOut(_ => Task.Run(stuck.Wait), TimeSpan.FromMilliseconds(100));
+        output.Send([0x90, 60, 90]);
+
+        var clock = Stopwatch.StartNew();
+        output.Dispose();
+        clock.Stop();
+        stuck.Set();
+
+        Assert.True(clock.ElapsedMilliseconds < 3000, $"close took {clock.ElapsedMilliseconds} ms");
+        Assert.IsType<TimeoutException>(Assert.IsType<IOException>(output.CloseError).InnerException);
+    }
+
+    private static readonly Guid A = Guid.NewGuid();
+    private static readonly Guid B = Guid.NewGuid();
+
+    [Fact]
+    public void ChoosesTheOutOfTheInputsDevice()
+    {
+        var input = new MidiPortInfo("in", "FP-10", A);
+        var other = new MidiPortInfo("o1", "FP-10", B);
+        var own = new MidiPortInfo("o2", "FP-10", A);
+        var gs = new MidiPortInfo("gs", "Microsoft GS Wavetable Synth", A);
+
+        Assert.Same(own, PianoOutSelection.Choose(input, [gs, other, own]));
+        Assert.Null(PianoOutSelection.Choose(input, [gs, other]));
+        Assert.Null(PianoOutSelection.Choose(input, [gs]));
+    }
+
+    [Fact]
+    public void FallsBackToAUniqueNameOnlyWhenContainersDoNotConflict()
+    {
+        var unknownIn = new MidiPortInfo("in", "FP-10", null);
+        var out1 = new MidiPortInfo("o1", "FP-10", B);
+        var out2 = new MidiPortInfo("o2", "FP-10", A);
+
+        Assert.Same(out1, PianoOutSelection.Choose(unknownIn, [out1, new MidiPortInfo("x", "Other", B)]));
+        Assert.Null(PianoOutSelection.Choose(unknownIn, [out1, out2]));
+        Assert.Null(PianoOutSelection.Choose(new MidiPortInfo("in", "FP-10", A), [out1]));
+        var unknownOut = new MidiPortInfo("o3", "FP-10", null);
+        Assert.Same(unknownOut, PianoOutSelection.Choose(new MidiPortInfo("in", "FP-10", A), [unknownOut]));
+    }
+
+    [Fact]
+    public async Task OpeningTellsAnAbsentOutFromAFailedOne()
+    {
+        var input = new MidiPortInfo("in", "FP-10", A);
+        var port = new MidiPortInfo("out", "FP-10", A);
+        Task<MidiPortInfo> In() => Task.FromResult(input);
+        Task<IReadOnlyList<MidiPortInfo>> Outs() => Task.FromResult<IReadOnlyList<MidiPortInfo>>([port]);
+        Task<IReadOnlyList<MidiPortInfo>> NoOuts() => Task.FromResult<IReadOnlyList<MidiPortInfo>>([]);
+
+        Assert.Equal(new PianoOutResult(null, null), await PianoOutSelection.OpenAsync(In, NoOuts, _ => throw new InvalidOperationException("not called")));
+
+        var refused = await PianoOutSelection.OpenAsync(In, Outs, _ => Task.FromResult<PianoOut?>(null));
+        Assert.Null(refused.Out);
+        Assert.Contains("could not be opened", refused.Problem);
+
+        var thrown = await PianoOutSelection.OpenAsync(In, Outs, _ => throw new UnauthorizedAccessException("in use"));
+        Assert.Null(thrown.Out);
+        Assert.Contains("in use", thrown.Problem);
+
+        var lookup = await PianoOutSelection.OpenAsync(In, () => throw new IOException("enumeration failed"), _ => Task.FromResult<PianoOut?>(null));
+        Assert.Null(lookup.Out);
+        Assert.Contains("enumeration failed", lookup.Problem);
+
+        using var opened = new FailingOutput();
+        Assert.Same(opened, (await PianoOutSelection.OpenAsync(In, Outs, _ => Task.FromResult<PianoOut?>(opened))).Out);
+    }
+
+    private sealed class FailingOutput : PianoOut
+    {
+        public List<byte[]> Attempts { get; } = [];
+        public bool FailOff60 { get; set; }
+
+        protected override void Write(byte[] message)
+        {
+            Attempts.Add([.. message]);
+            if (FailOff60 && message is [0x80, 60, 0])
+            {
+                throw new IOException("the first note-off could not be sent");
+            }
+        }
+    }
+}
