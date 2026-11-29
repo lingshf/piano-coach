@@ -1,9 +1,18 @@
 package io.github.lingshf.pianocoach
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -11,6 +20,8 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.caverock.androidsvg.SVG
+import io.github.lingshf.pianocoach.ui.KeyboardLayout
+import io.github.lingshf.pianocoach.ui.KidKeys
 import io.github.lingshf.pianocoach.ui.PianoKeyboard
 import io.github.lingshf.pianocoach.ui.ReportBody
 import org.junit.Assert.assertEquals
@@ -96,5 +107,50 @@ class UiTest {
             up()
         }
         assertEquals(listOf(60 to true, 60 to false), keys)
+    }
+
+    /** M0 R4 on AN17: at the 840 dp wide layout every kid key is a 56 dp target, measured on the drawn keyboard. */
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-land-mdpi")
+    fun kidKeysAreEach56DpTargetsAndScrollToTheExpectedNotes() {
+        val keys = mutableListOf<Pair<Int, Boolean>>()
+        var expected by mutableStateOf(setOf(60))
+        val range = 36..96
+        compose.setContent {
+            Box(Modifier.width(840.dp)) {
+                PianoKeyboard(range, expected, emptySet(), null, { p, d -> keys += p to d }, Modifier.fillMaxWidth().height(KidKeys.Height), kid = true)
+            }
+        }
+        listOf("keyboardLower", "keyboardHigher").forEach {
+            compose.onNodeWithTag(it).assertWidthIsAtLeast(56.dp).assertHeightIsAtLeast(56.dp)
+        }
+        val drawn = compose.onNodeWithTag("keyboard").fetchSemanticsNode()
+        val dp = compose.density.density
+        val size = Size(drawn.size.width / dp, drawn.size.height / dp)
+        val layout = KeyboardLayout(range, size, KidKeys.BLACK_RATIO)
+        assertTrue("white keys ${layout.whiteWidth} dp wide", layout.whiteWidth >= 56f)
+        assertTrue("black keys ${layout.blackWidth} x ${layout.blackHeight} dp", layout.blackWidth >= 56f && layout.blackHeight >= 56f)
+        assertTrue("white keys below the black ones ${size.height - layout.blackHeight} dp", size.height - layout.blackHeight >= 56f)
+
+        // The keyboard is wider than the view and scrolls to the expected notes; C#7 sits at the top end.
+        expected = setOf(94)
+        compose.waitForIdle()
+        val scrolled =
+            compose
+                .onNodeWithTag("keyboard")
+                .fetchSemanticsNode()
+                .positionInRoot.x / dp
+        assertTrue("scrolled to the high notes ($scrolled dp)", scrolled < -1000f)
+        // Touches are placed within the visible (clipped) part of the keyboard.
+        val visibleLeft =
+            compose
+                .onNodeWithTag("keyboard")
+                .fetchSemanticsNode()
+                .boundsInRoot.left / dp
+        compose.onNodeWithTag("keyboard").performTouchInput {
+            down(Offset((layout.left(94) + layout.blackWidth / 2 + scrolled - visibleLeft) * density, 10f))
+            up()
+        }
+        assertEquals(listOf(94 to true, 94 to false), keys)
     }
 }

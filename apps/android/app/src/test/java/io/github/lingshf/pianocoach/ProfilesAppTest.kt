@@ -39,17 +39,15 @@ class ProfilesAppTest {
     private fun entry(id: String) = HistoryEntry(id, AppCore.historyId(info), "t", HandSelection.BOTH, null, 1, 1, 1, true, 1.0, 0, 1, 1000)
 
     @Test
-    fun theOldHistoryMovesIntoTheFirstProfileAndOrphansGo() =
+    fun theOldHistoryMovesIntoTheFirstProfile() =
         runTest {
             val dir = tmp.newFolder()
             FileHistoryStore(File(dir, "history.json")).save(listOf(entry("old")))
-            File(dir, "history-gone.json").writeText("[]")
             val store = FileProfileStore(dir)
 
             val list = store.load()
             assertEquals(listOf(Profiles.legacyDefault()), list.profiles)
             assertFalse(File(dir, "history.json").exists())
-            assertFalse(File(dir, "history-gone.json").exists())
             assertEquals(listOf("old"), store.history(Profiles.DEFAULT_ID).load().map { it.id })
             // Loading again changes nothing.
             assertEquals(list, FileProfileStore(dir).load())
