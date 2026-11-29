@@ -2,6 +2,7 @@ import CoreMIDI
 import InputCore
 import PlaybackCore
 import Practice
+import ScoreCore
 import SwiftUI
 
 /// One piece: notation with the cursor, practice (wait mode) or demo, and the on-screen keyboard.
@@ -36,8 +37,13 @@ struct ScoreScreen: View {
     @State private var showReport = false
     @State private var showSection = false
     @State private var layoutWidth = 0
+    /// Score zoom in percent, remembered per profile (`ScoreZoomPreference`).
+    @State private var zoom = ScoreZoom.standard
+    /// The last layout (zoom, rotation) could not be drawn; the previous one stays on screen.
+    @State private var renderError: String?
     /// The score follows the music until the player scrolls it by hand.
     @State private var following = true
+    @State private var followRequest = 0
     @State private var demoError: String?
     /// The piano output of the current demo run, whose send failures pause the demo.
     @State private var pianoOutput: MIDIDeviceOutput?
@@ -75,7 +81,9 @@ struct ScoreScreen: View {
                             matched: mode == .practice && !tempo.isActive ? practice.matchedNoteIDs : [],
                             currentMeasureID: mode == .practice ? nil : demo.currentMeasureID,
                             restingMeasure: practice.section?.from,
-                            following: $following
+                            following: $following,
+                            onPinch: { setZoom(ScoreZoom.clamp(Double(zoom) * $0)) },
+                            followRequest: followRequest
                         )
                         .padding(.horizontal, 8)
                     } else if let loadError {
@@ -87,20 +95,31 @@ struct ScoreScreen: View {
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
-                .task(id: ScoreEngine.layoutWidth(forViewWidth: geometry.size.width)) {
+                .task(id: ScoreZoom.layoutWidth(forViewWidth: geometry.size.width, percent: zoom)) {
                     await load(viewWidth: geometry.size.width)
                 }
             }
-            if let attribution = file.attribution {
-                Text(attribution)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
+            if let renderError {
+                Label(renderError, systemImage: "exclamationmark.triangle")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal)
-                    .padding(.vertical, 4)
-                    .accessibilityIdentifier("attribution")
+                    .accessibilityIdentifier("renderError")
             }
+            HStack(spacing: 8) {
+                if let attribution = file.attribution {
+                    Text(attribution)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .accessibilityIdentifier("attribution")
+                }
+                Spacer(minLength: 0)
+                zoomControls
+            }
+            .padding(.horizontal)
+            .padding(.vertical, 4)
             if showKeyboard {
                 Divider()
                 KeyboardView(
@@ -155,6 +174,10 @@ struct ScoreScreen: View {
             // A new section jumps to its start.
             following = true
         }
+        .onChange(of: showSection) { _, showing in
+            // The section popover covered the score while the start moved: jump there now.
+            if !showing { followRequest += 1 }
+        }
         .onChange(of: practice.lastResult) { _, result in
             if result == .goalReached || result == .passLimitReached {
                 saveWaitHistory()
@@ -196,6 +219,9 @@ struct ScoreScreen: View {
             if phase == .background { enterBackground() }
         }
         .onAppear(perform: attachMIDI)
+        .onChange(of: profiles.current?.id, initial: true) { _, id in
+            zoom = ScoreZoomPreference.zoom(for: id)
+        }
         .onDisappear {
             fakePiano.stop()
             demo.stop()
@@ -218,6 +244,49 @@ struct ScoreScreen: View {
             if let report = tempo.endedReport ?? tempo.liveReport {
                 TempoReportView(report: report, onRestart: practiseAgain)
             }
+        }
+    }
+
+    // MARK: - Zoom
+
+    private var zoomControls: some View {
+        let size: CGFloat = kid ? 56 : 32
+        return HStack(spacing: 4) {
+            Button {
+                setZoom(ScoreZoom.zoomOut(zoom))
+            } label: {
+                Image(systemName: "minus.magnifyingglass").frame(minWidth: size, minHeight: size)
+            }
+            .keyboardShortcut("-", modifiers: .command)
+            .disabled(zoom <= ScoreZoom.min)
+            .accessibilityLabel("Zoom out")
+            .accessibilityIdentifier("zoomOut")
+            Button {
+                setZoom(ScoreZoom.standard)
+            } label: {
+                Text("\(zoom)%").monospacedDigit().frame(minWidth: size * 1.5, minHeight: size)
+            }
+            .keyboardShortcut("0", modifiers: .command)
+            .accessibilityLabel("Zoom \(zoom) percent, reset")
+            .accessibilityIdentifier("zoomReset")
+            Button {
+                setZoom(ScoreZoom.zoomIn(zoom))
+            } label: {
+                Image(systemName: "plus.magnifyingglass").frame(minWidth: size, minHeight: size)
+            }
+            .keyboardShortcut("+", modifiers: .command)
+            .disabled(zoom >= ScoreZoom.max)
+            .accessibilityLabel("Zoom in")
+            .accessibilityIdentifier("zoomIn")
+        }
+        .buttonStyle(.bordered)
+        .font(kid ? .title2 : .body)
+    }
+
+    private func setZoom(_ percent: Int) {
+        zoom = ScoreZoom.clamp(Double(percent))
+        if let id = profiles.current?.id {
+            ScoreZoomPreference.remember(zoom, for: id)
         }
     }
 
@@ -912,23 +981,49 @@ struct ScoreScreen: View {
     }
 
     private func load(viewWidth: Double) async {
-        let width = ScoreEngine.layoutWidth(forViewWidth: viewWidth)
+        let width = ScoreZoom.layoutWidth(forViewWidth: viewWidth, percent: zoom)
         guard viewWidth > 0, width != layoutWidth else { return }
         do {
             let loaded = try await ScoreEngine.shared.load(file, width: width)
+            // A newer layout (zoom, rotation) replaced this one while it was drawn.
+            guard !Task.isCancelled else { return }
+            // A relayout keeps every note id (same seed, same file), so a running demo or session
+            // keeps going on the new layout.
+            let firstLayout = score == nil
             let sessionRunning = practice.session != nil
             score = loaded
             layoutWidth = width
             loadError = nil
+            renderError = nil
             practice.noteIDPitch = loaded.pitches
-            if !sessionRunning {
+            if firstLayout, !sessionRunning {
                 demo.load(
                     PlaybackSchedule(
                         timemap: loaded.timemap, mei: loaded.mei, pitches: loaded.pitches, hands: practice.hands))
             }
+        } catch  where score != nil {
+            // A new layout failed: keep the one on screen and say why.
+            renderError = String(localized: "The score could not be drawn at \(zoom)%: \(error.localizedDescription)")
         } catch {
             loadError = error.localizedDescription
         }
+    }
+}
+
+/// Each profile's score zoom, under its own key: saving one profile's zoom never reads or rewrites
+/// another's, so nothing read badly can overwrite them.
+enum ScoreZoomPreference {
+    static func key(for profileId: String) -> String { "scoreZoom.\(profileId)" }
+
+    static func zoom(for profileId: String?) -> Int {
+        guard let profileId, let saved = UserDefaults.standard.object(forKey: key(for: profileId)) as? Int else {
+            return ScoreZoom.standard
+        }
+        return ScoreZoom.clamp(Double(saved))
+    }
+
+    static func remember(_ percent: Int, for profileId: String) {
+        UserDefaults.standard.set(ScoreZoom.clamp(Double(percent)), forKey: key(for: profileId))
     }
 }
 
