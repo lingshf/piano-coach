@@ -140,3 +140,74 @@ struct FakePianoScriptTests {
         }
     }
 }
+
+@Suite("Fake script runner")
+struct FakeScriptRunnerTests {
+    final class Log: @unchecked Sendable {
+        private let lock = NSLock()
+        private var entries: [(FakePianoScript.Action, ContinuousClock.Instant)] = []
+        func add(_ action: FakePianoScript.Action) { lock.withLock { entries.append((action, .now)) } }
+        var all: [(FakePianoScript.Action, ContinuousClock.Instant)] { lock.withLock { entries } }
+    }
+
+    /// Holds the calling (main) thread, like a UI-test snapshot.
+    @MainActor static func block(seconds: Double) { Thread.sleep(forTimeInterval: seconds) }
+
+    static let notes = FakePianoScript(
+        name: "notes",
+        steps: [
+            .init(atMs: 50, action: .noteOn(pitch: 60, velocity: 80)),
+            .init(atMs: 100, action: .noteOff(pitch: 60)),
+        ])
+
+    /// A14b: notes keep their times while the main thread is busy (UI-test snapshots held it on the CI
+    /// runner, so the fake piano's main-actor script sent a note late and the tempo report showed Late 1).
+    @MainActor
+    @Test func notesAreNotDelayedByABusyMainThread() async {
+        let log = Log()
+        let runner = FakeScriptRunner()
+        let begin = ContinuousClock.now
+        let task = Task.detached {
+            await runner.run(Self.notes, clock: ContinuousClock(), send: log.add) { _ in }
+        }
+        Self.block(seconds: 0.6)
+        await task.value
+        let sent = log.all.map { $0.1 - begin }
+        #expect(log.all.map(\.0) == Self.notes.steps.map(\.action))
+        #expect(sent.allSatisfy { $0 < .milliseconds(450) }, "sent at \(sent)")
+    }
+
+    @Test func nothingIsSentOrControlledAfterCancel() async throws {
+        let log = Log()
+        let runner = FakeScriptRunner()
+        let script = FakePianoScript(
+            name: "long",
+            steps: (0..<20).map { .init(atMs: Int64($0) * 20, action: .noteOn(pitch: 60, velocity: 80)) }
+                + [.init(atMs: 400, action: .pause)])
+        let task = Task.detached {
+            await runner.run(script, clock: ContinuousClock(), send: log.add) { log.add($0) }
+        }
+        try await Task.sleep(for: .milliseconds(100))
+        runner.cancel()
+        let count = log.all.count
+        try await Task.sleep(for: .milliseconds(500))
+        await task.value
+        #expect(log.all.count == count)
+        #expect(count < 20)
+    }
+
+    /// Steps after `start` follow the moment the app actually started.
+    @Test func stepsFollowTheEndOfStart() async {
+        let log = Log()
+        let runner = FakeScriptRunner()
+        let script = FakePianoScript(
+            name: "tempo",
+            steps: [.init(atMs: 0, action: .start), .init(atMs: 100, action: .noteOn(pitch: 60, velocity: 80))])
+        let begin = ContinuousClock.now
+        await runner.run(script, clock: ContinuousClock(), send: log.add) { _ in
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        #expect(log.all.map(\.0) == [.noteOn(pitch: 60, velocity: 80)])
+        #expect((log.all.first?.1 ?? begin) - begin >= .milliseconds(300))
+    }
+}

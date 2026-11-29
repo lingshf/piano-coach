@@ -455,7 +455,8 @@ struct ScoreScreen: View {
                 if tempo.enabled {
                     Button("Play this piece in time (1 wrong note)") { playFakePieceInTime() }
                 }
-                Button("Play this piece slowly") { playFakePiece(wrongNote: false, gapMs: 1500) }
+                // Repeated, so it is still playing however long the next steps take (A14b).
+                Button("Play this piece slowly") { playFakePiece(wrongNote: false, gapMs: 1500, repeats: 8) }
                 Menu("Practice fixture MIDI (raw, into this score)") {
                     ForEach(fakeScripts, id: \.name) { script in
                         Button(script.name) { fakePiano.play(script) }
@@ -502,17 +503,21 @@ struct ScoreScreen: View {
         return "\(state) · sent \(fakePiano.sentNotes) · received \(fakePiano.receivedNoteOns)\(playing)"
     }
 
-    /// Plays the rest of the current pass (or the whole piece for the chosen hands) on the fake piano.
-    private func playFakePiece(wrongNote: Bool, gapMs: Int64 = 350) {
+    /// Plays the rest of the current pass (or the whole piece for the chosen hands) on the fake piano,
+    /// then `repeats - 1` more whole passes.
+    private func playFakePiece(wrongNote: Bool, gapMs: Int64 = 350, repeats: Int = 1) {
         let events: [ExpectedEvent]
+        let pass: [ExpectedEvent]
         if let session = practice.session {
+            pass = session.events
             events = Array(session.events[min(session.currentIndex, session.events.count)...])
         } else if let score {
-            events = score.events(for: practice.hands)
+            pass = score.events(for: practice.hands)
+            events = pass
         } else {
             return
         }
-        let chords = events.map(\.pitches)
+        let chords = (events + Array(repeating: pass, count: max(0, repeats - 1)).joined()).map(\.pitches)
         fakePiano.play(
             .playAlong(
                 name: "this piece", chords: chords, gapMs: gapMs,
