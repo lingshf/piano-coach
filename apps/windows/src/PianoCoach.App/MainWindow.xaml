@@ -96,8 +96,23 @@
                 </Grid.RowDefinitions>
                 <local:ScoreView x:Name="Score" />
                 <!-- Attribution of a bundled full piece (work · from PDMX / MuseScore.com · licence). -->
-                <TextBlock x:Name="ScoreAttribution" AutomationProperties.AutomationId="ScoreAttribution" Grid.Row="1" Visibility="Collapsed"
-                           Margin="8,4" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <Grid Grid.Row="1" ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="ScoreAttribution" AutomationProperties.AutomationId="ScoreAttribution" Visibility="Collapsed" VerticalAlignment="Center"
+                               Margin="8,4" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <!-- Score zoom; also Ctrl + mouse wheel, pinch, Ctrl −/+ and Ctrl 0 (100%). -->
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" Margin="4">
+                        <Button x:Name="ZoomOutButton" AutomationProperties.AutomationId="ZoomOutButton" AutomationProperties.Name="Zoom out"
+                                Content="−" Click="OnZoomOut" ToolTipService.ToolTip="Zoom out (Ctrl −)" />
+                        <Button x:Name="ZoomResetButton" AutomationProperties.AutomationId="ZoomResetButton" Content="100%" Click="OnZoomReset"
+                                ToolTipService.ToolTip="Back to 100% (Ctrl 0)" />
+                        <Button x:Name="ZoomInButton" AutomationProperties.AutomationId="ZoomInButton" AutomationProperties.Name="Zoom in"
+                                Content="+" Click="OnZoomIn" ToolTipService.ToolTip="Zoom in (Ctrl +)" />
+                    </StackPanel>
+                </Grid>
                 <Button x:Name="FollowButton" AutomationProperties.AutomationId="FollowButton" Content="跟随 · Follow"
                         Visibility="Collapsed" Click="OnFollow" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="8"
                         Style="{StaticResource AccentButtonStyle}" ToolTipService.ToolTip="Following paused because you scrolled. Jump back to the current measure." />
