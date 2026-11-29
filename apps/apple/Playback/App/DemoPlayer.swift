@@ -4,7 +4,8 @@ import PlaybackCore
 import Practice
 
 /// Plays a score through a `NoteOutput` with the highlight following along. Speed scales the
-/// written tempo; demo playback never counts as practice. Note timing lives in `DemoCursor`.
+/// written tempo; demo playback never counts as practice. Note timing lives in `DemoCursor`. Pausing,
+/// stopping or finishing releases the notes it played and calls `endDemo` (CC123).
 @MainActor
 @Observable
 final class DemoPlayer {
@@ -39,7 +40,7 @@ final class DemoPlayer {
             return
         }
         if output !== newOutput {
-            apply(cursor?.silence() ?? [])
+            apply(cursor?.silence() ?? [])  // already released when it paused or stopped
         }
         output = newOutput
         if cursor?.isAtEnd == true {
@@ -63,6 +64,7 @@ final class DemoPlayer {
         ticker?.cancel()
         ticker = nil
         apply(cursor?.silence() ?? [])
+        output?.endDemo()
         state = .paused
     }
 
@@ -70,6 +72,9 @@ final class DemoPlayer {
         ticker?.cancel()
         ticker = nil
         apply(cursor?.seek(to: 0) ?? [])
+        if state != .stopped {
+            output?.endDemo()
+        }
         state = .stopped
         positionMs = 0
         highlighted = []
@@ -92,6 +97,7 @@ final class DemoPlayer {
             ticker?.cancel()
             ticker = nil
             apply(cursor?.silence() ?? [])
+            output?.endDemo()
             state = .stopped
             highlighted = []
         }

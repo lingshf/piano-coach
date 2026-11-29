@@ -43,6 +43,16 @@ struct MIDIDecoderTests {
                 .off(pitch: 60),
             ])
     }
+
+    /// The fake piano's demo-out log shows the all-notes-off the demo sends on release.
+    @Test func describesWhatAPianoWasSent() {
+        let words: [UInt32] = [
+            MIDIEncoder.noteOn(pitch: 60, velocity: 80), MIDIEncoder.noteOff(pitch: 60),
+            0x3016_0102, 0x0304_0506,
+            MIDIEncoder.allNotesOff(channel: 2),
+        ]
+        #expect(MIDIDecoder.describe(words: words) == ["+60", "-60", "cc123"])
+    }
 }
 
 @Suite("Verovio SVG")
