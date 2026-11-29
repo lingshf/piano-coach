@@ -48,8 +48,10 @@ Where the demo sounds:
   does the same.
 - If the piano's MIDI in cannot be opened (busy, or it fails), its keys still work but the demo is
   refused with a red message instead of playing silently or on this device. If the piano stops
-  taking messages mid-demo, the demo stops and says so; a release that does not get through says
-  notes may still sound. Reconnect the piano, or disconnect it to hear the demo on this device.
+  taking messages mid-demo, the demo stops and says so. A release that does not get through (on
+  stop, or while disconnecting) leaves a "Notes may still sound on <piano>" warning, which stays
+  after the piano is gone; reconnecting that piano sends all notes off and clears it. Reconnect
+  the piano, or disconnect it to hear the demo on this device.
 - The on-screen keyboard and the metronome always sound on this device.
 
 ## Tempo mode

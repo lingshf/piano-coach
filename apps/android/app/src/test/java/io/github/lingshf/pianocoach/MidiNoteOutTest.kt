@@ -2,7 +2,9 @@ package io.github.lingshf.pianocoach
 
 import io.github.lingshf.pianocoach.playback.MidiNoteOut
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MidiNoteOutTest {
@@ -86,8 +88,12 @@ class MidiNoteOutTest {
         assertEquals("a note did not reach the piano (port closed)", out.failure.value)
         out.allNotesOff()
         assertEquals("all notes off did not reach the piano (port closed)", out.failure.value)
+        assertEquals(false, out.released)
+        assertTrue(out.stuck)
         broken = false
         out.allNotesOff()
+        assertEquals(true, out.released)
+        assertFalse(out.stuck)
         assertEquals(listOf(listOf(0x80, 60, 0), listOf(0xB0, 123, 0)), bytes)
     }
 }

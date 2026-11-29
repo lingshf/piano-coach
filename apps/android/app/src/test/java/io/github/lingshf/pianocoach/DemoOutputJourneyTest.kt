@@ -221,6 +221,7 @@ class DemoOutputJourneyTest {
         rig.settle()
         assertFalse("a demo nobody hears is not shown as playing", rig.core.ui.value.demoPlaying)
         compose.onNodeWithTag("piano-error").assertTextContains("The demo stopped: a note did not reach the piano (port closed)", substring = true)
+        compose.onNodeWithTag("piano-stuck-notes").assertTextContains("Notes may still sound on ${rig.piano.name}", substring = true)
         rig.shot("an14-piano-stopped-taking-midi")
         rig.finishDemo()
         assertEquals("it does not move to this device unasked", emptyList<Int>(), rig.synth.played)
@@ -234,6 +235,13 @@ class DemoOutputJourneyTest {
         rig.piano.sendFault = null
         rig.connect()
         compose.onNodeWithTag("piano-error").assertDoesNotExist()
+        // Reconnecting silences what may still have been sounding.
+        assertEquals(
+            OutMessage(OutMessage.Type.ALL_OFF),
+            rig.piano.received.value
+                .last(),
+        )
+        compose.onNodeWithTag("piano-stuck-notes").assertDoesNotExist()
         rig.piano.clearReceived()
         rig.startDemo()
         assertTrue(rig.core.ui.value.demoOnPiano)
@@ -253,8 +261,68 @@ class DemoOutputJourneyTest {
         compose.onNodeWithTag("demo").performClick()
         rig.settle()
         assertFalse(rig.core.ui.value.demoPlaying)
-        compose.onNodeWithTag("piano-error").assertTextContains("notes may still sound on the piano", substring = true)
+        compose
+            .onNodeWithTag(
+                "piano-stuck-notes",
+            ).assertTextContains("Notes may still sound on ${rig.piano.name}: all notes off did not reach the piano", substring = true)
         assertEquals(emptyList<Int>(), rig.synth.played)
+        rig.close()
+    }
+
+    @Test
+    fun aReleaseThatFailsWhileDisconnectingIsStillShown() {
+        val rig = rig(connected = true)
+        rig.startDemo()
+        val onPiano =
+            rig.piano.received.value
+                .ons()
+        assertTrue(
+            rig.piano.received.value
+                .sounding()
+                .isNotEmpty(),
+        )
+        rig.piano.sendFault = "port closed"
+        rig.midi.disconnect()
+        rig.settle()
+
+        // The demo carries on here, and the notes left on the piano are reported.
+        assertTrue(rig.core.ui.value.demoPlaying)
+        assertFalse(rig.core.ui.value.demoOnPiano)
+        compose.onNodeWithTag("piano-error").assertDoesNotExist()
+        compose.onNodeWithTag("piano-stuck-notes").assertTextContains("Notes may still sound on ${rig.piano.name}", substring = true)
+        rig.shot("an14-release-failed-on-disconnect")
+        rig.finishDemo()
+        assertEquals(schedule.flatMap { it.on }, onPiano + rig.synth.played)
+        compose.onNodeWithTag("piano-stuck-notes").assertExists()
+
+        // Reconnected, it is silenced and plays the next demo.
+        rig.piano.sendFault = null
+        rig.connect()
+        assertEquals(
+            OutMessage(OutMessage.Type.ALL_OFF),
+            rig.piano.received.value
+                .last(),
+        )
+        compose.onNodeWithTag("piano-stuck-notes").assertDoesNotExist()
+        rig.piano.clearReceived()
+        rig.startDemo()
+        assertTrue(rig.core.ui.value.demoOnPiano)
+        assertTrue(
+            rig.piano.received.value
+                .ons()
+                .isNotEmpty(),
+        )
+        rig.close()
+    }
+
+    @Test
+    fun aHealthyDisconnectLeavesNoWarning() {
+        val rig = rig(connected = true)
+        rig.startDemo()
+        rig.midi.disconnect()
+        rig.settle()
+        compose.onNodeWithTag("piano-stuck-notes").assertDoesNotExist()
+        compose.onNodeWithTag("piano-error").assertDoesNotExist()
         rig.close()
     }
 

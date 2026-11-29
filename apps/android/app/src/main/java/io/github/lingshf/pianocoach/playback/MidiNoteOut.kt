@@ -21,6 +21,16 @@ class MidiNoteOut(private val ump: Boolean = false, private val send: (ByteArray
      */
     val failure: StateFlow<String?> = _failure.asStateFlow()
 
+    /**
+     * Whether the last [allNotesOff] got CC123 through (everything it started is silent), or null
+     * before the first one.
+     */
+    @Volatile var released: Boolean? = null
+        private set
+
+    /** Notes it started may still sound: their release and CC123 did not reach the piano. */
+    val stuck: Boolean get() = synchronized(this) { sounding.isNotEmpty() }
+
     override fun start(): String? = _failure.value
 
     override fun stop() = allNotesOff()
@@ -43,7 +53,9 @@ class MidiNoteOut(private val ump: Boolean = false, private val send: (ByteArray
     override fun allNotesOff() =
         synchronized(this) {
             sounding.toList().forEach { if (message(NOTE_OFF, it, 0, "a note release")) sounding -= it }
-            if (message(CONTROL_CHANGE, ALL_NOTES_OFF, 0, "all notes off")) sounding.clear()
+            val ok = message(CONTROL_CHANGE, ALL_NOTES_OFF, 0, "all notes off")
+            if (ok) sounding.clear()
+            released = ok
         }
 
     /** Sends one message; false (and [failure] set) when it did not reach the piano. */

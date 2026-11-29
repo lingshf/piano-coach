@@ -118,8 +118,9 @@ class MidiInput(
         protected abstract fun release()
 
         final override fun close() {
-            _pianoOut.compareAndSet(output, PianoOutput.None)
+            // Released before the output is retired, so whoever sees it go can read the outcome.
             (output as? PianoOutput.Ready)?.notes?.allNotesOff()
+            _pianoOut.compareAndSet(output, PianoOutput.None)
             release()
         }
     }
@@ -134,7 +135,7 @@ class MidiInput(
         val infoId: Int,
         name: String,
     ) : OpenConnection(name) {
-        override val output = pianoOutput(input?.let { p -> MidiNoteOut(ump) { p.send(it, 0, it.size) } }, inputProblem)
+        override val output = pianoOutput(name, input?.let { p -> MidiNoteOut(ump) { p.send(it, 0, it.size) } }, inputProblem)
 
         override fun release() {
             runCatching { input?.close() }
@@ -149,7 +150,7 @@ class MidiInput(
 
         init {
             val (port, problem) = openMidiIn(piano.midiIn != FakePiano.MidiIn.ABSENT, piano::openMidiIn)
-            output = pianoOutput(port?.let { MidiNoteOut { bytes -> link?.let { piano.receive(it, bytes) } } }, problem)
+            output = pianoOutput(name, port?.let { MidiNoteOut { bytes -> link?.let { piano.receive(it, bytes) } } }, problem)
         }
 
         override fun release() {
@@ -425,9 +426,10 @@ class MidiInput(
         }
 
         private fun pianoOutput(
+            name: String,
             notes: MidiNoteOut?,
             problem: String?,
-        ): PianoOutput = notes?.let { PianoOutput.Ready(it) } ?: problem?.let { PianoOutput.Unavailable(it) } ?: PianoOutput.None
+        ): PianoOutput = notes?.let { PianoOutput.Ready(name, it) } ?: problem?.let { PianoOutput.Unavailable(it) } ?: PianoOutput.None
 
         fun bluetoothPermissions(): Array<String> =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
