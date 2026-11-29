@@ -128,7 +128,8 @@ function Select-Item([string]$Id, [string]$Name) {
     $box = Find $Id
     $expand = $box.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
     $expand.Expand()
-    $item = Wait-Until {
+    # Find and select together: a virtualized item can be recycled between the two, so try again.
+    Wait-Until {
         $found = $box.FindAll('Descendants', (New-Object $PC ($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem))) |
             Where-Object { $_.Current.Name -eq $Name } | Select-Object -First 1
         if (-not $found) {
@@ -137,9 +138,11 @@ function Select-Item([string]$Id, [string]$Name) {
             $found = $containers.FindItemByProperty($null, $AE::NameProperty, $Name)
             if ($found) { $found.GetCurrentPattern([System.Windows.Automation.VirtualizedItemPattern]::Pattern).Realize() }
         }
-        $found
-    } 10 "'$Name' in $Id"
-    $item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+        if ($found) {
+            try { $found.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); $true }
+            catch [System.Windows.Automation.ElementNotAvailableException] { $null }
+        }
+    } 10 "'$Name' in $Id" | Out-Null
     $expand.Collapse()
     Start-Sleep -Milliseconds 800
 }
