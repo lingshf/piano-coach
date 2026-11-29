@@ -766,7 +766,8 @@ Check (-not (Find 'LibraryButton')) 'a kid picks from the shelves, not the adult
     }
     Shot '14-kid-practice'
     $stars = Wait-Until { $t = Text 'ResultStars'; if ($t -like '* of 3 stars') { $t } } 180 'the star result'
-    $kidSaved = Saved-History $mia.id
+    # The history is written in the background after the result shows.
+    $kidSaved = @(Wait-Until { $k = @(Saved-History $mia.id); if ($k.Count -ge 1) { ,$k } } 15 "Mia's saved session")
     Check ($kidSaved.Count -eq 1 -and $kidSaved[0].goal -eq 1 -and $kidSaved[0].wrongNotes -eq 1) "after one clean pass the kid gets $stars; the session (goal 1, one wrong note) is in Mia's history"
     Check ((Text 'LastResultText') -notmatch 'Wrong') "kid feedback never says wrong: $(Text 'LastResultText')"
     Shot '15-kid-result'
