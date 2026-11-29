@@ -5,7 +5,8 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:PianoCoach.App"
     Title="Piano Coach">
-    <Grid Padding="12" RowSpacing="8" ColumnSpacing="12">
+    <Grid x:Name="Root" Background="{ThemeResource PcPageBrush}">
+    <Grid x:Name="MainArea" Padding="12" RowSpacing="8" ColumnSpacing="12">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -18,7 +19,14 @@
         </Grid.ColumnDefinitions>
 
         <!-- Score and practice commands -->
-        <StackPanel Grid.ColumnSpan="2" Orientation="Horizontal" Spacing="8">
+        <Grid Grid.ColumnSpan="2" ColumnSpacing="8">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button x:Name="HomeButton" AutomationProperties.AutomationId="HomeButton" AutomationProperties.Name="Home" Content="🏠 主页 · Home"
+                    Visibility="Collapsed" VerticalAlignment="Bottom" Style="{StaticResource PcKidButton}" Click="OnHome" />
             <ComboBox x:Name="ScoreBox" Header="Score" MinWidth="180" SelectionChanged="OnScoreChanged" />
             <Button x:Name="ImportButton" Content="Import…" VerticalAlignment="Bottom" IsEnabled="False" Click="OnImport" ToolTipService.ToolTip="Add a MusicXML (.musicxml, .xml) or compressed .mxl score, up to 20 MB" />
             <Button x:Name="DeleteScoreButton" Content="Delete" VerticalAlignment="Bottom" IsEnabled="False" Click="OnDeleteScore" ToolTipService.ToolTip="Remove an imported score" />
@@ -35,7 +43,18 @@
             <NumberBox x:Name="GoalBox" Header="Clean passes" Value="3" Minimum="1" Maximum="100" SpinButtonPlacementMode="Compact" ValueChanged="OnSettingsChanged" />
             <Button x:Name="RestartButton" Content="Restart" VerticalAlignment="Bottom" Click="OnRestart" />
             <ToggleButton x:Name="PauseButton" Content="Pause" VerticalAlignment="Bottom" Click="OnPause" />
-            <AppBarSeparator />
+            <AppBarSeparator x:Name="DemoSeparator" />
+            <!-- Kid mode (W16): hands as icons, demo speed as turtle and rabbits; they set HandsBox and SpeedBox. -->
+            <StackPanel x:Name="KidHands" Orientation="Horizontal" Spacing="4" Visibility="Collapsed" VerticalAlignment="Bottom">
+                <ToggleButton x:Name="KidBoth" AutomationProperties.Name="Both hands" Content="🙌 双手" ToolTipService.ToolTip="双手 · Both hands" Style="{StaticResource PcKidToggle}" Click="OnKidHands" />
+                <ToggleButton x:Name="KidRight" AutomationProperties.Name="Right hand" Content="✋ 右手" ToolTipService.ToolTip="右手 · Right hand" Style="{StaticResource PcKidToggle}" Click="OnKidHands" />
+                <ToggleButton x:Name="KidLeft" AutomationProperties.Name="Left hand" Content="🤚 左手" ToolTipService.ToolTip="左手 · Left hand" Style="{StaticResource PcKidToggle}" Click="OnKidHands" />
+            </StackPanel>
+            <StackPanel x:Name="KidSpeed" Orientation="Horizontal" Spacing="4" Visibility="Collapsed" VerticalAlignment="Bottom">
+                <ToggleButton x:Name="KidSlow" AutomationProperties.Name="Slow demo 50%" Content="🐢 慢" ToolTipService.ToolTip="慢 · Slow (50%)" Style="{StaticResource PcKidToggle}" Click="OnKidSpeed" />
+                <ToggleButton x:Name="KidMedium" AutomationProperties.Name="Medium demo 75%" Content="🐇 中" ToolTipService.ToolTip="中 · Medium (75%)" Style="{StaticResource PcKidToggle}" Click="OnKidSpeed" />
+                <ToggleButton x:Name="KidFast" AutomationProperties.Name="Full speed demo 100%" Content="🐇🐇 快" ToolTipService.ToolTip="快 · Full speed (100%)" Style="{StaticResource PcKidToggle}" Click="OnKidSpeed" />
+            </StackPanel>
             <ComboBox x:Name="SpeedBox" Header="Demo speed" SelectedIndex="2">
                 <x:String>50%</x:String>
                 <x:String>75%</x:String>
@@ -43,6 +62,12 @@
             </ComboBox>
             <Button x:Name="DemoButton" Content="▶ Demo" VerticalAlignment="Bottom" Click="OnDemo" />
         </StackPanel>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Bottom">
+            <Button x:Name="ProfileButton" AutomationProperties.AutomationId="ProfileButton" Click="OnProfileButton" ToolTipService.ToolTip="换人 · Switch profile" />
+            <Button x:Name="ParentButton" AutomationProperties.AutomationId="ParentButton" Content="🔒 家长 · Parent" Click="OnParent"
+                    ToolTipService.ToolTip="Profiles, piano setup and importing scores, behind a parent check" />
+        </StackPanel>
+        </Grid>
 
         <InfoBar x:Name="Notice" Grid.Row="1" Grid.ColumnSpan="2" IsOpen="False" />
 
@@ -63,6 +88,7 @@
         </Grid.RowDefinitions>
         <ScrollViewer>
             <StackPanel Spacing="8">
+                <StackPanel x:Name="DevicePanel" Spacing="8">
                 <TextBlock Style="{ThemeResource SubtitleTextBlockStyle}" Text="Piano" />
                 <ComboBox x:Name="DeviceBox" PlaceholderText="Pick a MIDI device" HorizontalAlignment="Stretch" />
                 <StackPanel Orientation="Horizontal" Spacing="8">
@@ -72,16 +98,17 @@
                 </StackPanel>
                 <TextBlock x:Name="DeviceStatus" TextWrapping="Wrap" Text="Not connected. The on-screen keyboard works without a device." />
                 <TextBlock x:Name="MidiActivity" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
 
-                <TextBlock Style="{ThemeResource SubtitleTextBlockStyle}" Text="Practice" Margin="0,12,0,0" />
-                <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBlock x:Name="PracticeHeading" Style="{ThemeResource SubtitleTextBlockStyle}" Text="Practice" Margin="0,12,0,0" />
+                <StackPanel x:Name="ModePanel" Orientation="Horizontal" Spacing="8">
                     <ComboBox x:Name="ModeBox" Header="Mode" SelectedIndex="0" SelectionChanged="OnSettingsChanged" ToolTipService.ToolTip="Wait: the score waits for each note. Tempo: play along with a count-in, graded on time, early, late or missed.">
                         <x:String>Wait</x:String>
                         <x:String>Tempo</x:String>
                     </ComboBox>
                     <NumberBox x:Name="TempoBox" Header="Tempo %" Value="100" Minimum="50" Maximum="120" SmallChange="5" LargeChange="10" SpinButtonPlacementMode="Compact" ValueChanged="OnSettingsChanged" ToolTipService.ToolTip="Percent of the score's marked tempo (50–120)" />
                 </StackPanel>
-                <StackPanel Orientation="Horizontal" Spacing="8">
+                <StackPanel x:Name="StartPanel" Orientation="Horizontal" Spacing="8">
                     <CheckBox x:Name="MetronomeCheck" Content="Metronome" IsChecked="True" />
                     <Button x:Name="StartButton" Content="▶ Start" Style="{ThemeResource AccentButtonStyle}" Click="OnStart" ToolTipService.ToolTip="Start tempo practice with a one-measure count-in" />
                 </StackPanel>
@@ -89,10 +116,11 @@
                 <TextBlock x:Name="TempoInfo" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 <TextBlock x:Name="LastResultText" TextWrapping="Wrap" />
 
+                <StackPanel x:Name="ReportPanel" Spacing="8">
                 <TextBlock Style="{ThemeResource SubtitleTextBlockStyle}" Text="Report" Margin="0,12,0,0" />
                 <TextBlock x:Name="ReportText" TextWrapping="Wrap" IsTextSelectionEnabled="True" FontFamily="Consolas" FontSize="12" />
 
-                <!-- Finished sessions, kept on this PC only (R4.4) -->
+                <!-- Finished sessions of this profile, kept on this PC only (R4.4, W16) -->
                 <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,12,0,0">
                     <TextBlock Style="{ThemeResource SubtitleTextBlockStyle}" Text="History" VerticalAlignment="Center" />
                     <Button x:Name="DeleteHistoryButton" Content="Delete" IsEnabled="False" Click="OnDeleteHistory" ToolTipService.ToolTip="Delete the selected session" />
@@ -100,11 +128,102 @@
                 </StackPanel>
                 <TextBlock x:Name="HistoryStatus" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Loading…" />
                 <ListView x:Name="HistoryList" MaxHeight="240" SelectionMode="Single" SelectionChanged="OnHistorySelectionChanged" />
+                </StackPanel>
             </StackPanel>
         </ScrollViewer>
         <HyperlinkButton x:Name="AboutButton" Grid.Row="1" Content="About and open-source licenses" Click="OnAbout" />
         </Grid>
 
         <local:KeyboardView x:Name="Keyboard" Grid.Row="3" Grid.ColumnSpan="2" />
+    </Grid>
+
+    <!-- W16 kid home: continue card, score shelf with stars, this week's stickers and today's goal. -->
+    <Grid x:Name="KidHome" Visibility="Collapsed" Background="{ThemeResource PcPageBrush}" Padding="32" RowSpacing="20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <Grid ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name="KidGreeting" AutomationProperties.AutomationId="KidGreeting" FontSize="40" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12">
+                <Button x:Name="KidSwitchButton" AutomationProperties.AutomationId="KidSwitchButton" Content="👥 换人 · Switch" Style="{StaticResource PcKidButton}" Click="OnProfileButton" />
+                <Button x:Name="KidParentButton" AutomationProperties.AutomationId="KidParentButton" Content="🔒 家长 · Parent" Style="{StaticResource PcKidButton}" Click="OnParent" />
+            </StackPanel>
+        </Grid>
+        <Button x:Name="ContinueButton" Grid.Row="1" AutomationProperties.AutomationId="ContinueButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                MinHeight="110" Padding="28,16" CornerRadius="24" Style="{StaticResource AccentButtonStyle}" Click="OnContinue">
+            <StackPanel Spacing="4">
+                <TextBlock Text="▶ 继续练习 · Continue" FontSize="32" FontWeight="SemiBold" />
+                <TextBlock x:Name="ContinueTitle" FontSize="22" />
+            </StackPanel>
+        </Button>
+        <Border Grid.Row="2" Background="{ThemeResource PcCardBrush}" CornerRadius="24" Padding="20">
+            <Grid RowSpacing="12">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <TextBlock Text="🎼 我的曲子 · My pieces" FontSize="26" FontWeight="SemiBold" />
+                <ScrollViewer Grid.Row="1">
+                    <VariableSizedWrapGrid x:Name="Shelf" AutomationProperties.AutomationId="Shelf" Orientation="Horizontal" ItemWidth="250" ItemHeight="140" />
+                </ScrollViewer>
+            </Grid>
+        </Border>
+        <Grid Grid.Row="3" ColumnSpacing="20">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Border Background="{ThemeResource PcCardBrush}" CornerRadius="24" Padding="20">
+                <StackPanel Spacing="8">
+                    <TextBlock x:Name="StreakText" AutomationProperties.AutomationId="StreakText" FontSize="22" FontWeight="SemiBold" />
+                    <StackPanel x:Name="WeekStickers" AutomationProperties.AutomationId="WeekStickers" Orientation="Horizontal" Spacing="10" />
+                </StackPanel>
+            </Border>
+            <Border Grid.Column="1" Background="{ThemeResource PcCardBrush}" CornerRadius="24" Padding="20">
+                <StackPanel Spacing="8">
+                    <TextBlock x:Name="GoalText" AutomationProperties.AutomationId="GoalText" FontSize="22" FontWeight="SemiBold" />
+                    <ProgressBar x:Name="GoalProgress" AutomationProperties.AutomationId="GoalProgress" Height="16" CornerRadius="8" Maximum="1" />
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Grid>
+
+    <!-- W16 profile picker: shown at start when there is more than one profile, and from the profile button. -->
+    <Grid x:Name="PickerPanel" Visibility="Collapsed" Background="{ThemeResource PcPageBrush}" Padding="32">
+        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="32">
+            <TextBlock x:Name="PickerTitle" AutomationProperties.AutomationId="PickerTitle" Text="谁在练琴？ · Who's practising?" FontSize="40" FontWeight="SemiBold" HorizontalAlignment="Center" />
+            <VariableSizedWrapGrid x:Name="PickerList" AutomationProperties.AutomationId="PickerList" Orientation="Horizontal" ItemWidth="190" ItemHeight="190" MaximumRowsOrColumns="6" HorizontalAlignment="Center" />
+            <StackPanel Orientation="Horizontal" Spacing="12" HorizontalAlignment="Center">
+                <Button x:Name="PickerParentButton" AutomationProperties.AutomationId="PickerParentButton" Content="🔒 家长 · Parent" Style="{StaticResource PcKidButton}" Click="OnParent" />
+                <Button x:Name="PickerCancelButton" AutomationProperties.AutomationId="PickerCancelButton" Content="返回 · Back" Style="{StaticResource PcKidButton}" Click="OnPickerCancel" />
+            </StackPanel>
+        </StackPanel>
+    </Grid>
+
+    <!-- W16 kid result: the stars of a finished practice. -->
+    <Grid x:Name="ResultPanel" Visibility="Collapsed" Background="{ThemeResource PcScrimBrush}">
+        <Border Background="{ThemeResource PcCardBrush}" CornerRadius="32" Padding="48,32" HorizontalAlignment="Center" VerticalAlignment="Center" MinWidth="460">
+            <StackPanel Spacing="16" HorizontalAlignment="Center">
+                <TextBlock x:Name="ResultStars" AutomationProperties.AutomationId="ResultStars" FontSize="96" Foreground="{ThemeResource PcStarBrush}" HorizontalAlignment="Center" RenderTransformOrigin="0.5,0.5">
+                    <TextBlock.RenderTransform>
+                        <ScaleTransform x:Name="StarsScale" />
+                    </TextBlock.RenderTransform>
+                </TextBlock>
+                <TextBlock x:Name="ResultTitle" AutomationProperties.AutomationId="ResultTitle" FontSize="36" FontWeight="SemiBold" HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" />
+                <TextBlock x:Name="ResultDetail" AutomationProperties.AutomationId="ResultDetail" FontSize="22" HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" />
+                <StackPanel Orientation="Horizontal" Spacing="16" HorizontalAlignment="Center">
+                    <Button x:Name="ResultAgain" AutomationProperties.AutomationId="ResultAgain" Content="🔁 再来一次 · Again" Style="{StaticResource PcKidAccentButton}" Click="OnResultAgain" />
+                    <Button x:Name="ResultHome" AutomationProperties.AutomationId="ResultHome" Content="🏠 主页 · Home" Style="{StaticResource PcKidButton}" Click="OnHome" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+    </Grid>
     </Grid>
 </Window>

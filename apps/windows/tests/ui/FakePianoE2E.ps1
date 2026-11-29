@@ -16,6 +16,10 @@
     8. History: the finished wait and tempo sessions are listed and saved (PIANOCOACH_HISTORY_DIR, a scratch folder of
        this run, test mode only); Delete removes one, which stays removed after restarting the app; Clear all empties
        the list and the file.
+    9. Profiles and kid mode (W16): the parent area opens only after the parent check (a wrong answer is refused); a kid
+       profile is added; the picker switches to it; the kid home shows; the kid practises on the fake piano and gets
+       the star result (no report, no red); the history is saved to the kid's file only; switching back to the adult
+       profile shows none of the kid's sessions; after a restart (in the dark theme) the app starts on the picker.
   Saves a screenshot after each step to -Shots. Exits non-zero on the first failed check.
 .EXAMPLE
   pwsh apps/windows/tests/ui/FakePianoE2E.ps1 -App out/PianoCoach/PianoCoach.exe -Shots out/ui-shots
@@ -157,8 +161,21 @@ function History-Items {
         ForEach-Object { $_.Current.Name })
 }
 function Saved-History {
-    $file = Join-Path $historyDir 'history.json'
+    param([string]$Id = 'default')
+    $file = Join-Path $historyDir "history-$Id.json"
     , @(if (Test-Path $file) { (Get-Content $file -Raw | ConvertFrom-Json).entries })
+}
+function Set-Text([string]$Id, [string]$Value) {
+    (Wait-Until { Find $Id } 15 "text box $Id").GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($Value)
+}
+# Answers the parent check (W16) from its question, or wrongly with -Wrong.
+function Answer-Gate([switch]$Wrong) {
+    $q = Wait-Until { $t = Text 'GateQuestion'; if ($t -match '^(\d+) \+ (\d+)') { $t } } 15 'the parent check'
+    $null = $q -match '^(\d+) \+ (\d+)'
+    $sum = [int]$Matches[1] + [int]$Matches[2] + $(if ($Wrong) { 1 } else { 0 })
+    Set-Text 'GateAnswer' "$sum"
+    Click 'PrimaryButton'
+    Start-Sleep -Milliseconds 800
 }
 # Scrolls the right-hand panel down to the history list (for the screenshots).
 function Show-History {
@@ -440,6 +457,75 @@ try {
     Check (-not (Get-ChildItem $historyDir -Filter *.partial)) 'no partial history file is left'
     Show-History
     Shot '11-history-cleared'
+
+    # 9. Profiles and kid mode (W16).
+    Click 'ParentButton'
+    Answer-Gate -Wrong
+    Check ([bool](Find 'GateHint')) 'a wrong answer to the parent check is refused and a new question is asked'
+    Answer-Gate
+    Set-Text 'ParentName' 'Mia'
+    Select-Item 'ParentAvatar' '🐰'
+    Select-Item 'ParentMode' 'Kid · 儿童'
+    Click 'ParentAdd'
+    Wait-Until { (Text 'ParentStatus') -eq 'Added Mia.' } 15 'the kid profile to be added' | Out-Null
+    $saved = (Get-Content (Join-Path $historyDir 'profiles.json') -Raw | ConvertFrom-Json).profiles
+    $mia = $saved | Where-Object name -eq 'Mia'
+    Check ($saved.Count -eq 2 -and $mia.mode -eq 'Kid' -and $mia.dailyGoalMinutes -eq 10) 'the parent area adds a kid profile (saved, 10-minute goal)'
+    Click 'CloseButton'
+    Click 'ProfileButton'
+    $pick = Wait-Until { Find-Name '🐰 Mia' } 15 'Mia in the profile picker'
+    Shot '12-picker'
+    $pick.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Wait-Until { (Text 'KidGreeting') -like '*Mia*' } 15 'the kid home' | Out-Null
+    Check ((Text 'ContinueButton') -like 'Continue: *☆*' -and (Text 'WeekStickers') -like 'This week: 0 days*') "a new kid starts on the kid home with no stars: $(Text 'ContinueButton')"
+    Shot '13-kid-home'
+    Click 'KidParentButton'
+    Wait-Until { Find 'GateQuestion' } 15 'the parent check for a kid' | Out-Null
+    Click 'CloseButton'
+    Start-Sleep -Milliseconds 800
+    Check (-not (Find 'ParentName') -and -not (Find 'ImportButton')) 'in kid mode the parent area, import and piano setup stay closed without the parent check'
+    Click 'KidParentButton'
+    Answer-Gate
+    (Wait-Until { Find 'ParentTools' } 15 'piano setup switch').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    Click 'CloseButton'
+    Click 'ContinueButton'
+    Wait-Until { (Text 'ProgressText') -like '*Pass 1*' } 30 'the kid practice' | Out-Null
+    Check (-not (Find 'ReportText') -and -not (Find 'ModeBox') -and -not (Find 'SectionCheck')) 'kid practice hides the report, tempo mode and section settings'
+    Click 'RefreshButton'
+    Wait-Until { (Text 'DeviceStatus') -like 'Test mode*' } 15 'test-mode device list' | Out-Null
+    Select-Device 'Fake piano (test)'
+    Click 'ConnectButton'
+    Wait-Until { (Text 'MidiActivity') -like 'Receiving:*' } 15 'notes arriving' | Out-Null
+    Shot '14-kid-practice'
+    $stars = Wait-Until { $t = Text 'ResultStars'; if ($t -like '* of 3 stars') { $t } } 180 'the star result'
+    $kidSaved = Saved-History $mia.id
+    Check ($kidSaved.Count -eq 1 -and $kidSaved[0].goal -eq 1 -and $kidSaved[0].wrongNotes -eq 1) "after one clean pass the kid gets $stars; the session (goal 1, one wrong note) is in Mia's history"
+    Check ((Text 'LastResultText') -notmatch 'Wrong') "kid feedback never says wrong: $(Text 'LastResultText')"
+    Shot '15-kid-result'
+    Click 'ResultHome'
+    Wait-Until { (Text 'ContinueButton') -like 'Continue: *★*' } 15 'the stars on the kid home' | Out-Null
+    Check ((Text 'WeekStickers') -like 'This week: 1 day*' -and (Text 'StreakText') -like '*1-day streak*') "the kid home shows today's sticker and streak: $(Text 'ContinueButton')"
+    Click 'KidSwitchButton'
+    (Wait-Until { Find-Name '🙂 Me' } 15 'Me in the picker').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Wait-Until { (Text 'HistoryStatus') -like 'No finished sessions*' } 15 'the adult history' | Out-Null
+    Check ((History-Items).Count -eq 0 -and (Saved-History).Count -eq 0) "switching to the adult profile shows none of the kid's sessions"
+    Check ([bool](Find 'ImportButton') -and [bool](Find 'ReportText')) 'the adult profile has the full layout back'
+
+    # Dark theme (test-only override): with two profiles the app starts on the picker; the kid home and practice follow.
+    Stop-Process -Id $proc.Id
+    $proc.WaitForExit()
+    $env:PIANOCOACH_THEME = 'Dark'
+    $proc = Start-Process -FilePath $App -PassThru
+    $script:Window = Wait-Until { App-Window } 60 'the dark app window'
+    $pick = Wait-Until { Find-Name '🐰 Mia' } 30 'the picker on start with two profiles'
+    Check $true 'with more than one profile the app starts on the profile picker'
+    Shot '16-dark-picker'
+    $pick.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Wait-Until { (Text 'ContinueButton') -like 'Continue: *★*' } 15 "Mia's kid home after a restart" | Out-Null
+    Shot '17-dark-kid-home'
+    Click 'ContinueButton'
+    Wait-Until { (Text 'ProgressText') -like '*Pass 1*' } 30 'the dark kid practice' | Out-Null
+    Shot '18-dark-kid-practice'
     Write-Host 'Fake piano end-to-end: all checks passed.'
 }
 catch {
@@ -447,6 +533,7 @@ catch {
     throw
 }
 finally {
+    Remove-Item Env:PIANOCOACH_THEME -ErrorAction SilentlyContinue
     if (-not $proc.HasExited) { Stop-Process -Id $proc.Id }
     Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
 }
