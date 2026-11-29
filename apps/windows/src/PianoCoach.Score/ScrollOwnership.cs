@@ -9,12 +9,20 @@ public sealed class ScrollOwnership
     private const double Tolerance = 2;
     private readonly List<double> _expected = [];
     private int _unpredictable;
+    private double? _last;
 
     /// <summary>True once the user has moved the view since <see cref="LayoutStarted"/>.</summary>
     public bool UserMoved { get; private set; }
 
     /// <summary>The view asked to settle at <paramref name="offset"/>.</summary>
-    public void Ours(double offset) => _expected.Add(offset);
+    public void Ours(double offset)
+    {
+        _expected.Add(offset);
+        if (_expected.Count > 16)
+        {
+            _expected.RemoveAt(0); // asked for but never reported (the view was already there)
+        }
+    }
 
     /// <summary>The view made one move whose offset it cannot predict (resetting a pinch's zoom factor).</summary>
     public void OursAnywhere() => _unpredictable++;
@@ -25,6 +33,8 @@ public sealed class ScrollOwnership
     /// <summary>The view settled at <paramref name="offset"/>; true if that was the user's doing.</summary>
     public bool Settled(double offset)
     {
+        var last = _last;
+        _last = offset;
         var i = _expected.FindIndex(e => Math.Abs(e - offset) <= Tolerance);
         if (i >= 0)
         {
@@ -36,6 +46,11 @@ public sealed class ScrollOwnership
         {
             _unpredictable--;
             return false;
+        }
+
+        if (last is { } l && Math.Abs(l - offset) <= Tolerance)
+        {
+            return false; // the view did not move (a re-measure or a zoom factor reset)
         }
 
         _expected.Clear();

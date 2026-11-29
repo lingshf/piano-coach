@@ -290,7 +290,8 @@ public class UnitTests
 
         scrolls.OursAnywhere(); // the pinch reset
         Assert.False(scrolls.Settled(37));
-        Assert.True(scrolls.Settled(37));
+        Assert.False(scrolls.Settled(37)); // no movement is never the user's
+        Assert.True(scrolls.Settled(80));
     }
 
     [Fact]

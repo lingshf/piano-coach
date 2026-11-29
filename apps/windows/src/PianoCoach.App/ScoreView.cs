@@ -369,10 +369,7 @@ public sealed partial class ScoreView : UserControl
     private void ScrollTo(double offset, bool disableAnimation)
     {
         var clamped = Math.Clamp(offset, 0, Math.Max(0, _canvas.Height - _scroller.ViewportHeight));
-        if (Math.Abs(clamped - _scroller.VerticalOffset) > 0.5)
-        {
-            _scrolls.Ours(clamped);
-        }
+        _scrolls.Ours(clamped);
         _scroller.ChangeView(null, clamped, null, disableAnimation);
     }
 
@@ -440,6 +437,8 @@ public sealed partial class ScoreView : UserControl
         {
             _scrolls.Ours(end);
         }
+        // Measure now, so a scroll right after this lands where it was asked to rather than clamped to the old height.
+        _scroller.UpdateLayout();
         _canvas.Invalidate();
     }
 
