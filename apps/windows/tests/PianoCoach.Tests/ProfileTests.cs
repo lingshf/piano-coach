@@ -1,0 +1,238 @@
+using PianoCoach.Practice;
+
+namespace PianoCoach.Tests;
+
+/// <summary>W16: local profiles with their own history, the default profile for the history from before, stars, practice days and the parent check.</summary>
+public sealed class ProfileTests : IDisposable
+{
+    private static readonly DateTimeOffset T0 = new(2026, 11, 25, 18, 0, 0, TimeSpan.Zero); // a Wednesday
+    private readonly string _dir = Directory.CreateTempSubdirectory("pianocoach-profiles-").FullName;
+
+    public void Dispose() => Directory.Delete(_dir, true);
+
+    private static HistoryEntry Entry(string id, double accuracy = 1, string score = "bundled:a.musicxml", int days = 0, int passes = 1, long ms = 60_000) =>
+        new(id, score, "A", PracticeMode.Wait, "Both", null, 1, null, passes, passes, true, accuracy, 0, null, ms, T0.AddDays(days));
+
+    private static ParentGate OpenGate()
+    {
+        var gate = new ParentGate(random: new Random(1));
+        gate.Ask();
+        Assert.True(gate.TryAnswer((gate.A + gate.B).ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        return gate;
+    }
+
+    [Fact]
+    public async Task TheOldHistoryMovesIntoTheDefaultProfile()
+    {
+        using (var old = new HistoryStore(Path.Combine(_dir, "history.json")))
+        {
+            await old.UpdateAsync(l => PracticeHistory.Add(l, Entry("e1")));
+        }
+
+        using var store = new ProfileStore(_dir);
+        var state = await store.LoadAsync();
+
+        Assert.True(state.Migrated);
+        var me = Assert.Single(state.Profiles);
+        Assert.Equal((Profiles.DefaultId, ProfileMode.Adult), (me.Id, me.Mode));
+        using var history = new HistoryStore(store.HistoryPath(me));
+        Assert.Equal("e1", Assert.Single((await history.LoadAsync()).Entries).Id);
+        Assert.False(File.Exists(store.LegacyHistoryPath));
+        Assert.True(File.Exists(store.LegacyHistoryPath + ".migrated"));
+
+        var again = await store.LoadAsync();
+        Assert.False(again.Migrated);
+        Assert.Equal(state.Profiles, again.Profiles);
+    }
+
+    [Fact]
+    public async Task AMigrationCutShortBeforeTheListIsWrittenRunsAgainWithoutLosingSessions()
+    {
+        using (var old = new HistoryStore(Path.Combine(_dir, "history.json")))
+        {
+            await old.UpdateAsync(l => PracticeHistory.Add(l, Entry("e1")));
+        }
+
+        File.WriteAllText(Path.Combine(_dir, "history-default.json"), "half a copy");
+        using var store = new ProfileStore(_dir);
+        var me = Assert.Single((await store.LoadAsync()).Profiles);
+
+        using var history = new HistoryStore(store.HistoryPath(me));
+        Assert.Equal("e1", Assert.Single((await history.LoadAsync()).Entries).Id);
+    }
+
+    [Fact]
+    public async Task AFreshInstallStartsWithOneDefaultProfile()
+    {
+        using var store = new ProfileStore(_dir);
+        var state = await store.LoadAsync();
+
+        Assert.False(state.Migrated);
+        Assert.Equal(Profiles.DefaultName, Assert.Single(state.Profiles).Name);
+    }
+
+    [Fact]
+    public async Task ProfilesAreCreatedRenamedAndDeletedWithTheirHistory()
+    {
+        using var store = new ProfileStore(_dir);
+        await store.LoadAsync();
+        var gate = OpenGate();
+
+        var kid = (await store.CreateAsync(gate, "  Mia ", "🐰", ProfileMode.Kid)).Profiles[^1];
+        Assert.Equal(("Mia", ProfileMode.Kid, Profiles.KidGoalMinutes), (kid.Name, kid.Mode, kid.DailyGoalMinutes));
+
+        var renamed = (await store.ChangeAsync(gate, kid.Id, "Mimi", "🐼", ProfileMode.Kid)).Profiles.Single(p => p.Id == kid.Id);
+        Assert.Equal(("Mimi", "🐼"), (renamed.Name, renamed.Avatar));
+        Assert.Equal(Profiles.AdultGoalMinutes, (await store.ChangeAsync(gate, kid.Id, "Mimi", "🐼", ProfileMode.Adult)).Profiles.Single(p => p.Id == kid.Id).DailyGoalMinutes);
+
+        using (var h = new HistoryStore(store.HistoryPath(kid)))
+        {
+            await h.UpdateAsync(l => PracticeHistory.Add(l, Entry("k1")));
+        }
+
+        var left = await store.DeleteAsync(gate, kid.Id);
+        Assert.DoesNotContain(left.Profiles, p => p.Id == kid.Id);
+        Assert.False(File.Exists(store.HistoryPath(kid)));
+        using var reopened = new ProfileStore(_dir);
+        Assert.Equal(left.Profiles, (await reopened.LoadAsync()).Profiles);
+    }
+
+    [Theory]
+    [InlineData("", "🐱")]
+    [InlineData("   ", "🐱")]
+    [InlineData("A name that is far too long", "🐱")]
+    [InlineData("me", "🐱")]
+    [InlineData("Leo", "X")]
+    public async Task InvalidOrDuplicateProfilesAreRefused(string name, string avatar)
+    {
+        using var store = new ProfileStore(_dir);
+        await store.LoadAsync();
+
+        await Assert.ThrowsAsync<ArgumentException>(() => store.CreateAsync(OpenGate(), name, avatar, ProfileMode.Kid));
+        Assert.Single((await store.LoadAsync()).Profiles);
+    }
+
+    [Fact]
+    public async Task AtMostSixProfilesAndNeverNone()
+    {
+        using var store = new ProfileStore(_dir);
+        var gate = OpenGate();
+        var state = await store.LoadAsync();
+        for (var i = 2; i <= Profiles.MaxProfiles; i++)
+        {
+            state = await store.CreateAsync(gate, $"P{i}", "🐱", ProfileMode.Kid);
+        }
+
+        await Assert.ThrowsAsync<ArgumentException>(() => store.CreateAsync(gate, "P7", "🐱", ProfileMode.Kid));
+        foreach (var p in state.Profiles.Skip(1))
+        {
+            state = await store.DeleteAsync(gate, p.Id);
+        }
+
+        await Assert.ThrowsAsync<ArgumentException>(() => store.DeleteAsync(gate, state.Profiles[0].Id));
+    }
+
+    [Fact]
+    public async Task TheParentCheckStopsChangesUntilItIsAnswered()
+    {
+        using var store = new ProfileStore(_dir);
+        var me = Assert.Single((await store.LoadAsync()).Profiles);
+        var now = T0;
+        var gate = new ParentGate(() => now, new Random(7));
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => store.CreateAsync(gate, "Kid", "🐱", ProfileMode.Kid));
+        gate.Ask();
+        var (a, b) = (gate.A, gate.B);
+        Assert.InRange(a, 10, 99);
+        Assert.InRange(b, 10, 99);
+        Assert.False(gate.TryAnswer((a + b + 1).ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        Assert.NotEqual((a, b), (gate.A, gate.B)); // a wrong answer asks a new question
+        Assert.False(gate.IsOpen);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => store.DeleteAsync(gate, me.Id));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => store.ChangeAsync(gate, me.Id, "X", "🐱", ProfileMode.Kid));
+
+        gate.Ask();
+        Assert.True(gate.TryAnswer($" {gate.A + gate.B} "));
+        Assert.Equal(2, (await store.CreateAsync(gate, "Kid", "🐱", ProfileMode.Kid)).Profiles.Count);
+
+        now += ParentGate.OpenFor;
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => store.CreateAsync(gate, "Kid2", "🐱", ProfileMode.Kid));
+        Assert.Equal(2, (await store.LoadAsync()).Profiles.Count);
+    }
+
+    [Fact]
+    public async Task EachProfileSeesOnlyItsOwnHistory()
+    {
+        using var store = new ProfileStore(_dir);
+        await store.LoadAsync();
+        var state = await store.CreateAsync(OpenGate(), "Kid", "🐱", ProfileMode.Kid);
+        var (me, kid) = (state.Profiles[0], state.Profiles[1]);
+
+        using (var h = new HistoryStore(store.HistoryPath(kid)))
+        {
+            await h.UpdateAsync(l => PracticeHistory.Add(l, Entry("k1", 0.97)));
+        }
+
+        using var mine = new HistoryStore(store.HistoryPath(me));
+        var entries = (await mine.LoadAsync()).Entries;
+        Assert.Empty(entries);
+        Assert.Equal(0, Stars.Best(entries, "bundled:a.musicxml"));
+    }
+
+    [Fact]
+    public async Task AnUnreadableProfileListIsKeptAsideAndItsHistoriesStillHaveProfiles()
+    {
+        using var store = new ProfileStore(_dir);
+        await store.LoadAsync();
+        var kid = (await store.CreateAsync(OpenGate(), "Kid", "🐱", ProfileMode.Kid)).Profiles[1];
+        using (var h = new HistoryStore(store.HistoryPath(kid)))
+        {
+            await h.UpdateAsync(l => PracticeHistory.Add(l, Entry("k1")));
+        }
+
+        File.WriteAllText(store.FilePath, "{ not json");
+        var state = await store.LoadAsync();
+
+        Assert.Equal("profiles.json.unreadable", state.SetAsideAs);
+        Assert.Contains(state.Profiles, p => p.Id == kid.Id);
+        Assert.Equal("{ not json", File.ReadAllText(store.FilePath + ".unreadable"));
+    }
+
+    [Theory]
+    [InlineData(0.599, 0)]
+    [InlineData(0.6, 1)]
+    [InlineData(0.799, 1)]
+    [InlineData(0.8, 2)]
+    [InlineData(0.949, 2)]
+    [InlineData(0.95, 3)]
+    [InlineData(1.0, 3)]
+    public void StarsFollowTheAccuracyThresholds(double accuracy, int stars) => Assert.Equal(stars, Stars.For(accuracy));
+
+    [Fact]
+    public void StarsKeepTheBestFinishedPracticePerScore()
+    {
+        Assert.Equal(1, Stars.For(19.0 * 0.6 / 19.0));
+        Assert.Equal(3, Stars.For(19.0 / 20.0));
+        HistoryEntry[] history = [Entry("a", 0.7), Entry("b", 0.96), Entry("c", 1, "bundled:b.musicxml"), Entry("d", 1, passes: 0)];
+
+        Assert.Equal(3, Stars.Best(history, "bundled:a.musicxml"));
+        Assert.Equal(3, Stars.Best(history, "bundled:b.musicxml"));
+        Assert.Equal(0, Stars.For(history[3]));
+        Assert.Equal(0, Stars.Best(history, "bundled:c.musicxml"));
+        Assert.Equal("★★☆", Stars.Text(2));
+    }
+
+    [Fact]
+    public void PracticeDaysGiveTheDailyMinutesStreakAndWeek()
+    {
+        var utc = TimeZoneInfo.Utc;
+        var today = DateOnly.FromDateTime(T0.UtcDateTime);
+        HistoryEntry[] history = [Entry("a", ms: 300_000), Entry("b", ms: 240_000), Entry("c", days: -1), Entry("d", days: -2), Entry("e", days: -4)];
+
+        Assert.Equal(TimeSpan.FromMinutes(9), PracticeDays.PractisedOn(history, today, utc));
+        Assert.Equal(3, PracticeDays.Streak(history, today, utc));
+        Assert.Equal(2, PracticeDays.Streak(history[2..], today, utc)); // not yet today: yesterday's streak still counts
+        Assert.Equal(0, PracticeDays.Streak(history[4..], today, utc));
+        Assert.Equal([true, true, true, false, false, false, false], PracticeDays.Week(history, today, utc)); // Mon..Sun; Sat -4 is last week
+    }
+}

@@ -1,0 +1,135 @@
+namespace PianoCoach.Practice;
+
+/// <summary>The profiles after a load or change. <paramref name="SetAsideAs"/> names the file an unreadable profiles list was moved to;
+/// <paramref name="Migrated"/> is true on the load that moved the history from before profiles into the default profile.</summary>
+public sealed record ProfileState(IReadOnlyList<Profile> Profiles, string? SetAsideAs, bool Migrated);
+
+/// <summary>
+/// <c>profiles.json</c> and one <c>history-{id}.json</c> per profile in the app's private local folder (W16; never uploaded).
+/// The first load after an upgrade creates the default profile and copies the old <c>history.json</c> into it before the
+/// profiles list is written, then renames the old file to <c>history.json.migrated</c>; a load cut short repeats the copy, so
+/// no session is lost. Creating, changing and deleting profiles needs an open <see cref="ParentGate"/> (parent area).
+/// </summary>
+public sealed class ProfileStore(string dir) : IDisposable
+{
+    private readonly SemaphoreSlim _gate = new(1, 1);
+
+    public string Dir { get; } = Path.GetFullPath(dir);
+
+    public string FilePath => Path.Combine(Dir, "profiles.json");
+
+    public string LegacyHistoryPath => Path.Combine(Dir, "history.json");
+
+    public string HistoryPath(Profile profile) => HistoryPath(profile.Id);
+
+    private string HistoryPath(string id) => Path.Combine(Dir, $"history-{id}.json");
+
+    public Task<ProfileState> LoadAsync() => RunAsync(null, null);
+
+    /// <summary>Adds a profile; throws <see cref="UnauthorizedAccessException"/> unless <paramref name="parent"/> is open, <see cref="ArgumentException"/> if it is not allowed.</summary>
+    public Task<ProfileState> CreateAsync(ParentGate parent, string name, string avatar, ProfileMode mode) =>
+        RunAsync(parent, list => Profiles.Add(list, Guid.NewGuid().ToString("N"), name, avatar, mode));
+
+    public Task<ProfileState> ChangeAsync(ParentGate parent, string id, string name, string avatar, ProfileMode mode) =>
+        RunAsync(parent, list => Profiles.Change(list, id, name, avatar, mode));
+
+    /// <summary>Deletes a profile and its practice history.</summary>
+    public Task<ProfileState> DeleteAsync(ParentGate parent, string id) =>
+        RunAsync(parent, list => Profiles.Remove(list, id), deleted: id);
+
+    public void Dispose() => _gate.Dispose();
+
+    private async Task<ProfileState> RunAsync(ParentGate? parent, Func<IReadOnlyList<Profile>, IReadOnlyList<Profile>>? change, string? deleted = null)
+    {
+        if (change is not null && parent?.IsOpen != true)
+        {
+            throw new UnauthorizedAccessException("Profiles are changed in the parent area.");
+        }
+
+        await _gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            return await Task.Run(() => LocalFile.Locked(LocalFile.MutexName("Profiles", FilePath),
+                "The profiles are in use by another Piano Coach window. Try again.", () =>
+                {
+                    var state = Read();
+                    if (change is null)
+                    {
+                        return state;
+                    }
+
+                    var list = change(state.Profiles);
+                    LocalFile.WriteWhole(FilePath, Profiles.Encode(list));
+                    if (deleted is not null)
+                    {
+                        File.Delete(HistoryPath(deleted));
+                    }
+
+                    return state with { Profiles = list };
+                })).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private ProfileState Read()
+    {
+        LocalFile.DeletePartials(FilePath);
+        if (File.Exists(FilePath))
+        {
+            try
+            {
+                return new ProfileState(Profiles.Decode(File.ReadAllText(FilePath)), null, false);
+            }
+            catch (Exception e) when (e is FormatException or System.Text.DecoderFallbackException)
+            {
+                var aside = LocalFile.SetAside(FilePath);
+                var recovered = Recover();
+                LocalFile.WriteWhole(FilePath, Profiles.Encode(recovered));
+                return new ProfileState(recovered, aside, false);
+            }
+        }
+
+        // First run with profiles: the history from before (if any) belongs to the default profile.
+        var migrated = File.Exists(LegacyHistoryPath);
+        if (migrated)
+        {
+            File.Copy(LegacyHistoryPath, HistoryPath(Profiles.DefaultId), overwrite: true);
+        }
+
+        IReadOnlyList<Profile> list = [new Profile(Profiles.DefaultId, Profiles.DefaultName, "🙂", ProfileMode.Adult, Profiles.AdultGoalMinutes)];
+        LocalFile.WriteWhole(FilePath, Profiles.Encode(list));
+        if (migrated)
+        {
+            try
+            {
+                File.Move(LegacyHistoryPath, LegacyHistoryPath + ".migrated", overwrite: true);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // The copy is in place and the list names it; the old file is only a backup now.
+            }
+        }
+
+        return new ProfileState(list, null, migrated);
+    }
+
+    /// <summary>Profiles for the history files that are still here, so an unreadable list does not hide anyone's sessions.</summary>
+    private IReadOnlyList<Profile> Recover()
+    {
+        var ids = Directory.EnumerateFiles(Dir, "history-*.json")
+            .Select(f => Path.GetFileNameWithoutExtension(f)["history-".Length..])
+            .Where(id => Profiles.IsValid(new Profile(id, "x", "🙂", ProfileMode.Adult, 1)))
+            .OrderBy(id => id == Profiles.DefaultId ? 0 : 1).ThenBy(id => File.GetLastWriteTimeUtc(HistoryPath(id))).ThenBy(id => id, StringComparer.Ordinal)
+            .Take(Profiles.MaxProfiles)
+            .ToList();
+        if (ids.Count == 0)
+        {
+            ids.Add(Profiles.DefaultId);
+        }
+
+        return [.. ids.Select((id, i) => new Profile(id, id == Profiles.DefaultId ? Profiles.DefaultName : $"Player {i + 1}", "🙂", ProfileMode.Adult, Profiles.AdultGoalMinutes))];
+    }
+}
