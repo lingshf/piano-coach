@@ -78,7 +78,7 @@ class PracticeHistoryTest {
 
     @Test
     fun theFileRoundTripsAndRejectsOtherContent() {
-        val all = listOf(entry("a", 1, 0.25, Section(2, 5), HandSelection.LEFT), entry("b", 2, 1.0))
+        val all = listOf(entry("a", 1, 0.25, Section(2, 5), HandSelection.LEFT), entry("b", 2, 1.0), entry("c", 3, 0.5, Section(1, 4, fromOccurrence = 2)))
         assertEquals(all, PracticeHistory.decode(PracticeHistory.encode(all)))
         for (bad in listOf("", "[]", """{"version":2,"entries":[]}""", """{"version":1,"entries":[{"id":"x"}]}""")) {
             try {

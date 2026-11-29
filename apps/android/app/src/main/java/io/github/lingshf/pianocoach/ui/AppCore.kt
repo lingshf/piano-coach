@@ -41,8 +41,8 @@ import pianocoach.practice.Section
 import pianocoach.practice.TempoReport
 import pianocoach.practice.TempoSession
 import pianocoach.score.ExpectedEvent
-import pianocoach.score.ExpectedEventBuilder
 import pianocoach.score.HandSelection
+import pianocoach.score.PerformanceScore
 import java.io.InputStream
 import java.util.UUID
 import kotlin.coroutines.CoroutineContext
@@ -64,6 +64,10 @@ data class AppUiState(
     val engraving: Int = 0,
     val pitches: Map<String, Int> = emptyMap(),
     val measures: IntRange? = null,
+    /** How often each repeated measure is played (R8.10); empty when the score plays straight through. */
+    val repeats: Map<Int, Int> = emptyMap(),
+    /** The score has repeats or jumps, so a section may end in a measure numbered before its start (R8.10). */
+    val performanceOrder: Boolean = false,
     val hands: HandSelection = HandSelection.BOTH,
     val section: Section? = null,
     val goal: Int = PracticeSession.DEFAULT_GOAL,
@@ -181,6 +185,9 @@ class AppCore(
     val ui: StateFlow<AppUiState> = _ui.asStateFlow()
 
     private var loaded: LoadedScore? = null
+
+    /** The score practice and the demo use now, for tests. */
+    internal val loadedScore: LoadedScore? get() = loaded
     private var selection = 0
     private var viewport: Triple<Int, Int, Int>? = null
     private var loadJob: Job? = null
@@ -249,13 +256,13 @@ class AppCore(
         scope.launch { keys.collect(::onKey) }
         scope.launch {
             practice.view
-                .map { it?.current?.noteIds }
+                .map { it?.current }
                 .distinctUntilChanged()
                 .collect { if (_ui.value.mode == PracticeMode.WAIT) follow(it) }
         }
         scope.launch {
             tempo.view
-                .map { it?.nextEvent?.noteIds }
+                .map { it?.nextEvent }
                 .distinctUntilChanged()
                 .collect { if (_ui.value.mode == PracticeMode.TEMPO) follow(it) }
         }
@@ -312,6 +319,8 @@ class AppCore(
                 pages = emptyList(),
                 pitches = emptyMap(),
                 measures = null,
+                repeats = emptyMap(),
+                performanceOrder = false,
                 section = null,
                 followMeasure = null,
                 following = true,
@@ -332,7 +341,20 @@ class AppCore(
                     }
                 if (sel != selection) return@launch
                 loaded = score
-                _ui.update { it.copy(measures = score.measures, pitches = score.pitches, loading = false) }
+                _ui.update {
+                    it.copy(
+                        measures = score.measures,
+                        repeats =
+                            score.played
+                                ?.groupingBy { m -> m.measure }
+                                ?.eachCount()
+                                ?.filterValues { n -> n > 1 }
+                                .orEmpty(),
+                        performanceOrder = score.performance?.linear == false,
+                        pitches = score.pitches,
+                        loading = false,
+                    )
+                }
                 restartPractice()
                 viewport?.let(::render)
             }
@@ -437,20 +459,11 @@ class AppCore(
             }
     }
 
-    /** Follows the measure of [noteIds]; nothing changes while the demo leads or without notes. */
-    private fun follow(noteIds: List<String>?) {
+    /** Follows the measure of [event] (R8.11); nothing changes while the demo leads or without an event. */
+    private fun follow(event: ExpectedEvent?) {
         if (_ui.value.demoPlaying) return
-        measureOf(noteIds)?.let { m -> _ui.update { it.copy(followMeasure = m) } }
+        loaded?.measureIdOf(event)?.let { m -> _ui.update { it.copy(followMeasure = m) } }
     }
-
-    private fun measureOf(noteIds: Collection<String>?): String? =
-        noteIds?.firstNotNullOfOrNull {
-            loaded
-                ?.mei
-                ?.notes
-                ?.get(it)
-                ?.measureId
-        }
 
     /** The user scrolled the score by hand: it stays where they put it until [resumeFollow]. */
     fun pauseFollow() {
@@ -461,17 +474,9 @@ class AppCore(
         _ui.update { it.copy(following = true) }
     }
 
-    /** The measure practice is at now: the wait cursor or the next tempo event. */
-    private fun practiceNoteIds(): List<String>? =
-        if (_ui.value.mode == PracticeMode.TEMPO) {
-            tempo.view.value
-                ?.nextEvent
-                ?.noteIds
-        } else {
-            practice.view.value
-                ?.current
-                ?.noteIds
-        }
+    /** The event practice is at now: the wait cursor or the next tempo event. */
+    private fun practiceEvent(): ExpectedEvent? =
+        if (_ui.value.mode == PracticeMode.TEMPO) tempo.view.value?.nextEvent else practice.view.value?.current
 
     fun setHands(hands: HandSelection) {
         _ui.update { it.copy(hands = hands) }
@@ -493,7 +498,7 @@ class AppCore(
         val score = loaded ?: return emptyList()
         val s = _ui.value
         val events = score.events(s.hands)
-        return s.section?.let { sec -> events.filter { it.measure in sec.from..sec.to } } ?: events
+        return s.section?.select(events) ?: events
     }
 
     fun restartPractice() {
@@ -513,12 +518,12 @@ class AppCore(
         _ui.update { it.copy(error = null) }
         if (s.mode == PracticeMode.TEMPO) {
             practice.stop()
-            val countIn = score.measureQuarters[inSection.first().measure]?.let(TempoSession::countInFromQuarters)
-            tempo.prepare(events, s.section, ExpectedEventBuilder.markedBpm(score.timemap), s.tempoPercent, countIn)
+            val countIn = score.measureQuartersAt(inSection.first())?.let(TempoSession::countInFromQuarters)
+            tempo.prepare(events, s.section, score.tempoMap.first().bpm, s.tempoPercent, countIn, score.tempoMap)
         } else {
             practice.start(events, s.section, s.goal)
         }
-        follow(practiceNoteIds())
+        follow(practiceEvent())
     }
 
     fun setMode(mode: PracticeMode) {
@@ -632,7 +637,7 @@ class AppCore(
     }
 
     fun setDemoTempo(factor: Double) {
-        _ui.update { it.copy(demoTempo = factor.coerceIn(0.25, 2.0)) }
+        _ui.update { it.copy(demoTempo = factor.coerceIn(PerformanceScore.MIN_DEMO_SPEED, 2.0)) }
     }
 
     fun toggleDemo() {
@@ -702,7 +707,8 @@ class AppCore(
     internal fun demoSteps(score: LoadedScore? = loaded): List<DemoStep> {
         val s = _ui.value
         score ?: return emptyList()
-        return DemoSchedule.build(score.timemap, score.mei, score.pitches, s.hands, s.demoTempo, s.section?.from, s.section?.to)
+        val played = score.played ?: return DemoSchedule.build(score.timemap, score.mei, score.pitches, s.hands, s.demoTempo, s.section?.from, s.section?.to)
+        return DemoSchedule.build(score.timemap, score.mei, score.pitches, s.hands, played, score.tempoMap, s.demoTempo, s.section)
     }
 
     private fun stopDemo() {
@@ -808,7 +814,7 @@ class AppCore(
         }
         _ui.update { it.copy(demoPlaying = false, demoOnPiano = false, demoHighlight = emptySet()) }
         if (!demoWasPaused) practice.resume()
-        follow(practiceNoteIds())
+        follow(practiceEvent())
     }
 
     private fun record(report: PracticeReport) {

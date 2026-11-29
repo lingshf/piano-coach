@@ -19,11 +19,24 @@ import javax.xml.parsers.DocumentBuilderFactory
  * `xmlIdSeed: 1`. This class has no Verovio or Android dependency.
  */
 object ExpectedEventBuilder {
-    /** Facts about one MEI note that R1 needs. */
+    /**
+     * Facts about one MEI note that R1 needs. [staff] is the hand within the piano part (R8.1): 1 for
+     * its upper (or only) staff, 2 for its lower one and 0 for notes of other parts.
+     */
     data class MeiNote(val staff: Int, val measureId: String, val measureNumber: Int, val tieEnd: Boolean)
 
-    /** The notes, and every measure's number by id (also measures without notes). */
-    data class MeiIndex(val notes: Map<String, MeiNote>, val measureNumbers: Map<String, Int> = emptyMap())
+    /**
+     * The notes, every measure's number by id (also measures without notes) and the measure ids in
+     * written order, so the k-th `<measure>` of the MusicXML (R8.2) is `measureOrder[k]`.
+     * [together] gives each note in a chord, or under an arpeggio, all the notes written to start
+     * with it; Verovio's timemap spreads an arpeggio's notes out (R8.4 keeps them one event).
+     */
+    data class MeiIndex(
+        val notes: Map<String, MeiNote>,
+        val measureNumbers: Map<String, Int> = emptyMap(),
+        val measureOrder: List<String> = emptyList(),
+        val together: Map<String, List<String>> = emptyMap(),
+    )
 
     fun build(
         timemapJson: String,
@@ -117,17 +130,38 @@ object ExpectedEventBuilder {
         return events
     }
 
-    fun parseMei(mei: String): MeiIndex {
+    /**
+     * Indexes Verovio's MEI. [pianoPartId] is the MusicXML id of the piano part R8.1 chose (Verovio
+     * keeps it as the id of that part's `staffDef` or `staffGrp`); without it the piano is guessed.
+     */
+    fun parseMei(
+        mei: String,
+        pianoPartId: String? = null,
+    ): MeiIndex {
         val factory =
             DocumentBuilderFactory.newInstance().apply {
                 isNamespaceAware = true
                 setFeatureSafe("http://apache.org/xml/features/nonvalidating/load-external-dtd", false)
             }
         val doc = factory.newDocumentBuilder().parse(ByteArrayInputStream(mei.toByteArray(Charsets.UTF_8)))
+        val piano = pianoStaves(doc.documentElement, pianoPartId)
+
+        // Hand 1 = upper staff, 2 = lower; a piano of one staff (or more than two) is all right hand (R8.1).
+        fun hand(n: Int): Int =
+            if (piano.size == 2) {
+                piano.indexOf(n) + 1
+            } else if (n in piano) {
+                1
+            } else {
+                0
+            }
         val notes = HashMap<String, MeiNote>()
         val tieEnds = HashSet<String>()
         val measures = HashMap<String, Int>()
+        val order = ArrayList<String>()
         var measureIndex = 0
+        val groups = HashMap<String, List<String>>()
+        val arpeggios = ArrayList<List<String>>()
 
         fun walk(node: Node, staff: Int, measureId: String, measureNumber: Int) {
             var s = staff
@@ -140,14 +174,27 @@ object ExpectedEventBuilder {
                         mId = node.xmlId() ?: "m$measureIndex"
                         mN = node.getAttribute("n").toIntOrNull() ?: measureIndex
                         measures[mId] = mN
+                        order += mId
                     }
-                    "staff" -> s = node.getAttribute("n").toIntOrNull() ?: 0
+                    "staff" -> s = node.getAttribute("n").toIntOrNull()?.let(::hand) ?: 0
                     "tie" ->
                         node
                             .getAttribute("endid")
                             .removePrefix("#")
                             .takeIf { it.isNotEmpty() }
                             ?.let { tieEnds += it }
+                    "chord" ->
+                        node.xmlId()?.let { id ->
+                            val l = node.getElementsByTagNameNS("*", "note")
+                            groups[id] = (0 until l.length).mapNotNull { (l.item(it) as Element).xmlId() }
+                        }
+                    "arpeg" ->
+                        arpeggios +=
+                            node
+                                .getAttribute("plist")
+                                .split(' ')
+                                .map { it.trim().removePrefix("#") }
+                                .filter { it.isNotEmpty() }
                     "note" ->
                         node.xmlId()?.let { id ->
                             val tieAttr = node.getAttribute("tie")
@@ -163,7 +210,56 @@ object ExpectedEventBuilder {
         }
         walk(doc.documentElement, 0, "", 0)
         for (id in tieEnds) notes[id]?.let { notes[id] = it.copy(tieEnd = true) }
-        return MeiIndex(notes, measures)
+        val together = HashMap<String, List<String>>()
+        for (members in groups.values) members.forEach { together[it] = members }
+        for (plist in arpeggios) {
+            val members = plist.flatMap { groups[it] ?: listOf(it) }.distinct()
+            members.forEach { together[it] = members }
+        }
+        return MeiIndex(notes, measures, order, together)
+    }
+
+    /**
+     * The MEI staff numbers of the piano part (R8.1): those of [partId] when given and present, else
+     * the first staff group of exactly two staves, else the first part labelled piano, else the first
+     * staff alone; staves 1 and 2 when the MEI declares none.
+     */
+    private fun pianoStaves(
+        root: Element,
+        partId: String?,
+    ): List<Int> {
+        fun Element.children(name: String) =
+            (0 until childNodes.length).mapNotNull { (childNodes.item(it) as? Element)?.takeIf { e -> (e.localName ?: e.tagName) == name } }
+
+        fun all(name: String) =
+            root.getElementsByTagNameNS("*", name).let { l -> (0 until l.length).map { l.item(it) as Element } }
+        val defs = all("staffDef").mapNotNull { it.getAttribute("n").toIntOrNull() }
+        if (defs.isEmpty()) return listOf(1, 2)
+
+        fun staves(e: Element): List<Int> =
+            if ((e.localName ?: e.tagName) == "staffDef") {
+                listOfNotNull(e.getAttribute("n").toIntOrNull())
+            } else {
+                e.getElementsByTagNameNS("*", "staffDef").let { l -> (0 until l.length).mapNotNull { (l.item(it) as Element).getAttribute("n").toIntOrNull() } }
+            }
+        val parts = all("*").filter { (it.localName ?: it.tagName) in setOf("staffDef", "staffGrp") }
+        if (partId != null) {
+            parts
+                .firstOrNull { it.xmlId() == partId }
+                ?.let(::staves)
+                ?.takeIf { it.isNotEmpty() }
+                ?.let { return it }
+        }
+        all("staffGrp").forEach { g ->
+            val staves = g.children("staffDef").mapNotNull { it.getAttribute("n").toIntOrNull() }
+            if (staves.size == 2 && g.children("staffGrp").isEmpty()) return staves
+        }
+        parts
+            .firstOrNull { e -> e.children("label").any { "piano" in it.textContent.lowercase() } }
+            ?.let(::staves)
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { return it }
+        return listOf(defs.first())
     }
 
     private fun Element.xmlId(): String? =

@@ -1,0 +1,188 @@
+[
+	{
+		"measureOn": "n1gzuhvg",
+		"on": [
+			"vyt4ad" 
+		],
+		"qstamp": 0,
+		"tempo": 120,
+		"tstamp": 0 
+	},
+	{
+		"measureOn": "a1pfogn4",
+		"off": [
+			"vyt4ad" 
+		],
+		"on": [
+			"leeh8fz",
+			"h1a2rmes",
+			"ota496l" 
+		],
+		"qstamp": 1,
+		"tstamp": 500 
+	},
+	{
+		"off": [
+			"h1a2rmes" 
+		],
+		"on": [
+			"i4vs11m" 
+		],
+		"qstamp": 2,
+		"tstamp": 1000 
+	},
+	{
+		"off": [
+			"i4vs11m" 
+		],
+		"on": [
+			"j1s8kxne" 
+		],
+		"qstamp": 3,
+		"tstamp": 1500 
+	},
+	{
+		"measureOn": "m5odh2d",
+		"off": [
+			"leeh8fz",
+			"j1s8kxne",
+			"ota496l" 
+		],
+		"on": [
+			"xfggj11",
+			"v1n4j8tk",
+			"a1cyeyp3" 
+		],
+		"qstamp": 4,
+		"tstamp": 2000 
+	},
+	{
+		"measureOn": "y1waypqj",
+		"off": [
+			"xfggj11",
+			"v1n4j8tk",
+			"a1cyeyp3" 
+		],
+		"on": [
+			"j14qhuvu",
+			"kc0c02x",
+			"m17jlnp0" 
+		],
+		"qstamp": 7,
+		"tstamp": 3500 
+	},
+	{
+		"off": [
+			"kc0c02x" 
+		],
+		"on": [
+			"mixe56f" 
+		],
+		"qstamp": 8,
+		"tstamp": 4000 
+	},
+	{
+		"off": [
+			"mixe56f" 
+		],
+		"on": [
+			"n1t7t9o8" 
+		],
+		"qstamp": 9,
+		"tstamp": 4500 
+	},
+	{
+		"measureOn": "y1waypqj-rend2",
+		"off": [
+			"j14qhuvu",
+			"n1t7t9o8",
+			"m17jlnp0" 
+		],
+		"on": [
+			"j14qhuvu-rend2",
+			"kc0c02x-rend2",
+			"m17jlnp0-rend2" 
+		],
+		"qstamp": 10,
+		"tstamp": 5000 
+	},
+	{
+		"off": [
+			"kc0c02x-rend2" 
+		],
+		"on": [
+			"mixe56f-rend2" 
+		],
+		"qstamp": 11,
+		"tstamp": 5500 
+	},
+	{
+		"off": [
+			"mixe56f-rend2" 
+		],
+		"on": [
+			"n1t7t9o8-rend2" 
+		],
+		"qstamp": 12,
+		"tstamp": 6000 
+	},
+	{
+		"measureOn": "y1waypqj-rend3",
+		"off": [
+			"j14qhuvu-rend2",
+			"n1t7t9o8-rend2",
+			"m17jlnp0-rend2" 
+		],
+		"on": [
+			"j14qhuvu-rend3",
+			"kc0c02x-rend3",
+			"m17jlnp0-rend3" 
+		],
+		"qstamp": 13,
+		"tstamp": 6500 
+	},
+	{
+		"off": [
+			"kc0c02x-rend3" 
+		],
+		"on": [
+			"mixe56f-rend3" 
+		],
+		"qstamp": 14,
+		"tstamp": 7000 
+	},
+	{
+		"off": [
+			"mixe56f-rend3" 
+		],
+		"on": [
+			"n1t7t9o8-rend3" 
+		],
+		"qstamp": 15,
+		"tstamp": 7500 
+	},
+	{
+		"measureOn": "k1dict13",
+		"off": [
+			"j14qhuvu-rend3",
+			"n1t7t9o8-rend3",
+			"m17jlnp0-rend3" 
+		],
+		"on": [
+			"v1bpmbr1",
+			"z11huxwv",
+			"yj3q1z9" 
+		],
+		"qstamp": 16,
+		"tstamp": 8000 
+	},
+	{
+		"off": [
+			"v1bpmbr1",
+			"z11huxwv",
+			"yj3q1z9" 
+		],
+		"qstamp": 19,
+		"tstamp": 9500 
+	} 
+] 

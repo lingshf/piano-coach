@@ -105,7 +105,13 @@ object PracticeHistory {
                 val best = group.sortedWith(compareByDescending<HistoryEntry> { it.accuracy }.thenBy { it.finishedAtMs }).first()
                 SectionBest(key.first, key.second, best, group.size)
             }.sortedWith(
-                compareBy<SectionBest>({ it.section != null }, { it.section?.from ?: 0 }, { it.section?.to ?: 0 }, { it.hands.ordinal }),
+                compareBy<SectionBest>(
+                    { it.section != null },
+                    { it.section?.from ?: 0 },
+                    { it.section?.fromOccurrence ?: 0 },
+                    { it.section?.to ?: 0 },
+                    { it.hands.ordinal },
+                ),
             )
 
     private fun newestFirst(entries: List<HistoryEntry>) = entries.sortedWith(compareByDescending<HistoryEntry> { it.finishedAtMs }.thenBy { it.id })
@@ -137,7 +143,22 @@ object PracticeHistory {
                 "scoreId" to JsonPrimitive(e.scoreId),
                 "scoreTitle" to JsonPrimitive(e.scoreTitle),
                 "hands" to JsonPrimitive(e.hands.name),
-                "section" to (e.section?.let { JsonArray(listOf(JsonPrimitive(it.from), JsonPrimitive(it.to))) } ?: JsonNull),
+                "section" to
+                    (
+                        e.section?.let {
+                            JsonArray(
+                                listOfNotNull(
+                                    JsonPrimitive(it.from),
+                                    JsonPrimitive(it.to),
+                                    it.fromOccurrence
+                                        .takeIf { o ->
+                                            o != 1
+                                        }?.let(::JsonPrimitive),
+                                ),
+                            )
+                        }
+                            ?: JsonNull
+                    ),
                 "goal" to JsonPrimitive(e.goal),
                 "passes" to JsonPrimitive(e.passes),
                 "cleanPasses" to JsonPrimitive(e.cleanPasses),
@@ -157,7 +178,7 @@ object PracticeHistory {
             scoreId = p("scoreId").content,
             scoreTitle = p("scoreTitle").content,
             hands = HandSelection.valueOf(p("hands").content),
-            section = section?.let { Section(it[0].jsonPrimitive.int, it[1].jsonPrimitive.int) },
+            section = section?.let { Section(it[0].jsonPrimitive.int, it[1].jsonPrimitive.int, it.getOrNull(2)?.jsonPrimitive?.int ?: 1) },
             goal = p("goal").int,
             passes = p("passes").int,
             cleanPasses = p("cleanPasses").int,

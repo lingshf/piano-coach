@@ -15,7 +15,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import pianocoach.input.KeyEvent
 import pianocoach.input.Midi1Decoder
-import pianocoach.score.ExpectedEvent
 import java.io.File
 
 /**
@@ -32,14 +31,18 @@ class PracticeFixtureTest {
         files.forEach { run(it) }
     }
 
+    @Test
+    fun allComplexPracticeFixtures() {
+        val files = File(fixtures, "complex/practice").listFiles { f -> f.extension == "json" }!!.sortedBy { it.name }
+        assertTrue("no complex practice fixtures in $fixtures", files.size >= 4)
+        files.forEach { run(it) }
+    }
+
     private fun run(file: File) {
         val fx = Json.parseToJsonElement(file.readText()).jsonObject
-        val events =
-            fx.getValue("expected").jsonArray.map {
-                val o = it.jsonObject
-                ExpectedEvent(o.int("measure"), o.double("beat"), o.getValue("pitches").jsonArray.map { p -> p.jsonPrimitive.int })
-            }
-        val section = fx["section"]?.jsonObject?.let { Section(it.int("from"), it.int("to")) }
+        val events = fx.getValue("expected").jsonArray.map { it.jsonObject.toExpectedEvent() }
+        checkComplexEvents(fixtures, fx, events)
+        val section = fx.toSection()
         val session = PracticeSession(events, section, goal = fx["goal"]?.jsonPrimitive?.int ?: PracticeSession.DEFAULT_GOAL)
         val decoder = Midi1Decoder()
 

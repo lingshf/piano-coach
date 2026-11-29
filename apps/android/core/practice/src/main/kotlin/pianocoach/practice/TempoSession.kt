@@ -1,6 +1,8 @@
 package pianocoach.practice
 
 import pianocoach.score.ExpectedEvent
+import pianocoach.score.PerformanceScore
+import pianocoach.score.TempoPoint
 import kotlin.math.abs
 
 /** How a tempo-mode event was played (R6.5, R6.6). */
@@ -75,9 +77,10 @@ class TempoSession(
     markedBpm: Double = DEFAULT_BPM,
     tempoPercent: Int = 100,
     countInBeats: Int? = null,
+    /** The score's tempo changes in performance order (R8.7); null = [markedBpm] throughout. */
+    tempoMap: List<TempoPoint>? = null,
 ) {
-    val events: List<ExpectedEvent> =
-        if (section == null) allEvents else allEvents.filter { it.measure in section.from..section.to }
+    val events: List<ExpectedEvent> = section?.select(allEvents) ?: allEvents
 
     init {
         require(events.isNotEmpty()) { "section has no expected events" }
@@ -85,7 +88,10 @@ class TempoSession(
     }
 
     val tempoPercent: Int = tempoPercent.coerceIn(MIN_PERCENT, MAX_PERCENT)
-    val bpm: Double = markedBpm * this.tempoPercent / 100.0
+    private val tempoMap: List<TempoPoint> = tempoMap?.takeIf { it.isNotEmpty() } ?: listOf(TempoPoint(0.0, markedBpm))
+
+    /** The tempo at the section's first event, scaled (R8.9); count-in clicks use it. */
+    val bpm: Double = PerformanceScore.bpmAt(this.tempoMap, events.first().quarter) * this.tempoPercent / 100.0
     val beatMs: Double = 60000.0 / bpm
 
     /**
@@ -94,8 +100,11 @@ class TempoSession(
      */
     val countInBeats: Int = (countInBeats ?: defaultCountIn(allEvents, events.first().measure)).coerceAtLeast(0)
 
-    /** Song time at which each event is due (R6.3). */
-    val due: List<Double> = events.first().quarter.let { q0 -> events.map { (this.countInBeats + it.quarter - q0) * beatMs } }
+    /** Song time at which each event is due (R6.3, R8.9). */
+    val due: List<Double> =
+        PerformanceScore.timeMs(this.tempoMap, events.first().quarter).let { t0 ->
+            events.map { this.countInBeats * beatMs + (PerformanceScore.timeMs(this.tempoMap, it.quarter) - t0) * 100.0 / this.tempoPercent }
+        }
 
     /** Song times of the count-in clicks; the first is accented. */
     val countInClicks: List<Double> = List(this.countInBeats) { it * beatMs }
@@ -107,6 +116,7 @@ class TempoSession(
     val finished: Boolean get() = finishedAt != null
 
     private val need = events.map { it.pitches.toMutableSet() }
+    private val firstOffset = arrayOfNulls<Double>(events.size)
     private val grades = arrayOfNulls<GradeRecord>(events.size)
     private val wrongPerEvent = IntArray(events.size)
     private val errorsByMeasure = sortedMapOf<Int, Int>()
@@ -161,8 +171,9 @@ class TempoSession(
         for (i in open) {
             if (grades[i] != null || pitch !in need[i]) continue
             need[i].remove(pitch)
+            if (firstOffset[i] == null) firstOffset[i] = now - due[i]
             if (need[i].isNotEmpty()) return TempoResult.MATCH
-            val offset = now - due[i]
+            val offset = if (events[i].arpeggio) firstOffset[i]!! else now - due[i]
             val grade =
                 when {
                     abs(offset) <= ON_TIME_MS -> TempoGrade.ON_TIME
@@ -173,6 +184,12 @@ class TempoSession(
             return TempoResult.valueOf(grade.name)
         }
         if (open.any { pitch in events[it].pitches }) return TempoResult.IGNORED
+        for (i in events.indices) {
+            val e = events[i]
+            if (pitch in e.graces && due[i] - GRACE_LEAD_MS <= now && now <= due[i] + WINDOW_MS) return TempoResult.IGNORED
+            val until = maxOf(due[i] + WINDOW_MS, due.getOrElse(i + 1) { due[i] })
+            if (nearOrnament(pitch, e.ornaments) && due[i] - WINDOW_MS <= now && now <= until) return TempoResult.IGNORED
+        }
 
         val nearest = due.indices.minWith(compareBy<Int>({ abs(due[it] - now) }, { it }))
         val e = events[nearest]
@@ -244,6 +261,7 @@ class TempoSession(
         const val MAX_PERCENT = 120
         const val ON_TIME_MS = 100.0
         const val WINDOW_MS = 250.0
+        const val GRACE_LEAD_MS = 500.0
         const val MAX_WRONG_RECORDS = 1000
 
         /**

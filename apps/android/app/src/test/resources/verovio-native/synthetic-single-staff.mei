@@ -1,0 +1,164 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?xml-model href="https://music-encoding.org/schema/dev/mei-all.rng" type="application/xml" schematypens="http://relaxng.org/ns/structure/1.0"?>
+<?xml-model href="https://music-encoding.org/schema/dev/mei-all.rng" type="application/xml" schematypens="http://purl.oclc.org/dsdl/schematron"?>
+<mei xmlns="http://www.music-encoding.org/ns/mei" meiversion="6.0-dev">
+   <meiHead xml:id="moqsi69">
+      <fileDesc xml:id="fjft1g2">
+         <titleStmt xml:id="t168fb37">
+            <title>R8 test: single-staff piano, D.C. al Fine</title>
+            <respStmt>
+               <persName role="composer">Piano Coach fixtures</persName>
+            </respStmt>
+         </titleStmt>
+         <pubStmt xml:id="pfnjo7e">
+            <availability>
+               <distributor>CC0 1.0</distributor>
+            </availability>
+         </pubStmt>
+      </fileDesc>
+      <encodingDesc xml:id="emlovzj">
+         <appInfo xml:id="a13jbbey">
+            <application xml:id="apw8dyc" isodate="2026-11-29T06:44:29" version="6.4.1[undefined]">
+               <name xml:id="n1kjeix0">Verovio</name>
+               <p xml:id="p9jzia9">Transcoded from MusicXML</p>
+            </application>
+         </appInfo>
+      </encodingDesc>
+   </meiHead>
+   <music>
+      <body>
+         <mdiv xml:id="v3bpgbh">
+            <score xml:id="wtn72u">
+               <scoreDef xml:id="x14otqmf">
+                  <staffGrp xml:id="zmyzslu">
+                     <staffDef xml:id="P1" n="1" lines="5" ppq="2">
+                        <label xml:id="a6ug31v">Flute</label>
+                        <clef xml:id="k1ffvwuh" shape="G" line="2" />
+                        <keySig xml:id="lzosgrv" sig="0" />
+                        <meterSig xml:id="m1q84ocf" count="3" unit="4" />
+                     </staffDef>
+                     <staffDef xml:id="P2" n="2" lines="5" ppq="2">
+                        <label xml:id="w1m11mph">Piano</label>
+                        <clef xml:id="g1ho95rp" shape="G" line="2" />
+                        <keySig xml:id="h1wvbc8t" sig="0" />
+                        <meterSig xml:id="i4s4uc4" count="3" unit="4" />
+                     </staffDef>
+                     <staffDef xml:id="P3" n="3" lines="5" ppq="2">
+                        <label xml:id="d10jcx5a">Violoncello</label>
+                        <clef xml:id="n41nhpl" shape="F" line="4" />
+                        <keySig xml:id="owlajgs" sig="0" />
+                        <meterSig xml:id="p1pgsif9" count="3" unit="4" />
+                     </staffDef>
+                  </staffGrp>
+               </scoreDef>
+               <section xml:id="yhbsl03">
+                  <expansion plist="#zymttu #a1jj7l9j #a1jj7l9j #a1jj7l9j #bcl6eok" xml:id="c194ijhb" />
+                  <section xml:id="zymttu">
+                     <measure xml:id="n1gzuhvg" metcon="false" n="0">
+                        <mNum xml:id="w1cybpcc" />
+                        <staff xml:id="x15wwqth" n="1">
+                           <layer xml:id="yv3lqdm" n="1">
+                              <rest xml:id="z2gqwr3" dur.ppq="2" dur="4" />
+                           </layer>
+                        </staff>
+                        <staff xml:id="t1ajik95" n="2">
+                           <layer xml:id="u6oscn4" n="1">
+                              <note xml:id="vyt4ad" dur.ppq="2" dur="4" oct="4" pname="d" />
+                           </layer>
+                        </staff>
+                        <staff xml:id="a85g2or" n="3">
+                           <layer xml:id="bznfzok" n="1">
+                              <rest xml:id="cc8wdp9" dur.ppq="2" dur="4" />
+                           </layer>
+                        </staff>
+                     </measure>
+                     <measure xml:id="a1pfogn4" n="1">
+                        <staff xml:id="j1mj6nxn" n="1">
+                           <layer xml:id="k1d0qcvg" n="1">
+                              <note xml:id="leeh8fz" dots="1" dur.ppq="6" dur="2" oct="5" pname="e" />
+                           </layer>
+                        </staff>
+                        <staff xml:id="fqn9gl2" n="2">
+                           <layer xml:id="goma0gm" n="1">
+                              <note xml:id="h1a2rmes" dur.ppq="2" dur="4" oct="4" pname="c" />
+                              <note xml:id="i4vs11m" dur.ppq="2" dur="4" oct="4" pname="e" />
+                              <note xml:id="j1s8kxne" dur.ppq="2" dur="4" oct="4" pname="g" />
+                           </layer>
+                        </staff>
+                        <staff xml:id="m13k1pa7" n="3">
+                           <layer xml:id="n1rpc8a2" n="1">
+                              <note xml:id="ota496l" dots="1" dur.ppq="6" dur="2" oct="3" pname="c" />
+                           </layer>
+                        </staff>
+                     </measure>
+                     <measure xml:id="m5odh2d" n="2">
+                        <staff xml:id="v6sh6uc" n="1">
+                           <layer xml:id="wgj8qwy" n="1">
+                              <note xml:id="xfggj11" dots="1" dur.ppq="6" dur="2" oct="5" pname="f" />
+                           </layer>
+                        </staff>
+                        <staff xml:id="t16fzqxk" n="2">
+                           <layer xml:id="ulubfbi" n="1">
+                              <note xml:id="v1n4j8tk" dots="1" dur.ppq="6" dur="2" oct="4" pname="f" />
+                           </layer>
+                        </staff>
+                        <staff xml:id="y1h79vgj" n="3">
+                           <layer xml:id="z1f9wq1" n="1">
+                              <note xml:id="a1cyeyp3" dots="1" dur.ppq="6" dur="2" oct="2" pname="f" />
+                           </layer>
+                        </staff>
+                        <dir xml:id="w1qijfro" type="fine" place="above" staff="2" tstamp="4">
+                           <rend xml:id="xpk0tft" halign="right">Fine</rend>
+                        </dir>
+                     </measure>
+                  </section>
+                  <section xml:id="a1jj7l9j">
+                     <measure xml:id="y1waypqj" left="rptstart" right="rptend" n="3">
+                        <staff xml:id="hzub3xf" n="1">
+                           <layer xml:id="izv1mc9" n="1">
+                              <note xml:id="j14qhuvu" dots="1" dur.ppq="6" dur="2" oct="5" pname="a" />
+                           </layer>
+                        </staff>
+                        <staff xml:id="ipk7z6m" n="2">
+                           <layer xml:id="j1vmyhcz" n="1">
+                              <note xml:id="kc0c02x" dur.ppq="2" dur="4" oct="4" pname="a" />
+                              <note xml:id="mixe56f" dur.ppq="2" dur="4" oct="4" pname="b" />
+                              <note xml:id="n1t7t9o8" dur.ppq="2" dur="4" oct="5" pname="c" />
+                           </layer>
+                        </staff>
+                        <staff xml:id="k17r2sbn" n="3">
+                           <layer xml:id="lklwdg" n="1">
+                              <note xml:id="m17jlnp0" dots="1" dur.ppq="6" dur="2" oct="2" pname="a" />
+                           </layer>
+                        </staff>
+                        <mordent xml:id="l1lqnom3" staff="2" startid="#kc0c02x" form="upper" />
+                     </measure>
+                  </section>
+                  <section xml:id="bcl6eok">
+                     <measure xml:id="k1dict13" right="end" n="4">
+                        <staff xml:id="tmeaduc" n="1">
+                           <layer xml:id="u4oqxce" n="1">
+                              <note xml:id="v1bpmbr1" dots="1" dur.ppq="6" dur="2" oct="5" pname="g" />
+                           </layer>
+                        </staff>
+                        <staff xml:id="xz5i2aa" n="2">
+                           <layer xml:id="y17jmr1w" n="1">
+                              <note xml:id="z11huxwv" dots="1" dur.ppq="6" dur="2" oct="4" pname="g" />
+                           </layer>
+                        </staff>
+                        <staff xml:id="w5xpaue" n="3">
+                           <layer xml:id="x1azmn68" n="1">
+                              <note xml:id="yj3q1z9" dots="1" dur.ppq="6" dur="2" oct="2" pname="g" />
+                           </layer>
+                        </staff>
+                        <dir xml:id="anr4k48" type="dacapo" place="above" staff="2" tstamp="4">
+                           <rend xml:id="b1m8zn17" halign="right">D.C. al Fine</rend>
+                        </dir>
+                     </measure>
+                  </section>
+               </section>
+            </score>
+         </mdiv>
+      </body>
+   </music>
+</mei>

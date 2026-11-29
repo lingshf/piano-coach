@@ -10,6 +10,7 @@ import pianocoach.practice.TempoReport
 import pianocoach.practice.TempoResult
 import pianocoach.practice.TempoSession
 import pianocoach.score.ExpectedEvent
+import pianocoach.score.TempoPoint
 
 /** What the UI shows about a tempo-mode run (AN11); derived only from [TempoSession]. */
 data class TempoView(
@@ -61,7 +62,14 @@ class TempoController(private val clockMs: () -> Long = { System.nanoTime() / 1_
         data class Play(override val atMs: Long, val pitch: Int) : Input
     }
 
-    private class Setup(val events: List<ExpectedEvent>, val section: Section?, val markedBpm: Double, val percent: Int, val countIn: Int?)
+    private class Setup(
+        val events: List<ExpectedEvent>,
+        val section: Section?,
+        val markedBpm: Double,
+        val percent: Int,
+        val countIn: Int?,
+        val tempoMap: List<TempoPoint>?,
+    )
 
     private var setup: Setup? = null
     private var session: TempoSession? = null
@@ -81,11 +89,12 @@ class TempoController(private val clockMs: () -> Long = { System.nanoTime() / 1_
         markedBpm: Double,
         tempoPercent: Int,
         countInBeats: Int? = null,
+        tempoMap: List<TempoPoint>? = null,
     ): TempoSession {
         seq = 0
         inputs.clear()
         appliedMs = Long.MIN_VALUE
-        setup = Setup(events, section, markedBpm, tempoPercent, countInBeats)
+        setup = Setup(events, section, markedBpm, tempoPercent, countInBeats, tempoMap)
         return fresh().also {
             session = it
             publish(null, null)
@@ -94,7 +103,7 @@ class TempoController(private val clockMs: () -> Long = { System.nanoTime() / 1_
 
     private fun fresh(): TempoSession {
         val u = setup!!
-        return TempoSession(u.events, u.section, u.markedBpm, u.percent, u.countIn)
+        return TempoSession(u.events, u.section, u.markedBpm, u.percent, u.countIn, tempoMap = u.tempoMap)
     }
 
     @Synchronized
