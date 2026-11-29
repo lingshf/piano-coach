@@ -122,6 +122,10 @@ final class FakePianoUITests: XCTestCase {
         playFromMenu("Play this piece slowly")
         XCTAssertTrue(statusContains("playing"), app.staticTexts["fakePianoStatus"].label)
         playFromMenu("Unplug")
+        // Progress when the script was cut off; the slow script may already have finished a pass on a
+        // slow runner, so compare against this rather than a fixed pass.
+        let passLabel = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Clean in a row'")).firstMatch
+        let progressAtUnplug = passLabel.label
         playFromMenu("Plug in")
         tap(app.buttons["Reconnect"])
         tap(app.buttons["source.Fake Piano"])
@@ -132,7 +136,7 @@ final class FakePianoUITests: XCTestCase {
         snapshot("7-after-reconnect-mid-script")
         XCTAssertFalse(afterReconnect.contains("playing"), afterReconnect)
         XCTAssertEqual(app.staticTexts["fakePianoStatus"].label, afterReconnect, "the old script kept sending")
-        XCTAssertTrue(app.staticTexts["Pass 1 · Clean in a row 0/3"].exists)
+        XCTAssertEqual(passLabel.label, progressAtUnplug, "practice moved after the reconnect")
 
         // Leave the score mid-script and practise another one.
         playFromMenu("Play this piece slowly")
