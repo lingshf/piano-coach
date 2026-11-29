@@ -12,9 +12,16 @@ struct LoadedScore: Sendable {
     let mei: MEIIndex
     let pitches: [String: UInt8]
     let layoutWidth: Int
+    /// R8 performance order (repeats, jumps, graces, ornaments, tempo map) read from the MusicXML.
+    /// Compressed scores have none and keep R1's written order.
+    var performance: PerformanceScore? = nil
 
     func events(for hands: HandSelection) -> [ExpectedEvent] {
-        ExpectedEventBuilder.build(timemap: timemap, mei: mei, pitches: pitches, hands: hands)
+        guard let performance else {
+            return ExpectedEventBuilder.build(timemap: timemap, mei: mei, pitches: pitches, hands: hands)
+        }
+        return PerformanceNoteIDs.resolve(
+            performance.events(hands), score: performance, timemap: timemap, mei: mei, pitches: pitches)
     }
 
     var measureRange: ClosedRange<Int> {
@@ -27,12 +34,14 @@ enum ScoreLoadError: LocalizedError {
     case resourcesMissing
     case loadFailed(String)
     case noNotes
+    case unsupported(String)
 
     var errorDescription: String? {
         switch self {
         case .resourcesMissing: "Verovio resources are missing from the app bundle."
         case .loadFailed(let log): "Verovio could not read the score. \(log)"
         case .noNotes: "The score has no notes to play."
+        case .unsupported(let message): "This score's repeats can't be followed: \(message)."
         }
     }
 }
@@ -89,10 +98,13 @@ actor ScoreEngine {
         _ = vrvToolkit_setOptions(tk, Self.layoutOptions(width: width))
         let loaded: Bool
         var title = file.title
+        var performance: PerformanceScore?
         switch file.format {
         case .musicXML:
             let text = try ScoreImport.decodeMusicXML(data)
-            loaded = vrvToolkit_loadData(tk, text)
+            performance = try Self.performance(of: text)
+            // Verovio keeps a part's first <staves>; R8 reads every part with its largest count.
+            loaded = vrvToolkit_loadData(tk, PerformanceScore.staffCountsUpFront(text))
             title = ScoreImport.title(ofMusicXML: text) ?? title
         case .compressed:
             loaded = data.withUnsafeBytes { buffer in
@@ -136,8 +148,18 @@ actor ScoreEngine {
             timemap: timemap,
             mei: mei,
             pitches: pitches,
-            layoutWidth: width
+            layoutWidth: width,
+            performance: performance
         )
+    }
+
+    /// R8 reading of a MusicXML score; an ambiguous repeat structure is rejected (R8.8).
+    nonisolated static func performance(of musicXML: String) throws -> PerformanceScore? {
+        do {
+            return try PerformanceScore.parse(musicXML)
+        } catch {
+            throw ScoreLoadError.unsupported(error.message)
+        }
     }
 }
 

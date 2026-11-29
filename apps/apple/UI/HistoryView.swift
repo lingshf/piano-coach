@@ -89,7 +89,7 @@ private struct HistoryRow: View {
 
     private var section: String {
         guard let section = entry.section else { return String(localized: "Whole piece") }
-        return String(localized: "Measures \(section.from)–\(section.to)")
+        return section.title
     }
 
     private var duration: String {

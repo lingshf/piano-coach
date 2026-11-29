@@ -1,5 +1,6 @@
 /// Tempo-mode practice over a section (rule R6): the score advances at a chosen tempo after a count-in,
-/// and each expected event is graded on time, early, late or missed. Wait mode (`PracticeSession`) is
+/// following the score's tempo map, and each expected event is graded on time, early, late or missed.
+/// Grace notes, ornament neighbours and arpeggios follow R8.9. Wait mode (`PracticeSession`) is
 /// unaffected.
 ///
 /// A value type with no platform dependencies: callers pass monotonic timestamps in milliseconds and
@@ -10,6 +11,8 @@ public struct TempoSession: Sendable {
     public static let maxWrongNoteRecords = 1000
     public static let tempoPercentRange = 50...120
     public static let defaultMarkedBpm = 120.0
+    /// How long before its event a grace note is still ignored (R8.9).
+    public static let graceLeadMs = 500.0
 
     public enum Grade: String, Sendable, Equatable, CaseIterable {
         case onTime
@@ -36,9 +39,11 @@ public struct TempoSession: Sendable {
     public let events: [ExpectedEvent]
     public let section: Section?
     public let markedBpm: Double
+    /// Tempo changes at 100 % in performance order; one point at `markedBpm` without changes.
+    public let tempoMap: [TempoPoint]
     public let tempoPercent: Int
     public let countInBeats: Int
-    /// Quarter notes per minute after applying `tempoPercent`.
+    /// Quarter notes per minute at the first event after applying `tempoPercent`.
     public let bpm: Double
     public let beatMs: Double
     /// Song time at which each event is due.
@@ -49,6 +54,8 @@ public struct TempoSession: Sendable {
     public private(set) var isPaused = false
 
     private var needed: [Set<UInt8>]
+    /// The first matched note's offset per event, which grades an arpeggio (R8.9).
+    private var firstOffset: [Double?]
     private var wrongPerEvent: [Int]
     private var errorsByMeasure: [Int: Int] = [:]
     private var wrongNotes: [TempoWrongNote] = []
@@ -68,6 +75,7 @@ public struct TempoSession: Sendable {
     ///   - events: All expected events of the score for the chosen hands, in order.
     ///   - section: Measures to practise; `nil` means the whole score.
     ///   - markedBpm: The score's first marked tempo in quarter notes per minute.
+    ///   - tempoMap: The score's tempo changes (R8.9); `nil` = `markedBpm` throughout.
     ///   - tempoPercent: Clamped to 50–120.
     ///   - countInBeats: Quarter clicks before the first event; `nil` = the length in quarters of the
     ///     first selected event's measure, measured to the next measure of the whole score (4 when the
@@ -76,25 +84,61 @@ public struct TempoSession: Sendable {
         events: [ExpectedEvent],
         section: Section? = nil,
         markedBpm: Double = defaultMarkedBpm,
+        tempoMap: [TempoPoint]? = nil,
         tempoPercent: Int = 100,
         countInBeats: Int? = nil
     ) throws(SetupError) {
-        let selected = section.map { section in events.filter { section.contains(measure: $0.measure) } } ?? events
+        let selected = section.map { $0.select(events) } ?? events
         guard let first = selected.first else { throw .noExpectedEvents }
         guard markedBpm.isFinite, markedBpm > 0 else { throw .invalidTempo }
+        let map = tempoMap ?? [TempoPoint(quarter: 0, bpm: markedBpm)]
+        guard !map.isEmpty, map.allSatisfy({ $0.bpm.isFinite && $0.bpm > 0 && $0.quarter.isFinite }) else {
+            throw .invalidTempo
+        }
         let countIn = countInBeats ?? Self.quartersInMeasure(of: first, events: events)
         guard countIn >= 0 else { throw .invalidCountIn }
         self.events = selected
         self.section = section
         self.markedBpm = markedBpm
+        self.tempoMap = map
         self.tempoPercent = min(max(tempoPercent, Self.tempoPercentRange.lowerBound), Self.tempoPercentRange.upperBound)
         self.countInBeats = countIn
-        bpm = markedBpm * Double(self.tempoPercent) / 100
+        let scale = Double(self.tempoPercent) / 100
+        bpm = map.bpm(atQuarter: first.quarter) * scale
         beatMs = 60_000 / bpm
-        due = selected.map { [beatMs] event in (Double(countIn) + event.quarter - first.quarter) * beatMs }
+        let base = map.milliseconds(atQuarter: first.quarter)
+        due = selected.map { [beatMs] event in
+            Double(countIn) * beatMs + (map.milliseconds(atQuarter: event.quarter) - base) / scale
+        }
         grades = Array(repeating: nil, count: selected.count)
         needed = selected.map { Set($0.pitches) }
+        firstOffset = Array(repeating: nil, count: selected.count)
         wrongPerEvent = Array(repeating: 0, count: selected.count)
+    }
+
+    /// Song time converted to metronome time: beats at the starting tempo, so clicks stretched by
+    /// later tempo changes land on the score's beats. Before the first event it is song time.
+    public func metronomeMs(atSongMs song: Double) -> Double {
+        guard let first = events.first else { return song }
+        let countInMs = Double(countInBeats) * beatMs
+        guard song > countInMs else { return song }
+        let scale = Double(tempoPercent) / 100
+        // Invert milliseconds(atQuarter:) on the scaled map to get the quarter played at `song`.
+        let target = tempoMap.milliseconds(atQuarter: first.quarter) + (song - countInMs) * scale
+        var ms = 0.0
+        var quarter = 0.0
+        for (k, point) in tempoMap.enumerated() {
+            let end = k + 1 < tempoMap.count ? tempoMap[k + 1].quarter : .infinity
+            guard point.quarter < end else { continue }
+            let span = (end - point.quarter) * 60_000 / point.bpm
+            quarter = point.quarter
+            if ms + span >= target || end == .infinity {
+                quarter += (target - ms) * point.bpm / 60_000
+                break
+            }
+            ms += span
+        }
+        return countInMs + (quarter - first.quarter) * beatMs
     }
 
     public var isFinished: Bool { finishedAt != nil }
@@ -159,8 +203,10 @@ public struct TempoSession: Sendable {
         let open = due.indices.filter { abs(now - due[$0]) <= Self.acceptMs }
         if let i = open.first(where: { grades[$0] == nil && needed[$0].contains(pitch) }) {
             needed[i].remove(pitch)
+            var offset = now - due[i]
+            if firstOffset[i] == nil { firstOffset[i] = offset }
             guard needed[i].isEmpty else { return .match }
-            let offset = now - due[i]
+            if events[i].arpeggio, let earliest = firstOffset[i] { offset = earliest }
             let grade: Grade =
                 abs(offset) <= Self.onTimeMs ? .onTime : (offset < 0 ? .early : .late)
             record(grade, event: i, offset: offset, at: now)
@@ -169,6 +215,17 @@ public struct TempoSession: Sendable {
         if open.contains(where: { events[$0].pitches.contains(pitch) }) {
             return .ignored
         }
+        for (i, event) in events.enumerated() {
+            if event.graces.contains(pitch), due[i] - Self.graceLeadMs <= now, now <= due[i] + Self.acceptMs {
+                return .ignored
+            }
+            let later = i + 1 < due.count ? due[i + 1] : due[i]
+            if ExpectedEvent.nearOrnament(pitch, event.ornaments), due[i] - Self.acceptMs <= now,
+                now <= max(due[i] + Self.acceptMs, later)
+            {
+                return .ignored
+            }
+        }
         recordWrongNote(pitch, at: now)
         return .wrong
     }
@@ -176,8 +233,8 @@ public struct TempoSession: Sendable {
     /// Restarts from the beginning with the same setup.
     public mutating func restart() {
         self = try! TempoSession(
-            events: events, section: section, markedBpm: markedBpm, tempoPercent: tempoPercent,
-            countInBeats: countInBeats)
+            events: events, section: section, markedBpm: markedBpm, tempoMap: tempoMap,
+            tempoPercent: tempoPercent, countInBeats: countInBeats)
     }
 
     public mutating func report(atMs time: Int64) -> TempoReport {

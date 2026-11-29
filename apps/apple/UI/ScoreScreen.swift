@@ -293,26 +293,45 @@ struct ScoreScreen: View {
 
     private var sectionTitle: String {
         guard let section = practice.section else { return String(localized: "Whole piece") }
-        return String(localized: "Measures \(section.from)–\(section.to)")
+        return section.title
+    }
+
+    /// How often the performance order plays a written measure (R8.10): more than once inside repeats.
+    private func timesPlayed(_ measure: Int) -> Int {
+        max(1, score?.performance?.measures.filter { $0.measure == measure }.count ?? 1)
     }
 
     private var sectionEditor: some View {
         let range = score?.measureRange ?? 1...1
+        let section = { practice.section ?? Practice.Section(from: range.lowerBound, to: range.upperBound) }
         let from = Binding(
-            get: { practice.section?.from ?? range.lowerBound },
-            set: {
-                practice.section = Practice.Section(from: $0, to: max($0, practice.section?.to ?? range.upperBound))
+            get: { section().from },
+            set: { value in
+                practice.section = Practice.Section(
+                    from: value, to: max(value, section().to),
+                    fromOccurrence: min(section().fromOccurrence, timesPlayed(value)))
             }
         )
         let to = Binding(
-            get: { practice.section?.to ?? range.upperBound },
-            set: {
-                practice.section = Practice.Section(from: min($0, practice.section?.from ?? range.lowerBound), to: $0)
+            get: { section().to },
+            set: { value in
+                let from = min(value, section().from)
+                practice.section = Practice.Section(
+                    from: from, to: value, fromOccurrence: min(section().fromOccurrence, timesPlayed(from)))
             }
         )
+        let occurrence = Binding(
+            get: { section().fromOccurrence },
+            set: { practice.section = Practice.Section(from: section().from, to: section().to, fromOccurrence: $0) }
+        )
+        let times = timesPlayed(from.wrappedValue)
         return VStack(alignment: .leading, spacing: 12) {
             Text("Practise a section").font(.headline)
             Stepper("From measure \(from.wrappedValue)", value: from, in: range)
+            if times > 1 {
+                Stepper("Starting time \(occurrence.wrappedValue) of \(times)", value: occurrence, in: 1...times)
+                    .accessibilityIdentifier("sectionOccurrence")
+            }
             Stepper("To measure \(to.wrappedValue)", value: to, in: range)
             Button("Whole piece") { practice.section = nil }
         }
@@ -724,5 +743,16 @@ struct ScoreScreen: View {
         } catch {
             loadError = error.localizedDescription
         }
+    }
+}
+
+extension Practice.Section {
+    /// "Measures 1–4", or "Measures 1 (2nd time)–4" when the section starts at a repeated pass (R8.10).
+    var title: String {
+        guard fromOccurrence > 1 else { return String(localized: "Measures \(from)–\(to)") }
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .ordinal
+        let ordinal = formatter.string(from: NSNumber(value: fromOccurrence)) ?? "\(fromOccurrence)"
+        return String(localized: "Measures \(from) (\(ordinal) time)–\(to)")
     }
 }

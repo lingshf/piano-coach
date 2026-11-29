@@ -1,4 +1,4 @@
-/// Wait-mode practice over a section (rules R3–R5). The only place that judges played notes (D1).
+/// Wait-mode practice over a section (rules R3–R5, with grace and ornament notes from R8.8). The only place that judges played notes (D1).
 ///
 /// A value type with no platform dependencies: callers pass monotonic timestamps in milliseconds.
 public struct PracticeSession: Sendable {
@@ -44,13 +44,16 @@ public struct PracticeSession: Sendable {
     private var activeSince: Int64?
     private var accumulatedMs: Int64 = 0
     private var started = false
+    /// Ornament main notes of the last completed event, whose neighbours stay ignored until a played
+    /// note outside their range matches (R8.8).
+    private var carry: Set<UInt8> = []
 
     /// - Parameters:
     ///   - events: All expected events of the score for the chosen hands, in order.
     ///   - section: Measures to practise; `nil` means the whole score.
     public init(events: [ExpectedEvent], section: Section? = nil, goal: Int = defaultGoal) throws(SetupError) {
         guard goal > 0 else { throw .invalidGoal }
-        let selected = section.map { section in events.filter { section.contains(measure: $0.measure) } } ?? events
+        let selected = section.map { $0.select(events) } ?? events
         guard !selected.isEmpty else { throw .noExpectedEvents }
         self.init(selected: selected, section: section, goal: goal)
     }
@@ -70,23 +73,28 @@ public struct PracticeSession: Sendable {
         if isFinished || isPaused {
             return .ignored
         }
-        if !started {
+        let result = grade(pitch, atMs: time)
+        if result != .ignored, !started {
             started = true
-            activeSince = time
+            if !isFinished { activeSince = time }
         }
+        return result
+    }
+
+    private mutating func grade(_ pitch: UInt8, atMs time: Int64) -> Result {
         let event = events[currentIndex]
-        guard event.pitches.contains(pitch) else {
-            recordWrongNote(pitch, event: event)
-            return .wrong
+        if event.pitches.contains(pitch) {
+            guard !matchedPitches.contains(pitch) else { return .ignored }
+            matchedPitches.insert(pitch)
+            if !ExpectedEvent.nearOrnament(pitch, carry) { carry = [] }
+            guard matchedPitches.count == event.pitches.count else { return .match }
+            return completeEvent(atMs: time)
         }
-        guard !matchedPitches.contains(pitch) else {
+        if event.graces.contains(pitch) || ExpectedEvent.nearOrnament(pitch, carry.union(event.ornaments)) {
             return .ignored
         }
-        matchedPitches.insert(pitch)
-        guard matchedPitches.count == event.pitches.count else {
-            return .match
-        }
-        return completeEvent(atMs: time)
+        recordWrongNote(pitch, event: event)
+        return .wrong
     }
 
     public mutating func pause(atMs time: Int64) {
@@ -153,6 +161,9 @@ public struct PracticeSession: Sendable {
         }
         wrongNotesThisEvent = 0
         matchedPitches.removeAll()
+        if !events[currentIndex].ornaments.isEmpty {
+            carry = Set(events[currentIndex].ornaments)
+        }
         if currentIndex + 1 < events.count {
             currentIndex += 1
             return .eventCompleted
@@ -166,6 +177,7 @@ public struct PracticeSession: Sendable {
         streak = clean ? streak + 1 : 0
         wrongNotesThisPass = 0
         currentIndex = 0
+        carry = []
         if streak >= goal {
             goalReached = true
             finish(atMs: time)

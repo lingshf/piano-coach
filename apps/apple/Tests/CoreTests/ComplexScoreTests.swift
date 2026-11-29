@@ -1,0 +1,142 @@
+import Foundation
+import ScoreCore
+import Testing
+
+@testable import Practice
+
+@Suite("R8 complex scores")
+struct ComplexScoreTests {
+    static let scores = [
+        "chopin-nocturne-op9-no2", "fur-elise", "satie-gymnopedie-1", "synthetic-ds-coda",
+        "synthetic-nested-repeats", "synthetic-single-staff",
+    ]
+
+    private static func musicXML(_ path: String) throws -> String {
+        String(decoding: try Fixtures.data(path), as: UTF8.self)
+    }
+
+    @Test(arguments: scores)
+    func matchesExpectedEvents(score: String) throws {
+        let performance = try #require(try PerformanceScore.parse(Self.musicXML("complex/scores/\(score).musicxml")))
+        let want = try Fixtures.json("complex/expected/\(score).expected-events.json") as! [String: Any]
+        #expect(performance.tempo == (want["tempo"] as! NSNumber).doubleValue)
+        let tempoMap = (want["tempoMap"] as! [[String: Any]]).map {
+            TempoPoint(quarter: ($0["quarter"] as! NSNumber).doubleValue, bpm: ($0["bpm"] as! NSNumber).doubleValue)
+        }
+        #expect(performance.tempoMap == tempoMap)
+        let measures = want["measures"] as! [[String: Any]]
+        #expect(performance.measures.count == measures.count, "\(score)")
+        for (got, row) in zip(performance.measures, measures) {
+            #expect(got.measure == row["measure"] as! Int)
+            #expect(got.occurrence == row["occurrence"] as! Int)
+            #expect(got.quarter == (row["quarter"] as! NSNumber).doubleValue)
+            #expect(got.length == (row["length"] as! NSNumber).doubleValue)
+        }
+        for hands in HandSelection.allCases {
+            let events = performance.events(hands).map(\.event)
+            let rows = (want[hands.rawValue] as! [[String: Any]]).map(Fixtures.event)
+            #expect(events.count == rows.count, "\(score) \(hands)")
+            for (got, row) in zip(events, rows) {
+                // Fixtures round quarters and beats to 6 decimals.
+                var got = got
+                #expect(abs(got.quarter - row.quarter) < 1e-6 && abs(got.beat - row.beat) < 1e-6, "\(score) \(hands)")
+                (got.timeMs, got.quarter, got.beat) = (0, row.quarter, row.beat)
+                #expect(got == row, "\(score) \(hands) q\(row.quarter)")
+            }
+        }
+    }
+
+    @Test func rejectsAmbiguousStructuresWithTheirMeasure() throws {
+        let want = try Fixtures.json("complex/rejected/rejected.json") as! [String: String]
+        #expect(want.count == 4)
+        for (name, message) in want {
+            let text = try Self.musicXML("complex/rejected/\(name).musicxml")
+            let error = #expect(throws: UnsupportedScore.self, "\(name)") { try PerformanceScore.parse(text) }
+            #expect(error?.message == message)
+        }
+    }
+
+    @Test func eventTimesFollowTheTempoMap() throws {
+        let performance = try #require(
+            try PerformanceScore.parse(Self.musicXML("complex/scores/synthetic-ds-coda.musicxml")))
+        for e in performance.events(.both).map(\.event) {
+            #expect(abs(e.timeMs - performance.tempoMap.milliseconds(atQuarter: e.quarter)) < 1e-9)
+        }
+        // 100 BPM for 9 quarters, then 80 BPM.
+        #expect(abs(performance.tempoMap.milliseconds(atQuarter: 10) - (9 * 600 + 750)) < 1e-9)
+    }
+
+    /// Scores without repeats read the same under R8 as under R1, and the drawn notes link the same way.
+    @Test(arguments: Fixtures.scores)
+    func scoresWithoutRepeatsMatchRuleOne(score: String) throws {
+        let performance = try #require(try PerformanceScore.parse(Self.musicXML("scores/\(score).musicxml")))
+        #expect(!performance.hasRepeats)
+        let (timemap, mei, pitches) = try Fixtures.verovio(score)
+        for hands in HandSelection.allCases {
+            let r1 = ExpectedEventBuilder.build(timemap: timemap, mei: mei, pitches: pitches, hands: hands)
+            let r8 = PerformanceNoteIDs.resolve(
+                performance.events(hands), score: performance, timemap: timemap, mei: mei, pitches: pitches)
+            #expect(r8.count == r1.count, "\(score) \(hands)")
+            for (a, b) in zip(r8, r1) {
+                #expect(a.quarter == b.quarter && a.measure == b.measure && a.beat == b.beat, "\(score) \(hands)")
+                #expect(a.pitches == b.pitches, "\(score) \(hands) q\(a.quarter)")
+                #expect(Set(a.noteIDs) == Set(b.noteIDs), "\(score) \(hands) q\(a.quarter)")
+            }
+        }
+    }
+
+    @Test func sectionStartsAtTheChosenPass() throws {
+        let performance = try #require(
+            try PerformanceScore.parse(Self.musicXML("complex/scores/synthetic-ds-coda.musicxml")))
+        let events = performance.events(.right).map(\.event)
+        let second = Section(from: 1, to: 4, fromOccurrence: 2).select(events)
+        #expect(second.first?.measure == 1 && second.first?.occurrence == 2)
+        #expect(second.last?.measure == 4)
+        #expect(Section(from: 1, to: 4, fromOccurrence: 9).select(events).isEmpty)
+        // Without repeats the old measure filter applies, and an occurrence past 1 selects nothing.
+        let plain = [
+            ExpectedEvent(measure: 1, beat: 1, pitches: [60]), ExpectedEvent(measure: 2, beat: 1, pitches: [62]),
+        ]
+        #expect(Section(from: 2, to: 2).select(plain).map(\.measure) == [2])
+        #expect(Section(from: 2, to: 2, fromOccurrence: 2).select(plain).isEmpty)
+    }
+
+    @Test func sectionDecodesWithoutOccurrenceAndRejectsZero() throws {
+        let old = try JSONDecoder().decode(Section.self, from: Data(#"{"from":5,"to":2}"#.utf8))
+        #expect(old == Section(from: 2, to: 5))
+        #expect(old.fromOccurrence == 1)
+        let encoded = try JSONEncoder().encode(Section(from: 1, to: 3, fromOccurrence: 2))
+        #expect(try JSONDecoder().decode(Section.self, from: encoded).fromOccurrence == 2)
+        #expect(throws: DecodingError.self) {
+            try JSONDecoder().decode(Section.self, from: Data(#"{"from":1,"to":2,"fromOccurrence":0}"#.utf8))
+        }
+    }
+
+    @Test func staffCountsMoveUpFrontForVerovioOnly() throws {
+        let original = try Self.musicXML("complex/scores/synthetic-nested-repeats.musicxml")
+        let rewritten = PerformanceScore.staffCountsUpFront(original)
+        #expect(rewritten != original)
+        let staves = try NSRegularExpression(pattern: #"<staves>\s*(\d+)\s*</staves>"#)
+        let values = staves.matches(in: rewritten, range: NSRange(rewritten.startIndex..., in: rewritten)).map {
+            (rewritten as NSString).substring(with: $0.range(at: 1))
+        }
+        #expect(!values.isEmpty && values.allSatisfy { $0 == "2" })
+        let before = try #require(try PerformanceScore.parse(original))
+        let after = try #require(try PerformanceScore.parse(rewritten))
+        #expect(before.events(.both) == after.events(.both))
+        #expect(
+            PerformanceScore.staffCountsUpFront("<score-partwise><part-list/></score-partwise>")
+                == "<score-partwise><part-list/></score-partwise>")
+    }
+
+    @Test func metronomeFollowsTempoChanges() throws {
+        // 2 quarters at 60 BPM, then 120 BPM: after the 1-beat count-in, beat 3 comes 2.5 s into the song.
+        let events = (0..<4).map { ExpectedEvent(quarter: Double($0), measure: 1, beat: Double($0) + 1, pitches: [60]) }
+        let session = try TempoSession(
+            events: events, tempoMap: [TempoPoint(quarter: 0, bpm: 60), TempoPoint(quarter: 2, bpm: 120)],
+            countInBeats: 1)
+        #expect(session.due == [1000, 2000, 3000, 3500])
+        #expect(session.metronomeMs(atSongMs: 500) == 500)
+        #expect(abs(session.metronomeMs(atSongMs: 3500) - 4000) < 1e-9)
+    }
+}

@@ -8,6 +8,8 @@ import Testing
 /// A `fixtures/tempo/*.json` case.
 private struct TempoFixture {
     var markedBpm: Double
+    var tempoMap: [TempoPoint]?
+    var section: Section?
     var tempoPercent: Int
     var countInBeats: Int
     var expected: [ExpectedEvent]
@@ -15,24 +17,22 @@ private struct TempoFixture {
     var reportAt: Int64
     var report: [String: Any]
 
-    static let names = [
-        "basic-grades", "chord-latest-note", "not-started", "overlapping-windows", "slow-tempo-pause",
-        "window-edges", "wrong-note-cap",
-    ]
+    static let names =
+        [
+            "basic-grades", "chord-latest-note", "not-started", "overlapping-windows", "slow-tempo-pause",
+            "window-edges", "wrong-note-cap",
+        ].map { "tempo/\($0)" } + ["complex/tempo/section-slow-start-tempo", "complex/tempo/tempo-map-ornaments"]
 
     init(_ name: String) throws {
-        let object = try Fixtures.json("tempo/\(name).json") as! [String: Any]
-        markedBpm = (object["markedBpm"] as! NSNumber).doubleValue
+        let object = try Fixtures.json("\(name).json") as! [String: Any]
+        tempoMap = (object["tempoMap"] as? [[String: Any]])?.map {
+            TempoPoint(quarter: ($0["quarter"] as! NSNumber).doubleValue, bpm: ($0["bpm"] as! NSNumber).doubleValue)
+        }
+        markedBpm = (object["markedBpm"] as? NSNumber)?.doubleValue ?? tempoMap?.first?.bpm ?? 120
+        section = Fixtures.section(object["section"])
         tempoPercent = object["tempoPercent"] as! Int
         countInBeats = object["countInBeats"] as! Int
-        expected = (object["expected"] as! [[String: Any]]).map {
-            ExpectedEvent(
-                quarter: ($0["quarter"] as! NSNumber).doubleValue,
-                measure: $0["measure"] as! Int,
-                beat: ($0["beat"] as! NSNumber).doubleValue,
-                pitches: ($0["pitches"] as! [Int]).map { UInt8($0) }
-            )
-        }
+        expected = (object["expected"] as! [[String: Any]]).map(Fixtures.event)
         input = object["input"] as! [[String: Any]]
         reportAt = Int64(object["reportAt"] as! Int)
         report = object["report"] as! [String: Any]
@@ -50,7 +50,9 @@ struct TempoFixtureTests {
         let fixture = try TempoFixture(name)
         var session = try TempoSession(
             events: fixture.expected,
+            section: fixture.section,
             markedBpm: fixture.markedBpm,
+            tempoMap: fixture.tempoMap,
             tempoPercent: fixture.tempoPercent,
             countInBeats: fixture.countInBeats
         )

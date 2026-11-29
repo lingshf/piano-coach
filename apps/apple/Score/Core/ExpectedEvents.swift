@@ -30,6 +30,10 @@ public struct MEIIndex: Sendable {
     public private(set) var tieTargets: [String: String] = [:]
     /// Written meter length in quarter notes of each measure number, from the meter in force.
     public private(set) var meterQuartersOfMeasure: [Int: Double] = [:]
+    /// Measure ids in document order: index k is the k-th written MusicXML measure.
+    public private(set) var measureIDs: [String] = []
+    /// Staff numbers of the first `scoreDef`, in order (Verovio numbers staves across all parts).
+    public private(set) var staffOrder: [Int] = []
 
     public init(mei: Data) throws {
         let delegate = Delegate()
@@ -48,6 +52,8 @@ public struct MEIIndex: Sendable {
         private var staff: Int?
         private var measure: Int?
         private var meterQuarters: Double?
+        private var scoreDefs = 0
+        private var inFirstScoreDef = false
 
         func parser(
             _ parser: XMLParser,
@@ -60,8 +66,9 @@ public struct MEIIndex: Sendable {
             switch name {
             case "measure":
                 measure = attributes["n"].flatMap(Int.init)
-                if let id, let measure {
-                    index.measureNumberByID[id] = measure
+                if let id {
+                    index.measureIDs.append(id)
+                    if let measure { index.measureNumberByID[id] = measure }
                 }
                 if let measure, let meterQuarters, index.meterQuartersOfMeasure[measure] == nil {
                     index.meterQuartersOfMeasure[measure] = meterQuarters
@@ -69,6 +76,12 @@ public struct MEIIndex: Sendable {
             case "meterSig":
                 setMeter(count: attributes["count"], unit: attributes["unit"])
             case "scoreDef", "staffDef":
+                if name == "scoreDef" {
+                    scoreDefs += 1
+                    inFirstScoreDef = scoreDefs == 1
+                } else if inFirstScoreDef {
+                    index.staffOrder.append(attributes["n"].flatMap(Int.init) ?? 0)
+                }
                 setMeter(count: attributes["meter.count"], unit: attributes["meter.unit"])
             case "staff":
                 staff = attributes["n"].flatMap(Int.init)
@@ -102,6 +115,8 @@ public struct MEIIndex: Sendable {
         func parser(_ parser: XMLParser, didEndElement name: String, namespaceURI: String?, qualifiedName: String?) {
             if name == "staff" {
                 staff = nil
+            } else if name == "scoreDef" {
+                inFirstScoreDef = false
             }
         }
 
@@ -163,4 +178,128 @@ public enum ExpectedEventBuilder {
         }
         return events
     }
+}
+
+/// Links R8 events (performance order) to Verovio's drawn notes, which follow the written order: a
+/// repeated measure's events reuse the same note ids. A port of the Windows `ScoreTimeline`.
+public enum PerformanceNoteIDs {
+    public static func resolve(
+        _ events: [PerformanceEvent],
+        score: PerformanceScore,
+        timemap: [TimemapEntry],
+        mei: MEIIndex,
+        pitches: [String: UInt8]
+    ) -> [ExpectedEvent] {
+        let measureIndex = Dictionary(
+            mei.measureIDs.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
+        struct Drawn {
+            var staff: Int
+            var id: String
+            var seq: Int
+        }
+        struct Key: Hashable {
+            var measure: Int
+            var offset: Int
+            var pitch: UInt8
+        }
+        // Drawn notes by (written measure, quarter offset in it, pitch); Verovio does not expand repeats.
+        var drawn: [Key: [Drawn]] = [:]
+        var seq = 0
+        var index = -1
+        var start = 0.0
+        let ordered = timemap.enumerated().sorted { ($0.element.qstamp, $0.offset) < ($1.element.qstamp, $1.offset) }
+        for entry in ordered.map(\.element) {
+            if let id = entry.measureOn {
+                index = measureIndex[id] ?? -1
+                start = entry.qstamp
+            }
+            for id in entry.on ?? [] where !mei.tieEnds.contains(id) {
+                guard let pitch = pitches[id] else { continue }
+                drawn[Key(measure: index, offset: offsetKey(entry.qstamp - start), pitch: pitch), default: []]
+                    .append(Drawn(staff: mei.staffOfNote[id] ?? 0, id: id, seq: seq))
+                seq += 1
+            }
+        }
+
+        func verovioStaff(_ local: Int) -> Int {
+            let before = score.partStaves.prefix(score.pianoPart).reduce(0, +)
+            let k = before + local - 1
+            return score.partStaves.reduce(0, +) == mei.staffOrder.count && k >= 0 && k < mei.staffOrder.count
+                ? mei.staffOrder[k] : 0
+        }
+        let staffKnown = verovioStaff(1) != 0
+        let exact: [(staves: Set<Int>, found: [UInt8: [Drawn]])] = events.map { e in
+            let staves = Set(e.staves.map(verovioStaff))
+            var found: [UInt8: [Drawn]] = [:]
+            for pitch in e.event.pitches {
+                found[pitch] = (drawn[Key(measure: e.measureIndex, offset: offsetKey(e.offset), pitch: pitch)] ?? [])
+                    .filter { !staffKnown || staves.contains($0.staff) }
+            }
+            return (staves, found)
+        }
+        var used = Set(exact.flatMap { $0.found.values.flatMap { $0.map(\.id) } })
+
+        // Verovio plays on-beat grace notes before their principal, so the principal's timemap onset can
+        // come a little later than its written offset: take the nearest unused drawn note of that pitch up
+        // to half a quarter later. Each written note gets its fallback once, in written order, and reserves
+        // it; repeat occurrences reuse it.
+        struct FallbackKey: Hashable {
+            var measure: Int
+            var offset: Int
+            var pitch: UInt8
+            var staves: [Int]
+        }
+        let late = offsetKey(0.5)
+        var fallback: [FallbackKey: [Drawn]] = [:]
+        let writtenOrder = events.indices.sorted {
+            (events[$0].measureIndex, offsetKey(events[$0].offset), $0)
+                < (events[$1].measureIndex, offsetKey(events[$1].offset), $1)
+        }
+        for i in writtenOrder {
+            let e = events[i]
+            let staves = exact[i].staves.sorted()
+            let offset = offsetKey(e.offset)
+            for pitch in e.event.pitches where exact[i].found[pitch]?.isEmpty ?? true {
+                let key = FallbackKey(measure: e.measureIndex, offset: offset, pitch: pitch, staves: staves)
+                guard fallback[key] == nil else { continue }
+                let candidates = drawn.filter {
+                    $0.key.measure == e.measureIndex && $0.key.pitch == pitch && $0.key.offset > offset
+                        && $0.key.offset <= offset + late
+                }
+                .sorted { $0.key.offset < $1.key.offset }
+                var pick: [Drawn] = []
+                for (_, notes) in candidates {
+                    let free = notes.filter {
+                        !used.contains($0.id) && (!staffKnown || exact[i].staves.contains($0.staff))
+                    }
+                    let byStaff = Dictionary(grouping: free, by: \.staff).values.compactMap {
+                        $0.min { $0.seq < $1.seq }
+                    }
+                    if !byStaff.isEmpty {
+                        pick = byStaff
+                        break
+                    }
+                }
+                used.formUnion(pick.map(\.id))
+                fallback[key] = pick
+            }
+        }
+
+        return events.enumerated().map { i, e in
+            let staves = exact[i].staves.sorted()
+            let offset = offsetKey(e.offset)
+            var event = e.event
+            event.noteIDs = e.event.pitches.flatMap { pitch in
+                let found = exact[i].found[pitch] ?? []
+                return found.isEmpty
+                    ? fallback[FallbackKey(measure: e.measureIndex, offset: offset, pitch: pitch, staves: staves)] ?? []
+                    : found
+            }
+            .sorted { $0.seq < $1.seq }
+            .map(\.id)
+            return event
+        }
+    }
+
+    private static func offsetKey(_ quarters: Double) -> Int { Int((quarters * 10000).rounded(.toNearestOrEven)) }
 }

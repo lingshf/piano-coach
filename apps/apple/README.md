@@ -170,6 +170,11 @@ Under *My scores*, tap *Import from Files…* and pick MusicXML (`.musicxml`, `.
 its own storage on the device; swipe left to delete. Imported scores never go into this public repo,
 CI or the IPA, so keep your own transcriptions in a private folder or repo and import them here.
 
+MusicXML scores are played in performance order (shared rule R8): repeats, first and second
+endings, D.C./D.S./Coda/Fine, optional grace notes, trills and other ornaments (only the main note
+counts) and tempo changes. A score whose repeats are ambiguous is refused with the measure to fix.
+Compressed `.mxl` files are still read in written order.
+
 ## Known gaps
 
 - Not yet tried on a real device or with the FP-10 (Backlog A7).
