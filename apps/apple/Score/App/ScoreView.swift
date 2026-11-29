@@ -2,7 +2,8 @@ import ScoreCore
 import SwiftUI
 
 /// Draws Verovio pages with SwiftUI Canvas, highlights the current notes and measure, and keeps the
-/// current system and the next one in view until the player scrolls away.
+/// whole current system at the top of the view, with the following systems under it, until the
+/// player scrolls away (R8.11). Pinching zooms.
 struct ScoreView: View {
     let score: LoadedScore
     /// Notes under the cursor (practice) or sounding (demo).
@@ -17,6 +18,10 @@ struct ScoreView: View {
     var highlightColor: Color = .accentColor
     /// Follow the music; manual scrolling turns it off until the player taps Follow.
     @Binding var following: Bool
+    /// Called when a pinch ends, with its magnification.
+    var onPinch: (Double) -> Void = { _ in }
+    @State private var interacting = false
+    @State private var pinch = 1.0
 
     private var target: ScoreFollowTarget? {
         let resting = restingMeasure.map { number in
@@ -30,6 +35,7 @@ struct ScoreView: View {
         let target = target
         GeometryReader { geometry in
             let width = geometry.size.width
+            let height = geometry.size.height
             ScrollViewReader { proxy in
                 ScrollView(.vertical) {
                     VStack(spacing: 12) {
@@ -50,21 +56,39 @@ struct ScoreView: View {
                                     highlightColor: highlightColor
                                 )
                                 if let follow {
-                                    FollowRegion(page: page, follow: follow, width: width)
+                                    FollowRegion(page: page, follow: follow, width: width, visibleHeight: height)
                                 }
                             }
                             .id("page-\(index)")
                         }
                     }
                 }
+                .scaleEffect(pinch, anchor: .top)
                 .accessibilityIdentifier("scoreScroll")
-                .onManualScroll { following = false }
+                .onManualScroll { isInteracting in
+                    interacting = isInteracting
+                    if isInteracting { following = false }
+                }
+                .simultaneousGesture(
+                    MagnifyGesture()
+                        .onChanged { pinch = min(2, max(0.5, $0.magnification)) }
+                        .onEnded { value in
+                            pinch = 1
+                            onPinch(value.magnification)
+                        }
+                )
                 .onAppear { if following, target != nil { scrollToFollow(proxy) } }
-                // The page and the layout width are part of the key: the same rectangle on another
-                // page, or after a relayout, is somewhere else in the scroll view.
-                .onChange(of: FollowKey(target: target, width: width)) { _, key in
+                // The page, the view size and the layout are part of the key: the same rectangle on
+                // another page, or after a rotation, resize or zoom, is somewhere else.
+                .onChange(of: FollowKey(target: target, width: width, height: height)) { _, key in
                     guard following, key.target != nil else { return }
                     scrollToFollow(proxy)
+                }
+                // A new layout (zoom, rotation) keeps the current measure in view even while not
+                // following, unless the player is scrolling right now.
+                .onChange(of: score.layoutWidth) { _, _ in
+                    guard target != nil, !interacting else { return }
+                    scrollToFollow(proxy, always: true)
                 }
                 .onChange(of: following) { _, isFollowing in
                     guard isFollowing, target != nil else { return }
@@ -87,10 +111,10 @@ struct ScoreView: View {
     }
 
     /// Scrolls after the update that moved the anchor has been laid out, unless the player has
-    /// scrolled away in the meantime.
-    private func scrollToFollow(_ proxy: ScrollViewProxy) {
+    /// scrolled away (or, for `always`, is scrolling) in the meantime.
+    private func scrollToFollow(_ proxy: ScrollViewProxy, always: Bool = false) {
         Task { @MainActor in
-            guard following else { return }
+            guard always ? !interacting : following else { return }
             withAnimation(.easeInOut(duration: 0.3)) {
                 proxy.scrollTo(FollowAnchor.id, anchor: .top)
             }
@@ -101,50 +125,66 @@ struct ScoreView: View {
 private struct FollowKey: Equatable {
     let target: ScoreFollowTarget?
     let width: Double
+    let height: Double
 }
 
 private enum FollowAnchor {
     static let id = "follow"
 }
 
-/// The region kept in view (the current system and the next one, with a margin), laid out as a real
-/// child of the page so scrollTo finds its position.
+/// Where following scrolls to (the top of the current system, less a margin; see `FollowViewport`),
+/// laid out as a real child of the page so scrollTo finds its position; and the current system's
+/// whole extent, reported for UI tests.
 private struct FollowRegion: View {
     let page: ScorePage
     let follow: ScoreFollow
     let width: Double
+    let visibleHeight: Double
 
     var body: some View {
         let scale = page.viewBox.width > 0 ? width / page.viewBox.width : 1
-        let pageHeight = page.viewBox.height * scale
-        let height = min(pageHeight, follow.view.height * scale + 16)
-        let top = min(max(0, follow.view.minY * scale - 12), pageHeight - height)
-        VStack(spacing: 0) {
-            Color.clear.frame(width: width, height: top)
-            Color.clear.frame(width: width, height: height).id(FollowAnchor.id)
+        let top = FollowViewport.top(
+            for: follow, scale: scale, pageHeight: page.viewBox.height * scale, visibleHeight: visibleHeight)
+        // Padding, not offset: scrollTo and accessibility use the laid-out frames.
+        ZStack(alignment: .topLeading) {
+            Color.clear.frame(width: width, height: 1).id(FollowAnchor.id)
+                .padding(.top, top)
+                .accessibilityHidden(true)
+            Rectangle().fill(.clear)
+                .frame(width: follow.system.width * scale, height: follow.system.height * scale)
+                .accessibilityElement()
+                .accessibilityLabel("Current system")
+                .accessibilityIdentifier("currentSystem")
+                .padding(.leading, follow.system.minX * scale)
+                .padding(.top, follow.system.minY * scale)
         }
         .allowsHitTesting(false)
-        .accessibilityHidden(true)
     }
 }
 
 extension View {
-    /// Calls `action` when the player drags the scroll view (not when it scrolls programmatically).
-    fileprivate func onManualScroll(_ action: @escaping () -> Void) -> some View {
+    /// Calls `action(true)` when the player starts dragging the scroll view (not when it scrolls
+    /// programmatically) and `action(false)` when they let go.
+    fileprivate func onManualScroll(_ action: @escaping (Bool) -> Void) -> some View {
         modifier(ManualScroll(action: action))
     }
 }
 
 private struct ManualScroll: ViewModifier {
-    let action: () -> Void
+    let action: (Bool) -> Void
 
     func body(content: Content) -> some View {
         if #available(iOS 18.0, macOS 15.0, *) {
-            content.onScrollPhaseChange { _, phase in
-                if phase == .interacting { action() }
+            content.onScrollPhaseChange { old, phase in
+                if phase == .interacting {
+                    action(true)
+                } else if old == .interacting {
+                    action(false)
+                }
             }
         } else {
-            content.simultaneousGesture(DragGesture(minimumDistance: 12).onChanged { _ in action() })
+            content.simultaneousGesture(
+                DragGesture(minimumDistance: 12).onChanged { _ in action(true) }.onEnded { _ in action(false) })
         }
     }
 }

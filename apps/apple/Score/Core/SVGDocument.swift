@@ -32,8 +32,12 @@ public struct ScorePage: Sendable {
     public var measureBounds: [String: Rect] = [:]
     /// The measure (`g.measure` id) each note is engraved in.
     public var measureOfNote: [String: String] = [:]
-    /// Bounding box of each system (`g.system`), top to bottom.
+    /// Everything drawn for each system (`g.system`), top to bottom: staves, notes, slurs, ornaments,
+    /// dynamics, text and ledger lines, but never into a neighbouring system's staff lines (a slur's
+    /// control points can overshoot what is drawn).
     public var systems: [Rect] = []
+    /// The staff lines of each system, top to bottom.
+    public var staves: [Rect] = []
     /// Index into `systems` of each measure.
     public var systemOfMeasure: [String: Int] = [:]
 
@@ -48,8 +52,8 @@ public struct ScorePage: Sendable {
         self.noteBounds = noteBounds
     }
 
-    /// Where the score follows `notes`: the measures they are in (highlighted) and the region to
-    /// keep on screen, the current system and the next one. `nil` when none of the notes is here.
+    /// Where the score follows `notes`: the measures they are in (highlighted), their whole system and
+    /// the region to keep on screen, that system and the next one. `nil` when none of the notes is here.
     public func follow(_ notes: Set<String>) -> ScoreFollow? {
         follow(measures: Set(notes.compactMap { measureOfNote[$0] }))
     }
@@ -66,14 +70,16 @@ public struct ScorePage: Sendable {
             union.map { $0.union(box) } ?? box
         }
         guard let highlight else { return nil }
+        var current = highlight
         var view = highlight
         if let system = ordered.compactMap({ systemOfMeasure[$0] }).first {
-            view = view.union(systems[system])
+            current = current.union(systems[system])
+            view = current
             if system + 1 < systems.count {
                 view = view.union(systems[system + 1])
             }
         }
-        return ScoreFollow(measureIDs: ordered, highlight: highlight, view: view)
+        return ScoreFollow(measureIDs: ordered, highlight: highlight, system: current, view: view)
     }
 }
 
@@ -83,8 +89,40 @@ public struct ScoreFollow: Sendable, Equatable {
     public var measureIDs: [String]
     /// Union of the current measures' boxes.
     public var highlight: Rect
+    /// Everything drawn for the current measures' system; it must be wholly visible.
+    public var system: Rect
     /// The current measures' system and the next system on the page.
     public var view: Rect
+}
+
+/// Where a vertical score view scrolls to follow (R8.11): the current system's whole extent, with a
+/// margin, at the top of the visible area, so the following systems fill the rest of a tall view.
+public enum FollowViewport {
+    /// Points kept clear above and below the current system.
+    public static let margin = 12.0
+
+    /// The content offset (points from the top of the page) to show at the top of the visible area.
+    /// - Parameters:
+    ///   - scale: points per page unit.
+    ///   - pageHeight: the page's height in points.
+    ///   - visibleHeight: the score area left between the toolbars, the safe area and overlays.
+    public static func top(for follow: ScoreFollow, scale: Double, pageHeight: Double, visibleHeight: Double)
+        -> Double
+    {
+        let top = max(0, follow.system.minY * scale - margin)
+        // At the end of the page the view cannot scroll past it; the current system is still whole.
+        return max(0, min(top, pageHeight - visibleHeight))
+    }
+
+    /// The systems of `page` wholly inside the visible area starting at `top` (points).
+    public static func visibleSystems(on page: ScorePage, top: Double, scale: Double, visibleHeight: Double)
+        -> [Int]
+    {
+        page.systems.indices.filter { index in
+            let box = page.systems[index]
+            return box.minY * scale >= top - 0.5 && box.maxY * scale <= top + visibleHeight + 0.5
+        }
+    }
 }
 
 /// What the score view follows: the page and the region on it. Two targets on different pages
@@ -167,6 +205,9 @@ final class SVGParser {
     private var measureBounds: [String: Rect] = [:]
     private var measureOfNote: [String: String] = [:]
     private var systems: [Rect?] = []
+    private var staves: [Rect?] = []
+    /// The shape being visited is a direct child of a `g.staff`: one of its staff lines.
+    private var staffLine = false
     private var systemOfMeasure: [String: Int] = [:]
     private var measure: String?
     private var system: Int?
@@ -189,10 +230,20 @@ final class SVGParser {
             noteBounds: noteBounds)
         // Drop empty systems and renumber the measures' system indexes to match.
         var index: [Int: Int] = [:]
+        var kept: [(box: Rect, staff: Rect)] = []
         for (old, box) in systems.enumerated() {
             guard let box else { continue }
-            index[old] = page.systems.count
-            page.systems.append(box)
+            index[old] = kept.count
+            kept.append((box, staves[old] ?? box))
+        }
+        // A system reaches up to the staff lines above it and down to those below it, not into them.
+        for (k, system) in kept.enumerated() {
+            let floor = k > 0 ? kept[k - 1].staff.maxY : 0
+            let ceiling = k + 1 < kept.count ? kept[k + 1].staff.minY : page.viewBox.height
+            let top = min(system.staff.minY, max(system.box.minY, floor))
+            let bottom = max(system.staff.maxY, min(system.box.maxY, ceiling))
+            page.systems.append(Rect(x: system.box.minX, y: top, width: system.box.width, height: bottom - top))
+            page.staves.append(system.staff)
         }
         page.systemOfMeasure = systemOfMeasure.compactMapValues { index[$0] }
         page.measureBounds = measureBounds
@@ -230,6 +281,7 @@ final class SVGParser {
         if classes.contains("system") {
             system = systems.count
             systems.append(nil)
+            staves.append(nil)
         }
         if classes.contains("measure"), let id = node.attributes["id"] {
             measure = id
@@ -257,10 +309,13 @@ final class SVGParser {
                 viewport = box
             }
             for child in node.children {
+                staffLine = false
                 visit(child, transform: transform, viewport: viewport, noteID: noteID, style: style)
             }
         case "g":
+            let isStaff = classes.contains("staff")
             for child in node.children {
+                staffLine = isStaff
                 visit(child, transform: transform, viewport: viewport, noteID: noteID, style: style)
             }
         case "use":
@@ -268,6 +323,7 @@ final class SVGParser {
             guard href.hasPrefix("#"), let target = definitions[String(href.dropFirst())] else { return }
             let offset = Transform.translate(Self.number(node.attributes["x"]), Self.number(node.attributes["y"]))
             let useTransform = transform.concatenating(offset)
+            staffLine = false
             if target.name == "g" || target.name == "symbol" {
                 for child in target.children {
                     visit(child, transform: useTransform, viewport: viewport, noteID: noteID, style: style)
@@ -281,7 +337,12 @@ final class SVGParser {
             guard let path = Self.shapePath(node) else { return }
             let fill = node.attributes["fill"] != "none" && node.name != "line" && node.name != "polyline"
             let stroke = node.attributes["stroke"] == "none" ? 0 : Self.number(node.attributes["stroke-width"])
+            let isStaffLine = staffLine
+            staffLine = false
             add(path: path, fill: fill, strokeWidth: stroke, transform: transform, noteID: noteID)
+            if isStaffLine, let system, let bounds = items.last?.bounds {
+                staves[system] = staves[system].map { $0.union(bounds) } ?? bounds
+            }
         }
     }
 
@@ -324,6 +385,19 @@ final class SVGParser {
                 bounds: nil
             )
         )
+        // Text (dynamics, tempo, fingering, lyrics) belongs to its system's extent; its box is estimated
+        // from the font size, since glyph metrics are not known here.
+        if let system {
+            let width = Double(content.count) * size * 0.6
+            let left =
+                switch anchor {
+                case .start: position.x
+                case .middle: position.x - width / 2
+                case .end: position.x - width
+                }
+            let box = Rect(x: left, y: position.y - size * 0.8, width: width, height: size)
+            systems[system] = systems[system].map { $0.union(box) } ?? box
+        }
     }
 
     private func record(_ bounds: Rect?, for noteID: String?) {
