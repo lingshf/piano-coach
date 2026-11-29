@@ -135,6 +135,17 @@ function Select-Item([string]$Id, [string]$Name) {
     Start-Sleep -Milliseconds 800
 }
 function Select-Device([string]$Name) { Select-Item 'DeviceBox' $Name }
+# While the picked device is the connected one, Connect is disabled, says so and names the device; another pick enables it.
+function Check-ConnectState([string]$Device, [string]$Other) {
+    $b = Find 'ConnectButton'
+    $state = Wait-Until { if (-not $b.Current.IsEnabled -and $b.Current.Name -eq 'Connected ✓') { $b.Current.HelpText } } 10 "Connect disabled while $Device is connected"
+    Check ($state -eq "Connected to $Device" -and (Find 'DisconnectButton').Current.IsEnabled) "Connect is disabled and names the connected device ($state); Disconnect is enabled"
+    Select-Device $Other
+    $again = Wait-Until { if ($b.Current.IsEnabled -and $b.Current.Name -eq 'Connect') { $true } } 10 "Connect enabled for $Other"
+    Select-Device $Device
+    $off = Wait-Until { if (-not $b.Current.IsEnabled) { $true } } 10 "Connect disabled again for $Device"
+    Check ($again -and $off) "picking $Other re-enables Connect, picking $Device back disables it"
+}
 # -Settle waits for the scene to be drawn: UIA sees a panel before its first frame reaches the window, and PrintWindow
 # would otherwise capture the previous scene (or black, just after a start).
 function Shot([string]$Name, [int]$Settle = 0) {
@@ -264,6 +275,7 @@ try {
     $wait = Wait-Until { (History-Items) | Where-Object { $_ -like '* · Wait · goal reached*1 wrong*' } } 15 'the finished session in the history'
     Check ($true) "the finished wait session is in the history list: $wait"
     Shot '2-goal-reached'
+    Check-ConnectState 'Fake piano (test)' 'Computer keyboard (QWERTY)'
 
     # 3. With a piano connected the demo plays on it (D8/R7): the fake piano records it, ending with All Notes Off.
     # Locally, about 1 run in 8 the button got a second click (from no call of this script) that stops the demo
@@ -297,6 +309,8 @@ try {
     Select-Device 'Fake piano, drops after playing (test)'
     Click 'ConnectButton'
     Wait-Until { (Text 'DeviceStatus') -like 'Lost connection to Fake piano, drops after playing*' } 180 'the lost device' | Out-Null
+    $b = Find 'ConnectButton'
+    Check ((Wait-Until { if ($b.Current.IsEnabled -and -not (Find 'DisconnectButton').Current.IsEnabled) { $true } } 10 'Connect enabled after the loss') -eq $true) 'a dropped connection re-enables Connect and disables Disconnect'
     $notice = Wait-Until { $script:Window.FindFirst('Descendants', (New-Object $PC ($AE::NameProperty, 'Piano disconnected'))) } 10 'the Piano disconnected notice'
     Check ($null -ne $notice) 'Piano disconnected notice shown'
     Shot '4-lost'
@@ -328,13 +342,14 @@ try {
     Wait-Until { (Text 'DeviceStatus') -eq 'Connected: Computer keyboard (QWERTY). Play with the letter keys; the demo plays on this PC.' } 15 'the computer keyboard' | Out-Null
     $map = Text 'KeyMapText'
     Check ($map -eq 'Keys: A W S E D F T G Y H U J K = C4–C5 · Z/X octave down/up') "the key map is shown: $map"
+    Check-ConnectState 'Computer keyboard (QWERTY)' 'Fake piano (test)'
     Select-Item 'HandsBox' 'Right'
     (Find 'GoalBox').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern).SetValue(1)
     Click 'RestartButton'
     Wait-Until { (Text 'ProgressText') -like 'Pass 1*' } 15 'a new right-hand session' | Out-Null
     function Type-Keys([string]$Keys) {
         [void][PcWin]::SetForegroundWindow([IntPtr]$script:Window.Current.NativeWindowHandle)
-        (Find 'ConnectButton').SetFocus()
+        (Find 'DisconnectButton').SetFocus()
         Start-Sleep -Milliseconds 300
         foreach ($k in $Keys.ToCharArray()) { [PcWin]::Tap($k, 60); Start-Sleep -Milliseconds 120 }
     }
@@ -630,6 +645,32 @@ try {
     Click 'ResultHome'
     Wait-Until { (Text 'ContinueButton') -like 'Continue: *★*' } 15 'the stars on the kid home' | Out-Null
     Check ((Text 'WeekStickers') -like 'This week: 1 day*' -and (Text 'StreakText') -like '*1-day streak*') "the kid home shows today's sticker and streak: $(Text 'ContinueButton')"
+    # The computer keyboard in kid practice at 1044x780: the whole key map is drawn inside the window (its last words have
+    # glyph rectangles, not just an element with the full name).
+    Click 'ContinueButton'
+    Wait-Until { (Text 'ProgressText') -like '*Pass 1*' } 30 'the kid practice again' | Out-Null
+    Select-Device 'Computer keyboard (QWERTY)'
+    Click 'ConnectButton'
+    $map = Wait-Until { $t = Text 'KidKeyMap'; if ($t -like '*octave down/up') { $t } } 15 'the kid key map'
+    Start-Sleep -Milliseconds 800
+    $win = $script:Window.Current.BoundingRectangle
+    # The text element can be re-created while it is read (a stale element throws): read it again until it answers.
+    # WinUI's TextBlock text pattern has no FindText, so take the document's last seven characters ('down/up').
+    $glyphs = Wait-Until {
+        $doc = (Find 'KidKeyMap').GetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern).DocumentRange
+        $tail = $doc.Clone()
+        $tail.MoveEndpointByRange([System.Windows.Automation.Text.TextPatternRangeEndpoint]::Start, $doc, [System.Windows.Automation.Text.TextPatternRangeEndpoint]::End)
+        [void]$tail.MoveEndpointByUnit([System.Windows.Automation.Text.TextPatternRangeEndpoint]::Start, [System.Windows.Automation.Text.TextUnit]::Character, -7)
+        if ($tail.GetText(-1) -eq 'down/up') { [pscustomobject]@{ Rects = @($tail.GetBoundingRectangles()); All = @($doc.GetBoundingRectangles()) } }
+    } 15 'the kid key map text'
+    $rects = $glyphs.Rects
+    $out = @(@($rects) + @($glyphs.All) | Where-Object { $_.Width -le 0 -or $_.Left -lt $win.Left -or $_.Right -gt $win.Right -or $_.Bottom -gt $win.Bottom })
+    $drawn = $rects.Count -gt 0 -and $out.Count -eq 0
+    Check $drawn "kid key map at 1044x780 is drawn to its end inside the window: $map ($($rects.Count) glyph boxes for 'down/up', $($glyphs.All.Count) lines)"
+    Shot '15b-kid-computer-keyboard'
+    Click 'DisconnectButton'
+    Click 'HomeButton'
+    Wait-Until { Find 'KidSwitchButton' } 15 'the kid home again' | Out-Null
     Click 'KidSwitchButton'
     (Wait-Until { Find-Name '🙂 Me' } 15 'Me in the picker').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     Wait-Until { (Text 'HistoryStatus') -like 'No finished sessions*' } 15 'the adult history' | Out-Null
