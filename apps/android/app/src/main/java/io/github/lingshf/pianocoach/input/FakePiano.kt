@@ -10,6 +10,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import pianocoach.input.BleMidiOutCheck
 import pianocoach.score.ExpectedEvent
 
 /** One scripted action of a [FakePiano] performance; [atMs] is the script time. */
@@ -79,6 +80,51 @@ class FakePiano(
     }
 
     @Volatile var midiIn = MidiIn.WORKS
+
+    /**
+     * How the piano answers the acknowledged check write a BLE piano gets at connect (D8, R7);
+     * [BleCheck.NONE] for a cable, which is not checked. Takes effect on the next connection.
+     */
+    enum class BleCheck {
+        NONE,
+
+        /** Like the FP-10: it acknowledges writes once paired and refuses them (ATT 0x05) until then. */
+        PAIRED_ONLY,
+
+        /** Its MIDI characteristic takes writes without response only. */
+        ACK_NOT_SUPPORTED,
+
+        /** It never answers the check. */
+        NO_ANSWER,
+    }
+
+    @Volatile var bleCheck = BleCheck.NONE
+
+    /** Whether it is paired with this device; the app pairs it when it accepts [acceptsPairing]. */
+    @Volatile var paired = false
+
+    @Volatile var acceptsPairing = true
+
+    /** How many times the app asked to pair it. */
+    @Volatile var pairingRequests = 0
+        private set
+
+    /** Pairs (when asked) and checks its MIDI in as the app does a BLE piano: why it is not usable, or null. */
+    internal fun checkMidiIn(): String? {
+        if (bleCheck == BleCheck.NONE) return null
+        if (!paired) {
+            pairingRequests++
+            paired = acceptsPairing
+        }
+        val outcome =
+            when (bleCheck) {
+                BleCheck.PAIRED_ONLY ->
+                    if (paired) BleMidiOutCheck.Outcome.Acknowledged else BleMidiOutCheck.Outcome.Rejected(BleMidiOutCheck.INSUFFICIENT_AUTHENTICATION)
+                BleCheck.ACK_NOT_SUPPORTED -> BleMidiOutCheck.Outcome.AckNotSupported
+                else -> BleMidiOutCheck.Outcome.NoAnswer
+            }
+        return BleMidiOutCheck.problem(outcome, paired)
+    }
 
     /** When set, every MIDI message the app sends fails with this reason (a port that broke). */
     @Volatile var sendFault: String? = null

@@ -9,6 +9,7 @@ import io.github.lingshf.pianocoach.input.ConnectionState
 import io.github.lingshf.pianocoach.input.FakePiano
 import io.github.lingshf.pianocoach.input.FakeStep
 import io.github.lingshf.pianocoach.input.OutMessage
+import io.github.lingshf.pianocoach.input.SourceKind
 import io.github.lingshf.pianocoach.playback.DemoSchedule
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceTimeBy
@@ -230,17 +231,23 @@ class DemoOutputJourneyTest {
         rig.scope.advanceTimeBy(1000)
         rig.settle()
         assertFalse("a demo nobody hears is not shown as playing", rig.core.ui.value.demoPlaying)
-        compose.onNodeWithTag("piano-error").assertTextContains("The demo stopped: a note did not reach the piano (port closed)", substring = true)
+        compose
+            .onNodeWithTag("piano-error")
+            .assertTextContains("The demo stopped: a note did not reach the piano (port closed). The next demo plays on this device", substring = true)
         compose.onNodeWithTag("piano-stuck-notes").assertTextContains("Notes may still sound on ${rig.piano.name}", substring = true)
         rig.shot("an14-piano-stopped-taking-midi")
         rig.finishDemo()
         assertEquals("it does not move to this device unasked", emptyList<Int>(), rig.synth.played)
 
-        // Until the piano is reconnected, the demo is refused rather than played silently.
-        compose.onNodeWithTag("demo").performClick()
-        rig.settle()
-        assertFalse(rig.core.ui.value.demoPlaying)
-        compose.onNodeWithTag("piano-error").assertTextContains("The demo cannot play on the piano", substring = true)
+        // Until the piano is reconnected, the next demo plays on this device (D8, R7).
+        val heard = rig.piano.received.value.size
+        rig.startDemo()
+        assertFalse(rig.core.ui.value.demoOnPiano)
+        compose.onNodeWithTag("piano-error").assertTextContains("The demo plays on this device: a note did not reach the piano (port closed)", substring = true)
+        rig.finishDemo()
+        assertEquals(schedule.flatMap { it.on }, rig.synth.played)
+        assertEquals(heard, rig.piano.received.value.size)
+        rig.synth.played.clear()
 
         rig.piano.sendFault = null
         rig.connect()
@@ -461,17 +468,29 @@ class DemoOutputJourneyTest {
     }
 
     @Test
-    fun aPianoWhoseMidiInIsBusyKeepsItsKeysButRefusesTheDemo() = midiInUnavailable(FakePiano.MidiIn.BUSY)
+    fun aPianoWhoseMidiInIsBusyKeepsItsKeysAndPlaysTheDemoHere() = midiInUnavailable(FakePiano.MidiIn.BUSY)
 
     @Test
-    fun aPianoWhoseMidiInFailsToOpenKeepsItsKeysButRefusesTheDemo() = midiInUnavailable(FakePiano.MidiIn.BROKEN)
+    fun aPianoWhoseMidiInFailsToOpenKeepsItsKeysAndPlaysTheDemoHere() = midiInUnavailable(FakePiano.MidiIn.BROKEN)
 
     private fun midiInUnavailable(midiIn: FakePiano.MidiIn) {
         val rig = rig(connected = false)
         rig.piano.midiIn = midiIn
+        rig.playsHereWith("its MIDI in", "an14-piano-midi-in-${midiIn.name.lowercase()}")
+    }
+
+    /**
+     * Connects [FakePianoRig.piano], whose MIDI in is not usable: its keys still play the practice,
+     * and the demo plays on this device with a notice that keeps [cause] (D8, R7).
+     */
+    private fun FakePianoRig.playsHereWith(
+        cause: String,
+        shot: String,
+    ) {
+        val rig = this
         rig.connect()
         assertEquals(ConnectionState.Connected(rig.piano.name), rig.midi.state.value)
-        compose.onNodeWithTag("piano-error").assertTextContains("The demo cannot play on the piano: its MIDI in", substring = true)
+        compose.onNodeWithTag("piano-error").assertTextContains("The demo plays on this device: $cause", substring = true)
 
         // Its keys still play the practice.
         val seq = rig.view.feedbackSeq
@@ -487,12 +506,61 @@ class DemoOutputJourneyTest {
         rig.settle()
         assertTrue(rig.view.feedbackSeq > seq)
 
-        compose.onNodeWithTag("demo").performClick()
-        rig.settle()
-        assertFalse(rig.core.ui.value.demoPlaying)
-        rig.scope.advanceUntilIdle()
-        assertEquals("no silent or unexpected local demo", emptyList<Int>(), rig.synth.played)
-        rig.shot("an14-piano-midi-in-${midiIn.name.lowercase()}")
+        rig.startDemo()
+        assertFalse(rig.core.ui.value.demoOnPiano)
+        compose.onNodeWithTag("piano-error").assertTextContains("The demo plays on this device: $cause", substring = true)
+        rig.shot(shot)
+        rig.finishDemo()
+        assertEquals(schedule.flatMap { it.on }, rig.synth.played)
+        assertEquals(
+            emptyList<Int>(),
+            rig.piano.received.value
+                .ons(),
+        )
+        rig.close()
+    }
+
+    private fun bluetoothPiano(check: FakePiano.BleCheck) = FakePiano("Fake FP-10", SourceKind.BLUETOOTH).apply { bleCheck = check }
+
+    @Test
+    fun anUnpairedBluetoothPianoIsPairedAndThenPlaysTheDemo() {
+        val piano = bluetoothPiano(FakePiano.BleCheck.PAIRED_ONLY)
+        val rig = rig(connected = true, piano = piano)
+        assertEquals(1, piano.pairingRequests)
+        assertTrue(piano.paired)
+        compose.onNodeWithTag("piano-error").assertDoesNotExist()
+        rig.startDemo()
+        assertTrue(rig.core.ui.value.demoOnPiano)
+        assertTrue(piano.received.value.ons().isNotEmpty())
+        assertEquals(emptyList<Int>(), rig.synth.played)
+
+        // Already paired: it is not asked again.
+        rig.finishDemo()
+        rig.connect()
+        assertEquals(1, piano.pairingRequests)
+        rig.close()
+    }
+
+    @Test
+    fun aBluetoothPianoThatOnlyTakesMidiWhenPairedAndRefusesPairingPlaysTheDemoHere() {
+        val piano = bluetoothPiano(FakePiano.BleCheck.PAIRED_ONLY).apply { acceptsPairing = false }
+        rig(connected = false, piano = piano)
+            .playsHereWith("it only takes MIDI from a paired device and pairing did not succeed", "an19-ble-refused-plays-here")
+    }
+
+    @Test
+    fun aBluetoothPianoThatDoesNotAnswerTheCheckPlaysTheDemoHere() =
+        rig(connected = false, piano = bluetoothPiano(FakePiano.BleCheck.NO_ANSWER))
+            .playsHereWith("it did not answer a test MIDI write", "an19-ble-no-answer")
+
+    @Test
+    fun aBluetoothPianoThatTakesNoAcknowledgedWritesStillPlaysTheDemo() {
+        val piano = bluetoothPiano(FakePiano.BleCheck.ACK_NOT_SUPPORTED)
+        val rig = rig(connected = true, piano = piano)
+        compose.onNodeWithTag("piano-error").assertDoesNotExist()
+        rig.startDemo()
+        assertTrue(rig.core.ui.value.demoOnPiano)
+        assertTrue(piano.received.value.ons().isNotEmpty())
         rig.close()
     }
 
