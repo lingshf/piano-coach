@@ -58,6 +58,7 @@ private struct HistoryRow: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline) {
                 Text(entry.scoreTitle).font(.headline)
+                StarsView(count: Stars.of(entry), size: 11)
                 Spacer()
                 Text(Date(timeIntervalSince1970: Double(entry.finishedAtMs) / 1000), format: .dateTime)
                     .font(.caption)
@@ -103,7 +104,9 @@ private struct HistoryRow: View {
         case .wait:
             let outcome =
                 entry.goalReached == true
-                ? String(localized: "Goal reached") : String(localized: "Pass limit reached")
+                ? String(localized: "Goal reached")
+                : (entry.passes ?? 0) >= PracticeSession.passLimit
+                    ? String(localized: "Pass limit reached") : String(localized: "Ended early")
             let passes = String(localized: "\(entry.cleanPasses ?? 0) of \(entry.passes ?? 0) passes clean")
             return [outcome, passes, String(localized: "\(accuracy) right first time"), wrong].joined(separator: " · ")
         case .tempo:

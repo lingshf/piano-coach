@@ -67,7 +67,10 @@ Fixtures: `chord-and-wrong-notes.json` (any order, repeat, wrong), `pause-and-pa
 3. If the streak reaches the goal (default 3), the result is `goalReached` and the session finishes.
    Else, if this was pass 100, the result is `passLimitReached` and the session finishes.
    Otherwise the result is `passCompleted` and the cursor returns to the section's first event.
-4. Finished practice reports may be saved to app-private local storage. They are never uploaded or synced and never included in CI artifacts. The user can delete one saved entry or clear all of them. The live in-session report is unchanged. This applies to all platforms (Android first; Windows and Apple adopt it later).
+4. Finished practice reports may be saved to app-private local storage. A wait-mode practice the player stops (restart,
+   another score or setting, another profile, closing the app) after at least one completed pass (R4.2) is also saved, as
+   a partial report with its stars under R9.1; one stopped before any pass was completed is not saved, and neither is an
+   unfinished tempo-mode run. Saved reports are never uploaded or synced and never included in CI artifacts. The user can delete one saved entry or clear all of them. The live in-session report is unchanged. This applies to all platforms (Android first; Windows and Apple adopt it later).
 
 Fixtures: `section-streak.json` (section, reset, goal 2), `chord-and-wrong-notes.json` (goal 1).
 The pass limit is covered by platform unit tests.

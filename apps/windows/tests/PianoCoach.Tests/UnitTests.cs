@@ -196,11 +196,117 @@ public class UnitTests
         Assert.Equal((110, 90, 200, 50), (ScoreZoom.In(100), ScoreZoom.Out(100), ScoreZoom.In(200), ScoreZoom.Out(50)));
         Assert.Equal((125, 110), (ScoreZoom.In(112), ScoreZoom.Out(112)));
         Assert.Equal((50, 200, 100, 133), (ScoreZoom.Clamp(10), ScoreZoom.Clamp(999), ScoreZoom.Clamp(double.NaN), ScoreZoom.Clamp(133.4)));
-        var map = ScoreZoom.Parse(ScoreZoom.Serialize(new Dictionary<string, int> { ["kid"] = 150, ["parent"] = 75 }));
+        Assert.True(ScoreZoom.TryParse(ScoreZoom.Serialize(new Dictionary<string, int> { ["kid"] = 150, ["parent"] = 75 }), out var map));
         Assert.Equal(new Dictionary<string, int> { ["kid"] = 150, ["parent"] = 75 }, map);
-        Assert.Equal(new Dictionary<string, int> { ["a"] = 200, ["b"] = 50 }, ScoreZoom.Parse("{\"a\": 400, \"b\": 1}"));
-        Assert.Empty(ScoreZoom.Parse("not json"));
-        Assert.Empty(ScoreZoom.Parse(null));
+        Assert.True(ScoreZoom.TryParse("{\"a\": 400, \"b\": 1}", out map));
+        Assert.Equal(new Dictionary<string, int> { ["a"] = 200, ["b"] = 50 }, map);
+        Assert.False(ScoreZoom.TryParse("not json", out _));
+        Assert.True(ScoreZoom.TryParse(null, out map) && map.Count == 0);
+    }
+
+    // M0 #43: a zoom file that cannot be read when the app starts must not be replaced by a map of only the new zoom.
+    [Fact]
+    public void ZoomPreferencesNeverOverwriteAFileTheyCouldNotRead()
+    {
+        var dir = Directory.CreateTempSubdirectory("pc-zoom-").FullName;
+        try
+        {
+            var path = Path.Combine(dir, "zoom.json");
+            File.WriteAllText(path, "{\"default\":150,\"kid\":75}");
+            var prefs = new ZoomPreferences(path);
+            using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                Assert.Equal(100, prefs.For("default"));
+                Assert.False(prefs.Remember("default", 110));
+                Assert.Equal(110, prefs.For("default"));
+            }
+
+            Assert.Equal("{\"default\":150,\"kid\":75}", File.ReadAllText(path));
+            Assert.True(prefs.Remember("default", 125));
+            Assert.True(ScoreZoom.TryParse(File.ReadAllText(path), out var saved));
+            Assert.Equal(new Dictionary<string, int> { ["default"] = 125, ["kid"] = 75 }, saved);
+            Assert.Equal((125, 75), (new ZoomPreferences(path).For("default"), new ZoomPreferences(path).For("kid")));
+
+            // Not a zoom map: set aside, not silently lost.
+            File.WriteAllText(path, "garbage");
+            var fresh = new ZoomPreferences(path);
+            Assert.Equal(100, fresh.For("kid"));
+            Assert.True(fresh.Remember("kid", 90));
+            Assert.Equal("garbage", File.ReadAllText(path + ".unreadable"));
+            Assert.Equal(90, new ZoomPreferences(path).For("kid"));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void ZoomPreferencesReportAWriteTheyCouldNotMake()
+    {
+        var dir = Directory.CreateTempSubdirectory("pc-zoom-").FullName;
+        try
+        {
+            var path = Path.Combine(dir, "zoom.json");
+            File.WriteAllText(path, "{\"kid\":75}");
+            Directory.CreateDirectory(path + ".tmp"); // the temp file cannot be written
+            var prefs = new ZoomPreferences(path);
+            Assert.False(prefs.Remember("default", 150));
+            Assert.NotNull(prefs.LastError);
+            Assert.Equal("{\"kid\":75}", File.ReadAllText(path));
+            Assert.Equal(150, prefs.For("default"));
+
+            Directory.Delete(path + ".tmp");
+            Assert.True(prefs.Remember("default", 150));
+            Assert.Null(prefs.LastError);
+            Assert.Equal((150, 75), (new ZoomPreferences(path).For("default"), new ZoomPreferences(path).For("kid")));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void AScrollDuringAZoomOrRelayoutIsTheUsers()
+    {
+        var scrolls = new ScrollOwnership();
+        scrolls.Ours(400);
+        Assert.False(scrolls.Settled(401)); // our follow scroll
+
+        // A zoom starts a re-layout and scrolls to the current system, but the user's scroll lands first.
+        scrolls.LayoutStarted();
+        scrolls.Ours(900);
+        Assert.True(scrolls.Settled(1500));
+        Assert.True(scrolls.UserMoved);
+        Assert.True(scrolls.Settled(900)); // the stale request was dropped: a later settle there is not ours
+
+        // Our moves settle in order; a skipped one (superseded) does not make the next one the user's.
+        scrolls.LayoutStarted();
+        scrolls.Ours(100);
+        scrolls.Ours(200);
+        Assert.False(scrolls.Settled(200));
+        Assert.False(scrolls.UserMoved);
+
+        scrolls.OursAnywhere(); // the pinch reset
+        Assert.False(scrolls.Settled(37));
+        Assert.False(scrolls.Settled(37)); // no movement is never the user's
+        Assert.True(scrolls.Settled(80));
+    }
+
+    [Fact]
+    public async Task ARendererFailureIsReportedButAClosedWindowIsNot()
+    {
+        var (pages, error) = await ScoreRelayout.TryAsync(_ => throw new InvalidOperationException("Verovio refused width 9000"), 9000);
+        Assert.Null(pages);
+        Assert.Equal("Verovio refused width 9000", error);
+        Assert.Equal("bad svg", (await ScoreRelayout.TryAsync(_ => throw new FormatException("bad svg"), 1)).Error);
+
+        var closed = await ScoreRelayout.TryAsync(_ => throw new ObjectDisposedException("toolkit"), 1);
+        Assert.Equal((null, null), (closed.Pages, closed.Error));
+
+        IReadOnlyList<SvgForDirect2D.Page> laid = [];
+        Assert.Same(laid, (await ScoreRelayout.TryAsync(_ => Task.FromResult(laid), 1)).Pages);
     }
 
     [Fact]

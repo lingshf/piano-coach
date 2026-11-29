@@ -317,8 +317,18 @@ fun PianoCoachScreen(
                                 matched = matchedPitches,
                                 wrong = wrong,
                                 onKey = core::onScreenKey,
-                                modifier = Modifier.fillMaxWidth().height(if (wide) 180.dp else 130.dp),
+                                modifier =
+                                    Modifier.fillMaxWidth().height(
+                                        if (kid) {
+                                            KidKeys.Height
+                                        } else if (wide) {
+                                            180.dp
+                                        } else {
+                                            130.dp
+                                        },
+                                    ),
                                 wrongColor = if (kid) KidStyle.Hint else WrongKey,
+                                kid = kid,
                             )
                         }
                     }

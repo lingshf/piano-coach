@@ -30,6 +30,8 @@ public struct HistoryEntry: Sendable, Equatable, Codable, Identifiable {
     public var timing: Timing?
     public var totalEvents: Int
     public var completedEvents: Int
+    /// `nil` in entries saved before stars (R9); `Stars.of` then derives it from `accuracy`.
+    public var firstTryEvents: Int?
     public var accuracy: Double
     public var wrongNotes: Int
     /// When the session finished, epoch milliseconds.
@@ -59,17 +61,19 @@ public enum PracticeHistory {
         }
     }
 
-    /// The entry for a finished wait-mode report, or `nil` if the session has not finished.
+    /// The entry for a wait-mode report that finished or was ended after at least one completed pass
+    /// (R9.1), or `nil` otherwise.
     public static func entry(
         id: String, context: Context, goal: Int, report: PracticeReport, finishedAtMs: Int64
     ) -> HistoryEntry? {
-        guard report.finished else { return nil }
+        guard report.finished || !report.passes.isEmpty else { return nil }
         return HistoryEntry(
             id: id, scoreId: context.scoreId, scoreTitle: context.scoreTitle, mode: .wait, hands: context.hands,
             section: context.section, goal: goal, passes: report.passes.count,
             cleanPasses: report.passes.filter(\.clean).count, goalReached: report.goalReached, tempoPercent: nil,
             timing: nil, totalEvents: report.totalEvents, completedEvents: report.completedEvents,
-            accuracy: report.accuracy, wrongNotes: report.wrongNoteCount, finishedAtMs: finishedAtMs,
+            firstTryEvents: report.firstTryEvents, accuracy: report.accuracy, wrongNotes: report.wrongNoteCount,
+            finishedAtMs: finishedAtMs,
             durationMs: report.elapsedMs)
     }
 
@@ -85,7 +89,8 @@ public enum PracticeHistory {
             tempoPercent: tempoPercent,
             timing: .init(
                 onTime: t.onTime, early: t.early, late: t.late, missed: t.missed, meanOffsetMs: t.meanOffsetMs),
-            totalEvents: report.totalEvents, completedEvents: report.completedEvents, accuracy: report.accuracy,
+            totalEvents: report.totalEvents, completedEvents: report.completedEvents,
+            firstTryEvents: report.firstTryEvents, accuracy: report.accuracy,
             wrongNotes: report.wrongNoteCount, finishedAtMs: finishedAtMs,
             durationMs: Int64(report.elapsedMs.rounded()))
     }

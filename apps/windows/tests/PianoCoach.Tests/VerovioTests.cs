@@ -43,6 +43,38 @@ public class VerovioTests
         }
     }
 
+    // Known gap: notes a voice moves onto the other staff get no Verovio id, so they are followed but not highlighted.
+    private static readonly HashSet<string> CrossStaffLibraryPieces =
+    [
+        "beethoven-moonlight-3", "chopin-nocturne-c-sharp-minor", "debussy-arabesque-1",
+        "debussy-clair-de-lune", "liszt-liebestraum-3", "mozart-sonata-k545-1",
+    ];
+
+    [Theory]
+    [MemberData(nameof(LibraryCatalogTests.BundledIds), MemberType = typeof(LibraryCatalogTests))]
+    public void RealVerovioLoadsEveryLibraryPiece(string id)
+    {
+        if (!Init.Value)
+        {
+            return;
+        }
+
+        using var tk = new VerovioToolkit(Path.Combine(Dir!, "data"));
+        var xml = LibraryCatalogTests.Xml(id);
+        var live = tk.LoadTimeline(xml);
+        var want = PerformanceScore.TryParse(xml)!.Events(Hands.Both);
+        var got = live.ExpectedEvents(Hands.Both);
+        Assert.Equal(want.Select(e => (e.Measure, e.Occurrence, string.Join(",", e.Pitches))), got.Select(e => (e.Measure, e.Occurrence, string.Join(",", e.Pitches))));
+        var undrawn = got.Where(e => e.NoteIds.Count == 0).ToList();
+        if (CrossStaffLibraryPieces.Contains(id))
+        {
+            Assert.True(undrawn.Count <= got.Count * 0.15, $"{undrawn.Count}/{got.Count} events without drawn notes");
+            return;
+        }
+
+        Assert.True(undrawn.Count == 0, $"{undrawn.Count}/{got.Count} events without drawn notes, e.g. {string.Join("; ", undrawn.Take(4).Select(e => $"q{e.Quarter} m{e.Measure} b{e.Beat} [{string.Join(",", e.Pitches)}]"))}");
+    }
+
     [Fact]
     public void RenderingAtAnotherWidthReflowsWithTheSameIds()
     {
