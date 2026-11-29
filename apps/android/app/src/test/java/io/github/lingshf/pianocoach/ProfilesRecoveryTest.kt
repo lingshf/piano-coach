@@ -38,8 +38,8 @@ import pianocoach.score.HandSelection
 import java.io.File
 import java.io.IOException
 
-@OptIn(ExperimentalCoroutinesApi::class)
 /** M0 review of AN17 (R1–R3): recovery never loses a history, kept slots, and a failed cleanup is reported. */
+@OptIn(ExperimentalCoroutinesApi::class)
 class ProfilesRecoveryTest {
     @get:Rule val tmp = TemporaryFolder()
 
