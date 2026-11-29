@@ -302,4 +302,45 @@ public class ComplexFixtureTests
         Assert.Equal([0.0, 0.25], events.Select(e => e.Quarter));
         Assert.Equal(["p1", "p2"], events.Select(e => Assert.Single(e.NoteIds)));
     }
+
+    [Fact]
+    public void CrossStaffAndShiftedNotesStillLink()
+    {
+        // Verovio writes a cross-staff note in its voice's staff with @staff (on the note or its chord), plays a principal
+        // after its grace note later than the other hand's next note, and may space an irregular run slightly early.
+        const string xml = """
+            <score-partwise version="4.0">
+              <part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+              <part id="P1"><measure number="1">
+                <attributes><divisions>4</divisions><staves>2</staves></attributes>
+                <note><grace/><pitch><step>D</step><octave>5</octave></pitch><voice>1</voice><staff>1</staff></note>
+                <note><pitch><step>C</step><octave>5</octave></pitch><duration>8</duration><voice>1</voice><staff>1</staff></note>
+                <note><pitch><step>E</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice><staff>1</staff></note>
+                <backup><duration>12</duration></backup>
+                <note><pitch><step>G</step><octave>3</octave></pitch><duration>2</duration><voice>5</voice><staff>2</staff></note>
+                <note><pitch><step>B</step><octave>3</octave></pitch><duration>10</duration><voice>5</voice><staff>2</staff></note>
+              </measure></part>
+            </score-partwise>
+            """;
+        const string mei = """
+            <mei xmlns="http://www.music-encoding.org/ns/mei"><music><body><mdiv><score>
+              <scoreDef><staffGrp><staffDef n="1"/><staffDef n="2"/></staffGrp></scoreDef>
+              <section><measure xml:id="m1" n="1"><staff n="1"><layer n="1">
+                <note xml:id="g" grace="acc"/><note xml:id="c"/><note xml:id="e"/>
+                <chord staff="2"><note xml:id="low"/></chord><note xml:id="x" staff="2"/>
+              </layer></staff><staff n="2"><layer n="5"/></staff></measure></section>
+            </score></mdiv></body></music></mei>
+            """;
+        const string timemap = """
+            [{"qstamp":0,"tstamp":0,"measureOn":"m1","on":["g","low"]},
+             {"qstamp":0.5,"tstamp":250,"on":["x"]},
+             {"qstamp":0.75,"tstamp":375,"on":["c"]},
+             {"qstamp":1.99,"tstamp":995,"on":["e"]}]
+            """;
+        var pitch = new Dictionary<string, int> { ["g"] = 74, ["c"] = 72, ["e"] = 76, ["low"] = 55, ["x"] = 59 };
+        var timeline = ScoreTimeline.Parse(timemap, mei, id => pitch[id], xml);
+        Assert.Equal([["low", "c"], ["x"], ["e"]], timeline.ExpectedEvents(Hands.Both).Select(e => e.NoteIds));
+        Assert.Equal([["c"], ["e"]], timeline.ExpectedEvents(Hands.Right).Select(e => e.NoteIds));
+        Assert.Equal([["low"], ["x"]], timeline.ExpectedEvents(Hands.Left).Select(e => e.NoteIds));
+    }
 }

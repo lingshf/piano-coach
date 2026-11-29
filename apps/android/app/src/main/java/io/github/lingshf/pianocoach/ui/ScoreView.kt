@@ -1,6 +1,8 @@
 package io.github.lingshf.pianocoach.ui
 
 import android.graphics.Picture
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -56,9 +58,11 @@ import com.caverock.androidsvg.SVG
 import io.github.lingshf.pianocoach.score.ScorePage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import pianocoach.profile.ScoreZoom
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.roundToInt
@@ -253,6 +257,21 @@ object PageRenderer {
     @OptIn(ExperimentalCoroutinesApi::class)
     val dispatcher: CoroutineDispatcher = Dispatchers.Default.limitedParallelism(1)
     val pending = AtomicInteger(0)
+    private val main = Handler(Looper.getMainLooper())
+
+    /**
+     * Runs [block] on [dispatcher] and resumes on the main looper, so a composition effect never
+     * continues on a worker thread (the Compose test clock would run a frame there).
+     */
+    suspend fun <T> offMain(block: () -> T): T =
+        suspendCancellableCoroutine { c ->
+            val job =
+                CoroutineScope(dispatcher).launch {
+                    val result = runCatching(block)
+                    main.post { c.resumeWith(result) }
+                }
+            c.invokeOnCancellation { job.cancel() }
+        }
 }
 
 @Composable
@@ -271,7 +290,7 @@ private fun SvgPage(
     LaunchedEffect(page.svg, engraving) {
         PageRenderer.pending.incrementAndGet()
         try {
-            svg = withContext(PageRenderer.dispatcher) { SVG.getFromString(page.svg) }
+            svg = PageRenderer.offMain { SVG.getFromString(page.svg) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -285,7 +304,7 @@ private fun SvgPage(
         PageRenderer.pending.incrementAndGet()
         try {
             // A newer highlight cancels this one; a cancelled render is never shown.
-            picture = withContext(PageRenderer.dispatcher) { render(doc, css) }
+            picture = PageRenderer.offMain { render(doc, css) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

@@ -58,6 +58,7 @@ public sealed partial class MainWindow : Window
     private readonly PendingSaves _pendingSaves = new();
     private bool _closeSaving;
     private bool _closeAnyway;
+    private bool _closeRequested;
     private ScoreDocument? _score;
     private PracticeSession? _session;
     private TempoSession? _tempo;
@@ -99,6 +100,7 @@ public sealed partial class MainWindow : Window
         DeviceBox.ItemsSource = new[] { MidiInputService.ComputerKeyboardDevice };
         DeviceBox.SelectionChanged += (_, _) => UpdateConnectButton();
         UpdateConnectButton();
+        Root.PreviewKeyDown += OnQuickFixKey;
         Root.PreviewKeyDown += (_, e) => OnKey(e, down: true);
         Root.PreviewKeyUp += (_, e) => OnKey(e, down: false);
         InitZoom();
@@ -111,6 +113,16 @@ public sealed partial class MainWindow : Window
         };
         Closed += (_, e) =>
         {
+            if (!_closeRequested)
+            {
+                // Closing ends the practice: input played so far counts, nothing after it (so the saves waited for below are
+                // everything there is to save).
+                _closeRequested = true;
+                Advance();
+                _played.Close();
+                _tempoTimer.Stop();
+            }
+
             if (StoppedSave() is { } stopped)
             {
                 _pendingSaves.Add(stopped);
@@ -128,6 +140,8 @@ public sealed partial class MainWindow : Window
                 return;
             }
 
+            LeaveQuickFixForAnotherScore();
+            (_quickFixSound as IDisposable)?.Dispose();
             _closed = true;
             _tempoTimer.Stop();
             _selection.Close();
@@ -240,6 +254,7 @@ public sealed partial class MainWindow : Window
                 Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(dialog, "PracticeNotSaved");
                 if (await dialog.ShowAsync() != ContentDialogResult.Primary)
                 {
+                    _closeAnyway = true; // the only way to close without these saves
                     break;
                 }
             }
@@ -249,8 +264,7 @@ public sealed partial class MainWindow : Window
             _closeSaving = false;
         }
 
-        _closeAnyway = true;
-        Close();
+        Close(); // closes now unless something new is waiting to be saved
     }
 
     /// <summary>A score in the picker: bundled with the app, or imported by the user into <see cref="ImportedScoresDir"/>.</summary>
@@ -389,7 +403,7 @@ public sealed partial class MainWindow : Window
     private async void OnScoreChanged(object sender, SelectionChangedEventArgs e)
     {
         var entry = ScoreBox.SelectedItem as ScoreEntry;
-        DeleteScoreButton.IsEnabled = EditMuseScoreItem.IsEnabled = FixAudiverisItem.IsEnabled = SaveScoreAsItem.IsEnabled = entry?.Imported == true;
+        DeleteScoreButton.IsEnabled = QuickFixItem.IsEnabled = EditMuseScoreItem.IsEnabled = FixAudiverisItem.IsEnabled = SaveScoreAsItem.IsEnabled = entry?.Imported == true;
         if (_loader is not { } loader || entry is null)
         {
             return;
@@ -397,6 +411,7 @@ public sealed partial class MainWindow : Window
 
         if (!Equals(entry, _selection.CurrentKey))
         {
+            LeaveQuickFixForAnotherScore();
             if (_demo.Active)
             {
                 _demoStoppedBy = $"score change to {entry.Title}";
@@ -766,6 +781,12 @@ public sealed partial class MainWindow : Window
 
     private void UpdateHighlights()
     {
+        if (_quickFix is not null)
+        {
+            QuickFixHighlights();
+            return;
+        }
+
         var notes = new Dictionary<string, Color>();
         var keys = new Dictionary<int, Color>();
         string? follow = null;
@@ -1323,7 +1344,7 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private void OnKey(Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e, bool down)
     {
-        if (_input.ConnectedKeyboard is not { } keys || e.Key is < Windows.System.VirtualKey.A or > Windows.System.VirtualKey.Z)
+        if (_input.ConnectedKeyboard is not { } keys || e.Key is < Windows.System.VirtualKey.A or > Windows.System.VirtualKey.Z || (down && _quickFix is not null))
         {
             return;
         }

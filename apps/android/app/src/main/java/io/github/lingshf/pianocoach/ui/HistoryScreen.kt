@@ -97,11 +97,18 @@ fun HistoryScreen(
                         Row(Modifier.fillMaxWidth().testTag("session:${e.id}"), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text("${dateFormat.format(Date(e.finishedAtMs))} · ${sectionLabel(e.section)} · ${handsLabel(e.hands)}")
+                                val t = e.timing
+                                val result =
+                                    if (e.tempoPercent != null && t != null) {
+                                        "Tempo ${e.tempoPercent}% · on time ${t.onTime} · early ${t.early} · late ${t.late} · missed ${t.missed}"
+                                    } else {
+                                        "Wait · ${e.passes} ${if (e.passes == 1) "pass" else "passes"} · " +
+                                            "goal ${e.goal}${if (e.goalReached) " reached" else ""}"
+                                    }
                                 Text(
-                                    "Accuracy ${percent(e.accuracy)} · ${e.passes} ${if (e.passes == 1) "pass" else "passes"} · " +
-                                        "goal ${e.goal}${if (e.goalReached) " reached" else ""} · " +
-                                        "${e.wrongNotes} wrong · ${duration(e.durationMs)}",
+                                    "Accuracy ${percent(e.accuracy)} · $result · ${e.wrongNotes} wrong · ${duration(e.durationMs)}",
                                     style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.testTag("sessionResult:${e.id}"),
                                 )
                             }
                             TextButton(onClick = { onDelete(e.id) }, modifier = Modifier.testTag("deleteSession:${e.id}")) { Text("Delete") }

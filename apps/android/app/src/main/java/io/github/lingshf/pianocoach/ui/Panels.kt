@@ -297,15 +297,16 @@ fun TempoStatus(view: TempoView?, demoPlaying: Boolean, modifier: Modifier = Mod
 }
 
 @Composable
-fun TempoReportDialog(report: TempoReport, onRestart: () -> Unit, onDismiss: () -> Unit) {
+fun TempoReportDialog(report: TempoReport, onRestart: () -> Unit, onDismiss: () -> Unit, bestBefore: Int? = null) {
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.testTag("tempoReport"),
         title = { Text(if (report.finished) "Tempo run finished" else "Tempo report") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                StarsRow(Stars.of(report), size = 32, animate = !reduceMotion())
-                Text("Tempo runs are not saved in the history.", style = MaterialTheme.typography.bodySmall)
+                val stars = Stars.of(report)
+                StarsRow(stars, size = 32, animate = !reduceMotion())
+                if (bestBefore != null && stars > bestBefore) Text("New best for this piece!", color = KidStyle.Good, modifier = Modifier.testTag("newBest"))
                 val t = report.timing
                 Text(
                     "On time ${t.onTime} · early ${t.early} · late ${t.late} · missed ${t.missed}",

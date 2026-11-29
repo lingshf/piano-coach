@@ -128,9 +128,11 @@ data class ProfilesState(
  * - The demo plays on the connected piano over MIDI with no local sound, or on this device when no
  *   piano that accepts MIDI is open ([pianoOut], AN14). If that piano goes away mid-demo, its notes
  *   are released (all notes off) and the demo carries on locally. Stopping the demo, going to the
- *   background or closing releases every note (CC123). A piano whose MIDI in could not be opened,
- *   or that stopped taking messages, never shows a demo as playing: the demo is refused or
- *   stopped and [AppUiState.pianoError] says why (it is not moved to this device unasked).
+ *   background or closing releases every note (CC123). A piano whose MIDI in could not be opened
+ *   or failed its check at connect has the demo play on this device, and [AppUiState.pianoError]
+ *   says why (D8, R7). If the piano stops taking messages mid-demo, that demo stops with a notice
+ *   (it is not moved to this device unasked) and the next one plays on this device until the
+ *   piano is reconnected. A demo is never silent.
  */
 class AppCore(
     private val scope: CoroutineScope,
@@ -154,7 +156,7 @@ class AppCore(
 ) {
     companion object {
         private const val PARENT_FIRST = "Ask a grown-up to open the parent area first"
-        private const val RECONNECT_HINT = "Reconnect the piano, or disconnect it to hear the demo on this device."
+        private const val NEXT_ON_DEVICE = "The next demo plays on this device until the piano is reconnected."
 
         /** How often a tempo run checks the clock for clicks and missed notes. */
         const val TEMPO_TICK_MS = 10L
@@ -293,7 +295,7 @@ class AppCore(
                 if (_ui.value.demoPlaying && demoPiano != null && demoPiano !== ready) demoToDevice()
                 // The connection released its notes before it was retired: keep that outcome.
                 if (old != null && old !== ready) checkRelease(old)
-                _ui.update { it.copy(pianoError = (out as? PianoOutput.Unavailable)?.let { u -> cannotPlay(u.reason) }) }
+                _ui.update { it.copy(pianoError = (out as? PianoOutput.Unavailable)?.let { u -> playsOnDevice(u.reason) }) }
                 if (ready?.identity != null && ready.identity in stuckOwners) {
                     // The piano is back: silence what may still be sounding on it.
                     ready.notes.allNotesOff()
@@ -343,16 +345,23 @@ class AppCore(
         }
         scope.launch {
             // Opens the report once when a run finishes; an open report follows late regrades.
+            // The run is saved once; a late regrade replaces the saved entry (same id).
             var opened = false
+            var saved: String? = null
             tempo.view.collect { v ->
                 if (v?.finished != true) {
                     opened = false
+                    saved = null
                 } else if (!opened) {
                     opened = true
-                    _ui.update { it.copy(tempoReport = tempo.report()) }
+                    val r = tempo.report()
+                    _ui.update { it.copy(tempoReport = r) }
+                    saved = r?.let { recordTempo(it, v.tempoPercent, null) }
                 } else if (_ui.value.tempoReport != null) {
                     val r = tempo.report()
                     _ui.update { if (it.tempoReport != null) it.copy(tempoReport = r) else it }
+                    val id = saved
+                    if (r != null && id != null) recordTempo(r, v.tempoPercent, id)
                 }
             }
         }
@@ -758,12 +767,16 @@ class AppCore(
         val score = loaded ?: return
         val piano =
             when (val out = pianoOut.value) {
-                is PianoOutput.Unavailable -> return _ui.update { it.copy(pianoError = cannotPlay(out.reason)) }
-                is PianoOutput.Ready ->
-                    out.also { ready ->
-                        ready.notes.failure.value
-                            ?.let { reason -> return _ui.update { it.copy(pianoError = cannotPlay(reason)) } }
-                    }
+                is PianoOutput.Unavailable -> {
+                    _ui.update { it.copy(pianoError = playsOnDevice(out.reason)) }
+                    null
+                }
+                // A piano that stopped taking messages is not trusted again until it is reconnected.
+                is PianoOutput.Ready -> {
+                    val failure = out.notes.failure.value
+                    if (failure != null) _ui.update { it.copy(pianoError = playsOnDevice(failure)) }
+                    out.takeIf { failure == null }
+                }
                 PianoOutput.None -> null
             }
         // Retry the audio output each time, and never show a silent demo as playing.
@@ -842,7 +855,7 @@ class AppCore(
         checkRelease(piano)
         val reason = piano.notes.failure.value ?: return
         if (pianoOut.value === piano && _ui.value.pianoError == null) {
-            _ui.update { it.copy(pianoError = "The demo on ${piano.name} ended with an error: $reason. $RECONNECT_HINT") }
+            _ui.update { it.copy(pianoError = "The demo on ${piano.name} ended with an error: $reason. $NEXT_ON_DEVICE") }
         }
     }
 
@@ -906,11 +919,11 @@ class AppCore(
         // A connection being closed fails its sends; the output collector moves the demo instead.
         if (_ui.value.demoPlaying && demoPiano === piano && pianoOut.value === piano) {
             stopDemo()
-            _ui.update { it.copy(pianoError = "The demo stopped: $reason. $RECONNECT_HINT") }
+            _ui.update { it.copy(pianoError = "The demo stopped: $reason. $NEXT_ON_DEVICE") }
         }
     }
 
-    private fun cannotPlay(reason: String) = "The demo cannot play on the piano: $reason. $RECONNECT_HINT"
+    private fun playsOnDevice(reason: String) = "The demo plays on this device: $reason. Reconnect the piano to play it there."
 
     /** The app left the screen: a demo stops and releases its notes (AN14). */
     fun onBackground() = stopDemo()
@@ -946,6 +959,33 @@ class AppCore(
         slot.entries = PracticeHistory.add(slot.entries, entry)
         slot.publish()
         saveHistory(slot)
+    }
+
+    /** Saves a finished tempo run; [id] non-null replaces that entry after a late regrade. Returns the entry id. */
+    private fun recordTempo(
+        report: TempoReport,
+        tempoPercent: Int,
+        id: String?,
+    ): String? {
+        val s = _ui.value
+        val info = s.selected ?: return null
+        val slot = slot ?: return null
+        val entry =
+            PracticeHistory.tempoEntry(
+                id = id ?: UUID.randomUUID().toString(),
+                scoreId = historyId(info),
+                scoreTitle = info.title,
+                hands = s.hands,
+                section = s.section,
+                tempoPercent = tempoPercent,
+                report = report,
+                finishedAtMs = slot.entries.firstOrNull { it.id == id }?.finishedAtMs ?: wallClockMs(),
+            ) ?: return null
+        if (id == null) _ui.update { it.copy(bestBefore = PracticeHistory.bestStars(slot.entries, entry.scoreId)) }
+        slot.entries = PracticeHistory.add(slot.entries, entry)
+        slot.publish()
+        saveHistory(slot)
+        return entry.id
     }
 
     fun deleteHistoryEntry(id: String) {

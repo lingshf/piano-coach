@@ -66,13 +66,40 @@ The Audiveris project is kept in `%LOCALAPPDATA%\PianoCoach\Omr\<name>-<time>`:
 
 ### Fix mistakes
 
-For an imported score, the menu under the arrow of **Import…** offers three ways to correct it.
+For an imported score, the menu under the arrow of **Import…** offers four ways to correct it.
 
 | Mistake | Where to fix it |
 | --- | --- |
-| A wrong pitch, accidental, duration, tie or a missed note | **Edit in MuseScore…**: open the stored MusicXML in [MuseScore 4](https://musescore.org/download) (free) |
+| A wrong pitch, accidental or duration, a missed or extra note | **Quick fix in Piano Coach**: fix it right here, no other app (below) |
+| Ties, slurs, voices, repeats or anything bigger | **Edit in MuseScore…**: open the stored MusicXML in [MuseScore 4](https://musescore.org/download) (free) |
 | Whole staves, systems, clefs, key or time signatures misread | **Fix recognition in Audiveris…**: reopen the Audiveris book and correct the symbols at the source |
 | You want the file elsewhere | **Save MusicXML as…** |
+
+**Quick fix in Piano Coach**
+
+A panel opens above the score with the first note selected (blue). Click a note or rest, or move with ← / →, then:
+
+| Key | Change |
+| --- | --- |
+| ↑ / ↓ | Pitch up / down a semitone |
+| Shift+↑ / Shift+↓ | Up / down an octave |
+| `=` or `+`, `-`, `N` | Sharp, flat, natural; the same key again clears it back to the key signature |
+| `1`–`6` | Whole, half, quarter, eighth, 16th, 32nd |
+| `.` | Dot on / off |
+| `R` | Note ↔ rest |
+| Delete or Backspace | Delete the note |
+| Insert | Insert a copy after it |
+| Ctrl+Z / Ctrl+Y | Undo / redo |
+| Ctrl+S | Save |
+| Esc | Done |
+
+Each change plays the note. A measure whose notes no longer add up to the time signature turns orange and is
+listed in the panel (*measure 3 has 5 of 4 beats (too long)*); a pickup and its closing measure are not flagged.
+**Save** writes the stored MusicXML; every note keeps a stable `id`, so a later edit or diff lines up. **Done**
+asks to save unsaved changes. Edits are made to the MusicXML, not to the picture: the score is redrawn after each.
+
+Limits: accidentals of later notes in the same measure are not re-spelled after an edit, and ties, slurs, beams
+and voices are not edited here — use MuseScore for those.
 
 Piano Coach watches the stored file. When it changes, the score reloads by itself and keeps your section, start
 pass and scroll position. A notice says *Reloaded "…"*. If the new file can't be read, the previous version stays
