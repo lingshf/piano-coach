@@ -20,6 +20,9 @@ struct ScoreView: View {
     @Binding var following: Bool
     /// Called when a pinch ends, with its magnification.
     var onPinch: (Double) -> Void = { _ in }
+    /// Bumped by the screen to bring the current measure back into view, e.g. after a popover that
+    /// covered the score closes (a scroll requested while it was up may not have happened).
+    var followRequest = 0
     @State private var interacting = false
     @State private var pinch = 1.0
 
@@ -90,6 +93,11 @@ struct ScoreView: View {
                     guard target != nil, !interacting else { return }
                     scrollToFollow(proxy, always: true)
                 }
+                .onChange(of: followRequest) { _, _ in
+                    guard target != nil else { return }
+                    following = true
+                    scrollToFollow(proxy)
+                }
                 .onChange(of: following) { _, isFollowing in
                     guard isFollowing, target != nil else { return }
                     scrollToFollow(proxy)
@@ -112,12 +120,17 @@ struct ScoreView: View {
 
     /// Scrolls after the update that moved the anchor has been laid out, unless the player has
     /// scrolled away (or, for `always`, is scrolling) in the meantime.
+    /// Scrolls again once the animation has ended, in case the first scroll ran before the moved
+    /// anchor was laid out.
     private func scrollToFollow(_ proxy: ScrollViewProxy, always: Bool = false) {
         Task { @MainActor in
             guard always ? !interacting : following else { return }
             withAnimation(.easeInOut(duration: 0.3)) {
                 proxy.scrollTo(FollowAnchor.id, anchor: .top)
             }
+            try? await Task.sleep(for: .milliseconds(400))
+            guard always ? !interacting : following else { return }
+            proxy.scrollTo(FollowAnchor.id, anchor: .top)
         }
     }
 }
@@ -133,8 +146,7 @@ private enum FollowAnchor {
 }
 
 /// Where following scrolls to (the top of the current system, less a margin; see `FollowViewport`),
-/// laid out as a real child of the page so scrollTo finds its position; and the current system's
-/// whole extent, reported for UI tests.
+/// laid out as a real child of the page so scrollTo finds its position.
 private struct FollowRegion: View {
     let page: ScorePage
     let follow: ScoreFollow
@@ -145,20 +157,11 @@ private struct FollowRegion: View {
         let scale = page.viewBox.width > 0 ? width / page.viewBox.width : 1
         let top = FollowViewport.top(
             for: follow, scale: scale, pageHeight: page.viewBox.height * scale, visibleHeight: visibleHeight)
-        // Padding, not offset: scrollTo and accessibility use the laid-out frames.
-        ZStack(alignment: .topLeading) {
-            Color.clear.frame(width: width, height: 1).id(FollowAnchor.id)
-                .padding(.top, top)
-                .accessibilityHidden(true)
-            Rectangle().fill(.clear)
-                .frame(width: follow.system.width * scale, height: follow.system.height * scale)
-                .accessibilityElement()
-                .accessibilityLabel("Current system")
-                .accessibilityIdentifier("currentSystem")
-                .padding(.leading, follow.system.minX * scale)
-                .padding(.top, follow.system.minY * scale)
-        }
-        .allowsHitTesting(false)
+        // Padding, not offset: scrollTo uses the laid-out frame.
+        Color.clear.frame(width: width, height: 1).id(FollowAnchor.id)
+            .padding(.top, top.isFinite ? top : 0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 
@@ -221,6 +224,18 @@ private struct PageCanvas: View {
         }
         .frame(width: width, height: height)
         .accessibilityHidden(true)
+        .background(alignment: .topLeading) {
+            // The current system's whole extent (everything above and below its staves), for UI tests.
+            if let follow {
+                Rectangle()
+                    .fill(highlightColor.opacity(0.001))
+                    .frame(width: follow.system.width * scale, height: follow.system.height * scale)
+                    .offset(x: follow.system.minX * scale, y: follow.system.minY * scale)
+                    .accessibilityElement()
+                    .accessibilityLabel("Current system")
+                    .accessibilityIdentifier("currentSystem")
+            }
+        }
         .background(alignment: .topLeading) {
             if let follow {
                 RoundedRectangle(cornerRadius: 6)

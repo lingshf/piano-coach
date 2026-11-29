@@ -43,6 +43,7 @@ struct ScoreScreen: View {
     @State private var renderError: String?
     /// The score follows the music until the player scrolls it by hand.
     @State private var following = true
+    @State private var followRequest = 0
     @State private var demoError: String?
     /// The piano output of the current demo run, whose send failures pause the demo.
     @State private var pianoOutput: MIDIDeviceOutput?
@@ -81,7 +82,8 @@ struct ScoreScreen: View {
                             currentMeasureID: mode == .practice ? nil : demo.currentMeasureID,
                             restingMeasure: practice.section?.from,
                             following: $following,
-                            onPinch: { setZoom(ScoreZoom.clamp(Double(zoom) * $0)) }
+                            onPinch: { setZoom(ScoreZoom.clamp(Double(zoom) * $0)) },
+                            followRequest: followRequest
                         )
                         .padding(.horizontal, 8)
                     } else if let loadError {
@@ -170,6 +172,10 @@ struct ScoreScreen: View {
         .onChange(of: practice.section) { _, _ in
             // A new section jumps to its start.
             following = true
+        }
+        .onChange(of: showSection) { _, showing in
+            // The section popover covered the score while the start moved: jump there now.
+            if !showing { followRequest += 1 }
         }
         .onChange(of: practice.lastResult) { _, result in
             if result == .goalReached || result == .passLimitReached {

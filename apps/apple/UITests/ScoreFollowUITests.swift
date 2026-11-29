@@ -144,7 +144,8 @@ final class ScoreFollowUITests: XCTestCase {
     }
 
     private func describe() -> String {
-        "measure \(measure.exists ? measure.label : "none") at \(measure.exists ? measure.frame : .zero), "
+        "measure \(measure.exists ? measure.label : "none") (\(measure.value as? String ?? "-")) at "
+            + "\(measure.exists ? measure.frame : .zero), zoom \(zoomLabel), "
             + "system \(system.exists ? system.frame : .zero), score \(score.frame)"
     }
 
