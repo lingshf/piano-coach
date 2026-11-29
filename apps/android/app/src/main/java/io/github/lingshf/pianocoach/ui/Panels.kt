@@ -1,5 +1,6 @@
 package io.github.lingshf.pianocoach.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -46,6 +48,7 @@ import io.github.lingshf.pianocoach.score.ScoreInfo
 import pianocoach.practice.NoteResult
 import pianocoach.practice.PracticeReport
 import pianocoach.practice.Section
+import pianocoach.practice.Stars
 import pianocoach.practice.TempoGrade
 import pianocoach.practice.TempoReport
 import pianocoach.practice.TempoResult
@@ -239,6 +242,31 @@ fun PracticeStatus(view: PracticeView?, demoPlaying: Boolean, modifier: Modifier
     }
 }
 
+/** Wait-mode status in kid mode: an orange "Try again", a green "Yes!" flash; never "wrong" (docs/ux.md). */
+@Composable
+fun KidStatus(view: PracticeView?, demoPlaying: Boolean, modifier: Modifier = Modifier) {
+    val e = view?.current
+    val (text, color) =
+        when {
+            view == null || e == null -> "Loading…" to Color.Gray
+            demoPlaying -> "Listen…" to KidStyle.Hint
+            view.goalReached -> "You did it!" to KidStyle.Good
+            view.lastResult == NoteResult.WRONG -> "Try again" to KidStyle.Hint
+            view.lastResult == NoteResult.MATCH || view.lastResult == NoteResult.PASS_COMPLETED -> "Yes!" to KidStyle.Good
+            else -> "Play ${e.pitches.joinToString(" ") { noteName(it) }}" to Color(0xFF1E63D6)
+        }
+    val flash = color == KidStyle.Good
+    Row(
+        modifier
+            .background(if (flash) KidStyle.Good.copy(alpha = 0.15f) else Color.Transparent, RoundedCornerShape(8.dp))
+            .padding(8.dp)
+            .testTag("status"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text, color = color, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.testTag("feedback"))
+    }
+}
+
 @Composable
 fun TempoStatus(view: TempoView?, demoPlaying: Boolean, modifier: Modifier = Modifier, demoOnPiano: Boolean = false) {
     Row(modifier.testTag("status"), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -276,6 +304,8 @@ fun TempoReportDialog(report: TempoReport, onRestart: () -> Unit, onDismiss: () 
         title = { Text(if (report.finished) "Tempo run finished" else "Tempo report") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                StarsRow(Stars.of(report), size = 32, animate = !reduceMotion())
+                Text("Tempo runs are not saved in the history.", style = MaterialTheme.typography.bodySmall)
                 val t = report.timing
                 Text(
                     "On time ${t.onTime} · early ${t.early} · late ${t.late} · missed ${t.missed}",
@@ -378,7 +408,7 @@ fun InputSourcePanel(
 }
 
 @Composable
-fun ReportDialog(report: PracticeReport, onRestart: () -> Unit, onDismiss: () -> Unit) {
+fun ReportDialog(report: PracticeReport, onRestart: () -> Unit, onDismiss: () -> Unit, bestBefore: Int? = null) {
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.testTag("report"),
@@ -393,7 +423,14 @@ fun ReportDialog(report: PracticeReport, onRestart: () -> Unit, onDismiss: () ->
                 },
             )
         },
-        text = { ReportBody(report) },
+        text = {
+            Column {
+                val stars = Stars.of(report)
+                StarsRow(stars, size = 32, animate = !reduceMotion())
+                if (bestBefore != null && stars > bestBefore) Text("New best for this piece!", color = KidStyle.Good, modifier = Modifier.testTag("newBest"))
+                ReportBody(report)
+            }
+        },
         confirmButton = { TextButton(onClick = onRestart) { Text("Practise again") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
     )

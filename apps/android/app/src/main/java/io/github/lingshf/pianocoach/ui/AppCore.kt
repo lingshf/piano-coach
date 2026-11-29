@@ -984,6 +984,8 @@ class AppCore(
                 bestBefore = null,
                 mode = PracticeMode.WAIT,
                 goal = if (kid) 1 else PracticeSession.DEFAULT_GOAL,
+                // Kid practice is the whole piece (docs/ux.md); a section is an adult-mode setting.
+                section = if (kid) null else it.section,
                 demoTempo = 1.0,
             )
         }

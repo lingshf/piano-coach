@@ -27,8 +27,16 @@ import java.util.concurrent.Executors
 import java.util.zip.ZipInputStream
 import kotlin.math.abs
 
-/** A bundled score ([asset] in the APK) or one the user imported ([asset] in app storage). */
-data class ScoreInfo(val asset: String, val title: String, val imported: Boolean = false)
+/**
+ * A bundled score ([asset] in the APK) or one the user imported ([asset] in app storage).
+ * [attribution] is the credit line shown with a bundled third-party piece (AN17).
+ */
+data class ScoreInfo(
+    val asset: String,
+    val title: String,
+    val imported: Boolean = false,
+    val attribution: String? = null,
+)
 
 /**
  * A loaded score: everything Practice and Playback need, independent of layout. Open for test scores.
@@ -198,7 +206,10 @@ class ScoreEngine(private val context: Context) : ScoreBackend {
                     .orEmpty()
                     .filter { it.endsWith(".musicxml") }
                     .sorted()
-                    .map { name -> ScoreInfo(name, titleOf(readBundled(name)) ?: name.removeSuffix(".musicxml")) }
+                    .map { name ->
+                        val piece = BundledScores.byAsset(name)
+                        ScoreInfo(name, piece?.title ?: titleOf(readBundled(name)) ?: name.removeSuffix(".musicxml"), attribution = piece?.attribution)
+                    }
             val imported =
                 importLock.withLock {
                     importDir
