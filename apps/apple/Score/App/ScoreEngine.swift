@@ -163,16 +163,48 @@ actor ScoreEngine {
     }
 }
 
-/// A score in the list: bundled with the app (public domain, from fixtures/scores) or imported by
-/// the user into the app sandbox. Imported files never go into the repo, CI or the IPA.
+/// A score in the list: bundled with the app (public domain, from fixtures/scores, plus three PDMX scores
+/// from fixtures/complex) or imported by the user into the app sandbox. Imported files never go into the
+/// repo, CI or the IPA.
 struct ScoreFile: Identifiable, Hashable, Sendable {
     let id: String
     let url: URL
     let title: String
     let format: ScoreFormat
     let isImported: Bool
+    /// The credit line shown under the score and on the About screen (fixtures/complex/SOURCES.md).
+    var attribution: String? = nil
+
+    /// The built-in PDMX scores: file name, title and the work and licence from SOURCES.md.
+    static let pdmx: [(name: String, title: String, work: String, licence: String)] = [
+        ("fur-elise", "Für Elise (Beethoven)", "Beethoven, Bagatelle in A minor WoO 59 \"Für Elise\"", "CC0 1.0"),
+        (
+            "chopin-nocturne-op9-no2", "Nocturne Op. 9 No. 2 (Chopin)",
+            "Chopin, Nocturne in E-flat major Op. 9 No. 2", "Public Domain Mark 1.0"
+        ),
+        ("satie-gymnopedie-1", "Gymnopédie No. 1 (Satie)", "Satie, Gymnopédie No. 1 (1888)", "CC0 1.0"),
+    ]
+
+    static func attribution(work: String, licence: String) -> String {
+        "\(work) · from PDMX / MuseScore.com · \(licence)"
+    }
 
     static func bundled() -> [ScoreFile] {
+        simplified() + pdmxScores()
+    }
+
+    /// The PDMX files are copied to the bundle root (not `scores/`, which has a simplified `fur-elise`).
+    private static func pdmxScores() -> [ScoreFile] {
+        pdmx.compactMap { item in
+            Bundle.main.url(forResource: item.name, withExtension: "musicxml").map { url in
+                ScoreFile(
+                    id: "pdmx/\(item.name)", url: url, title: item.title, format: .musicXML, isImported: false,
+                    attribution: attribution(work: item.work, licence: item.licence))
+            }
+        }
+    }
+
+    private static func simplified() -> [ScoreFile] {
         let urls = Bundle.main.urls(forResourcesWithExtension: "musicxml", subdirectory: "scores") ?? []
         let order = ["c-major-scale", "twinkle", "ode-to-joy", "minuet-in-g", "fur-elise", "canon-in-d"]
         return
