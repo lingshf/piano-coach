@@ -129,6 +129,9 @@ public sealed class MidiInputService : IDisposable
     /// <summary>The script a fake piano plays when connected; the argument tells whether it should drop the connection at the end.</summary>
     public Func<bool, FakePianoScript>? FakeScript { get; set; }
 
+    /// <summary>MIDI out to the connected piano (the demo plays there), or null if none is connected or it has no MIDI in.</summary>
+    public PianoOut? ConnectedOut => _core.ConnectedLink?.Out;
+
     /// <summary>The connected fake piano, if the current device is one.</summary>
     public FakePiano? ConnectedFakePiano => _core.ConnectedLink?.Fake?.Piano;
 
@@ -155,9 +158,39 @@ public sealed class MidiInputService : IDisposable
                 link.Attempt.Lost();
             }
         };
+        link.UsbOut = await OpenUsbOutAsync(device);
+        link.Attempt.EnsureCurrent();
         link.UsbWatcher.Added += link.UsbAdded;
         link.UsbWatcher.Removed += link.UsbRemoved;
         link.UsbWatcher.Start();
+    }
+
+    /// <summary>
+    /// The MIDI out port of the same device as the input <paramref name="device"/> (same container, else same name), or
+    /// null if it has none or it cannot be opened: the demo then plays on this PC. Never the Windows GS synth.
+    /// </summary>
+    private static async Task<PianoOut?> OpenUsbOutAsync(MidiDeviceEntry device)
+    {
+        const string container = "System.Devices.ContainerId";
+        try
+        {
+            var input = await DeviceInformation.CreateFromIdAsync(device.Id, [container]);
+            var outs = await DeviceInformation.FindAllAsync(MidiOutPort.GetDeviceSelector(), [container]);
+            var inContainer = input.Properties.TryGetValue(container, out var c) ? c as Guid? : null;
+            var match = outs.FirstOrDefault(o => inContainer is { } id && id != Guid.Empty
+                    && o.Properties.TryGetValue(container, out var oc) && oc is Guid g && g == id)
+                ?? outs.FirstOrDefault(o => string.Equals(o.Name, input.Name, StringComparison.OrdinalIgnoreCase));
+            if (match is null || match.Name.Contains("GS Wavetable", StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+
+            return await MidiOutPort.FromIdAsync(match.Id) is { } port ? new UsbPianoOut(port) : null;
+        }
+        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or UnauthorizedAccessException or ArgumentException)
+        {
+            return null;
+        }
     }
 
     private static async Task OpenBluetoothAsync(Link link)
@@ -230,6 +263,7 @@ public sealed class MidiInputService : IDisposable
             }
         };
         link.BleDevice.ConnectionStatusChanged += link.BleStatusChanged;
+        link.BleOut = new BlePianoOut(characteristic);
     }
 
     public void Disconnect() => _core.Disconnect();
@@ -255,6 +289,10 @@ public sealed class MidiInputService : IDisposable
         public GattCharacteristic? BleCharacteristic { get; set; }
         public TypedEventHandler<GattCharacteristic, GattValueChangedEventArgs>? BleValueChanged { get; set; }
         public FakePianoLink? Fake { get; set; }
+        public PianoOut? UsbOut { get; set; }
+        public PianoOut? BleOut { get; set; }
+
+        public PianoOut? Out => Fake?.Out ?? UsbOut ?? BleOut;
 
         public void Dispose()
         {
@@ -263,6 +301,9 @@ public sealed class MidiInputService : IDisposable
                 return;
             }
             _disposed = true;
+            // First, while the device is still open: release the piano's notes and send All Notes Off.
+            UsbOut?.Dispose();
+            BleOut?.Dispose();
             Fake?.Dispose();
             if (UsbWatcher is not null)
             {
@@ -303,6 +344,65 @@ public sealed class MidiInputService : IDisposable
             BleServices.Clear();
             BleSession?.Dispose();
             BleDevice?.Dispose();
+        }
+    }
+}
+
+/// <summary>MIDI out over the piano's USB MIDI port.</summary>
+internal sealed class UsbPianoOut(IMidiOutPort port) : PianoOut
+{
+    protected override void Write(byte[] message) => port.SendBuffer(message.AsBuffer());
+
+    protected override void Release() => port.Dispose();
+}
+
+/// <summary>
+/// MIDI out over BLE-MIDI: each message is one packet written to the MIDI I/O characteristic (without response if the
+/// piano allows it). GATT writes are asynchronous, so they are queued and written in order by one worker; closing waits
+/// briefly for the queue (ending with All Notes Off) to be written.
+/// </summary>
+internal sealed class BlePianoOut : PianoOut
+{
+    private static readonly TimeSpan DrainTimeout = TimeSpan.FromMilliseconds(500);
+
+    private readonly System.Threading.Channels.Channel<byte[]> _queue = System.Threading.Channels.Channel.CreateUnbounded<byte[]>(
+        new System.Threading.Channels.UnboundedChannelOptions { SingleReader = true });
+    private readonly Task _worker;
+
+    public BlePianoOut(GattCharacteristic characteristic)
+    {
+        var option = characteristic.CharacteristicProperties.HasFlag(GattCharacteristicProperties.WriteWithoutResponse)
+            ? GattWriteOption.WriteWithoutResponse
+            : GattWriteOption.WriteWithResponse;
+        _worker = Task.Run(async () =>
+        {
+            await foreach (var message in _queue.Reader.ReadAllAsync().ConfigureAwait(false))
+            {
+                try
+                {
+                    await characteristic.WriteValueWithResultAsync(BleMidiParser.Encode(message, Environment.TickCount64).AsBuffer(), option);
+                }
+                catch (Exception e) when (e is System.Runtime.InteropServices.COMException or ObjectDisposedException or InvalidOperationException)
+                {
+                    // The piano went away; its loss is reported by the connection, the rest of the queue is dropped.
+                    return;
+                }
+            }
+        });
+    }
+
+    protected override void Write(byte[] message) => _queue.Writer.TryWrite(message);
+
+    protected override void Release()
+    {
+        _queue.Writer.TryComplete();
+        try
+        {
+            _worker.Wait(DrainTimeout);
+        }
+        catch (AggregateException)
+        {
+            // A write failed unexpectedly; the device is being closed anyway.
         }
     }
 }

@@ -48,7 +48,10 @@ the app and uploads it as the `PianoCoach-win-x64` artifact: unzip and run `Pian
    The report adds the timing line (on time, early, late, missed; mean offset) and lists the events that were not
    on time. **Pause** freezes the song clock.
 5. **Demo** plays the selected hands at the chosen speed and highlights notes in orange. It never counts as a pass;
-   practice input is ignored while it plays.
+   practice input is ignored while it plays. With a piano connected the demo plays on the piano itself
+   (USB MIDI out, or a write to the Bluetooth MIDI characteristic) and the PC stays silent; with none it plays on the
+   PC (D8, spec R7). Stop, switching or disconnecting the device, losing it and closing the app release held notes
+   and send All Notes Off (CC 123); a piano lost mid-demo stops the demo. There is no demo pause on Windows.
 6. **Import…** adds your own MusicXML (`.musicxml`, `.xml`) or compressed `.mxl` score, up to 20 MB. The app checks
    it strictly (UTF-8 or UTF-16 with a BOM, a `score-partwise`/`score-timewise` root, the `.mxl` rootfile from
    `META-INF/container.xml`, at most 1000 ZIP entries and 20 MB unpacked), test-loads it with Verovio and keeps a copy
@@ -76,7 +79,7 @@ Start the app with `PIANOCOACH_FAKE_PIANO=1` set for a silent test mode: **Find 
 (test)** and **Fake piano, drops after playing (test)** (no USB/Bluetooth scan), and the demo makes no sound. On
 Connect the fake piano plays the current section as raw MIDI through the same input path as a real piano: the first
 pass has one wrong note, then clean passes up to the goal; the second one then drops the connection. A demo while it
-is connected is sent to it, and the activity line shows how many messages it received. In tempo mode Connect starts
+is connected plays on it, and the activity line shows how many note messages and All Notes Off it received (also on In tempo mode Connect starts
 a run and the fake piano plays it in time with one early, one late and one missed event, a wrong note and a chord
 pressed note by note; the metronome only counts its clicks.
 
@@ -86,7 +89,8 @@ pressed note by note; the metronome only counts its clicks.
   the UI thread is graded before a timer tick or report closes its window, and that concurrent input is never older
   than a drain's time.
 - `FakePianoTests` (CI) drive the same `InputConnections`/`FakePianoLink` code the app uses: the practice fixtures,
-  a score to the goal with a drop, a reconnect where a late note of the old connection is not graded, demo mirroring.
+  a score to the goal with a drop, a reconnect where a late note of the old connection is not graded, demo routing to the piano with All Notes Off at
+  the end, on Stop, on Disconnect and on loss, held-note tracking, and BLE-MIDI packet encoding.
 - `HistoryTests` check which reports become history entries, order, cap, delete and clear, strict JSON decoding, and
   the store: atomic save with no partial left, a delete before the first read applied to the saved file, concurrent
   saves all kept, an unreadable file set aside without overwriting an earlier one, a failed save keeping the old file,
@@ -110,7 +114,10 @@ pressed note by note; the metronome only counts its clicks.
   `<text>`, one root `<svg>`), keeping element ids. Win2D `CanvasSvgDocument` draws it, and notes are highlighted
   by setting `fill`/`stroke` on the note's element. Text (titles, measure numbers, tempo) is dropped for now.
 - **Demo audio** uses the built-in Microsoft GS Wavetable Synth via WinRT `MidiSynthesizer`, which needs no samples
-  (chosen over NAudio for slice 1). It takes a few seconds to open, so the app opens it at start-up.
+  (chosen over NAudio for slice 1). It takes a few seconds to open, so the app opens it at start-up. With a piano
+  connected it is not used: PianoOut (Input) sends the demo to the piano, tracks held notes and releases them with
+  All Notes Off when the demo or the connection ends. The USB out port is the one with the input's container id
+  (or name); Bluetooth writes BLE-MIDI packets to the same characteristic, without response when supported.
 - **USB MIDI** uses WinRT `Windows.Devices.Midi`; Windows MIDI Services (MIDI 2.0) comes later.
   A device watcher reports removal of the connected port.
 - Expected events come from Verovio's own timemap and MEI with `xmlIdSeed: 1`, so note ids match the fixtures;

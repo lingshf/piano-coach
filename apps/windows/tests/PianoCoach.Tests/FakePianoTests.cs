@@ -8,7 +8,7 @@ namespace PianoCoach.Tests;
 
 /// <summary>
 /// End to end without hardware: a <see cref="FakePiano"/> sends raw MIDI through the same parser and connection gate the
-/// app uses, into Practice; the demo is mirrored to the fake piano; a dropped connection is reported once and later
+/// app uses, into Practice; the demo plays on the connected piano and always ends with All Notes Off; a dropped connection is reported once and later
 /// notes are not graded. Time is virtual, so these run instantly.
 /// </summary>
 public class FakePianoTests
@@ -178,34 +178,140 @@ public class FakePianoTests
         Assert.Single(rig.Results);
     }
 
-    [Fact]
-    public async Task DemoIsMirroredToTheFakePiano()
+    private static readonly byte[] AllOff = [0xB0, 123, 0];
+
+    private static async Task WaitForAsync(Func<bool> condition)
     {
-        var piano = new FakePiano([]);
-        var synth = new List<string>();
+        var until = DateTime.UtcNow.AddSeconds(10);
+        while (!condition())
+        {
+            Assert.True(DateTime.UtcNow < until, "timed out");
+            await Task.Delay(5);
+        }
+    }
+
+    [Fact]
+    public async Task WithAPianoConnectedTheDemoPlaysOnlyOnItAndEndsWithAllNotesOff()
+    {
+        using var rig = new Rig(new PracticeSession([new PracticeEvent(1, 1, [60])], null, 1));
+        var piano = rig.Piano([]);
+        var link = await rig.ConnectAndPlayAsync("piano", piano);
+        var pc = new List<string>();
+        using var player = new DemoPlayer(() => Task.FromResult<IDemoOutput>(new RecordingOutput(pc)), a => a());
+        var stopped = new TaskCompletionSource();
+        player.Stopped += () => stopped.TrySetResult();
         var plan = new DemoPlan([new PlaybackNote(0, 30, 60, 1, ["a"]), new PlaybackNote(10, 40, 64, 2, ["b"])]);
-        using var output = new MirroredDemoOutput(new RecordingOutput(synth), () => new FakePianoDemoOutput(piano));
-        using var player = new DemoPlayer(() => Task.FromResult<IDemoOutput>(output), a => a());
+
+        Assert.True(await player.StartAsync(plan, new PianoDemoOutput(link.Out)));
+        await stopped.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Empty(pc);
+        Assert.Equal([[0x90, 60, 90], [0x90, 64, 90], [0x80, 60, 0], [0x80, 64, 0], AllOff], piano.Received);
+    }
+
+    [Fact]
+    public async Task WithoutAPianoTheDemoPlaysOnThePc()
+    {
+        var pc = new List<string>();
+        using var player = new DemoPlayer(() => Task.FromResult<IDemoOutput>(new RecordingOutput(pc)), a => a());
         var stopped = new TaskCompletionSource();
         player.Stopped += () => stopped.TrySetResult();
 
-        Assert.True(await player.StartAsync(plan));
+        Assert.True(await player.StartAsync(new DemoPlan([new PlaybackNote(0, 20, 60, 1, ["a"])])));
         await stopped.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
-        Assert.Equal(["on 60", "on 64", "off 60", "off 64"], synth);
-        Assert.Equal([[0x90, 60, 90], [0x90, 64, 90], [0x80, 60, 0], [0x80, 64, 0]], piano.Received);
+        Assert.Equal(["on 60", "off 60", "all off"], pc);
     }
 
     [Fact]
-    public void DemoIsNotMirroredWithoutAFakePiano()
+    public async Task StoppingADemoReleasesItsHeldNotesOnThePianoThenSendsAllNotesOff()
     {
-        var synth = new List<string>();
-        using var output = new MirroredDemoOutput(new RecordingOutput(synth), () => null);
-        output.NoteOn(60);
-        output.NoteOff(60);
-        Assert.Equal(["on 60", "off 60"], synth);
+        using var rig = new Rig(new PracticeSession([new PracticeEvent(1, 1, [60])], null, 1));
+        var piano = rig.Piano([]);
+        var link = await rig.ConnectAndPlayAsync("piano", piano);
+        using var player = new DemoPlayer(() => Task.FromResult<IDemoOutput>(new SilentDemoOutput()), a => a());
+        var stopped = new TaskCompletionSource();
+        player.Stopped += () => stopped.TrySetResult();
+
+        Assert.True(await player.StartAsync(new DemoPlan([new PlaybackNote(0, 60_000, 60, 1, ["a"]), new PlaybackNote(0, 60_000, 64, 1, ["b"])]), new PianoDemoOutput(link.Out)));
+        await WaitForAsync(() => piano.Received.Count == 2);
+        player.Stop();
+        await stopped.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        var received = piano.Received;
+        Assert.Equal(AllOff, received[^1]);
+        Assert.Equal([60, 64], received.Where(m => m[0] == 0x80).Select(m => (int)m[1]).Order());
+        Assert.Equal(5, received.Count);
     }
 
+    [Fact]
+    public async Task DisconnectingDuringADemoReleasesHeldNotesAndSendsAllNotesOffThenNothingMore()
+    {
+        using var rig = new Rig(new PracticeSession([new PracticeEvent(1, 1, [60])], null, 1));
+        var piano = rig.Piano([]);
+        var link = await rig.ConnectAndPlayAsync("piano", piano);
+        using var player = new DemoPlayer(() => Task.FromResult<IDemoOutput>(new SilentDemoOutput()), a => a());
+        var stopped = new TaskCompletionSource();
+        player.Stopped += () => stopped.TrySetResult();
+        var plan = new DemoPlan([new PlaybackNote(0, 60_000, 60, 1, ["a"]), new PlaybackNote(200, 300, 62, 2, ["b"])]);
+
+        Assert.True(await player.StartAsync(plan, new PianoDemoOutput(link.Out)));
+        await WaitForAsync(() => piano.Received.Count == 1);
+        rig.Input.Disconnect();
+        Assert.Equal([[0x90, 60, 90], [0x80, 60, 0], AllOff], piano.Received);
+
+        await Task.Delay(400); // the demo's later notes go to a closed output
+        player.Stop();
+        await stopped.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(3, piano.Received.Count);
+    }
+
+    [Fact]
+    public async Task ALostPianoGetsItsNotesReleasedAndAllNotesOffBestEffortAndLaterSendsAreIgnored()
+    {
+        using var rig = new Rig(new PracticeSession([new PracticeEvent(1, 1, [60])], null, 1));
+        var piano = rig.Piano([]);
+        var link = await rig.ConnectAndPlayAsync("piano", piano);
+        link.Out.Send([0x90, 60, 90]);
+
+        link.Attempt.Lost();
+        link.Out.Send([0x90, 62, 90]);
+
+        Assert.Equal(["piano"], rig.Lost);
+        Assert.Equal([[0x90, 60, 90], [0x80, 60, 0], AllOff], piano.Received);
+    }
+
+    [Fact]
+    public void PianoOutReleasesOnlyNotesStillHeld()
+    {
+        var piano = new FakePiano([]);
+        using var output = new FakePianoOut(piano);
+        output.Send([0x90, 64, 90]);
+        output.Send([0x90, 60, 90]);
+        output.Send([0x90, 67, 90]);
+        output.Send([0x90, 67, 0]); // velocity 0 is a note-off
+        output.Send([0x80, 64, 0]);
+
+        output.ReleaseAll();
+        output.ReleaseAll();
+
+        Assert.Equal([[0x80, 60, 0], AllOff, AllOff], piano.Received.Skip(5));
+    }
+
+    [Fact]
+    public void BleMidiPacketsDecodeBackToTheSameMessages()
+    {
+        foreach (var time in new long[] { 0, 127, 128, 0x1FFF, 0x2000 + 5, long.MaxValue })
+        {
+            foreach (byte[] message in new[] { new byte[] { 0x90, 60, 100 }, [0x80, 60, 0], [0xB0, 123, 0] })
+            {
+                var packet = BleMidiParser.Encode(message, time);
+                Assert.Equal(0x80 | (int)((time & 0x1FFF) >> 7), (int)packet[0]);
+                Assert.Equal(0x80 | (int)(time & 0x7F), (int)packet[1]);
+                Assert.Equal([message], new BleMidiParser().Feed(packet));
+            }
+        }
+    }
     private sealed class RecordingOutput(List<string> log) : IDemoOutput
     {
         public void NoteOn(int pitch)
@@ -221,6 +327,14 @@ public class FakePianoTests
             lock (log)
             {
                 log.Add($"off {pitch}");
+            }
+        }
+
+        public void AllNotesOff()
+        {
+            lock (log)
+            {
+                log.Add("all off");
             }
         }
     }
