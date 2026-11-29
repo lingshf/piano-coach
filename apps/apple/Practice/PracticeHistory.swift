@@ -1,0 +1,254 @@
+import Foundation
+
+/// One finished practice session as kept on the device (R4.4). Wait-mode fields (`goal`, `passes`,
+/// `cleanPasses`, `goalReached`) are `nil` for tempo sessions; `tempoPercent` and `timing` are `nil`
+/// for wait sessions. `section == nil` is the whole score.
+public struct HistoryEntry: Sendable, Equatable, Codable, Identifiable {
+    public enum Mode: String, Sendable, Codable {
+        case wait, tempo
+    }
+
+    public struct Timing: Sendable, Equatable, Codable {
+        public var onTime: Int
+        public var early: Int
+        public var late: Int
+        public var missed: Int
+        public var meanOffsetMs: Double
+    }
+
+    public var id: String
+    public var scoreId: String
+    public var scoreTitle: String
+    public var mode: Mode
+    public var hands: HandSelection
+    public var section: Section?
+    public var goal: Int?
+    public var passes: Int?
+    public var cleanPasses: Int?
+    public var goalReached: Bool?
+    public var tempoPercent: Int?
+    public var timing: Timing?
+    public var totalEvents: Int
+    public var completedEvents: Int
+    public var accuracy: Double
+    public var wrongNotes: Int
+    /// When the session finished, epoch milliseconds.
+    public var finishedAtMs: Int64
+    /// Practice time without pauses, as in the report.
+    public var durationMs: Int64
+}
+
+/// Practice history rules (R4.4): finished reports only, kept on the device, never uploaded. Free of
+/// UI and storage so it is unit tested; the app reads and writes the file through `HistoryFile`.
+public enum PracticeHistory {
+    public static let maxEntries = 1000
+    static let version = 1
+
+    /// Where a finished session was practised.
+    public struct Context: Sendable, Equatable {
+        public var scoreId: String
+        public var scoreTitle: String
+        public var hands: HandSelection
+        public var section: Section?
+
+        public init(scoreId: String, scoreTitle: String, hands: HandSelection, section: Section?) {
+            self.scoreId = scoreId
+            self.scoreTitle = scoreTitle
+            self.hands = hands
+            self.section = section
+        }
+    }
+
+    /// The entry for a finished wait-mode report, or `nil` if the session has not finished.
+    public static func entry(
+        id: String, context: Context, goal: Int, report: PracticeReport, finishedAtMs: Int64
+    ) -> HistoryEntry? {
+        guard report.finished else { return nil }
+        return HistoryEntry(
+            id: id, scoreId: context.scoreId, scoreTitle: context.scoreTitle, mode: .wait, hands: context.hands,
+            section: context.section, goal: goal, passes: report.passes.count,
+            cleanPasses: report.passes.filter(\.clean).count, goalReached: report.goalReached, tempoPercent: nil,
+            timing: nil, totalEvents: report.totalEvents, completedEvents: report.completedEvents,
+            accuracy: report.accuracy, wrongNotes: report.wrongNoteCount, finishedAtMs: finishedAtMs,
+            durationMs: report.elapsedMs)
+    }
+
+    /// The entry for a finished tempo-mode report, or `nil` if the session has not finished.
+    public static func entry(
+        id: String, context: Context, tempoPercent: Int, report: TempoReport, finishedAtMs: Int64
+    ) -> HistoryEntry? {
+        guard report.finished else { return nil }
+        let t = report.timing
+        return HistoryEntry(
+            id: id, scoreId: context.scoreId, scoreTitle: context.scoreTitle, mode: .tempo, hands: context.hands,
+            section: context.section, goal: nil, passes: nil, cleanPasses: nil, goalReached: nil,
+            tempoPercent: tempoPercent,
+            timing: .init(
+                onTime: t.onTime, early: t.early, late: t.late, missed: t.missed, meanOffsetMs: t.meanOffsetMs),
+            totalEvents: report.totalEvents, completedEvents: report.completedEvents, accuracy: report.accuracy,
+            wrongNotes: report.wrongNoteCount, finishedAtMs: finishedAtMs,
+            durationMs: Int64(report.elapsedMs.rounded()))
+    }
+
+    /// `entries` plus `entry` (replacing one with the same id), newest first; only the newest
+    /// `maxEntries` are kept.
+    public static func adding(_ entry: HistoryEntry, to entries: [HistoryEntry]) -> [HistoryEntry] {
+        Array(newestFirst(entries.filter { $0.id != entry.id } + [entry]).prefix(maxEntries))
+    }
+
+    /// Newest first; equal times by id so the order is stable.
+    public static func newestFirst(_ entries: [HistoryEntry]) -> [HistoryEntry] {
+        entries.sorted { ($0.finishedAtMs, $1.id) > ($1.finishedAtMs, $0.id) }
+    }
+
+    public static func encode(_ entries: [HistoryEntry]) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        return try encoder.encode(File(version: version, entries: entries))
+    }
+
+    /// The entries in `data`; throws `HistoryFileError.unreadable` if it is not a history file of this version.
+    public static func decode(_ data: Data) throws -> [HistoryEntry] {
+        guard let file = try? JSONDecoder().decode(File.self, from: data), file.version == version else {
+            throw HistoryFileError.unreadable
+        }
+        return file.entries
+    }
+
+    private struct File: Codable {
+        var version: Int
+        var entries: [HistoryEntry]
+    }
+}
+
+/// The history the app shows and saves. Until the saved file has been read, new sessions and removals
+/// are kept here and merged in when it arrives, so an early delete or clear is never undone and an old
+/// file is never overwritten before it was read (or set aside).
+public struct HistoryBook: Sendable, Equatable {
+    public enum State: Sendable, Equatable {
+        case loading
+        case ready
+        /// The saved file could not be read and is still in place: nothing is written over it.
+        case readOnly
+    }
+
+    public private(set) var entries: [HistoryEntry] = []
+    public private(set) var state: State = .loading
+    private var removedIds: Set<String> = []
+    private var removedScores: Set<String> = []
+    private var clearedAll = false
+
+    public init() {}
+
+    /// Whether the entries may be written to the file now.
+    public var canSave: Bool { state == .ready }
+
+    public mutating func add(_ entry: HistoryEntry) {
+        entries = PracticeHistory.adding(entry, to: entries)
+    }
+
+    public mutating func delete(id: String) {
+        if state == .loading { removedIds.insert(id) }
+        entries.removeAll { $0.id == id }
+    }
+
+    /// Removes the entries of one score (e.g. a deleted imported score).
+    public mutating func clear(scoreId: String) {
+        if state == .loading { removedScores.insert(scoreId) }
+        entries.removeAll { $0.scoreId == scoreId }
+    }
+
+    public mutating func clearAll() {
+        if state == .loading { clearedAll = true }
+        entries = []
+    }
+
+    /// Merges the saved entries with what happened while loading. Returns `true` if the merged
+    /// history differs from the file and should be saved.
+    @discardableResult
+    public mutating func loaded(_ saved: [HistoryEntry]) -> Bool {
+        let kept =
+            clearedAll
+            ? [] : saved.filter { !removedIds.contains($0.id) && !removedScores.contains($0.scoreId) }
+        let merged = entries.reduce(Array(PracticeHistory.newestFirst(kept).prefix(PracticeHistory.maxEntries))) {
+            PracticeHistory.adding($1, to: $0)
+        }
+        let changed = merged != PracticeHistory.newestFirst(saved)
+        entries = merged
+        finishLoading(.ready)
+        return changed
+    }
+
+    /// The saved file was unreadable. If it was moved aside a new history starts (`ready`); otherwise
+    /// it stays untouched (`readOnly`). Returns `true` if there is something new to save.
+    @discardableResult
+    public mutating func loadFailed(setAside: Bool) -> Bool {
+        finishLoading(setAside ? .ready : .readOnly)
+        return setAside && !entries.isEmpty
+    }
+
+    private mutating func finishLoading(_ state: State) {
+        self.state = state
+        removedIds = []
+        removedScores = []
+        clearedAll = false
+    }
+}
+
+public enum HistoryFileError: Error, Equatable {
+    /// The file is not a practice history.
+    case unreadable
+    /// The file is not a practice history; it was renamed to `keptAs` and a new one may be written.
+    case setAside(keptAs: String)
+}
+
+/// `history.json` in an app-private directory. Saves write a whole new file that atomically replaces
+/// the old one, so a crash never leaves half a file. An unreadable file is renamed to
+/// `history.json.unreadable` (or `.unreadable-N` if taken), never silently overwritten.
+public struct HistoryFile: Sendable {
+    public let url: URL
+
+    public init(url: URL) {
+        self.url = url
+    }
+
+    /// The saved entries; empty if there is no file yet.
+    public func load() throws -> [HistoryEntry] {
+        guard FileManager.default.fileExists(atPath: url.path) else { return [] }
+        let data = try Data(contentsOf: url)
+        do {
+            return try PracticeHistory.decode(data)
+        } catch {
+            let existing = Set((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? [])
+            let aside = Self.asideName(for: url.lastPathComponent, existing: existing)
+            do {
+                try FileManager.default.moveItem(at: url, to: directory.appending(path: aside))
+            } catch {
+                throw HistoryFileError.unreadable
+            }
+            throw HistoryFileError.setAside(keptAs: aside)
+        }
+    }
+
+    public func save(_ entries: [HistoryEntry]) throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        #if os(iOS)
+            try PracticeHistory.encode(entries).write(to: url, options: [.atomic, .completeFileProtection])
+        #else
+            try PracticeHistory.encode(entries).write(to: url, options: .atomic)
+        #endif
+    }
+
+    private var directory: URL { url.deletingLastPathComponent() }
+
+    /// The first free recovery name; earlier recovery copies are kept.
+    static func asideName(for name: String, existing: Set<String>) -> String {
+        var candidate = "\(name).unreadable"
+        var n = 1
+        while existing.contains(candidate) {
+            candidate = "\(name).unreadable-\(n)"
+            n += 1
+        }
+        return candidate
+    }
+}

@@ -137,6 +137,16 @@ missed, a chord by its latest note. Each click is a short note that stops when p
 the metronome is switched off. The report adds the grade counts and your mean (signed and absolute)
 timing offset. Wait mode is unchanged.
 
+### History
+
+Every finished session (wait mode: goal or pass limit reached; tempo mode: every event graded) is
+saved with its date, score, mode, hands, section and results. Open it with the clock button beside
+*Connect piano*: swipe left to delete one entry, or *Clear All*. Sessions ended early are not saved.
+The history lives only in the app's private `Application Support/History/history.json` (written
+atomically, excluded from iCloud and device backups) and is never uploaded or synced. If the file
+can't be read it is renamed `history.json.unreadable` (or `-1`, `-2`, …) and a new one starts.
+Deleting an imported score deletes its history.
+
 ## Your own scores
 
 Under *My scores*, tap *Import from Files…* and pick MusicXML (`.musicxml`, `.xml`) or compressed
