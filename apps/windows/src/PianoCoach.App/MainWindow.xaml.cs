@@ -290,7 +290,8 @@ public sealed partial class MainWindow : Window
             var name = System.IO.Path.GetFileNameWithoutExtension(path);
             var piece = Piece.Imported("imported:" + System.IO.Path.GetFileName(path), name, path,
                 meta?.Title.Zh.Trim() ?? "", meta?.Title.En.Trim() ?? "", meta?.Level, meta?.Tags);
-            return new(piece.Title.En, path, true, piece);
+            var t = piece.Title;
+            return new(t.Zh != t.En ? $"{t.Zh} · {t.En}" : t.En, path, true, piece);
         }
 
         public string? Attribution => Piece.Attribution is { Length: > 0 } a ? a : null;
@@ -299,8 +300,7 @@ public sealed partial class MainWindow : Window
         public string Both => Piece.Title.Zh is { Length: > 0 } zh && zh != Title ? $"{Title} · {zh}" : Title;
 
         /// <summary>An imported score shows its titles as given on import, Chinese first ("小星星 · Twinkle (imported)").</summary>
-        public override string ToString() =>
-            Imported ? (Piece.Title.Zh != Piece.Title.En ? $"{Piece.Title.Zh} · {Piece.Title.En}" : Piece.Title.En) + " (imported)" : Both;
+        public override string ToString() => Imported ? $"{Title} (imported)" : Both;
     }
 
     /// <summary>The file name a catalog piece is bundled under: its own, except the full Für Elise (the easy one has its name).</summary>

@@ -232,7 +232,7 @@ public sealed partial class MainWindow
         if (ContinueScore is { } next)
         {
             var stars = Stars.Text(Stars.Best(_entries, ScoreIdOf(next)));
-            var title = next.Piece.Title.Zh != next.Title ? $"{next.Piece.Title.Zh} · {next.Title}" : next.Title;
+            var title = !next.Imported && next.Piece.Title.Zh != next.Title ? $"{next.Piece.Title.Zh} · {next.Title}" : next.Title;
             ContinueTitle.Text = $"{title}   {stars}";
             ContinueButton.Tag = next;
             AutomationProperties.SetName(ContinueButton, $"Continue: {title} {stars}");
