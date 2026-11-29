@@ -595,6 +595,32 @@ try {
     Click 'ResultHome'
     Wait-Until { (Text 'ContinueButton') -like 'Continue: *★*' } 15 'the stars on the kid home' | Out-Null
     Check ((Text 'WeekStickers') -like 'This week: 1 day*' -and (Text 'StreakText') -like '*1-day streak*') "the kid home shows today's sticker and streak: $(Text 'ContinueButton')"
+    # The computer keyboard in kid practice at 1044x780: the whole key map is drawn inside the window (its last words have
+    # glyph rectangles, not just an element with the full name).
+    Click 'ContinueButton'
+    Wait-Until { (Text 'ProgressText') -like '*Pass 1*' } 30 'the kid practice again' | Out-Null
+    Select-Device 'Computer keyboard (QWERTY)'
+    Click 'ConnectButton'
+    $map = Wait-Until { $t = Text 'KidKeyMap'; if ($t -like '*octave down/up') { $t } } 15 'the kid key map'
+    Start-Sleep -Milliseconds 800
+    $win = $script:Window.Current.BoundingRectangle
+    # The text element can be re-created while it is read (a stale element throws): read it again until it answers.
+    # WinUI's TextBlock text pattern has no FindText, so take the document's last seven characters ('down/up').
+    $glyphs = Wait-Until {
+        $doc = (Find 'KidKeyMap').GetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern).DocumentRange
+        $tail = $doc.Clone()
+        $tail.MoveEndpointByRange([System.Windows.Automation.Text.TextPatternRangeEndpoint]::Start, $doc, [System.Windows.Automation.Text.TextPatternRangeEndpoint]::End)
+        [void]$tail.MoveEndpointByUnit([System.Windows.Automation.Text.TextPatternRangeEndpoint]::Start, [System.Windows.Automation.Text.TextUnit]::Character, -7)
+        if ($tail.GetText(-1) -eq 'down/up') { [pscustomobject]@{ Rects = @($tail.GetBoundingRectangles()); All = @($doc.GetBoundingRectangles()) } }
+    } 15 'the kid key map text'
+    $rects = $glyphs.Rects
+    $out = @(@($rects) + @($glyphs.All) | Where-Object { $_.Width -le 0 -or $_.Left -lt $win.Left -or $_.Right -gt $win.Right -or $_.Bottom -gt $win.Bottom })
+    $drawn = $rects.Count -gt 0 -and $out.Count -eq 0
+    Check $drawn "kid key map at 1044x780 is drawn to its end inside the window: $map ($($rects.Count) glyph boxes for 'down/up', $($glyphs.All.Count) lines)"
+    Shot '15b-kid-computer-keyboard'
+    Click 'DisconnectButton'
+    Click 'HomeButton'
+    Wait-Until { Find 'KidSwitchButton' } 15 'the kid home again' | Out-Null
     Click 'KidSwitchButton'
     (Wait-Until { Find-Name '🙂 Me' } 15 'Me in the picker').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     Wait-Until { (Text 'HistoryStatus') -like 'No finished sessions*' } 15 'the adult history' | Out-Null
