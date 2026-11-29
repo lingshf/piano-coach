@@ -61,20 +61,29 @@
                     ToolTipService.ToolTip="Profiles, piano setup and importing scores, behind a parent check" />
         </StackPanel>
         <!-- Kid mode (W16): a second row so every 56 px target fits; hands as icons, demo speed as turtle and rabbits; they set HandsBox and SpeedBox. -->
-        <StackPanel x:Name="KidRow" Grid.Row="1" Grid.ColumnSpan="2" Orientation="Horizontal" Spacing="16" Visibility="Collapsed">
+        <Grid x:Name="KidRow" Grid.Row="1" Grid.ColumnSpan="2" ColumnSpacing="16" RowSpacing="4" Visibility="Collapsed">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
             <StackPanel x:Name="KidHands" Orientation="Horizontal" Spacing="4">
                 <ToggleButton x:Name="KidBoth" AutomationProperties.Name="Both hands" Content="🙌 双手" ToolTipService.ToolTip="双手 · Both hands" Style="{StaticResource PcKidToggle}" Click="OnKidHands" />
                 <ToggleButton x:Name="KidRight" AutomationProperties.Name="Right hand" Content="✋ 右手" ToolTipService.ToolTip="右手 · Right hand" Style="{StaticResource PcKidToggle}" Click="OnKidHands" />
                 <ToggleButton x:Name="KidLeft" AutomationProperties.Name="Left hand" Content="🤚 左手" ToolTipService.ToolTip="左手 · Left hand" Style="{StaticResource PcKidToggle}" Click="OnKidHands" />
             </StackPanel>
-            <StackPanel x:Name="KidSpeed" Orientation="Horizontal" Spacing="4">
+            <StackPanel x:Name="KidSpeed" Grid.Column="1" Orientation="Horizontal" Spacing="4">
                 <ToggleButton x:Name="KidSlow" AutomationProperties.Name="Slow demo 50%" Content="🐢 慢" ToolTipService.ToolTip="慢 · Slow (50%)" Style="{StaticResource PcKidToggle}" Click="OnKidSpeed" />
                 <ToggleButton x:Name="KidMedium" AutomationProperties.Name="Medium demo 75%" Content="🐇 中" ToolTipService.ToolTip="中 · Medium (75%)" Style="{StaticResource PcKidToggle}" Click="OnKidSpeed" />
                 <ToggleButton x:Name="KidFast" AutomationProperties.Name="Full speed demo 100%" Content="🐇🐇 快" ToolTipService.ToolTip="快 · Full speed (100%)" Style="{StaticResource PcKidToggle}" Click="OnKidSpeed" />
             </StackPanel>
-            <!-- W17: with the computer keyboard as the piano, which letters play which keys (also drawn on the keys below). -->
-            <TextBlock x:Name="KidKeyMap" AutomationProperties.AutomationId="KidKeyMap" Visibility="Collapsed" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
-        </StackPanel>
+            <!-- With the computer keyboard as the piano, which letters play which keys (also drawn on the keys below); its own
+                 row across the window width, so it wraps instead of running past the edge. -->
+            <TextBlock x:Name="KidKeyMap" Grid.Row="1" Grid.ColumnSpan="2" AutomationProperties.AutomationId="KidKeyMap" Visibility="Collapsed" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap" />
+        </Grid>
         </Grid>
 
         <InfoBar x:Name="Notice" Grid.Row="1" Grid.ColumnSpan="2" IsOpen="False" />

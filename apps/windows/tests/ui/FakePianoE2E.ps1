@@ -581,6 +581,23 @@ try {
     Click 'ResultHome'
     Wait-Until { (Text 'ContinueButton') -like 'Continue: *★*' } 15 'the stars on the kid home' | Out-Null
     Check ((Text 'WeekStickers') -like 'This week: 1 day*' -and (Text 'StreakText') -like '*1-day streak*') "the kid home shows today's sticker and streak: $(Text 'ContinueButton')"
+    # The computer keyboard in kid practice at 1044x780: the whole key map is drawn inside the window (its last words have
+    # glyph rectangles, not just an element with the full name).
+    Click 'ContinueButton'
+    Wait-Until { (Text 'ProgressText') -like '*Pass 1*' } 30 'the kid practice again' | Out-Null
+    Select-Device 'Computer keyboard (QWERTY)'
+    Click 'ConnectButton'
+    $map = Wait-Until { $t = Text 'KidKeyMap'; if ($t -like '*octave down/up') { $t } } 15 'the kid key map'
+    Start-Sleep -Milliseconds 800
+    $win = $script:Window.Current.BoundingRectangle
+    $range = (Find 'KidKeyMap').GetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern).DocumentRange.FindText('down/up', $false, $false)
+    $rects = if ($range) { @($range.GetBoundingRectangles()) } else { @() }
+    $drawn = $rects.Count -gt 0 -and @($rects | Where-Object { $_.Width -le 0 -or $_.Left -lt $win.Left -or $_.Right -gt $win.Right -or $_.Bottom -gt $win.Bottom }).Count -eq 0
+    Check $drawn "kid key map at 1044x780 is drawn to its end inside the window: $map ($($rects.Count) glyph boxes for 'down/up')"
+    Shot '15b-kid-computer-keyboard'
+    Click 'DisconnectButton'
+    Click 'HomeButton'
+    Wait-Until { Find 'KidSwitchButton' } 15 'the kid home again' | Out-Null
     Click 'KidSwitchButton'
     (Wait-Until { Find-Name '🙂 Me' } 15 'Me in the picker').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     Wait-Until { (Text 'HistoryStatus') -like 'No finished sessions*' } 15 'the adult history' | Out-Null
