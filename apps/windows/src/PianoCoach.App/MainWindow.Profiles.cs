@@ -121,6 +121,11 @@ public sealed partial class MainWindow
             }
         }
 
+        if (switched)
+        {
+            ApplyProfileZoom(p);
+        }
+
         ApplyLayout();
         if (!_selection.Loading)
         {
@@ -150,7 +155,7 @@ public sealed partial class MainWindow
         GoalBox.Visibility = !kid && !TempoMode ? Visibility.Visible : Visibility.Collapsed;
         HomeButton.Visibility = KidRow.Visibility = kid ? Visibility.Visible : Visibility.Collapsed;
         var kidButton = kid ? (Style)Application.Current.Resources["PcKidButton"] : null;
-        foreach (var b in new[] { RestartButton, DemoButton, ProfileButton, ParentButton })
+        foreach (var b in new[] { RestartButton, DemoButton, ProfileButton, ParentButton, ZoomOutButton, ZoomResetButton, ZoomInButton })
         {
             b.Style = kidButton;
         }

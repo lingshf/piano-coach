@@ -8,7 +8,7 @@ It passes the shared [fixtures](../../fixtures/README.md) for the [matching rule
 | Project | Context | Depends on |
 | --- | --- | --- |
 | `src/PianoCoach.Score` | R8 expected events read from the original MusicXML (`PerformanceScore`: performance order, piano part, graces, ornaments, arpeggios, tempo map); Verovio (P/Invoke to `verovio.dll`) only draws and supplies note ids; tie-merged playback notes; SVG and measure boxes for Direct2D | — |
-| `src/PianoCoach.Input` | MIDI 1.0 / UMP decoding to played notes (R2), BLE-MIDI packet decoder, `ConnectionGate` (R2.3: notes from an old, switched or lost connection are dropped), `ComputerKeyboard` (QWERTY keys to MIDI bytes, W17) | — |
+| `src/PianoCoach.Input` | MIDI 1.0 / UMP decoding to played notes (R2), BLE-MIDI packet decoder, `ConnectionGate` (R2.3: notes from an old, switched or lost connection are dropped), `ComputerKeyboard` (QWERTY keys to MIDI bytes) | — |
 | `src/PianoCoach.Practice` | Wait mode, sections, passes, goal, report (R3–R5); tempo mode (`TempoSession`, R6/D7). The only judge (D1); plain .NET, no WinUI/WinRT | — |
 | `src/PianoCoach.Playback` | Demo schedule (`DemoPlan`) and `DemoPlayer` (lifetime: a pending start can be cancelled, a new run starts only after the old one released its notes) behind `IDemoOutput` | Score |
 | `src/PianoCoach.App` | WinUI 3 UI, device connection (`MidiInputService`), demo audio (`SynthOutput`, Windows GS synth), score and keyboard views | all |
@@ -41,7 +41,9 @@ the app and uploads it as the `PianoCoach-win-x64` artifact: unzip and run `Pian
    Changing any of these starts a new practice.
 2. **Piano:** press **Find devices** (lists USB/OS MIDI inputs and scans 5 s for Bluetooth LE MIDI), pick one, press
    **Connect**. Nothing is opened automatically. If the piano disconnects, the app says so and waits for you to pick
-   and connect again; it never switches device by itself (D5). The on-screen keyboard always works.
+   and connect again; it never switches device by itself (D5). The on-screen keyboard always works. While the picked
+   device is connected, Connect is disabled and reads **Connected ✓** (its tooltip names the device); pick another device
+   to switch, or use Disconnect.
    **No MIDI piano?** Pick **Computer keyboard (QWERTY)** (always in the list) and Connect: A W S E D F T G Y H U J K
    play C to the next C with the sharps on the top row, Z/X shift the octave (C1–C8), velocity is fixed at 80. The
    keys send MIDI through the same input path as a piano, so practice rules are unchanged. The letters are drawn on
@@ -62,14 +64,20 @@ the app and uploads it as the `PianoCoach-win-x64` artifact: unzip and run `Pian
    (USB MIDI out, or a write to the Bluetooth MIDI characteristic) and the PC stays silent; with none it plays on the
    PC (D8, spec R7). Stop, switching or disconnecting the device, losing it and closing the app release held notes
    and send All Notes Off (CC 123). When the piano is lost or disconnected mid-demo, Windows stops the demo (it does
-   not continue on the PC; R7 lets each platform choose). If the piano's MIDI out cannot be opened, or Bluetooth
-   writes start failing, the app says so and the demo does not play on the PC instead; reconnect, or Disconnect to
-   play it on the PC. If releasing the notes cannot be confirmed, a warning says so. There is no demo pause on Windows.
+   not continue on the PC; R7 lets each platform choose). The demo is never silent: if the piano's MIDI out cannot be
+   opened, the piano refuses MIDI from this PC, or Bluetooth writes start failing, the app says so and the demo plays
+   on the PC instead until you reconnect the piano. If releasing the notes cannot be confirmed, a warning says so. There is no demo pause on Windows.
    The demo plays in performance order (repeats and jumps expanded). A tie whose start was skipped by a repeat or
    jump sounds its tied note at its own onset.
    **Following** (R8.11): in wait mode, tempo mode and the demo the current measure is shaded and the score scrolls
-   so the current and next system stay in view; choosing a section jumps to its start. Scrolling the score yourself
-   pauses following and shows **跟随 · Follow**; press it to return to the current measure.
+   so the current and next system stay in view; choosing a section jumps to its start. The whole current system —
+   with its slurs, ornaments, dynamics, ledger lines and pedal marks — goes to the top of the view, and a tall window
+   shows the following systems below it. Verovio lays the score out for the view's width, so resizing reflows the
+   systems and returns to the current one.
+   **Zoom**: − / % / + under the score (56 px in kid mode), Ctrl + mouse wheel, Ctrl +/−, or a trackpad pinch, from
+   50% to 200%; Ctrl+0 or the % button goes back to 100%, which fits the width. Verovio re-renders at the new size and
+   reflows the systems (no bitmap stretching), the current measure stays in view, and each profile remembers its zoom. Scrolling the score
+   yourself pauses following and shows **跟随 · Follow**; press it to return to the current measure.
    **Bundled full pieces**: besides the short examples, the score list has three complete public-domain pieces from
    the shared complex fixtures — Für Elise, Chopin's Nocturne Op. 9 No. 2 and Satie's Gymnopédie No. 1 (from PDMX /
    MuseScore.com, CC0 1.0 or Public Domain Mark 1.0; see `fixtures/complex/SOURCES.md`). While one is loaded a line
@@ -114,12 +122,16 @@ the app and uploads it as the `PianoCoach-win-x64` artifact: unzip and run `Pian
 
 - **USB:** connect the piano's USB-B (computer) port to the PC; it appears in the list as a USB device (named like `FP-10`).
 - **Bluetooth:** make sure the piano's Bluetooth is on (see Roland's FP-10 manual), then **Find devices**.
-  The app connects over GATT directly (BLE-MIDI service `03B80E5A-…`); no Windows pairing step is needed.
+  The app connects over GATT directly (BLE-MIDI service `03B80E5A-…`); no step in Windows Settings is needed. The
+  FP-10 sends notes to any PC but plays MIDI only from a PC it is paired with (it silently drops other writes), so on
+  the first connect the app pairs it itself ("Just Works", no PIN) and checks with one acknowledged All Notes Off; it
+  then shows as a paired device in Windows. If pairing fails, the demo plays on the PC and the app says why.
 
 ### Fake piano (testing without hardware)
 
 Start the app with `PIANOCOACH_FAKE_PIANO=1` set for a silent test mode: **Find devices** lists only **Fake piano
-(test)** and **Fake piano, drops after playing (test)** (no USB/Bluetooth scan), and the demo makes no sound. On
+(test)**, **Fake piano, drops after playing (test)** and **Fake piano, refuses MIDI from this PC (test)** (no
+USB/Bluetooth scan), and the demo makes no sound. On
 Connect the fake piano plays the current section as raw MIDI through the same input path as a real piano: the first
 pass has one wrong note, then clean passes up to the goal; the second one then drops the connection. A demo while it
 is connected plays on it, and the activity line shows how many note messages and All Notes Off it received.
@@ -170,8 +182,10 @@ pressed note by note; the metronome only counts its clicks.
   connected it is not used: PianoOut (Input) sends the demo to the piano, tracks held notes and releases them with
   All Notes Off when the demo or the connection ends; a note counts as released only once its note-off was written.
   The USB out port is the one in the input's device container (or the only one with its name, unless that port is
-  known to be in another container). Bluetooth writes BLE-MIDI packets to the same characteristic, without response
-  when supported, from one queue: a write the piano does not accept faults the output (reported, and the demo stops),
+  known to be in another container). Bluetooth pairs an unpaired piano in the app (`DeviceInformationCustomPairing`, ConfirmOnly),
+  checks the output with one write with response (`BleMidiOutCheck`: ATT 0x05/0x0F means it refuses MIDI from this
+  PC; a piano without acknowledged writes is trusted), then writes BLE-MIDI packets to the same characteristic, without
+  response when supported, from one queue: a write the piano does not accept faults the output (reported, the demo stops, and the next demo plays on the PC),
   and closing waits at most 500 ms for the queue to drain.
 - **USB MIDI** uses WinRT `Windows.Devices.Midi`; Windows MIDI Services (MIDI 2.0) comes later.
   A device watcher reports removal of the connected port.

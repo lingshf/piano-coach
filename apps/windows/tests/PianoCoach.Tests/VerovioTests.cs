@@ -43,6 +43,34 @@ public class VerovioTests
         }
     }
 
+    [Fact]
+    public void RenderingAtAnotherWidthReflowsWithTheSameIds()
+    {
+        if (!Init.Value)
+        {
+            return;
+        }
+
+        using var tk = new VerovioToolkit(Path.Combine(Dir!, "data"));
+        var xml = File.ReadAllText(Path.Combine(FixtureTests.FixturesDir, "complex", "scores", "chopin-nocturne-op9-no2.musicxml"));
+        var doc = ScoreDocument.Load(tk, xml, ScoreDocument.PageWidthFor(1600));
+        var narrow = ScoreDocument.Render(tk, xml, ScoreDocument.PageWidthFor(600));
+        // A page PageWidthFor(px) wide is px SVG pixels wide (Verovio's units * scale / 100).
+        Assert.Equal(1600, doc.Pages[0].Width, 0);
+        Assert.Equal(600, narrow[0].Width, 0);
+        static int Systems(IReadOnlyList<SvgForDirect2D.Page> pages) => pages.Sum(p => p.Systems!.Count);
+        Assert.True(Systems(narrow) > Systems(doc.Pages) * 2, $"{Systems(narrow)} narrow vs {Systems(doc.Pages)} wide systems");
+        // Every note the timeline plays is found (by id) in both layouts.
+        var ids = doc.Timeline.PlaybackNotes().SelectMany(n => n.NoteIds).Distinct().ToList();
+        foreach (var pages in new[] { doc.Pages, narrow })
+        {
+            var drawn = pages.SelectMany(p => p.MeasureOfNote!.Keys).ToHashSet();
+            Assert.All(ids, id => Assert.Contains(id, drawn));
+            // Each system's extent holds its staves and stays inside the page.
+            Assert.All(pages.SelectMany(p => p.Systems!), s => Assert.True(0 <= s.Top && s.Top <= s.StaffTop && s.StaffBottom <= s.Bottom && s.Bottom <= 1, s.ToString()));
+        }
+    }
+
     [Theory]
     [MemberData(nameof(ComplexFixtureTests.Scores), MemberType = typeof(ComplexFixtureTests))]
     public void DemoAndFollowingUsePerformanceOrder(string name)
