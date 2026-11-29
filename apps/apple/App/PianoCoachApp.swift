@@ -7,12 +7,18 @@ import UniformTypeIdentifiers
 struct PianoCoachApp: App {
     @State private var midi = MIDIManager()
     @State private var settings = AppSettings()
+    @State private var fakePiano = FakePiano()
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environment(midi)
                 .environment(settings)
+                .environment(fakePiano)
+                .task(id: settings.fakePianoEnabled) {
+                    fakePiano.onTopologyChange = midi.refresh
+                    if settings.fakePianoEnabled { fakePiano.plugIn() } else { fakePiano.unplug() }
+                }
         }
     }
 }
@@ -32,7 +38,13 @@ final class AppSettings {
         }
     }
 
+    /// Shows the simulated test piano (`FakePiano`); also set by the launch argument `-fakePiano YES`.
+    var fakePianoEnabled: Bool {
+        didSet { UserDefaults.standard.set(fakePianoEnabled, forKey: FakePiano.enabledKey) }
+    }
+
     init() {
+        fakePianoEnabled = UserDefaults.standard.bool(forKey: FakePiano.enabledKey)
         demoDestination = (UserDefaults.standard.object(forKey: "demo.destination") as? Int).map { MIDIUniqueID($0) }
     }
 }

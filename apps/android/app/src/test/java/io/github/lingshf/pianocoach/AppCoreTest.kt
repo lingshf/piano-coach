@@ -6,6 +6,7 @@ import io.github.lingshf.pianocoach.score.ScoreBackend
 import io.github.lingshf.pianocoach.score.ScoreInfo
 import io.github.lingshf.pianocoach.score.ScorePage
 import io.github.lingshf.pianocoach.ui.AppCore
+import io.github.lingshf.pianocoach.ui.PracticeMode
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -90,6 +91,7 @@ class AppCoreTest {
 
     private class FakeSynth(var error: String? = null) : Synth {
         val on = mutableListOf<Int>()
+        val off = mutableListOf<Int>()
 
         override fun start() = error
 
@@ -102,7 +104,9 @@ class AppCoreTest {
             on += pitch
         }
 
-        override fun noteOff(pitch: Int) {}
+        override fun noteOff(pitch: Int) {
+            off += pitch
+        }
 
         override fun allNotesOff() {}
     }
@@ -111,9 +115,10 @@ class AppCoreTest {
         scope: TestScope,
         val backend: FakeBackend,
         val synth: FakeSynth = FakeSynth(),
+        clock: () -> Long = { 1000 },
     ) {
         val keys = MutableSharedFlow<KeyEvent>(extraBufferCapacity = 64)
-        val core = AppCore(scope.backgroundScope, backend, synth, keys, clockMs = { 1000 })
+        val core = AppCore(scope.backgroundScope, backend, synth, keys, clockMs = clock)
 
         fun expected() =
             core.practice.view.value!!
@@ -125,8 +130,9 @@ class AppCoreTest {
     private fun TestScope.harness(
         vararg scores: LoadedScore,
         synth: FakeSynth = FakeSynth(),
+        clock: () -> Long = { 1000 },
     ): Harness {
-        val h = Harness(this, FakeBackend(scores.toList()), synth)
+        val h = Harness(this, FakeBackend(scores.toList()), synth, clock)
         runCurrent()
         return h
     }
@@ -379,5 +385,135 @@ class AppCoreTest {
             )
             h.core.dismissImportError()
             assertNull(h.core.ui.value.importError)
+        }
+
+    /** A c-major tempo run on virtual time: the app clock is the test scheduler's clock. */
+    private fun TestScope.tempoHarness(synth: FakeSynth = FakeSynth()): Harness {
+        val h = harness(cMajor, synth = synth, clock = { testScheduler.currentTime })
+        h.backend.finishLoad(cMajor)
+        runCurrent()
+        h.core.setMode(PracticeMode.TEMPO)
+        return h
+    }
+
+    private fun Harness.tempoView() = core.tempo.view.value!!
+
+    private fun TestScope.playAt(
+        h: Harness,
+        songMs: Double,
+        pitches: List<Int>,
+    ) {
+        val start = testScheduler.currentTime - h.tempoView().songMs
+        advanceTimeBy((start + songMs).toLong() - testScheduler.currentTime)
+        runCurrent()
+        pitches.forEach { check(h.keys.tryEmit(KeyEvent.Played(it, 90, testScheduler.currentTime))) }
+        runCurrent()
+    }
+
+    @Test
+    fun tempoModeGradesKeysAgainstTheClockAndReportsTiming() =
+        runTest(UnconfinedTestDispatcher()) {
+            val synth = FakeSynth()
+            val h = tempoHarness(synth)
+            val v = h.tempoView()
+            assertEquals("c-major-scale is marked 80 BPM", 80.0, v.bpm, 0.001)
+            assertFalse(v.started)
+            h.play(v.nextEvent!!.pitches.first())
+            assertEquals("keys before Start are not graded", 0, h.tempoView().next)
+
+            h.core.startTempo()
+            runCurrent()
+            assertTrue(h.tempoView().countingIn)
+            val due0 = h.tempoView().nextDueMs!!
+            assertEquals("the count-in is a measure of clicks", v.countInBeats * v.beatMs, due0, 0.001)
+
+            playAt(h, due0 + 30, h.tempoView().nextEvent!!.pitches)
+            assertEquals(pianocoach.practice.TempoResult.ON_TIME, h.tempoView().lastResult)
+            playAt(h, h.tempoView().nextDueMs!! - 180, h.tempoView().nextEvent!!.pitches)
+            assertEquals(pianocoach.practice.TempoResult.EARLY, h.tempoView().lastResult)
+            playAt(h, h.tempoView().nextDueMs!! + 200, listOf(1))
+            assertEquals(pianocoach.practice.TempoResult.WRONG, h.tempoView().lastResult)
+            // Nothing correct inside the window: the clock grades the third note missed once its
+            // window closes 250 ms after the beat (a late-delivered key is regraded by its stamp).
+            advanceTimeBy(40)
+            runCurrent()
+            assertEquals(2, h.tempoView().next)
+            advanceTimeBy(20)
+            runCurrent()
+            assertEquals(3, h.tempoView().next)
+            assertNull("a missed note replaces the stale result", h.tempoView().lastResult)
+
+            // Leave the rest unplayed: the run finishes on the clock and the report opens.
+            advanceTimeBy(60_000)
+            runCurrent()
+            val report = h.core.ui.value.tempoReport
+            assertNotNull("the report opens when the run finishes", report)
+            report!!
+            assertTrue(report.finished)
+            assertEquals(1, report.timing.onTime)
+            assertEquals(1, report.timing.early)
+            assertEquals(report.totalEvents - 2, report.timing.missed)
+            assertEquals(1, report.wrongNoteCount)
+            assertNull("tempo reports are not wait-mode reports", h.core.ui.value.report)
+
+            // Count-in clicks are accented on the first beat; the metronome keeps going while on.
+            val clicks = synth.on.filter { it == AppCore.CLICK || it == AppCore.CLICK_ACCENT }
+            assertEquals(AppCore.CLICK_ACCENT, clicks.first())
+            assertTrue("count-in and metronome clicks", clicks.size > v.countInBeats + report.totalEvents - 1)
+            assertTrue("every click is released", synth.off.count { it == AppCore.CLICK || it == AppCore.CLICK_ACCENT } >= clicks.size)
+            assertTrue("clicks are not graded or practised notes", synth.on.none { it in v.nextEvent!!.pitches })
+        }
+
+    @Test
+    fun metronomeOffClicksOnlyTheCountIn() =
+        runTest(UnconfinedTestDispatcher()) {
+            val synth = FakeSynth()
+            val h = tempoHarness(synth)
+            h.core.setMetronome(false)
+            h.core.startTempo()
+            advanceTimeBy(60_000)
+            runCurrent()
+            assertTrue(h.tempoView().finished)
+            assertEquals(h.tempoView().countInBeats, synth.on.count { it == AppCore.CLICK || it == AppCore.CLICK_ACCENT })
+        }
+
+    @Test
+    fun tempoPauseFreezesTheClockAndTheDemoResetsTheRun() =
+        runTest(UnconfinedTestDispatcher()) {
+            val h = tempoHarness()
+            h.core.startTempo()
+            advanceTimeBy(500)
+            runCurrent()
+            h.core.togglePause()
+            val frozen = h.tempoView().songMs
+            advanceTimeBy(30_000)
+            runCurrent()
+            assertTrue(h.tempoView().paused)
+            assertEquals("nothing is missed while paused", 0, h.tempoView().next)
+            assertEquals(frozen, h.core.tempo.songTime()!!, 0.001)
+            h.core.togglePause()
+            assertFalse(h.tempoView().paused)
+
+            h.core.toggleDemo()
+            assertTrue(h.core.ui.value.demoPlaying)
+            assertFalse("the demo sets the tempo run back to its start", h.tempoView().started)
+            h.core.startTempo()
+            assertFalse("no tempo run during the demo", h.tempoView().started)
+            h.play(
+                h
+                    .tempoView()
+                    .nextEvent!!
+                    .pitches
+                    .first(),
+            )
+            assertEquals(0, h.tempoView().next)
+
+            h.core.toggleDemo()
+            h.core.setTempoPercent(200)
+            assertEquals("tempo is clamped to 120%", 120, h.core.ui.value.tempoPercent)
+            assertEquals(96.0, h.tempoView().bpm, 0.001)
+            h.core.setMode(PracticeMode.WAIT)
+            assertNull(h.core.tempo.view.value)
+            assertNotNull(h.core.practice.view.value)
         }
 }

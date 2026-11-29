@@ -1,0 +1,232 @@
+import XCTest
+
+/// End-to-end practice, disconnect/reconnect and demo-out, driven by the fake piano (no hardware).
+/// Screenshots are kept as test attachments; CI exports them as an artifact.
+@MainActor
+final class FakePianoUITests: XCTestCase {
+    private var app: XCUIApplication!
+
+    func testPracticeDisconnectAndDemoWithFakePiano() {
+        continueAfterFailure = false
+        app = XCUIApplication()
+        app.launchArguments = ["-fakePiano", "YES"]
+        app.launch()
+
+        let scale = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'C Major Scale'")).firstMatch
+        XCTAssertTrue(scale.waitForExistence(timeout: 30))
+        scale.tap()
+
+        // Connect the fake piano the way a player connects a real one.
+        tap(app.buttons["Connect piano"])
+        tap(app.buttons["source.Fake Piano"])
+        tap(app.buttons["Done"])
+
+        tap(app.buttons["Right"])
+        tap(app.buttons["Start"])
+        XCTAssertTrue(app.staticTexts["Pass 1 · Clean in a row 0/3"].waitForExistence(timeout: 10))
+
+        // One pass with a wrong note: the streak stays at 0 and pass 2 begins.
+        playFromMenu("Play this piece (1 wrong note)")
+        XCTAssertTrue(app.staticTexts["Pass 2 · Clean in a row 0/3"].waitForExistence(timeout: 30))
+        snapshot("1-practice-after-wrong-note")
+
+        // Pull the cable: practice pauses.
+        playFromMenu("Unplug")
+        let banner = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS 'Piano disconnected'")).firstMatch
+        XCTAssertTrue(banner.waitForExistence(timeout: 10))
+        snapshot("2-disconnected")
+
+        // Plug back in, reconnect by hand (never automatic), choose it for the demo too, and resume.
+        playFromMenu("Plug in")
+        tap(app.buttons["Reconnect"])
+        tap(app.buttons["source.Fake Piano"])
+        tap(app.descendants(matching: .any)["Fake Piano (demo out)"].firstMatch)
+        snapshot("3a-devices-fake-piano-selected")
+        tap(app.buttons["Done"])
+        tap(app.buttons["Resume"])
+
+        // A clean pass after reconnecting counts.
+        playFromMenu("Play this piece")
+        XCTAssertTrue(app.staticTexts["Pass 3 · Clean in a row 1/3"].waitForExistence(timeout: 30))
+        snapshot("3-practice-clean-pass")
+
+        // The whole demo reaches the fake piano: exactly the right-hand notes, each released.
+        tap(app.buttons["Demo"])
+        playFromMenu("Clear demo-out log")
+        tap(app.buttons["Play"])
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 40), "the demo did not finish")
+        let fullDemo = waitForLog(timeout: 5) { $0 == Self.scaleDemoLog }
+        snapshot("4-demo-through-fake-piano")
+        XCTAssertEqual(fullDemo, Self.scaleDemoLog)
+
+        // Playing the fake piano during the demo does not count as practice.
+        playFromMenu("Play this piece")
+        waitForScriptEnd()
+        tap(app.buttons["Practice"])
+        XCTAssertTrue(app.staticTexts["Pass 3 · Clean in a row 1/3"].exists, "demo-mode input was counted")
+
+        // Stop part-way releases every sounding note.
+        tap(app.buttons["Demo"])
+        playFromMenu("Clear demo-out log")
+        tap(app.buttons["Play"])
+        sleep(2)
+        tap(app.buttons["Stop"])
+        let stopped = waitForLog(timeout: 5, Self.isBalanced)
+        XCTAssertTrue(Self.isBalanced(stopped), "notes left sounding after Stop: \(stopped)")
+
+        // Going to the background pauses the demo and releases its notes.
+        playFromMenu("Clear demo-out log")
+        tap(app.buttons["Play"])
+        sleep(2)
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        app.activate()
+        XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 10), "the demo kept playing in the background")
+        let backgrounded = waitForLog(timeout: 5, Self.isBalanced)
+        snapshot("5-demo-paused-after-background")
+        XCTAssertTrue(Self.isBalanced(backgrounded), "notes left sounding in the background: \(backgrounded)")
+        tap(app.buttons["Stop"])
+
+        // The report matches the core replay of this journey (FakePianoScriptTests.e2eJourneyExpectations).
+        tap(app.buttons["Practice"])
+        tap(app.buttons["End"])
+        XCTAssertTrue(app.navigationBars["Practice report"].waitForExistence(timeout: 10))
+        snapshot("6-report")
+        assertReportRow("Events completed", "32")
+        assertReportRow("Right first time", "31")
+        assertReportRow("Wrong notes", "1")
+        assertReportRow("Clean passes in a row", "1")
+        assertReportRow("Pass 1", "1 wrong")
+        assertReportRow("Pass 2", "Clean")
+    }
+
+    /// A script stops when its input is unplugged and reconnected, and when its score screen closes:
+    /// nothing reaches the next practice session.
+    func testFakeScriptStopsOnReconnectAndScoreChange() {
+        continueAfterFailure = false
+        app = XCUIApplication()
+        app.launchArguments = ["-fakePiano", "YES"]
+        app.launch()
+
+        openScore("Twinkle")
+        tap(app.buttons["Connect piano"])
+        tap(app.buttons["source.Fake Piano"])
+        tap(app.buttons["Done"])
+        tap(app.buttons["Right"])
+        tap(app.buttons["Start"])
+        XCTAssertTrue(app.staticTexts["Pass 1 · Clean in a row 0/3"].waitForExistence(timeout: 10))
+
+        // Reconnect the same fake piano mid-script (a slow script, so UI steps land inside it).
+        playFromMenu("Play this piece slowly")
+        XCTAssertTrue(statusContains("playing"))
+        playFromMenu("Unplug")
+        playFromMenu("Plug in")
+        tap(app.buttons["Reconnect"])
+        tap(app.buttons["source.Fake Piano"])
+        tap(app.buttons["Done"])
+        tap(app.buttons["Resume"])
+        let afterReconnect = app.staticTexts["fakePianoStatus"].label
+        sleep(4)
+        snapshot("7-after-reconnect-mid-script")
+        XCTAssertFalse(afterReconnect.contains("playing"), afterReconnect)
+        XCTAssertEqual(app.staticTexts["fakePianoStatus"].label, afterReconnect, "the old script kept sending")
+        XCTAssertTrue(app.staticTexts["Pass 1 · Clean in a row 0/3"].exists)
+
+        // Leave the score mid-script and practise another one.
+        playFromMenu("Play this piece slowly")
+        XCTAssertTrue(statusContains("playing"))
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        openScore("C Major Scale")
+        tap(app.buttons["Right"])
+        tap(app.buttons["Start"])
+        XCTAssertTrue(app.staticTexts["Pass 1 · Clean in a row 0/3"].waitForExistence(timeout: 10))
+        let afterExit = app.staticTexts["fakePianoStatus"].label
+        sleep(4)
+        snapshot("8-new-score-after-mid-script-exit")
+        XCTAssertFalse(afterExit.contains("playing"), afterExit)
+        XCTAssertEqual(app.staticTexts["fakePianoStatus"].label, afterExit, "the old script kept sending")
+        XCTAssertTrue(app.staticTexts["Play the highlighted notes"].exists, "old script notes reached the new score")
+    }
+
+    private func statusContains(_ text: String) -> Bool {
+        app.staticTexts["fakePianoStatus"].label.contains(text)
+    }
+
+    /// Kept identical to `FakePianoScriptTests.scaleDemoLog`.
+    static let scaleDemoLog = [60, 62, 64, 65, 67, 69, 71, 72, 72, 71, 69, 67, 65, 64, 62, 60]
+        .map { "+\($0) -\($0)" }.joined(separator: " ")
+
+    /// Every note-on received has its note-off, and something was received.
+    static func isBalanced(_ log: String) -> Bool {
+        let entries = log.split(separator: " ")
+        var sounding: [Substring: Int] = [:]
+        for entry in entries {
+            sounding[entry.dropFirst(), default: 0] += entry.hasPrefix("+") ? 1 : -1
+        }
+        return !entries.isEmpty && sounding.values.allSatisfy { $0 == 0 } && entries.last?.hasPrefix("-") == true
+    }
+
+    private func openScore(_ title: String) {
+        let row = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 30))
+        row.tap()
+    }
+
+    private func waitForLog(timeout: TimeInterval, _ done: (String) -> Bool) -> String {
+        let log = app.descendants(matching: .any)["fakePianoLog"].firstMatch
+        let deadline = Date().addingTimeInterval(timeout)
+        var label = log.label
+        while !done(label), Date() < deadline {
+            usleep(200_000)
+            label = log.label
+        }
+        return label
+    }
+
+    private func waitForScriptEnd() {
+        let idle = NSPredicate(format: "NOT (label CONTAINS 'playing')")
+        let result = XCTWaiter.wait(
+            for: [XCTNSPredicateExpectation(predicate: idle, object: app.staticTexts["fakePianoStatus"])],
+            timeout: 40)
+        XCTAssertEqual(result, .completed, "the fake piano script did not finish")
+    }
+
+    private func assertReportRow(_ title: String, _ value: String, line: UInt = #line) {
+        let cell = app.cells.containing(NSPredicate(format: "label == %@", title)).firstMatch
+        let scope: XCUIElement = cell.exists ? cell : app
+        let match = scope.descendants(matching: .any).matching(
+            NSPredicate(
+                format: "label == %@ OR value == %@ OR (label BEGINSWITH %@ AND label ENDSWITH %@)",
+                value, value, title, value)
+        ).firstMatch
+        XCTAssertTrue(match.exists, "report row \(title) is not \(value)", line: line)
+    }
+
+    private func playFromMenu(_ item: String) {
+        tap(app.buttons["fakePianoMenu"])
+        tap(app.buttons[item])
+    }
+
+    private func tap(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(element.waitForExistence(timeout: 15), "missing \(element)", file: file, line: line)
+        if element.isHittable {
+            element.tap()
+        } else {
+            // SwiftUI Menu labels can refuse the scroll-to-visible step of tap(); they are already on screen.
+            let frame = element.frame
+            XCTAssertTrue(
+                app.windows.firstMatch.frame.contains(CGPoint(x: frame.midX, y: frame.midY)),
+                "off screen: \(element)", file: file, line: line)
+            element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
+    }
+
+    private func snapshot(_ name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+}

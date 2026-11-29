@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import io.github.lingshf.pianocoach.input.FakePiano
 import io.github.lingshf.pianocoach.input.MidiInput
 import pianocoach.practice.NoteResult
+import pianocoach.practice.TempoResult
 
 /** Root screen bound to the app's [AppViewModel]. */
 @Composable
@@ -68,26 +69,52 @@ fun PianoCoachScreen(
 ) {
     val state by core.ui.collectAsState()
     val view by core.practice.view.collectAsState()
+    val tempoView by core.tempo.view.collectAsState()
+    val tempoMode = state.mode == PracticeMode.TEMPO
     val sources by midi.sources.collectAsState()
     val connection by midi.state.collectAsState()
     val scanning by midi.scanning.collectAsState()
     val scanError by midi.scanError.collectAsState()
 
-    val current = view?.current
+    val current = if (tempoMode) tempoView?.nextEvent?.takeIf { tempoView?.started == true } else view?.current
+    val matchedPitches = if (tempoMode) tempoView?.matchedPitches.orEmpty() else view?.matchedPitches.orEmpty()
     val currentIds = if (state.demoPlaying) emptyList() else current?.noteIds.orEmpty()
-    val matchedIds = currentIds.filter { state.pitches[it] in view?.matchedPitches.orEmpty() }
+    val matchedIds = currentIds.filter { state.pitches[it] in matchedPitches }
     val css =
         remember(currentIds, matchedIds, state.demoHighlight) {
             highlightCss(currentIds - matchedIds.toSet(), matchedIds, state.demoHighlight)
         }
     val allPitches = remember(state.pitches) { state.pitches.values.toSet() }
     val demoPitches = state.demoHighlight.mapNotNull { state.pitches[it] }.toSet()
-    val wrong = view?.takeIf { it.lastResult == NoteResult.WRONG && !state.demoPlaying }?.lastPlayed
+    val wrong =
+        if (state.demoPlaying) {
+            null
+        } else if (tempoMode) {
+            tempoView?.takeIf { it.lastResult == TempoResult.WRONG }?.lastPlayed
+        } else {
+            view?.takeIf { it.lastResult == NoteResult.WRONG }?.lastPlayed
+        }
 
     val context = LocalContext.current
     val licenseDocs = remember(context) { LicenseDocs(context.assets) }
     var showLicenses by rememberSaveable { mutableStateOf(false) }
     if (showLicenses) LicensesScreen(licenseDocs, onClose = { showLicenses = false })
+    val history by core.history.collectAsState()
+    var showHistory by rememberSaveable { mutableStateOf(false) }
+    val selected = state.selected
+    if (showHistory && selected != null) {
+        val scoreId = AppCore.historyId(selected)
+        HistoryScreen(
+            selected.title,
+            scoreId,
+            history,
+            state.historyError,
+            onDelete = core::deleteHistoryEntry,
+            onClearAll = { core.clearHistory(scoreId) },
+            onDismissError = core::dismissHistoryError,
+            onClose = { showHistory = false },
+        )
+    }
 
     MaterialTheme {
         Surface(Modifier.fillMaxSize()) {
@@ -113,6 +140,11 @@ fun PianoCoachScreen(
                         onRestart = core::restartPractice,
                         onReport = core::showReport,
                         modifier = m,
+                        tempoView = tempoView,
+                        onMode = core::setMode,
+                        onTempoPercent = core::setTempoPercent,
+                        onMetronome = core::setMetronome,
+                        onStartTempo = core::startTempo,
                     )
                 }
                 val input = @Composable { m: Modifier ->
@@ -132,7 +164,12 @@ fun PianoCoachScreen(
                     fakePiano?.let { FakePianoPanel(it, core, m) }
                 }
                 val about = @Composable {
-                    TextButton(onClick = { showLicenses = true }, modifier = Modifier.testTag("openLicenses")) { Text("Licenses") }
+                    Row {
+                        TextButton(onClick = { showHistory = true }, enabled = selected != null, modifier = Modifier.testTag("openHistory")) {
+                            Text("Practice history")
+                        }
+                        TextButton(onClick = { showLicenses = true }, modifier = Modifier.testTag("openLicenses")) { Text("Licenses") }
+                    }
                 }
                 val score = @Composable { m: Modifier ->
                     Box(m) {
@@ -175,11 +212,15 @@ fun PianoCoachScreen(
                     }
                     state.audioError?.let { Text(it, color = Color(0xFFC62828), modifier = Modifier.padding(horizontal = 12.dp)) }
                     state.error?.let { Text(it, color = Color(0xFFC62828), modifier = Modifier.padding(horizontal = 12.dp)) }
-                    PracticeStatus(view, state.demoPlaying, Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                    if (tempoMode) {
+                        TempoStatus(tempoView, state.demoPlaying, Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                    } else {
+                        PracticeStatus(view, state.demoPlaying, Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                    }
                     PianoKeyboard(
                         range = keyboardRange,
                         expected = if (state.demoPlaying) demoPitches else current?.pitches?.toSet().orEmpty(),
-                        matched = view?.matchedPitches.orEmpty(),
+                        matched = matchedPitches,
                         wrong = wrong,
                         onKey = core::onScreenKey,
                         modifier = Modifier.fillMaxWidth().height(if (wide) 180.dp else 130.dp),
@@ -187,6 +228,7 @@ fun PianoCoachScreen(
                 }
             }
             state.report?.let { r -> ReportDialog(r, onRestart = core::restartPractice, onDismiss = core::dismissReport) }
+            state.tempoReport?.let { r -> TempoReportDialog(r, onRestart = core::restartPractice, onDismiss = core::dismissReport) }
         }
     }
 }

@@ -172,7 +172,7 @@ final class MIDIManager {
         }
     }
 
-    private nonisolated static func decode(_ list: UnsafePointer<MIDIEventList>) -> [NoteMessage] {
+    nonisolated static func decode(_ list: UnsafePointer<MIDIEventList>) -> [NoteMessage] {
         var messages: [NoteMessage] = []
         for packet in list.unsafeSequence() {
             let count = Int(packet.pointee.wordCount)
