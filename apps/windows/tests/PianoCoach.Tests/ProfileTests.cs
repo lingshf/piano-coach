@@ -457,6 +457,18 @@ public sealed class ProfileTests : IDisposable
         Assert.False(PracticeHistory.IsValid(tempo with { FirstTryEvents = 10 }));
     }
 
+    // M0 #53 R1: valid legacy timing counts can sum past Int32; 2e9 of 2.4e9 on the first try is 83%, 2 stars.
+    [Fact]
+    public void StarsOfALegacyTempoRunWithHugeCountsDoNotOverflow()
+    {
+        var legacy = new HistoryEntry("t", "s", "S", PracticeMode.Tempo, "Both", null, null, 100, 1, 1, false, 1, 0,
+            new TimingCounts(2_000_000_000, 0, 0, 400_000_000), 1000, T0);
+        var back = Assert.Single(PracticeHistory.Decode(PracticeHistory.Encode([legacy])));
+        Assert.True(PracticeHistory.IsValid(back));
+        Assert.Null(back.TotalEvents);
+        Assert.Equal(2, Stars.For(back));
+    }
+
     [Fact]
     public void StarsKeepTheBestFinishedPracticePerScore()
     {
