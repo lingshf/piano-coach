@@ -78,9 +78,10 @@ public sealed class ProfileStore(string dir) : IDisposable
     }
 
     /// <summary>
-    /// Holding the history's own lock (so a save already running finishes first): moves the history out of the way (if
-    /// that fails nothing has changed), saves the list without the profile (if that fails the history is put back), then
-    /// retires the file name so a save still on its way cannot bring the history back.
+    /// Holding the history's own lock (so a save already running finishes first): retires the file name so no later save
+    /// can bring the history back, moves the history out of the way, then saves the list without the profile. If any step
+    /// fails, the history and its file name are put back before the error is reported; if the app stops part-way, the next
+    /// load finds the profile still listed with its file name retired and puts them back (<see cref="Repair"/>).
     /// </summary>
     private void Delete(string id, IReadOnlyList<Profile> list)
     {
@@ -89,41 +90,65 @@ public sealed class ProfileStore(string dir) : IDisposable
         {
             LocalFile.DeletePartials(path);
             var moved = path + ".deleting";
-            var had = File.Exists(path);
-            if (had)
-            {
-                File.Move(path, moved, overwrite: true);
-            }
-
+            File.WriteAllBytes(HistoryStore.RetiredPath(path), []);
             try
             {
+                if (File.Exists(path))
+                {
+                    File.Move(path, moved, overwrite: true);
+                }
+
                 LocalFile.WriteWhole(FilePath, Profiles.Encode(list));
             }
             catch
             {
-                if (had)
-                {
-                    File.Move(moved, path);
-                }
-
+                Restore(path);
                 throw;
             }
 
-            File.WriteAllBytes(HistoryStore.RetiredPath(path), []);
-            if (had)
+            try
             {
-                try
-                {
-                    File.Delete(moved);
-                }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-                {
-                    // The profile is gone and its file name retired; the leftover copy is never read.
-                }
+                File.Delete(moved);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // The profile is gone and its file name retired; the leftover copy is never read.
             }
 
             return true;
         });
+    }
+
+    /// <summary>A listed profile whose history is retired or moved aside is left from a delete that did not finish: undo it.</summary>
+    private IReadOnlyList<Profile> Repair(IReadOnlyList<Profile> list)
+    {
+        foreach (var path in list.Select(HistoryPath))
+        {
+            if (File.Exists(HistoryStore.RetiredPath(path)) || File.Exists(path + ".deleting"))
+            {
+                LocalFile.Locked(HistoryStore.MutexName(path), "The profile's practice history is in use. Try again.", () =>
+                {
+                    Restore(path);
+                    return true;
+                });
+            }
+        }
+
+        return list;
+    }
+
+    private static void Restore(string path)
+    {
+        var moved = path + ".deleting";
+        if (File.Exists(moved) && !File.Exists(path))
+        {
+            File.Move(moved, path);
+        }
+
+        if (File.Exists(HistoryStore.RetiredPath(path)))
+        {
+            File.Delete(HistoryStore.RetiredPath(path));
+        }
     }
 
     private ProfileState Read()
@@ -133,20 +158,21 @@ public sealed class ProfileStore(string dir) : IDisposable
         {
             try
             {
-                return new ProfileState(Profiles.Decode(File.ReadAllText(FilePath)), null, false);
+                return new ProfileState(Repair(Profiles.Decode(File.ReadAllText(FilePath))), null, false);
             }
             catch (Exception e) when (e is FormatException or System.Text.DecoderFallbackException)
             {
                 var aside = LocalFile.SetAside(FilePath);
-                var recovered = Recover();
+                var recovered = Repair(Recover());
                 LocalFile.WriteWhole(FilePath, Profiles.Encode(recovered));
                 return new ProfileState(recovered, aside, false);
             }
         }
 
         // First run with profiles: the history from before (if any) belongs to the default profile. The old file's lock is
-        // held throughout, so a save to it that is already running is in the copy, and the old name is retired before
-        // the lock is released, so no later save can land where nobody reads it.
+        // held throughout, so a save to it that is already running is in the copy, and the old name is retired before the
+        // list is written, so no later save can land where nobody reads it. Until the list is written the migration is not
+        // done: a failure (or a stop) part-way leaves no list, and the next load copies the old file again.
         return LocalFile.Locked(HistoryStore.MutexName(LegacyHistoryPath), "The practice history is in use by another Piano Coach window. Try again.", () =>
         {
             Directory.CreateDirectory(Dir);
@@ -160,10 +186,28 @@ public sealed class ProfileStore(string dir) : IDisposable
 
             File.Delete(HistoryStore.RetiredPath(history));
             IReadOnlyList<Profile> list = [new Profile(Profiles.DefaultId, Profiles.DefaultName, "🙂", ProfileMode.Adult, Profiles.AdultGoalMinutes)];
-            LocalFile.WriteWhole(FilePath, Profiles.Encode(list));
             if (migrated)
             {
                 File.WriteAllBytes(HistoryStore.RetiredPath(LegacyHistoryPath), []);
+            }
+
+            try
+            {
+                LocalFile.WriteWhole(FilePath, Profiles.Encode(list));
+            }
+            catch
+            {
+                // Not migrated: the old history stays in use (and is copied again next time).
+                if (migrated)
+                {
+                    File.Delete(HistoryStore.RetiredPath(LegacyHistoryPath));
+                }
+
+                throw;
+            }
+
+            if (migrated)
+            {
                 try
                 {
                     File.Move(LegacyHistoryPath, LegacyHistoryPath + ".migrated", overwrite: true);

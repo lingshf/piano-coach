@@ -30,6 +30,10 @@
   <ItemGroup>
     <!-- Bundled slice-1 scores: the shared fixture scores. -->
     <Content Include="..\..\..\..\fixtures\scores\*.musicxml" Link="Scores\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Full pieces from fixtures/complex (PDMX, CC0/PDM; see ThirdPartyNotices.BundledScores for titles and attribution). -->
+    <Content Include="..\..\..\..\fixtures\complex\scores\fur-elise.musicxml" Link="Scores\fur-elise-woo59.musicxml" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\..\..\fixtures\complex\scores\chopin-nocturne-op9-no2.musicxml" Link="Scores\chopin-nocturne-op9-no2.musicxml" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\..\..\fixtures\complex\scores\satie-gymnopedie-1.musicxml" Link="Scores\satie-gymnopedie-1.musicxml" CopyToOutputDirectory="PreserveNewest" />
     <!-- verovio.dll (LGPL-3.0), its data/ and license texts, built by native\build-verovio.ps1. Shipped as a separate, replaceable DLL. -->
     <Content Include="..\..\native\out\**\*" Link="verovio\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <!-- Notices of the third-party components compiled into this Verovio build (jsonxx, pugixml, ...), shown in About. -->

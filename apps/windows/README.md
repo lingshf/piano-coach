@@ -64,6 +64,11 @@ the app and uploads it as the `PianoCoach-win-x64` artifact: unzip and run `Pian
    **Following** (R8.11): in wait mode, tempo mode and the demo the current measure is shaded and the score scrolls
    so the current and next system stay in view; choosing a section jumps to its start. Scrolling the score yourself
    pauses following and shows **跟随 · Follow**; press it to return to the current measure.
+   **Bundled full pieces**: besides the short examples, the score list has three complete public-domain pieces from
+   the shared complex fixtures — Für Elise, Chopin's Nocturne Op. 9 No. 2 and Satie's Gymnopédie No. 1 (from PDMX /
+   MuseScore.com, CC0 1.0 or Public Domain Mark 1.0; see `fixtures/complex/SOURCES.md`). While one is loaded a line
+   under the score names the work, the source and the licence; kid shelf cards show it as a tooltip, and About lists
+   them. The synthetic and rejected test scores are not bundled.
 6. **Import…** adds your own MusicXML (`.musicxml`, `.xml`) or compressed `.mxl` score, up to 20 MB. The app checks
    it strictly (UTF-8 or UTF-16 with a BOM, a `score-partwise`/`score-timewise` root, the `.mxl` rootfile from
    `META-INF/container.xml`, at most 1000 ZIP entries and 20 MB unpacked), test-loads it with Verovio and keeps a copy
@@ -84,9 +89,12 @@ the app and uploads it as the `PianoCoach-win-x64` artifact: unzip and run `Pian
    second click to confirm, kid/adult mode, show import and piano setup for a kid) opens only after a two-number sum
    (a wrong answer gets a new question; it stays open for 5 minutes, and switching to a kid profile closes it).
    Upgrading moves an existing `history.json` into the default profile **🙂 Me** (adult); nothing is lost. The move
-   holds the old file's lock (a save already running is copied too) and retires the old name, so a later save to it
-   from an old window fails instead of being lost. Deleting a profile holds its history's lock: if the history cannot be
-   removed the profile stays, and its name is retired so a save still on its way cannot bring it back.
+   holds the old file's lock (a save already running is copied too) and retires the old name before the profile list
+   is written, so a later save to it from an old window fails instead of being lost; if any step fails (or the app
+   stops) before the list is written, nothing counts as migrated and the next start copies the old file again.
+   Deleting a profile holds its history's lock and retires its name first (so a save still on its way cannot bring it
+   back), then moves the history aside and writes the list; if any step fails the profile, its history and its name are
+   put back and the error is shown, and a delete cut short by a stop is undone on the next start.
    **Stars** for a finished session: accuracy ≥ 60% one, ≥ 80% two, ≥ 95% three; each piece shows the profile's best.
    **Kid mode**: a home with one big **Continue** card, the piece shelf with stars, this week's stickers, streak and
    today's goal; practice is wait mode for one clean pass with the hands (🙌 双手, ✋ 右手, 🤚 左手) and demo speed

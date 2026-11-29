@@ -79,7 +79,14 @@
 
         <Border Grid.Row="2" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="4">
             <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
                 <local:ScoreView x:Name="Score" />
+                <!-- Attribution of a bundled full piece (work · from PDMX / MuseScore.com · licence). -->
+                <TextBlock x:Name="ScoreAttribution" AutomationProperties.AutomationId="ScoreAttribution" Grid.Row="1" Visibility="Collapsed"
+                           Margin="8,4" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 <Button x:Name="FollowButton" AutomationProperties.AutomationId="FollowButton" Content="跟随 · Follow"
                         Visibility="Collapsed" Click="OnFollow" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="8"
                         Style="{StaticResource AccentButtonStyle}" ToolTipService.ToolTip="Following paused because you scrolled. Jump back to the current measure." />

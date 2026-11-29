@@ -250,6 +250,11 @@ public sealed partial class MainWindow
                 },
             };
             AutomationProperties.SetName(card, $"{score.Title} {stars}");
+            if (score.Attribution is { } attribution)
+            {
+                ToolTipService.SetToolTip(card, attribution);
+            }
+
             AutomationProperties.SetAutomationId(card, "ShelfCard");
             card.Click += OnShelfCard;
             Shelf.Children.Add(card);

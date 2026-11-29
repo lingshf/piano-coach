@@ -173,6 +173,70 @@ public sealed class ProfileTests : IDisposable
         await Assert.ThrowsAsync<IOException>(() => legacy.UpdateAsync(list => PracticeHistory.Add(list, Entry("late"))));
     }
 
+    [Fact]
+    public async Task ADeleteWhoseRetirementFailsChangesNothing()
+    {
+        using var profiles = new ProfileStore(_dir);
+        await profiles.LoadAsync();
+        var kid = (await profiles.CreateAsync(OpenGate(), "Mia", "🐱", ProfileMode.Kid)).Profiles[^1];
+        var path = profiles.HistoryPath(kid);
+        using var history = new HistoryStore(path);
+        await history.UpdateAsync(list => PracticeHistory.Add(list, Entry("kept")));
+        Directory.CreateDirectory(path + ".retired"); // the marker cannot be written
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => profiles.DeleteAsync(OpenGate(), kid.Id));
+
+        Assert.Contains((await profiles.LoadAsync()).Profiles, p => p.Id == kid.Id);
+        Assert.False(File.Exists(path + ".deleting"));
+        await history.UpdateAsync(list => PracticeHistory.Add(list, Entry("after")));
+        Assert.Equal(["after", "kept"], (await history.LoadAsync()).Entries.Select(e => e.Id).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task ADeleteCutShortBeforeTheListIsWrittenIsUndoneOnTheNextLoad()
+    {
+        Profile kid;
+        string path;
+        using (var profiles = new ProfileStore(_dir))
+        {
+            await profiles.LoadAsync();
+            kid = (await profiles.CreateAsync(OpenGate(), "Mia", "🐱", ProfileMode.Kid)).Profiles[^1];
+            path = profiles.HistoryPath(kid);
+        }
+
+        using var history = new HistoryStore(path);
+        await history.UpdateAsync(list => PracticeHistory.Add(list, Entry("kept")));
+        File.WriteAllBytes(path + ".retired", []); // the app stopped after retiring and moving the history
+        File.Move(path, path + ".deleting");
+
+        using var reopened = new ProfileStore(_dir);
+        Assert.Contains((await reopened.LoadAsync()).Profiles, p => p.Id == kid.Id);
+        await history.UpdateAsync(list => PracticeHistory.Add(list, Entry("after")));
+        Assert.Equal(["after", "kept"], (await history.LoadAsync()).Entries.Select(e => e.Id).Order(StringComparer.Ordinal));
+        Assert.False(File.Exists(path + ".deleting"));
+    }
+
+    [Fact]
+    public async Task AMigrationWhoseRetirementFailsIsNotDoneAndRunsAgainWithLaterSessions()
+    {
+        var path = Path.Combine(_dir, "history.json");
+        using var legacy = new HistoryStore(path);
+        await legacy.UpdateAsync(list => PracticeHistory.Add(list, Entry("first")));
+        Directory.CreateDirectory(path + ".retired");
+        using var profiles = new ProfileStore(_dir);
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => profiles.LoadAsync());
+        Assert.False(File.Exists(profiles.FilePath));
+        Directory.Delete(path + ".retired");
+        await legacy.UpdateAsync(list => PracticeHistory.Add(list, Entry("late")));
+
+        var state = await profiles.LoadAsync();
+        Assert.True(state.Migrated);
+        using var current = new HistoryStore(profiles.HistoryPath(Assert.Single(state.Profiles)));
+        Assert.Equal(["first", "late"], (await current.LoadAsync()).Entries.Select(e => e.Id).Order(StringComparer.Ordinal));
+        await Assert.ThrowsAsync<IOException>(() => legacy.UpdateAsync(list => PracticeHistory.Add(list, Entry("later"))));
+    }
+
     [Theory]
     [InlineData("", "🐱")]
     [InlineData("   ", "🐱")]

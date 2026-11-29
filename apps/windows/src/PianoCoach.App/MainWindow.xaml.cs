@@ -143,7 +143,8 @@ public sealed partial class MainWindow : Window
         var dir = Path.Combine(AppContext.BaseDirectory, "Scores");
         foreach (var file in Directory.EnumerateFiles(dir, "*.musicxml").Order())
         {
-            ScoreBox.Items.Add(new ScoreEntry(Path.GetFileNameWithoutExtension(file), file, false));
+            var full = ThirdPartyNotices.BundledScores.FirstOrDefault(s => s.File == Path.GetFileName(file));
+            ScoreBox.Items.Add(new ScoreEntry(full?.Title ?? Path.GetFileNameWithoutExtension(file), file, false, full?.Attribution));
         }
 
         if (ScoreBox.Items.Count > 0)
@@ -156,7 +157,7 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>A score in the picker: bundled with the app, or imported by the user into <see cref="ImportedScoresDir"/>.</summary>
-    private sealed record ScoreEntry(string Title, string Path, bool Imported)
+    private sealed record ScoreEntry(string Title, string Path, bool Imported, string? Attribution = null)
     {
         public override string ToString() => Imported ? $"{Title} (imported)" : Title;
     }
@@ -329,6 +330,9 @@ public sealed partial class MainWindow : Window
     {
         _score = score;
         Score.SetPages(_score.Pages);
+        var attribution = (_selection.CurrentKey as ScoreEntry)?.Attribution;
+        ScoreAttribution.Text = attribution ?? "";
+        ScoreAttribution.Visibility = attribution is null ? Visibility.Collapsed : Visibility.Visible;
         var all = _score.Timeline.ExpectedEvents(Hands.Both);
         var last = all.Max(ev => ev.Measure);
         FromBox.Maximum = ToBox.Maximum = last;

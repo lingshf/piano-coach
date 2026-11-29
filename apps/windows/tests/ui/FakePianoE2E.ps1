@@ -415,6 +415,19 @@ try {
     Shot '7-about'
     Click 'CloseButton'
 
+    # The three bundled full pieces (PDMX, CC0/PDM) are on the shelf and show their attribution while loaded.
+    $items = Score-Items
+    $pieces = 'Für Elise (Beethoven)', 'Nocturne Op. 9 No. 2 (Chopin)', 'Gymnopédie No. 1 (Satie)'
+    Check (-not ($pieces | Where-Object { $items -notcontains $_ })) "the bundled full pieces are listed: $($items -join ', ')"
+    $current = (Find 'ScoreBox').GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection()[0].Current.Name
+    Select-Item 'ScoreBox' 'Gymnopédie No. 1 (Satie)'
+    $credit = Wait-Until { $t = Text 'ScoreAttribution'; if ($t) { $t } } 60 'the Gymnopédie attribution'
+    Check ($credit -eq 'Satie, Gymnopédie No. 1 (1888) · from PDMX / MuseScore.com · CC0 1.0') "a bundled piece shows its attribution: $credit"
+    Shot '7b-bundled-piece' 1000
+    Select-Item 'ScoreBox' $current
+    Wait-Until { -not (Text 'ScoreAttribution') } 60 'the attribution to go with the piece' | Out-Null
+    Wait-Until { (Text 'ProgressText') -like 'Pass 1*' } 30 "'$current' to load again" | Out-Null
+
     # 7. Tempo mode at 80%: the fake piano plays in time with one early, one late and one missed event and one wrong note.
     Select-Item 'ModeBox' 'Tempo'
     $tempoBox = Wait-Until { Find 'TempoBox' } 15 'the Tempo % box'
