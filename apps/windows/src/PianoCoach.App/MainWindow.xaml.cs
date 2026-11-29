@@ -116,12 +116,12 @@ public sealed partial class MainWindow : Window
         {
             if (!_closeRequested)
             {
-                // Closing ends the practice: input played so far counts, nothing after it (so the saves waited for below are
-                // everything there is to save).
+                // Closing ends the practice at this moment: input that arrived before it counts, nothing after it, and time
+                // stops there (so the saves waited for below are everything there is to save).
                 _closeRequested = true;
-                Advance();
                 _played.Close();
                 _tempoTimer.Stop();
+                Advance();
             }
 
             if (StoppedSave() is { } stopped)
