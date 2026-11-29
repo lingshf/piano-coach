@@ -314,16 +314,23 @@ class AppCore(
         }
         scope.launch {
             // Opens the report once when a run finishes; an open report follows late regrades.
+            // The run is saved once; a late regrade replaces the saved entry (same id).
             var opened = false
+            var saved: String? = null
             tempo.view.collect { v ->
                 if (v?.finished != true) {
                     opened = false
+                    saved = null
                 } else if (!opened) {
                     opened = true
-                    _ui.update { it.copy(tempoReport = tempo.report()) }
+                    val r = tempo.report()
+                    _ui.update { it.copy(tempoReport = r) }
+                    saved = r?.let { recordTempo(it, v.tempoPercent, null) }
                 } else if (_ui.value.tempoReport != null) {
                     val r = tempo.report()
                     _ui.update { if (it.tempoReport != null) it.copy(tempoReport = r) else it }
+                    val id = saved
+                    if (r != null && id != null) recordTempo(r, v.tempoPercent, id)
                 }
             }
         }
@@ -874,6 +881,33 @@ class AppCore(
         slot.entries = PracticeHistory.add(slot.entries, entry)
         slot.publish()
         saveHistory(slot)
+    }
+
+    /** Saves a finished tempo run; [id] non-null replaces that entry after a late regrade. Returns the entry id. */
+    private fun recordTempo(
+        report: TempoReport,
+        tempoPercent: Int,
+        id: String?,
+    ): String? {
+        val s = _ui.value
+        val info = s.selected ?: return null
+        val slot = slot ?: return null
+        val entry =
+            PracticeHistory.tempoEntry(
+                id = id ?: UUID.randomUUID().toString(),
+                scoreId = historyId(info),
+                scoreTitle = info.title,
+                hands = s.hands,
+                section = s.section,
+                tempoPercent = tempoPercent,
+                report = report,
+                finishedAtMs = slot.entries.firstOrNull { it.id == id }?.finishedAtMs ?: wallClockMs(),
+            ) ?: return null
+        if (id == null) _ui.update { it.copy(bestBefore = PracticeHistory.bestStars(slot.entries, entry.scoreId)) }
+        slot.entries = PracticeHistory.add(slot.entries, entry)
+        slot.publish()
+        saveHistory(slot)
+        return entry.id
     }
 
     fun deleteHistoryEntry(id: String) {

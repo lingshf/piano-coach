@@ -13,8 +13,21 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import pianocoach.score.HandSelection
+import kotlin.math.roundToLong
 
-/** One finished practice session as kept on the device (AN10). [section] null = the whole score. */
+/** Tempo-mode grade counts of a saved run (R6). */
+data class TimingCounts(
+    val onTime: Int,
+    val early: Int,
+    val late: Int,
+    val missed: Int,
+)
+
+/**
+ * One finished practice session as kept on the device (AN10). [section] null = the whole score.
+ * A tempo-mode run has its [tempoPercent] and [timing] set; it is one pass, clean with no wrong
+ * notes, and has no goal ([goal] 0).
+ */
 data class HistoryEntry(
     val id: String,
     val scoreId: String,
@@ -33,7 +46,11 @@ data class HistoryEntry(
     val durationMs: Long,
     /** Stars earned (R9). */
     val stars: Int = Stars.forLegacy(accuracy, passes),
-)
+    val tempoPercent: Int? = null,
+    val timing: TimingCounts? = null,
+) {
+    val tempo: Boolean get() = tempoPercent != null
+}
 
 /** The best accuracy for one section and hand selection of a score. */
 data class SectionBest(
@@ -78,6 +95,39 @@ object PracticeHistory {
             finishedAtMs = finishedAtMs,
             durationMs = report.elapsedMs,
             stars = Stars.of(report),
+        )
+    }
+
+    /** The entry for a finished tempo-mode [report] (one run, clean with no wrong notes), or null if it has not finished. */
+    fun tempoEntry(
+        id: String,
+        scoreId: String,
+        scoreTitle: String,
+        hands: HandSelection,
+        section: Section?,
+        tempoPercent: Int,
+        report: TempoReport,
+        finishedAtMs: Long,
+    ): HistoryEntry? {
+        if (!report.finished) return null
+        val t = report.timing
+        return HistoryEntry(
+            id = id,
+            scoreId = scoreId,
+            scoreTitle = scoreTitle,
+            hands = hands,
+            section = section,
+            goal = 0,
+            passes = 1,
+            cleanPasses = if (report.wrongNoteCount == 0) 1 else 0,
+            goalReached = false,
+            accuracy = report.accuracy,
+            wrongNotes = report.wrongNoteCount,
+            finishedAtMs = finishedAtMs,
+            durationMs = report.elapsedMs.roundToLong(),
+            stars = Stars.of(report),
+            tempoPercent = tempoPercent,
+            timing = TimingCounts(t.onTime, t.early, t.late, t.missed),
         )
     }
 
@@ -177,7 +227,13 @@ object PracticeHistory {
                 "finishedAtMs" to JsonPrimitive(e.finishedAtMs),
                 "durationMs" to JsonPrimitive(e.durationMs),
                 "stars" to JsonPrimitive(e.stars),
-            ),
+            ) +
+                listOfNotNull(
+                    e.tempoPercent?.let { "tempoPercent" to JsonPrimitive(it) },
+                    e.timing?.let {
+                        "timing" to JsonArray(listOf(it.onTime, it.early, it.late, it.missed).map(::JsonPrimitive))
+                    },
+                ),
         )
 
     private fun fromJson(o: JsonObject): HistoryEntry {
@@ -201,6 +257,12 @@ object PracticeHistory {
             durationMs = p("durationMs").long,
             // Sessions saved before stars (AN17) are rated from their accuracy.
             stars = o["stars"]?.jsonPrimitive?.int?.coerceIn(0, Stars.MAX) ?: Stars.forLegacy(accuracy, passes),
+            tempoPercent = o["tempoPercent"]?.jsonPrimitive?.int,
+            timing =
+                o["timing"]?.jsonArray?.map { it.jsonPrimitive.int }?.let {
+                    require(it.size == 4) { "Bad timing counts" }
+                    TimingCounts(it[0], it[1], it[2], it[3])
+                },
         )
     }
 }
