@@ -606,8 +606,10 @@ class EmulatorJourneyTest {
         val widthPx = (view.right - view.left).value * density
         val heightPx = (view.bottom - view.top).value * density
         val scrollPx = scrolledBy() * density
-        val (current, _) =
-            ScoreFollow.spans(vm.ui.value.pages.map { it.layout }, vm.ui.value.followMeasure!!, widthPx)!!
+        val layouts =
+            vm.ui.value.pages
+                .map { it.layout }
+        val (current, _) = ScoreFollow.spans(layouts, vm.ui.value.followMeasure!!, widthPx)!!
         val top = current.top - scrollPx
         val bottom = current.bottom - scrollPx
         assertTrue("$what: the system's top ($top px) is in view", top >= -2f)
@@ -648,21 +650,21 @@ class EmulatorJourneyTest {
         val systems = mutableMapOf<Int, Int>()
 
         currentSystemInView("100%")
-        systems[100] = vm.ui.value.pages.sumOf { it.layout.systems.size }
+        systems[100] = systemCount()
         shot("emu-zoom-100")
 
         zoomTo(50) { onUi { vm.core.setZoom(50) } }
         compose.onNodeWithTag("zoomOut").assertIsNotEnabled()
         assertMeasureInView("50%")
         currentSystemInView("50%")
-        systems[50] = vm.ui.value.pages.sumOf { it.layout.systems.size }
+        systems[50] = systemCount()
         shot("emu-zoom-50")
 
         zoomTo(200) { onUi { vm.core.setZoom(200) } }
         compose.onNodeWithTag("zoomIn").assertIsNotEnabled()
         assertMeasureInView("200%")
         currentSystemInView("200%")
-        systems[200] = vm.ui.value.pages.sumOf { it.layout.systems.size }
+        systems[200] = systemCount()
         shot("emu-zoom-200")
 
         assertTrue("smaller notes fit more measures on a line: $systems", systems[50]!! < systems[100]!! && systems[100]!! < systems[200]!!)
@@ -670,9 +672,14 @@ class EmulatorJourneyTest {
         zoomTo(175) { compose.onNodeWithTag("zoomOut").performClick() }
         zoomTo(100) { compose.onNodeWithTag("zoomReset").performClick() }
         currentSystemInView("back to 100%")
-        assertEquals("the same layout as before", systems[100], vm.ui.value.pages.sumOf { it.layout.systems.size })
-        assertEquals(100, vm.core.profiles.value.list!!.active!!.zoom)
+        assertEquals("the same layout as before", systems[100], systemCount())
+        val profiles = checkNotNull(vm.core.profiles.value.list)
+        assertEquals(100, profiles.active?.zoom)
     }
+
+    private fun systemCount() =
+        vm.ui.value.pages
+            .sumOf { it.layout.systems.size }
 
     /**
      * AN15: the demo's position follows measure starts, also through a leading rest (right hand of
