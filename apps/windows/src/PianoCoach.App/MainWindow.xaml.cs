@@ -33,6 +33,8 @@ public sealed partial class MainWindow : Window
     private MidiDeviceEntry? _demoPiano;
     private FakePiano? _connectedFake;
     private PianoOut? _connectedOut;
+    // Why the connected piano's MIDI out stopped working (the demo then plays on the PC), else null.
+    private string? _connectedOutFault;
 
     // Test mode reports why a demo stopped and how much of it played (diagnoses short demo-out counts in the UIA run).
     private string _demoStoppedBy = "end";
@@ -944,12 +946,13 @@ public sealed partial class MainWindow : Window
         {
             return;
         }
-        if (_input.ConnectedOutProblem is { } problem && _input.Connected is { } connected)
+        // With a piano connected the demo plays on it and nothing sounds on the PC; otherwise on the PC. A piano whose MIDI
+        // in is unavailable or failed never leaves the demo silent: it plays on the PC, and the app says why (D8).
+        var pianoOut = _input.ConnectedOut is { } o && o == _connectedOut ? o : null;
+        if (pianoOut is null && _input.Connected is { } connected && (_input.ConnectedOutProblem ?? _connectedOutFault) is { } problem)
         {
-            // The piano may have MIDI in: do not quietly play the demo on the PC instead (D8).
-            Show(InfoBarSeverity.Error, "Demo unavailable",
-                $"The demo plays on the connected piano, but {problem}. Reconnect {connected} to try again, or Disconnect to play the demo on this PC.");
-            return;
+            Show(InfoBarSeverity.Warning, "Demo plays on this PC",
+                $"{connected} is connected, but {problem}. The demo plays on this PC instead; reconnect the piano to try again.");
         }
         var speed = SpeedBox.SelectedIndex switch { 0 => 0.5, 1 => 0.75, _ => 1.0 };
         var plan = new DemoPlan(_score.Timeline.PerformancePlaybackNotes(), speed, SelectedHands, _score.Timeline.PerformanceMeasureMarks());
@@ -962,8 +965,6 @@ public sealed partial class MainWindow : Window
             _demoOutBefore = piano.Received.Count;
             MidiActivity.Text = "Demo-out: playing…";
         }
-        // With a piano connected the demo plays on it and nothing sounds on the PC; otherwise on the PC.
-        var pianoOut = _input.ConnectedOut;
         _demoPiano = pianoOut is null ? null : _input.Connected;
         var where = _demoPiano is { } p ? $"on {p.Name}" : MidiInputService.FakePianoEnabled ? "on this PC (silent in test mode)" : "on this PC";
         var start = _demo.StartAsync(plan, pianoOut is null ? null : new PianoDemoOutput(pianoOut));
@@ -1143,8 +1144,9 @@ public sealed partial class MainWindow : Window
                 return; // replaced by a later connect, a disconnect or closing the window
             }
             _connectedOut = _input.ConnectedOut;
+            _connectedOutFault = null;
             DeviceStatus.Text = $"Connected: {device}. " + (_connectedOut is not null ? "The demo plays on the piano."
-                : _input.ConnectedOutProblem is { } problem ? $"The demo is off: {problem}."
+                : _input.ConnectedOutProblem is { } problem ? $"The demo plays on this PC: {problem}."
                 : device.Kind == MidiDeviceKind.ComputerKeyboard ? "Play with the letter keys; the demo plays on this PC."
                 : "It has no MIDI in, so the demo plays on this PC.");
             if (_input.ConnectedKeyboard is { } keys)
@@ -1251,8 +1253,10 @@ public sealed partial class MainWindow : Window
             return;
         }
         StopDemoOnPiano("piano MIDI out failed");
+        _connectedOut = null;
+        _connectedOutFault = $"it stopped accepting MIDI ({error.Message})";
         Show(InfoBarSeverity.Error, "Piano MIDI out failed",
-            $"{device} stopped accepting MIDI: {error.Message}. The demo does not play until you reconnect it.");
+            $"{device} stopped accepting MIDI: {error.Message}. The demo plays on this PC until you reconnect it.");
     }
 
     /// <summary>After a connect closed the previous link: report its release and stop treating it as the current out.</summary>

@@ -117,11 +117,15 @@ public sealed class MidiInputService : IDisposable
     /// <summary>The fake piano is offered only when the environment variable PIANOCOACH_FAKE_PIANO is 1 (testing without hardware).</summary>
     public static bool FakePianoEnabled => Environment.GetEnvironmentVariable("PIANOCOACH_FAKE_PIANO") == "1";
 
-    /// <summary>Fake pianos for testing: one that stays connected, one that drops the connection after playing.</summary>
+    /// <summary>
+    /// Fake pianos for testing: one that stays connected, one that drops the connection after playing, and one that, like
+    /// an unpaired FP-10, refuses MIDI from this PC (the demo then plays on the PC).
+    /// </summary>
     public static IReadOnlyList<MidiDeviceEntry> FakeDevices() =>
     [
         new(MidiDeviceKind.Fake, FakeId, "Fake piano"),
         new(MidiDeviceKind.Fake, FakeDropsId, "Fake piano, drops after playing"),
+        new(MidiDeviceKind.Fake, FakeRefusesId, "Fake piano, refuses MIDI from this PC"),
     ];
 
     /// <summary>The computer keyboard as a piano (W17); always offered, next to the MIDI devices.</summary>
@@ -132,6 +136,7 @@ public sealed class MidiInputService : IDisposable
 
     private const string FakeId = "fake";
     private const string FakeDropsId = "fake-drops";
+    private const string FakeRefusesId = "fake-refuses";
 
     /// <summary>The script a fake piano plays when connected; the argument tells whether it should drop the connection at the end.</summary>
     public Func<bool, FakePianoScript>? FakeScript { get; set; }
@@ -140,8 +145,8 @@ public sealed class MidiInputService : IDisposable
     public PianoOut? ConnectedOut => _core.ConnectedLink?.Out;
 
     /// <summary>
-    /// Why the connected piano's MIDI out is unavailable although it may have one (lookup or open failed), else null.
-    /// The demo must not quietly play on the PC instead.
+    /// Why the connected piano's MIDI out is unavailable although it may have one (lookup, open or the Bluetooth check
+    /// write failed), else null. The demo then plays on the PC, and the app says why.
     /// </summary>
     public string? ConnectedOutProblem => _core.ConnectedLink?.OutProblem;
 
@@ -150,6 +155,13 @@ public sealed class MidiInputService : IDisposable
 
     private Task OpenFake(Link link)
     {
+        if (link.Device.Id == FakeRefusesId)
+        {
+            link.Fake = new FakePianoLink(new FakePiano(new FakePianoScript([])), link.Attempt);
+            link.FakeRefuses = true;
+            link.OutProblem = BleMidiOutCheck.Problem(false, true, BleMidiOutCheck.InsufficientAuthentication, paired: false);
+            return Task.CompletedTask;
+        }
         link.Fake = new FakePianoLink(new FakePiano(FakeScript?.Invoke(link.Device.Id == FakeDropsId) ?? new FakePianoScript([])), link.Attempt);
         return Task.CompletedTask;
     }
@@ -237,6 +249,9 @@ public sealed class MidiInputService : IDisposable
         }
 
         var characteristic = characteristics.Characteristics[0];
+        // The FP-10 drops MIDI from a PC it is not paired with, so pair here ("Just Works", no Windows Settings step).
+        var paired = await PairAsync(link.BleDevice);
+        link.Attempt.EnsureCurrent();
         var parser = new BleMidiParser();
         link.BleCharacteristic = characteristic;
         link.BleValueChanged = (_, a) =>
@@ -267,13 +282,48 @@ public sealed class MidiInputService : IDisposable
         };
         link.BleDevice.ConnectionStatusChanged += link.BleStatusChanged;
         var properties = characteristic.CharacteristicProperties;
-        if (properties.HasFlag(GattCharacteristicProperties.WriteWithoutResponse) || properties.HasFlag(GattCharacteristicProperties.Write))
+        if (!properties.HasFlag(GattCharacteristicProperties.WriteWithoutResponse) && !properties.HasFlag(GattCharacteristicProperties.Write))
+        {
+            link.OutProblem = "its MIDI characteristic does not accept writes";
+            return;
+        }
+        var check = await characteristic.WriteValueWithResultAsync(
+            BleMidiParser.Encode([.. PianoOut.AllNotesOff], Environment.TickCount64).AsBuffer(), GattWriteOption.WriteWithResponse);
+        link.Attempt.EnsureCurrent();
+        link.OutProblem = BleMidiOutCheck.Problem(check.Status == GattCommunicationStatus.Success,
+            check.Status != GattCommunicationStatus.Unreachable, check.ProtocolError, paired);
+        if (link.OutProblem is null)
         {
             link.BleOut = BlePianoOut.Create(characteristic);
         }
-        else
+    }
+
+    /// <summary>Pairs an unpaired piano that offers "Just Works" pairing; true if it is paired afterwards.</summary>
+    private static async Task<bool> PairAsync(BluetoothLEDevice device)
+    {
+        var pairing = device.DeviceInformation.Pairing;
+        if (pairing.IsPaired)
         {
-            link.OutProblem = "its MIDI characteristic does not accept writes";
+            return true;
+        }
+        if (!pairing.CanPair)
+        {
+            return false;
+        }
+        void Confirm(DeviceInformationCustomPairing _, DevicePairingRequestedEventArgs a) => a.Accept();
+        pairing.Custom.PairingRequested += Confirm;
+        try
+        {
+            var result = await pairing.Custom.PairAsync(DevicePairingKinds.ConfirmOnly, DevicePairingProtectionLevel.Encryption);
+            return result.Status is DevicePairingResultStatus.Paired or DevicePairingResultStatus.AlreadyPaired;
+        }
+        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            return false;
+        }
+        finally
+        {
+            pairing.Custom.PairingRequested -= Confirm;
         }
     }
 
@@ -304,8 +354,9 @@ public sealed class MidiInputService : IDisposable
         public PianoOut? UsbOut { get; set; }
         public PianoOut? BleOut { get; set; }
         public string? OutProblem { get; set; }
+        public bool FakeRefuses { get; set; }
 
-        public PianoOut? Out => Fake?.Out ?? UsbOut ?? BleOut;
+        public PianoOut? Out => FakeRefuses ? null : Fake?.Out ?? UsbOut ?? BleOut;
 
         public void Dispose()
         {

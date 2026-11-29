@@ -307,6 +307,20 @@ try {
     Check $true 'reconnect after the loss'
     Shot '5-reconnected'
 
+    # 5a. A piano that refuses MIDI from this PC (an unpaired FP-10): the demo is never silent, it plays on the PC and
+    # the app says why.
+    Select-Device 'Fake piano, refuses MIDI from this PC (test)'
+    Click 'ConnectButton'
+    $refused = Wait-Until { $t = Text 'DeviceStatus'; if ($t -like 'Connected: Fake piano, refuses MIDI from this PC (test). The demo plays on this PC: it only takes MIDI from a paired PC*') { $t } } 15 'the refusing piano'
+    Check ($null -ne $refused) "the refusing piano is connected and the demo goes to the PC: $refused"
+    Click 'DemoButton'
+    $onPc = Wait-Until { $t = Text 'LastResultText'; if ($t -like 'Demo playing on this PC*') { $t } } 30 'the demo on the PC'
+    $warn = $script:Window.FindFirst('Descendants', (New-Object $PC ($AE::NameProperty, 'Demo plays on this PC')))
+    Check ($null -ne $onPc -and $null -ne $warn) "the refused demo plays on this PC with a notice: $onPc"
+    Shot '5a-demo-on-pc'
+    Click 'DemoButton'
+    Wait-Until { (Text 'DemoButton') -eq '▶ Demo' } 15 'the demo stopped' | Out-Null
+
     # 5b. W17: the computer keyboard as the piano. The right hand of the scale is played with real key presses only
     # (A S D F G H J K = C4–C5), through the same input path and rules as a piano, until the goal is reached.
     Select-Device 'Computer keyboard (QWERTY)'
