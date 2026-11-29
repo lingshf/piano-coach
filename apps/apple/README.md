@@ -131,7 +131,8 @@ following, at 50–125 % speed.
 Turn on *In tempo* for tempo mode (rule R6): choose 50–120 % of the marked tempo, optionally a
 metronome, and tap *Start*. After a count-in as long as the first played measure (one click per quarter)
 the cursor moves on by itself; each note is graded at the moment it reached the app (stamped in the MIDI
-callback, so a busy screen does not make it late) as on time (±100 ms), early or late (±250 ms) or
+callback, so a busy screen does not make it late; notes from MIDI and the on-screen keyboard are graded
+in the order they arrived) as on time (±100 ms), early or late (±250 ms) or
 missed, a chord by its latest note. Each click is a short note that stops when practice ends, pauses or
 the metronome is switched off. The report adds the grade counts and your mean (signed and absolute)
 timing offset. Wait mode is unchanged.

@@ -603,13 +603,13 @@ struct ScoreScreen: View {
     private func keyboardPressed(_ pitch: UInt8) {
         sampler.noteOn(pitch: pitch, velocity: 90)
         if mode == .practice {
-            routeNote(.on(pitch: pitch, velocity: 90), atMs: inputTimeline.now())
+            routeNote(.on(pitch: pitch, velocity: 90), arrival: inputTimeline.arrive())
         }
     }
 
-    private func routeNote(_ message: NoteMessage, atMs arrival: Int64) {
+    private func routeNote(_ message: NoteMessage, arrival: InputTimeline.Receipt) {
         if tempo.isActive {
-            tempo.handle(message, atMs: arrival)
+            tempo.handle(message, arrival: arrival)
         } else {
             practice.handle(message)
         }
@@ -617,7 +617,7 @@ struct ScoreScreen: View {
 
     private func attachMIDI() {
         midi.onNote = { message, arrival in
-            if mode == .practice { routeNote(message, atMs: arrival) }
+            if mode == .practice { routeNote(message, arrival: arrival) }
         }
         midi.onConnectionLost = {
             practice.deviceLost()

@@ -17,7 +17,9 @@ final class TempoController {
         didSet { if !metronome { releaseClicks() } }
     }
 
-    private(set) var session: TempoSession?
+    /// The session behind the queue that feeds it played notes in arrival order.
+    private(set) var input: TempoInputQueue?
+    var session: TempoSession? { input?.session }
     private(set) var lastResult: TempoSession.Result?
     private(set) var setupError: String?
     private(set) var pausedForDeviceLoss = false
@@ -78,10 +80,11 @@ final class TempoController {
     func start(score: LoadedScore, hands: HandSelection, section: Section?) {
         stopClock()
         do {
-            session = try Self.plan(score: score, hands: hands, section: section, tempoPercent: tempoPercent)
+            input = TempoInputQueue(
+                session: try Self.plan(score: score, hands: hands, section: section, tempoPercent: tempoPercent))
             setupError = nil
         } catch {
-            session = nil
+            input = nil
             setupError = String(localized: "No notes to play for this hand and section.")
             return
         }
@@ -94,31 +97,45 @@ final class TempoController {
     func restart() {
         guard session != nil else { return }
         stopClock()
-        session?.restart()
+        input?.clear()
+        input?.session.restart()
         lastResult = nil
         pausedForDeviceLoss = false
         begin()
     }
 
-    /// Grades a played note at its arrival stamp (`InputTimeline`), not at the time it is handled.
-    func handle(_ message: NoteMessage, atMs arrival: Int64) {
-        guard case .on(let pitch, _) = message, session != nil else { return }
-        let result = session?.play(pitch: pitch, atMs: arrival)
-        if result != .ignored { lastResult = result }
+    /// Queues a played note under its arrival receipt (`InputTimeline`) and grades every note whose
+    /// earlier arrivals have all been handed over, in arrival order at their own stamps.
+    func handle(_ message: NoteMessage, arrival: InputTimeline.Receipt) {
+        guard input != nil else { return }
+        if case .on(let pitch, _) = message {
+            input?.enqueue(pitch: pitch, atMs: arrival.atMs, order: arrival.token)
+        }
+        consume()
         if session?.isFinished == true { stopClock() }
     }
 
     func pause() {
         guard let session, session.isStarted, !session.isPaused, !session.isFinished else { return }
-        self.session?.pause(atMs: timeline.now())
+        consume()
+        input?.session.pause(atMs: timeline.now())
         stopClock()
     }
 
     func resume() {
         guard session?.isPaused == true else { return }
-        session?.resume(atMs: timeline.now())
+        input?.session.resume(atMs: timeline.now())
         pausedForDeviceLoss = false
+        consume()
         runClock()
+    }
+
+    /// Grades the arrival-ordered prefix of queued notes and misses windows closed by the watermark.
+    private func consume() {
+        guard input != nil else { return }
+        let mark = timeline.watermark()
+        let results = input?.advance(firstPending: mark.firstPending, watermarkMs: mark.watermark) ?? []
+        if let last = results.last(where: { $0 != .ignored }) { lastResult = last }
     }
 
     func deviceLost() {
@@ -130,6 +147,7 @@ final class TempoController {
     /// Ends the session. Returns `true` when there is a report worth showing.
     @discardableResult
     func end() -> Bool {
+        consume()
         let report = liveReport
         stop()
         endedReport = (report?.grades.isEmpty ?? true) ? nil : report
@@ -142,7 +160,7 @@ final class TempoController {
 
     func stop() {
         stopClock()
-        session = nil
+        input = nil
         lastResult = nil
         pausedForDeviceLoss = false
         songMs = 0
@@ -154,7 +172,8 @@ final class TempoController {
         clicks = MetronomeClicks()
         songMs = 0
         _ = clickOutput?.prepare()
-        session?.start(atMs: timeline.now())
+        input?.clear()
+        input?.session.start(atMs: timeline.now())
         runClock()
     }
 
@@ -178,14 +197,13 @@ final class TempoController {
         releaseClicks()
     }
 
-    /// Moves the song on: misses events whose window closed before every queued note's arrival and
-    /// sounds due clicks. `false` when finished or paused.
+    /// Moves the song on: grades queued notes in arrival order, misses events whose window closed
+    /// before every pending note's arrival and sounds due clicks. `false` when finished or paused.
     private func tick() -> Bool {
-        guard var session, !session.isPaused else { return false }
-        let time = timeline.watermark()
-        session.update(atMs: time.watermark)
-        songMs = session.songTime(atMs: time.now)
-        self.session = session
+        guard let current = session, !current.isPaused else { return false }
+        consume()
+        guard let session else { return false }
+        songMs = session.songTime(atMs: timeline.now())
         if session.isFinished { return false }
         send(
             clicks.advance(

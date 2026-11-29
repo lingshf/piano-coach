@@ -30,9 +30,9 @@ final class MIDIManager {
     /// Last failure sending to a destination (demo through the piano).
     private(set) var outputError: String?
 
-    /// Called on the main actor for every decoded note message, in arrival order, with the monotonic
-    /// milliseconds at which CoreMIDI delivered it (stamped by `inputTimeline` before the main-thread hop).
-    @ObservationIgnored var onNote: ((NoteMessage, Int64) -> Void)?
+    /// Called on the main actor for every decoded note message, in arrival order, with the arrival
+    /// receipt `inputTimeline` stamped in the CoreMIDI callback before decoding and the main-thread hop.
+    @ObservationIgnored var onNote: ((NoteMessage, InputTimeline.Receipt) -> Void)?
     /// Called once when the connected source goes away.
     @ObservationIgnored var onConnectionLost: (() -> Void)?
 
@@ -74,12 +74,13 @@ final class MIDIManager {
             }
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
-                    defer { inputTimeline.delivered(receipt) }
+                    // Handed over here: the handlers below queue the notes on this same main-thread turn.
+                    inputTimeline.delivered(receipt)
                     guard let self, self.gate.accepts(tag: source) else {
                         return
                     }
                     for message in messages {
-                        self.onNote?(message, receipt.atMs)
+                        self.onNote?(message, receipt)
                     }
                 }
             }

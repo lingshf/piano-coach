@@ -275,6 +275,78 @@ struct TempoArrivalTests {
     }
 }
 
+@Suite("R6 arrival order across sources")
+struct TempoInputOrderTests {
+    /// What `TempoController.consume()` does on every handle and tick.
+    private func consume(_ queue: inout TempoInputQueue, _ timeline: InputTimeline) -> [TempoSession.Result] {
+        let mark = timeline.watermark()
+        return queue.advance(firstPending: mark.firstPending, watermarkMs: mark.watermark)
+    }
+
+    @Test func keyboardWaitsBehindAnEarlierPendingMidiNote() throws {
+        let clock = ManualClock()
+        let timeline = InputTimeline { clock.ms }
+        var queue = TempoInputQueue(
+            session: try TempoSession(
+                events: [
+                    ExpectedEvent(quarter: 0, measure: 1, beat: 1, pitches: [60]),
+                    ExpectedEvent(quarter: 1, measure: 1, beat: 2, pitches: [62]),
+                ],
+                countInBeats: 0))
+        queue.session.start(atMs: timeline.now())
+        clock.ms = 250
+        let midi = timeline.receive()
+        clock.ms = 251
+        #expect(consume(&queue, timeline).isEmpty)
+        // The keyboard is handled at once while the MIDI note is still decoding.
+        let key = timeline.arrive()
+        queue.enqueue(pitch: 62, atMs: key.atMs, order: key.token)
+        #expect(consume(&queue, timeline).isEmpty && queue.waitingCount == 1)
+        timeline.delivered(midi)
+        queue.enqueue(pitch: 60, atMs: midi.atMs, order: midi.token)
+        #expect(consume(&queue, timeline) == [.late, .early])
+        let report = queue.session.report(atMs: 251)
+        #expect(report.timing.missed == 0 && report.timing.late == 1 && report.timing.early == 1)
+    }
+
+    @Test func chordIsGradedByItsLatestArrival() throws {
+        let clock = ManualClock()
+        let timeline = InputTimeline { clock.ms }
+        var queue = TempoInputQueue(
+            session: try TempoSession(
+                events: [ExpectedEvent(quarter: 0, measure: 1, beat: 1, pitches: [60, 64])], countInBeats: 0))
+        queue.session.start(atMs: timeline.now())
+        let midi = timeline.receive()
+        clock.ms = 150
+        let key = timeline.arrive()
+        queue.enqueue(pitch: 64, atMs: key.atMs, order: key.token)
+        #expect(consume(&queue, timeline).isEmpty)
+        timeline.delivered(midi)
+        queue.enqueue(pitch: 60, atMs: midi.atMs, order: midi.token)
+        #expect(consume(&queue, timeline) == [.match, .late])
+        #expect(queue.session.report(atMs: 150).grades.first?.offsetMs == 150)
+    }
+
+    @Test func notesFromOneCallbackKeepTheirOrderAndExpiryWaitsForTheQueue() throws {
+        let clock = ManualClock()
+        let timeline = InputTimeline { clock.ms }
+        var queue = TempoInputQueue(
+            session: try TempoSession(
+                events: [ExpectedEvent(quarter: 0, measure: 1, beat: 1, pitches: [60])], countInBeats: 0))
+        queue.session.start(atMs: 0)
+        clock.ms = 240
+        let midi = timeline.receive()
+        clock.ms = 900
+        #expect(consume(&queue, timeline).isEmpty && queue.session.nextEventIndex == 0)
+        timeline.delivered(midi)
+        queue.enqueue(pitch: 61, atMs: midi.atMs, order: midi.token)
+        queue.enqueue(pitch: 60, atMs: midi.atMs, order: midi.token)
+        #expect(consume(&queue, timeline) == [.wrong, .late])
+        queue.clear()
+        #expect(queue.waitingCount == 0)
+    }
+}
+
 @Suite("R6 metronome clicks")
 struct MetronomeClickTests {
     typealias A = MetronomeClicks.Action
