@@ -291,7 +291,7 @@ public sealed class MidiInputService : IDisposable
             BleMidiParser.Encode([.. PianoOut.AllNotesOff], Environment.TickCount64).AsBuffer(), GattWriteOption.WriteWithResponse);
         link.Attempt.EnsureCurrent();
         link.OutProblem = BleMidiOutCheck.Problem(check.Status == GattCommunicationStatus.Success,
-            check.Status != GattCommunicationStatus.Unreachable, check.ProtocolError, paired);
+            check.Status != GattCommunicationStatus.Unreachable, check.ProtocolError, paired, check.Status.ToString());
         if (link.OutProblem is null)
         {
             link.BleOut = BlePianoOut.Create(characteristic);
