@@ -80,9 +80,9 @@ fun PianoCoachScreen(
     val matchedPitches = if (tempoMode) tempoView?.matchedPitches.orEmpty() else view?.matchedPitches.orEmpty()
     val currentIds = if (state.demoPlaying) emptyList() else current?.noteIds.orEmpty()
     val matchedIds = currentIds.filter { state.pitches[it] in matchedPitches }
-    val css =
+    val highlight =
         remember(currentIds, matchedIds, state.demoHighlight) {
-            highlightCss(currentIds - matchedIds.toSet(), matchedIds, state.demoHighlight)
+            Highlight(currentIds - matchedIds.toSet(), matchedIds, state.demoHighlight)
         }
     val allPitches = remember(state.pitches) { state.pitches.values.toSet() }
     val demoPitches = state.demoHighlight.mapNotNull { state.pitches[it] }.toSet()
@@ -175,7 +175,7 @@ fun PianoCoachScreen(
                     Box(m) {
                         ScoreView(
                             state.pages,
-                            css,
+                            highlight,
                             state.followMeasure,
                             state.following,
                             onUserScroll = core::pauseFollow,

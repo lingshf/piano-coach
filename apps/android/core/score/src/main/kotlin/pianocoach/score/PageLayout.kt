@@ -18,8 +18,9 @@ data class SystemLayout(val box: Box, val measures: Map<String, Box>)
 /**
  * Where the systems and measures are on one Verovio SVG page (AN15), so the screen can highlight
  * the current measure and keep it and the next system in view. Boxes span the staff lines only.
+ * [noteIds] are the notes engraved on the page.
  */
-data class PageLayout(val aspect: Float, val systems: List<SystemLayout>) {
+data class PageLayout(val aspect: Float, val systems: List<SystemLayout>, val noteIds: Set<String> = emptySet()) {
     fun systemOf(measureId: String): Int = systems.indexOfFirst { measureId in it.measures }
 
     companion object {
@@ -47,6 +48,7 @@ data class PageLayout(val aspect: Float, val systems: List<SystemLayout>) {
             var inner: FloatArray? = null
             val systems = ArrayList<Pair<String, LinkedHashMap<String, Box>>>()
             var system: LinkedHashMap<String, Box>? = null
+            val notes = HashSet<String>()
 
             fun walk(node: Node, dx: Float, dy: Float, measure: String?, inStaff: Boolean) {
                 if (node !is Element) return
@@ -64,6 +66,7 @@ data class PageLayout(val aspect: Float, val systems: List<SystemLayout>) {
                 if ("system" in classes) system = LinkedHashMap<String, Box>().also { systems += node.getAttribute("id") to it }
                 if ("measure" in classes) m = node.getAttribute("id")
                 if ("staff" in classes) staff = true
+                if ("note" in classes) notes += node.getAttribute("id")
                 val size = inner
                 if (name == "path" && staff && m != null && size != null) {
                     LINE.find(node.getAttribute("d"))?.let { line ->
@@ -85,7 +88,7 @@ data class PageLayout(val aspect: Float, val systems: List<SystemLayout>) {
                 systems
                     .filter { it.second.isNotEmpty() }
                     .map { (_, measures) -> SystemLayout(measures.values.reduce(Box::union), measures) }
-            return PageLayout(outer[0] / outer[1], layouts)
+            return PageLayout(outer[0] / outer[1], layouts, notes)
         }
 
         private fun viewBox(e: Element): FloatArray? =

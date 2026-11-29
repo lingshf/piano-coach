@@ -32,6 +32,7 @@ class PageLayoutTest {
                 assertEquals(s.box.bottom, b.bottom, 1e-4f)
             }
         }
+        assertEquals("every note is on the one page", mei.notes.keys, layout.noteIds)
         assertEquals(2, layout.systemOf(measures.last()))
         assertEquals(-1, layout.systemOf("nope"))
     }

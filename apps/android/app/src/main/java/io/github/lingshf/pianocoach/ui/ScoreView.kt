@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import com.caverock.androidsvg.RenderOptions
 import com.caverock.androidsvg.SVG
 import io.github.lingshf.pianocoach.score.ScorePage
+import kotlin.math.roundToInt
 
 /** CSS that colours engraved notes by id; the ids come from Verovio (`xmlIdSeed: 1`). */
 fun highlightCss(current: Collection<String>, matched: Collection<String>, demo: Collection<String>): String =
@@ -50,6 +51,23 @@ fun highlightCss(current: Collection<String>, matched: Collection<String>, demo:
     }
 
 /**
+ * The coloured notes. Each page gets CSS for only the notes it engraves, so a highlight change
+ * re-renders just the pages it touches rather than every page of a long score.
+ */
+data class Highlight(
+    val current: Collection<String> = emptyList(),
+    val matched: Collection<String> = emptyList(),
+    val demo: Collection<String> = emptyList(),
+) {
+    fun cssFor(pageNoteIds: Set<String>): String =
+        if (pageNoteIds.isEmpty()) {
+            highlightCss(current, matched, demo)
+        } else {
+            highlightCss(current.filter { it in pageNoteIds }, matched.filter { it in pageNoteIds }, demo.filter { it in pageNoteIds })
+        }
+}
+
+/**
  * The engraved pages, stacked. While [following], the view keeps the system of [measure] and the
  * next one in sight (AN15) and tints [measure]; dragging the score calls [onUserScroll], and the
  * follow button ([onFollow]) shows until following resumes.
@@ -57,7 +75,7 @@ fun highlightCss(current: Collection<String>, matched: Collection<String>, demo:
 @Composable
 fun ScoreView(
     pages: List<ScorePage>,
-    css: String,
+    highlight: Highlight,
     measure: String?,
     following: Boolean,
     onUserScroll: () -> Unit,
@@ -82,7 +100,10 @@ fun ScoreView(
             if (following) ScoreFollow.target(scroll.value, viewportPx, current, next)?.let { scroll.animateScrollTo(it) }
         }
         Column(Modifier.fillMaxSize().verticalScroll(scroll).testTag("score-scroll")) {
-            pages.forEachIndexed { i, page -> SvgPage(page, css, measure, Modifier.testTag("score-page-$i")) }
+            pages.forEachIndexed { i, page ->
+                val css = remember(page, highlight) { highlight.cssFor(page.layout.noteIds) }
+                SvgPage(page, css, measure, Modifier.testTag("score-page-$i"))
+            }
         }
         if (!following) {
             Button(onClick = onFollow, modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).testTag("score-follow")) {
@@ -100,17 +121,22 @@ private fun SvgPage(
     modifier: Modifier,
 ) {
     val svg = remember(page.svg) { runCatching { SVG.getFromString(page.svg) }.getOrNull() } ?: return
-    val ratio =
-        remember(svg, page.layout) {
-            if (page.layout.systems.isNotEmpty()) {
-                page.layout.aspect
-            } else {
-                val w = svg.documentWidth.takeIf { it > 0 } ?: svg.documentViewBox?.width() ?: 1f
-                val h = svg.documentHeight.takeIf { it > 0 } ?: svg.documentViewBox?.height() ?: 1f
-                w / h
-            }
+    // Render at the document's own size: without one AndroidSVG squashes a viewBox-only SVG.
+    val docSize =
+        remember(svg) {
+            val w = svg.documentWidth.takeIf { it > 0 } ?: svg.documentViewBox?.width() ?: 1f
+            val h = svg.documentHeight.takeIf { it > 0 } ?: svg.documentViewBox?.height() ?: 1f
+            w to h
         }
-    val picture: Picture = remember(svg, css) { svg.renderToPicture(RenderOptions().css(css)) }
+    val ratio = docSize.first / docSize.second
+    val picture: Picture =
+        remember(svg, css) {
+            svg.renderToPicture(
+                docSize.first.roundToInt().coerceAtLeast(1),
+                docSize.second.roundToInt().coerceAtLeast(1),
+                RenderOptions().css(css),
+            )
+        }
     val box = measure?.let { m -> page.layout.systems.firstNotNullOfOrNull { s -> s.measures[m]?.let { it to s.box.height } } }
     BoxWithConstraints(modifier.fillMaxWidth().aspectRatio(ratio)) {
         box?.let { (b, systemHeight) ->
