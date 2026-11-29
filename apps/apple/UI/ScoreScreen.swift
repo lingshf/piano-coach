@@ -34,6 +34,8 @@ struct ScoreScreen: View {
     @State private var showSection = false
     @State private var layoutWidth = 0
     @State private var demoError: String?
+    /// The piano stopped taking the demo (e.g. unplugged) and it paused before the connection changed.
+    @State private var demoPausedByPiano = false
     @State private var fakeScripts: [FakePianoScript] = []
     /// What the running session practises, for its history entry.
     @State private var started: (context: PracticeHistory.Context, goal: Int, tempoPercent: Int)?
@@ -116,8 +118,9 @@ struct ScoreScreen: View {
             }
         }
         .onChange(of: midi.outputError) { _, error in
-            if error != nil, midi.demoDestination != nil {
+            if error != nil, midi.demoDestination != nil, demo.state == .playing {
                 demo.pause()
+                demoPausedByPiano = true
             }
         }
         .onChange(of: sampler.lastError) { _, error in
@@ -128,7 +131,8 @@ struct ScoreScreen: View {
         .onChange(of: midi.demoDestination) { _, piano in
             // The demo plays where the piano is: a change mid-demo pauses it (releasing its notes,
             // CC123 on a piano) rather than moving the sound somewhere the player didn't expect.
-            guard demo.state == .playing else { return }
+            guard demo.state == .playing || demoPausedByPiano else { return }
+            demoPausedByPiano = false
             demo.pause()
             demoError =
                 piano.map { String(localized: "Demo paused. Play continues on \($0.name).") }
@@ -582,6 +586,7 @@ struct ScoreScreen: View {
 
     /// A connected piano plays the demo itself (no sound here); with no piano it plays on this device.
     private func playDemo() {
+        demoPausedByPiano = false
         let piano = midi.demoDestination
         let output: NoteOutput = piano.map { MIDIDeviceOutput(midi: midi, destination: $0) } ?? sampler
         guard output.prepare() else {
