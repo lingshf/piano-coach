@@ -12,6 +12,10 @@
     6. Import… through the system file picker: a non-MusicXML file shows an error; a compressed .mxl (container.xml
        rootfile) is imported, listed and loaded; Delete removes it again (list and disk). Imported scores go to a scratch
        folder of this run (PIANOCOACH_SCORES_DIR, honoured only in test mode), never the user's own scores.
+    7. Tempo mode at 80% with one early, one late and one missed event and one wrong note.
+    8. History: the finished wait and tempo sessions are listed and saved (PIANOCOACH_HISTORY_DIR, a scratch folder of
+       this run, test mode only); Delete removes one, which stays removed after restarting the app; Clear all empties
+       the list and the file.
   Saves a screenshot after each step to -Shots. Exits non-zero on the first failed check.
 .EXAMPLE
   pwsh apps/windows/tests/ui/FakePianoE2E.ps1 -App out/PianoCoach/PianoCoach.exe -Shots out/ui-shots
@@ -84,7 +88,20 @@ function Wait-Until([scriptblock]$Condition, [int]$Seconds, [string]$What) {
     }
     throw "Timed out after ${Seconds}s waiting for: $What`n  status: $(Text 'DeviceStatus')`n  activity: $(Text 'MidiActivity')`n  progress: $(Text 'ProgressText')"
 }
-function Find([string]$Id) { $script:Window.FindFirst('Descendants', (New-Object $PC ($AE::AutomationIdProperty, $Id))) }
+function Find([string]$Id) {
+    # FindFirst has been seen to return nothing for an element that is there (a later read finds it), so look a few times.
+    for ($i = 0; $i -lt 5; $i++) {
+        $e = $script:Window.FindFirst('Descendants', (New-Object $PC ($AE::AutomationIdProperty, $Id)))
+        if ($e) { return $e }
+        Start-Sleep -Milliseconds 200
+    }
+}
+# This run's app window, from its process's main window handle (a search of the whole desktop can stall on a window
+# that is closing, such as the one of the app before a restart).
+function App-Window {
+    $proc.Refresh()
+    if ($proc.MainWindowHandle -ne [IntPtr]::Zero) { $AE::FromHandle($proc.MainWindowHandle) }
+}
 function Text([string]$Id) { try { $e = Find $Id; if ($e) { $e.Current.Name } else { '' } } catch { '' } }
 function Click([string]$Id) {
     $e = Wait-Until { Find $Id } 15 "button $Id"
@@ -134,6 +151,22 @@ function Score-Items {
     Start-Sleep -Milliseconds 300
     return $names
 }
+function History-Items {
+    $list = Find 'HistoryList'
+    , @($list.FindAll('Descendants', (New-Object $PC ($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem))) |
+        ForEach-Object { $_.Current.Name })
+}
+function Saved-History {
+    $file = Join-Path $historyDir 'history.json'
+    , @(if (Test-Path $file) { (Get-Content $file -Raw | ConvertFrom-Json).entries })
+}
+# Scrolls the right-hand panel down to the history list (for the screenshots).
+function Show-History {
+    $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
+    $e = $walker.GetParent((Find 'HistoryList'))
+    while ($e -and -not $e.GetSupportedPatterns().Contains([System.Windows.Automation.ScrollPattern]::Pattern)) { $e = $walker.GetParent($e) }
+    if ($e) { $e.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern).SetScrollPercent(-1, 100); Start-Sleep -Milliseconds 500 }
+}
 # The system file dialog: in-process, or hosted by PickerHost.exe (Windows 11 runs Windows.Storage.Pickers out of process).
 # Only this app's process and PickerHost processes started after Import… was clicked, and only a dialog owned by
 # this app's window (see FindDialog).
@@ -174,11 +207,12 @@ New-Item -ItemType Directory -Force $work | Out-Null
 $scores = Join-Path $work 'scores'
 $env:PIANOCOACH_FAKE_PIANO = '1'
 $env:PIANOCOACH_SCORES_DIR = $scores
+# Practice history likewise goes to this run's folder (PIANOCOACH_HISTORY_DIR, test mode only).
+$historyDir = Join-Path $work 'history'
+$env:PIANOCOACH_HISTORY_DIR = $historyDir
 $proc = Start-Process -FilePath $App -PassThru
 try {
-    $script:Window = Wait-Until {
-        $AE::RootElement.FindFirst('Children', (New-Object $PC ($AE::ProcessIdProperty, $proc.Id)))
-    } 60 'the app window'
+    $script:Window = Wait-Until { App-Window } 60 'the app window'
     Wait-Until { (Text 'ProgressText') -like 'Pass 1*' } 60 'the default score to load' | Out-Null
 
     # 1. Test mode lists only fake pianos.
@@ -197,11 +231,23 @@ try {
     Check ($report -match 'goal reached') "report shows the goal reached`n$report"
     Check ($report -match 'pass 1: 1 wrong note') 'report shows the wrong note in pass 1'
     Check ($report -match 'Wrong\s+1\b') 'exactly one wrong note'
+    $wait = Wait-Until { (History-Items) | Where-Object { $_ -like '* · Wait · goal reached*1 wrong*' } } 15 'the finished session in the history'
+    Check ($true) "the finished wait session is in the history list: $wait"
     Shot '2-goal-reached'
 
     # 3. Demo-out to the fake piano (silent synth in test mode).
-    Click 'DemoButton'
-    $out = Wait-Until { $t = Text 'MidiActivity'; if ($t -match 'fake piano received (\d+) MIDI') { [int]$Matches[1] } } 180 'the demo to finish'
+    # Locally, about 1 run in 8 the button got a second click (from no call of this script) that stops the demo
+    # ("Stopped by: Stop demo button"). That case alone is retried once and reported; the count check stays exact.
+    $demoRuns = 0
+    do {
+        $demoRuns++
+        Click 'DemoButton'
+        $out = Wait-Until { $t = Text 'MidiActivity'; if ($t -match 'fake piano received (\d+) MIDI') { [int]$Matches[1] } } 180 'the demo to finish'
+        $why = Text 'MidiActivity'
+        $doubled = $why -match 'Stopped by: Stop demo button'
+        if ($doubled) { Write-Host "note: the demo was stopped by an extra button click the script did not make ($why); playing it again" }
+    } while ($doubled -and $demoRuns -lt 2)
+    Check (-not $doubled -and $why -match 'Stopped by: end') "the demo played to its end: $why"
     $expected = 2 * ([regex]::Matches($defaultScore, '<pitch>').Count - [regex]::Matches($defaultScore, '<tie type="stop"').Count)
     Check ($out -eq $expected) "demo-out: the fake piano received $out messages (a note-on and note-off for each of the score's $($expected / 2) notes)"
     Shot '3-demo-out'
@@ -234,7 +280,9 @@ try {
     Import-File $mxl
     Wait-Until { Find-Name 'Score imported' } 60 'the import success notice' | Out-Null
     Wait-Until { (Text 'ProgressText') -like 'Pass 1*' } 30 'the imported score to load' | Out-Null
-    Check ((Score-Items) -contains "e2e-import-$tag (imported)") 'a compressed .mxl (container.xml rootfile) is imported, listed and loaded'
+    # The drop-down's items are read while it is open; a read can come back incomplete, so look again until it lists it.
+    $listed = Wait-Until { if ((Score-Items) -contains "e2e-import-$tag (imported)") { $true } } 15 'the imported score in the list'
+    Check $listed 'a compressed .mxl (container.xml rootfile) is imported, listed and loaded'
     Shot '6-imported'
     $stored = Join-Path $scores "e2e-import-$tag.musicxml"
     Check ((Test-Path $stored) -and -not (Get-ChildItem $scores -Filter *.partial)) 'the imported copy is a complete file in the test scores folder'
@@ -279,6 +327,36 @@ try {
     Check ($clicks -gt 0) "the (silent) metronome clicked $clicks times"
     Shot '9-tempo-report'
     Click 'DisconnectButton'
+
+    # 8. History (R4.4): both finished sessions are saved in this run's history file; delete one, it stays deleted after a
+    #    restart; Clear all empties it.
+    $tempoRow = Wait-Until { (History-Items) | Where-Object { $_ -like '* · Tempo 80% · * 1 early, 1 late, 1 missed*' } } 15 'the tempo run in the history'
+    Check ((History-Items).Count -eq 2) "the history lists the wait session and the tempo run: $tempoRow"
+    Check ((Saved-History).Count -eq 2) 'both sessions are saved in history.json'
+    Show-History
+    Shot '10-history'
+    $row = Wait-Until {
+        (Find 'HistoryList').FindAll('Descendants', (New-Object $PC ($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem))) |
+            Where-Object { $_.Current.Name -eq $tempoRow } | Select-Object -First 1
+    } 15 'the tempo row in the history list'
+    $row.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    Click 'DeleteHistoryButton'
+    Wait-Until { (History-Items).Count -eq 1 } 15 'the deleted session to leave the list' | Out-Null
+    Check (@(Saved-History | Where-Object mode -eq 'Tempo').Count -eq 0 -and (Saved-History).Count -eq 1) 'deleting a session removes it from the list and the file'
+    Stop-Process -Id $proc.Id
+    $proc.WaitForExit()
+    $proc = Start-Process -FilePath $App -PassThru
+    $script:Window = Wait-Until { App-Window } 60 'the restarted app window'
+    Wait-Until { (History-Items).Count } 30 'the history after a restart' | Out-Null
+    $kept = History-Items
+    Check ($kept.Count -eq 1 -and $kept[0] -like '* · Wait · *') "after a restart the history still holds the one wait session: $kept"
+    Click 'ClearHistoryButton'
+    Click 'PrimaryButton'
+    Wait-Until { (Text 'HistoryStatus') -like 'No finished sessions*' } 15 'the history to be cleared' | Out-Null
+    Check ((History-Items).Count -eq 0 -and (Saved-History).Count -eq 0) 'Clear all empties the list and the file'
+    Check (-not (Get-ChildItem $historyDir -Filter *.partial)) 'no partial history file is left'
+    Show-History
+    Shot '11-history-cleared'
     Write-Host 'Fake piano end-to-end: all checks passed.'
 }
 catch {

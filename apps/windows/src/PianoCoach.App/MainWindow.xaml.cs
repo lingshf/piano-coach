@@ -27,6 +27,13 @@ public sealed partial class MainWindow : Window
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly MidiInputService _input = new();
     private readonly DemoPlayer _demo;
+
+    // Test mode reports why a demo stopped and how much of it played (diagnoses short demo-out counts in the UIA run).
+    private string _demoStoppedBy = "end";
+    private int _demoPlayed;
+    private int _demoLengthMs;
+    private long _demoStartedAt;
+    private int _demoOutBefore;
     private readonly HashSet<string> _demoNotes = [];
     private readonly HashSet<int> _demoPitches = [];
     private readonly Dictionary<PracticeEvent, ExpectedEvent> _drawn = new(ReferenceEqualityComparer.Instance);
@@ -77,6 +84,7 @@ public sealed partial class MainWindow : Window
         _input.FakeScript = FakeScript;
         Closed += (_, _) =>
         {
+            _closed = true;
             _tempoTimer.Stop();
             _selection.Close();
             _demo.Dispose();
@@ -85,6 +93,7 @@ public sealed partial class MainWindow : Window
             _loader?.Dispose();
         };
         LoadScoreList();
+        _ = LoadHistoryAsync();
     }
 
     private long Now => _clock.ElapsedMilliseconds;
@@ -227,7 +236,7 @@ public sealed partial class MainWindow : Window
         {
             XamlRoot = Content.XamlRoot,
             Title = $"Delete \"{entry.Title}\"?",
-            Content = "This removes your imported copy from Piano Coach. The original file is not touched.",
+            Content = "This removes your imported copy and its practice history from Piano Coach. The original file is not touched.",
             PrimaryButtonText = "Delete",
             CloseButtonText = "Cancel",
             DefaultButton = ContentDialogButton.Close,
@@ -248,6 +257,7 @@ public sealed partial class MainWindow : Window
         }
 
         ScoreBox.Items.Remove(entry);
+        _ = ChangeHistoryAsync(list => PracticeHistory.RemoveScore(list, ScoreIdOf(entry)), $"Could not remove the history of \"{entry.Title}\"");
         if (ScoreBox.SelectedItem is null && ScoreBox.Items.Count > 0)
         {
             ScoreBox.SelectedIndex = 0;
@@ -265,6 +275,10 @@ public sealed partial class MainWindow : Window
 
         if (!Equals(entry, _selection.CurrentKey))
         {
+            if (_demo.Active)
+            {
+                _demoStoppedBy = $"score change to {entry.Title}";
+            }
             _demo.Stop();
         }
 
@@ -363,6 +377,7 @@ public sealed partial class MainWindow : Window
             ? new Section((int)FromBox.Value, (int)ToBox.Value)
             : null;
         var goal = double.IsNaN(GoalBox.Value) ? PracticeSession.DefaultGoal : (int)GoalBox.Value;
+        RememberSetup(section, goal);
         try
         {
             if (TempoMode)
@@ -401,6 +416,7 @@ public sealed partial class MainWindow : Window
         }
 
         _session?.Restart();
+        _historySaved = false;
         ResetPracticeView();
     }
 
@@ -527,6 +543,11 @@ public sealed partial class MainWindow : Window
         if (result is GradeResult.GoalReached)
         {
             Show(InfoBarSeverity.Success, "Goal reached", LastResultText.Text);
+        }
+
+        if (_session.Finished)
+        {
+            SaveFinishedSession();
         }
 
         Refresh();
@@ -754,6 +775,7 @@ public sealed partial class MainWindow : Window
         _tempoTimer.Stop();
         var t = tempo.Report(_played.Watermark).Timing;
         LastResultText.Text = $"Finished: {t.OnTime} on time, {t.Early} early, {t.Late} late, {t.Missed} missed.";
+        SaveFinishedSession();
         Refresh();
     }
 
@@ -833,6 +855,7 @@ public sealed partial class MainWindow : Window
     {
         if (_demo.Active)
         {
+            _demoStoppedBy = "Stop demo button";
             _demo.Stop();
             return;
         }
@@ -841,7 +864,17 @@ public sealed partial class MainWindow : Window
             return;
         }
         var speed = SpeedBox.SelectedIndex switch { 0 => 0.5, 1 => 0.75, _ => 1.0 };
-        var start = _demo.StartAsync(new DemoPlan(_score.Timeline.PlaybackNotes(), speed, SelectedHands));
+        var plan = new DemoPlan(_score.Timeline.PlaybackNotes(), speed, SelectedHands);
+        _demoStoppedBy = "end";
+        _demoPlayed = 0;
+        _demoLengthMs = (int)Math.Round(plan.DurationMs);
+        _demoStartedAt = Environment.TickCount64;
+        if (_input.ConnectedFakePiano is { } piano)
+        {
+            _demoOutBefore = piano.Received.Count;
+            MidiActivity.Text = "Demo-out: playing…";
+        }
+        var start = _demo.StartAsync(plan);
         DemoButton.Content = "■ Cancel demo";
         LastResultText.Text = "Starting the demo… Practice waits until it stops.";
         HoldForDemo();
@@ -862,6 +895,10 @@ public sealed partial class MainWindow : Window
 
     private void OnDemoAction(DemoAction a)
     {
+        if (a.Kind != DemoActionKind.End)
+        {
+            _demoPlayed++;
+        }
         switch (a.Kind)
         {
             case DemoActionKind.NoteOn:
@@ -891,7 +928,8 @@ public sealed partial class MainWindow : Window
         Refresh();
         if (_input.ConnectedFakePiano is { } fake)
         {
-            MidiActivity.Text = $"Demo-out: the fake piano received {fake.Received.Count} MIDI messages.";
+            MidiActivity.Text = $"Demo-out: the fake piano received {fake.Received.Count - _demoOutBefore} MIDI messages. " +
+                $"Stopped by: {_demoStoppedBy}, {_demoPlayed} note-on/off shown, after {Environment.TickCount64 - _demoStartedAt} of {_demoLengthMs} ms.";
         }
     }
 
