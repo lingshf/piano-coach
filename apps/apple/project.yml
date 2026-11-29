@@ -72,6 +72,10 @@ targets:
         buildPhase: resources
       - path: ../../fixtures/complex/scores/satie-gymnopedie-1.musicxml
         buildPhase: resources
+      # The D12 song catalog (catalog.json) and its 35 library scores, as the bundle folder library/.
+      - path: ../../fixtures/library
+        type: folder
+        buildPhase: resources
       # Scripts for the fake piano (testing).
       - path: ../../fixtures/practice
         type: folder

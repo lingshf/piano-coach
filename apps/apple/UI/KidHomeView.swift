@@ -1,8 +1,9 @@
 import Practice
+import ScoreCore
 import SwiftUI
 
-/// A kid's home (docs/ux.md): a big Continue card, today's goal, this week's stickers and the shelf of
-/// pieces with their best stars. Switching profile needs no gate; the parent area does.
+/// A kid's home (docs/ux.md): a big Continue card, today's goal, this week's stickers and a shelf of pieces
+/// per level with their best stars, opened at the highest level with a starred piece. Switching profile needs no gate; the parent area does.
 struct KidHomeView: View {
     let profile: Profile
     @Environment(ProfileModel.self) private var profiles
@@ -14,20 +15,31 @@ struct KidHomeView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
-                    if let last = lastPiece {
-                        continueCard(last)
-                    }
-                    progress
-                    Text("Pieces").font(.title2.bold())
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: 16)], spacing: 16) {
-                        ForEach(library.bundled + library.imported) { file in
-                            pieceCard(file)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 24) {
+                        if let last = lastPiece {
+                            continueCard(last)
+                        }
+                        progress
+                        ForEach(shelves, id: \.level) { shelf in
+                            shelfView(shelf.level, shelf.items)
                         }
                     }
+                    .padding(20)
                 }
-                .padding(20)
+                .onAppear {
+                    // The lowest level is already at the top, under Continue and today's goal.
+                    let start = LibraryCatalog.startShelf(
+                        levels: shelves.map(\.level),
+                        starred: shelves.filter { shelf in
+                            shelf.items.contains { Stars.best(in: history.entries, scoreId: $0.id) > 0 }
+                        }
+                        .map(\.level))
+                    if let start, start != shelves.first?.level {
+                        proxy.scrollTo(Self.shelfID(start), anchor: .top)
+                    }
+                }
             }
             .background(Style.screenBackground)
             .navigationTitle("Hi, \(profile.nickname)!")
@@ -129,21 +141,53 @@ struct KidHomeView: View {
         .background(Style.cardBackground, in: RoundedRectangle(cornerRadius: 24))
     }
 
+    /// Shelves from 启蒙 upwards, then "未分级 Unrated" for imported pieces.
+    private var shelves: [(level: Int?, items: [ScoreFile])] {
+        LibraryCatalog.shelves(library.bundled + library.imported) { $0.piece?.level }
+    }
+
+    private static func shelfID(_ level: Int?) -> String { "shelf-\(level.map(String.init) ?? "unrated")" }
+
+    private func shelfView(_ level: Int?, _ files: [ScoreFile]) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                LevelBadge(level: level, size: 34)
+                Text(LibraryText.shelf(level)).font(.title2.bold())
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: 16) {
+                    ForEach(files) { file in
+                        pieceCard(file).frame(width: 190)
+                    }
+                }
+            }
+            .scrollClipDisabled()
+        }
+        .id(Self.shelfID(level))
+        .accessibilityIdentifier(Self.shelfID(level))
+    }
+
     private func pieceCard(_ file: ScoreFile) -> some View {
         NavigationLink(value: file) {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 8) {
                 Image(systemName: file.isImported ? "doc.richtext" : "music.note")
                     .font(.system(size: 32))
-                    .foregroundStyle(Style.accent)
+                    .foregroundStyle(LevelBadge.colour(file.piece?.level))
                 Text(file.title)
                     .font(.headline)
                     .foregroundStyle(.primary)
                     .multilineTextAlignment(.leading)
                     .lineLimit(2, reservesSpace: true)
+                Text(file.otherTitle ?? " ")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
                 StarsView(count: Stars.best(in: history.entries, scoreId: file.id), size: 18)
             }
             .padding(16)
-            .frame(maxWidth: .infinity, minHeight: 140, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: 160, alignment: .leading)
             .background(Style.cardBackground, in: RoundedRectangle(cornerRadius: 20))
         }
         .buttonStyle(.plain)

@@ -43,6 +43,7 @@ import pianocoach.practice.Section
 import pianocoach.practice.TempoReport
 import pianocoach.practice.TempoSession
 import pianocoach.profile.ParentGate
+import pianocoach.profile.Profile
 import pianocoach.profile.ProfileList
 import pianocoach.profile.ProfileMode
 import pianocoach.profile.Profiles
@@ -268,6 +269,18 @@ class AppCore(
     /** Histories set aside while another profile was active; shown when their profile is chosen. */
     private val setAsideNotices = mutableMapOf<String, String>()
 
+    /**
+     * The profile list as last written to disk. Every write starts from it, under [historyWrites],
+     * so a change never writes back a list captured before another change failed or was undone.
+     */
+    private var savedProfiles: ProfileList? = null
+
+    private suspend fun saveProfiles(list: ProfileList) {
+        val disk = list.copy(activeId = null)
+        profileStore.save(disk)
+        savedProfiles = disk
+    }
+
     /** Every history and profile list write, in order, so a deleted profile's file is never written after it went. */
     private val historyWrites = Mutex()
 
@@ -303,6 +316,7 @@ class AppCore(
         scope.launch {
             try {
                 val list = profileStore.load()
+                savedProfiles = list.copy(activeId = null)
                 // With more than one profile the app opens on the picker (D11).
                 _profiles.update { it.copy(list = list.copy(activeId = null), loading = false) }
                 Profiles.startProfile(list)?.let { selectProfile(it.id) }
@@ -537,10 +551,10 @@ class AppCore(
         scope.launch {
             historyWrites.withLock {
                 // A profile deleted meanwhile is not written back.
-                val now = _profiles.value.list ?: return@withLock
-                if (now.profiles.none { it.id == id }) return@withLock
+                val base = savedProfiles ?: return@withLock
+                if (base.profiles.none { it.id == id }) return@withLock
                 try {
-                    profileStore.save(now.copy(activeId = null))
+                    saveProfiles(Profiles.setZoom(base, id, zoom))
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -1164,11 +1178,7 @@ class AppCore(
     }
 
     /** Runs a parent-area change on the list and saves it; refused unless the parent area is open. */
-    private fun changeProfiles(
-        change: (ProfileList) -> ProfileList,
-        before: suspend () -> Unit = {},
-        after: suspend (ProfileList) -> Unit = {},
-    ): Boolean {
+    private fun changeProfiles(change: (ProfileList) -> ProfileList): Boolean {
         val state = _profiles.value
         val list = state.list ?: return false
         if (!state.parentOpen) {
@@ -1186,9 +1196,7 @@ class AppCore(
         scope.launch {
             historyWrites.withLock {
                 try {
-                    before()
-                    profileStore.save(next.copy(activeId = null))
-                    after(next)
+                    saveProfiles(change(savedProfiles ?: next))
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -1203,7 +1211,10 @@ class AppCore(
         nickname: String,
         picture: String,
         mode: ProfileMode,
-    ) = changeProfiles({ Profiles.add(it, newProfileId(), nickname, picture, mode) })
+    ): Boolean {
+        val id by lazy { newProfileId() }
+        return changeProfiles({ Profiles.add(it, id, nickname, picture, mode) })
+    }
 
     fun updateProfile(
         id: String,
@@ -1250,9 +1261,11 @@ class AppCore(
         }
         scope.launch {
             historyWrites.withLock {
+                val base = savedProfiles ?: next
+                val onDisk = base.profiles.firstOrNull { it.id == id } ?: profile
                 var unlisted = false
                 try {
-                    profileStore.save(next.copy(activeId = null))
+                    if (base.profiles.any { it.id == id }) saveProfiles(Profiles.remove(base, id))
                     unlisted = true
                     profileStore.deleteHistory(id)
                     // Inside the lock, so no queued save of this profile writes its file again.
@@ -1261,22 +1274,14 @@ class AppCore(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    var back: ProfileList? = null
                     _profiles.update { s ->
                         val now = s.list ?: return@update s
-                        val restored =
-                            if (now.profiles.any { it.id == id }) {
-                                now
-                            } else {
-                                now.copy(profiles = now.profiles.toMutableList().apply { add(minOf(index, size), profile) })
-                            }
-                        back = restored
-                        s.copy(list = restored)
+                        if (now.profiles.any { it.id == id }) s else s.copy(list = withProfileAt(now, profile, index))
                     }
                     val relisted =
                         !unlisted ||
                             try {
-                                back?.let { profileStore.save(it.copy(activeId = null)) }
+                                savedProfiles?.let { if (it.profiles.none { p -> p.id == id }) saveProfiles(withProfileAt(it, onDisk, index)) }
                                 true
                             } catch (e: CancellationException) {
                                 throw e
@@ -1296,6 +1301,12 @@ class AppCore(
         }
         return true
     }
+
+    private fun withProfileAt(
+        list: ProfileList,
+        profile: Profile,
+        index: Int,
+    ) = list.copy(profiles = list.profiles.toMutableList().apply { add(minOf(index, size), profile) })
 
     fun dismissProfileError() {
         _profiles.update { it.copy(error = null) }

@@ -13,7 +13,10 @@ public static partial class SvgForDirect2D
     private static readonly XNamespace Svg = "http://www.w3.org/2000/svg";
 
     /// <summary>A drawn page. <paramref name="Measures"/> and <paramref name="MeasureOfNote"/> locate measures for following (R8.11).</summary>
-    public sealed record Page(string Svg, double Width, double Height, IReadOnlyList<MeasureBox>? Measures = null, IReadOnlyDictionary<string, int>? MeasureOfNote = null, IReadOnlyList<SystemBox>? Systems = null);
+    public sealed record Page(string Svg, double Width, double Height, IReadOnlyList<MeasureBox>? Measures = null, IReadOnlyDictionary<string, int>? MeasureOfNote = null, IReadOnlyList<SystemBox>? Systems = null, IReadOnlyList<NoteHead>? Heads = null);
+
+    /// <summary>Where a note or rest is drawn: the centre of its head (or rest glyph) as fractions of the page (0..1).</summary>
+    public sealed record NoteHead(string Id, double X, double Y);
 
     /// <summary>A drawn measure: its staff lines' box as fractions of the page (0..1), and its system's index on the page.</summary>
     public sealed record MeasureBox(string Id, int System, double Left, double Top, double Right, double Bottom);
@@ -52,6 +55,7 @@ public static partial class SvgForDirect2D
         var viewBox = (string?)inner?.Attribute("viewBox") ?? $"0 0 {width.ToString(CultureInfo.InvariantCulture)} {height.ToString(CultureInfo.InvariantCulture)}";
         var (measures, measureOfNote) = Measures(inner ?? root, viewBox);
         var systems = Systems(inner ?? root, viewBox, measures);
+        var heads = Heads(inner ?? root, viewBox);
         var body = new XElement(Svg + "g",
             new XAttribute("fill", "black"),
             new XAttribute("stroke", "black"));
@@ -80,7 +84,7 @@ public static partial class SvgForDirect2D
             path.SetAttributeValue("stroke", "none");
         }
 
-        return new Page(output.ToString(SaveOptions.DisableFormatting), width, height, measures, measureOfNote, systems);
+        return new Page(output.ToString(SaveOptions.DisableFormatting), width, height, measures, measureOfNote, systems, heads);
     }
 
     private static (List<MeasureBox>, Dictionary<string, int>) Measures(XElement scope, string viewBox)
@@ -125,6 +129,35 @@ public static partial class SvgForDirect2D
         }
 
         return (boxes, ofNote);
+    }
+
+    // A note's head is the first glyph in its <g class="notehead">, a rest's its own glyph; both sit on their origin
+    // with their left edge there, about 0.3 em wide.
+    private static List<NoteHead> Heads(XElement scope, string viewBox)
+    {
+        var vb = viewBox.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(v => double.Parse(v, CultureInfo.InvariantCulture)).ToArray();
+        var heads = new List<NoteHead>();
+        if (vb.Length != 4 || vb[2] <= 0 || vb[3] <= 0)
+        {
+            return heads;
+        }
+
+        foreach (var g in scope.Descendants(Svg + "g").Where(g => HasClass(g, "note") || HasClass(g, "rest")))
+        {
+            var glyph = HasClass(g, "note")
+                ? g.Elements(Svg + "g").FirstOrDefault(h => HasClass(h, "notehead"))?.Descendants(Svg + "use").FirstOrDefault()
+                : g.Descendants(Svg + "use").FirstOrDefault();
+            if ((string?)g.Attribute("id") is not { } id || glyph is null)
+            {
+                continue;
+            }
+
+            var (x, y) = Offset(glyph);
+            var em = 1000 * (ScaleRx().Match((string?)glyph.Attribute("transform") ?? "") is { Success: true } m ? double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) : 1);
+            heads.Add(new NoteHead(id, (x + (0.15 * em) - vb[0]) / vb[2], (y - vb[1]) / vb[3]));
+        }
+
+        return heads;
     }
 
     private static List<SystemBox> Systems(XElement scope, string viewBox, List<MeasureBox> measures)

@@ -48,7 +48,10 @@ class ScoreFollowTest {
         assertEquals(c.top.toInt(), ScoreFollow.target(0, 300, c, d))
         assertTrue(ScoreFollow.target(2000, 300, a, b)!! >= 0)
         // A margin keeps the system's slurs clear of the view's top edge.
-        assertEquals(c.top.toInt() - 8, ScoreFollow.target(0, 300, c, d, margin = 8f))
+        assertEquals(c.top.toInt() - 8, ScoreFollow.target(0, 400, c, d, margin = 8f))
+        // M0 #49: a system exactly as high as the view is shown whole; the margin gives way.
+        assertEquals(100, ScoreFollow.target(0, 100, Span(100f, 200f), Span(240f, 300f), margin = 8f))
+        assertEquals(96, ScoreFollow.target(0, 104, Span(100f, 200f), Span(240f, 300f), margin = 8f))
     }
 
     private fun assertSpan(
