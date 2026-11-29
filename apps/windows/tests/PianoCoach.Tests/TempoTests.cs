@@ -194,6 +194,29 @@ public class TempoTests
         Assert.Equal(0, tempo.Report(queue.Watermark).Timing.Missed);
     }
 
+    // M0 #71: the window is asked to close (saves are waited for) while the piano keeps playing; the practice saved at
+    // that moment must be all there is, so input that arrives after closing is dropped and time stops there.
+    [Fact]
+    public void AfterClosingTheInputNoMorePassesArePlayed()
+    {
+        long clock = 0;
+        var session = new PracticeSession([new PracticeEvent(1, 1, [60], 0)], null, 3);
+        var queue = new InputInbox<int>(() => clock);
+        void Handle(long time, int pitch) => session.Play(pitch, time);
+
+        queue.Add(60);
+        clock = 100;
+        queue.Add(60); // played just before closing: still counts
+        queue.Close();
+        Assert.Equal(100, queue.Drain(Handle));
+        Assert.Equal(3, session.Pass);
+
+        clock = 200;
+        queue.Add(60); // the third pass would reach the goal
+        Assert.Equal(100, queue.Drain(Handle));
+        Assert.Equal((3, false), (session.Pass, session.GoalReached));
+    }
+
     [Fact]
     public void ReportWhileHandlingInputDoesNotExpireTheNextQueuedNote()
     {

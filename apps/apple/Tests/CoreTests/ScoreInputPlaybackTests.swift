@@ -79,8 +79,13 @@ struct SVGTests {
     @Test func followsMeasuresAndKeepsTheNextSystemInView() throws {
         let page = try ScorePage(svg: Fixtures.data("verovio/fur-elise.page1.svg"))
         let (timemap, mei, _) = try Fixtures.verovio("fur-elise")
-        #expect(page.systems.count == 7)
-        #expect(zip(page.systems, page.systems.dropFirst()).allSatisfy { $0.maxY <= $1.minY })
+        #expect(page.systems.count == 7 && page.staves.count == 7)
+        for (k, system) in page.systems.enumerated() {
+            let staff = page.staves[k]
+            #expect(system.minY <= staff.minY && staff.maxY <= system.maxY)
+            #expect(k == 0 || system.minY >= page.staves[k - 1].maxY)
+            #expect(k + 1 == page.systems.count || system.maxY <= page.staves[k + 1].minY)
+        }
         let onsets = timemap.compactMap { $0.on }.filter { !$0.isEmpty }
         for notes in onsets {
             let follow = try #require(page.follow(Set(notes)))
@@ -94,13 +99,77 @@ struct SVGTests {
             let system = try #require(page.systemOfMeasure[measure])
             let next = system + 1 < page.systems.count ? page.systems[system + 1] : page.systems[system]
             #expect(follow.view.minY <= page.systems[system].minY && follow.view.maxY >= next.maxY)
-            #expect(follow.view.maxY <= (system + 2 < page.systems.count ? page.systems[system + 2].minY : .infinity))
+            #expect(follow.view.maxY <= (system + 2 < page.systems.count ? page.systems[system + 2].maxY : .infinity))
+            #expect(follow.system == page.systems[system].union(follow.highlight))
         }
         let last = try #require(onsets.last)
         #expect(page.follow(Set(last))?.view.maxY == page.systems.last?.maxY)
         #expect(page.follow(["not-a-note"]) == nil)
         let sectionStart = try #require(mei.measureNumberByID.first { $0.value == 18 }?.key)
         #expect(page.follow(measures: [sectionStart, "elsewhere"])?.highlight == page.measureBounds[sectionStart])
+    }
+
+    @Test func systemsIncludeWhatIsDrawnAboveAndBelowTheStaff() throws {
+        // System 1: staff lines at y 100..140, a slur arching to y 60, a dynamic under it at y 180.
+        // System 2: staff lines at y 300..340, a slur whose control point overshoots into system 1's staff.
+        let svg = """
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 500">
+              <g class="system"><g class="measure" id="m1">
+                <g class="staff"><path d="M0 100 L1000 100"/><path d="M0 140 L1000 140"/>
+                  <g class="layer"><g class="note" id="n1"><ellipse cx="50" cy="150" rx="5" ry="4"/></g></g>
+                </g>
+                <g class="slur"><path d="M40 95 C60 60 90 60 110 95"/></g>
+                <g class="dynam"><text x="50" y="180" font-size="20">p</text></g>
+              </g></g>
+              <g class="system"><g class="measure" id="m2">
+                <g class="staff"><path d="M0 300 L1000 300"/><path d="M0 340 L1000 340"/></g>
+                <g class="slur"><path d="M40 295 C60 120 90 120 110 295"/></g>
+              </g></g>
+            </svg>
+            """
+        let page = try ScorePage(svg: Data(svg.utf8))
+        #expect(page.staves.map(\.minY) == [100, 300] && page.staves.map(\.maxY) == [140, 340])
+        #expect(page.systems[0].minY == 60 && page.systems[0].maxY >= 180)
+        #expect(page.systems[1].minY == 140 && page.systems[1].maxY == 340)
+        let follow = try #require(page.follow(measures: ["m1"]))
+        #expect(follow.system == page.systems[0].union(follow.highlight))
+    }
+
+    /// iPad portrait leaves about 1000 points for the score (toolbar, controls and keyboard take the
+    /// rest), iPad landscape about 650, an iPhone about 450. 100% zoom draws two layout units a point.
+    @Test(arguments: [50, 100, 200])
+    func followShowsTheWholeCurrentSystemAtEveryZoom(percent: Int) throws {
+        let page = try ScorePage(svg: Fixtures.data("verovio/fur-elise.page1.svg"))
+        let (timemap, _, _) = try Fixtures.verovio("fur-elise")
+        let scale = Double(percent) / 200
+        let pageHeight = page.viewBox.height * scale
+        for visibleHeight in [1000.0, 650, 450] {
+            for notes in timemap.compactMap(\.on).filter({ !$0.isEmpty }) {
+                let follow = try #require(page.follow(Set(notes)))
+                let top = FollowViewport.top(
+                    for: follow, scale: scale, pageHeight: pageHeight, visibleHeight: visibleHeight)
+                let system = follow.system
+                guard system.height * scale + 2 * FollowViewport.margin <= visibleHeight else { continue }
+                #expect(
+                    system.minY * scale >= top && system.maxY * scale <= top + visibleHeight,
+                    "\(percent)% \(visibleHeight)pt \(notes)")
+                if visibleHeight == 1000, percent <= 100 {
+                    let shown = FollowViewport.visibleSystems(
+                        on: page, top: top, scale: scale, visibleHeight: visibleHeight)
+                    #expect(shown.count >= 2, "\(percent)% \(notes): \(shown)")
+                }
+            }
+        }
+    }
+
+    @Test func zoomStepsAndLayoutWidth() {
+        #expect(ScoreZoom.zoomIn(100) == 110 && ScoreZoom.zoomOut(100) == 90)
+        #expect(ScoreZoom.zoomIn(200) == 200 && ScoreZoom.zoomOut(50) == 50)
+        #expect(ScoreZoom.zoomIn(80) == 90 && ScoreZoom.zoomOut(80) == 75)
+        #expect(ScoreZoom.clamp(10) == 50 && ScoreZoom.clamp(999) == 200 && ScoreZoom.clamp(.nan) == 100)
+        #expect(ScoreZoom.layoutWidth(forViewWidth: 1000, percent: 100) == 2000)
+        #expect(ScoreZoom.layoutWidth(forViewWidth: 1000, percent: 50) == 4000)
+        #expect(ScoreZoom.layoutWidth(forViewWidth: 1000, percent: 200) == 1000)
     }
 
     @Test func pathDataCommands() {

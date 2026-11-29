@@ -12,6 +12,7 @@ public sealed class InputInbox<T>
     private readonly Func<long> _clock;
     private List<(long Time, T Item)> _pending = [];
     private bool _draining;
+    private bool _closed;
 
     public InputInbox(Func<long> clock) => _clock = clock;
 
@@ -23,8 +24,24 @@ public sealed class InputInbox<T>
         lock (_gate)
         {
             var time = _clock();
-            _pending.Add((time, item));
+            if (!_closed)
+            {
+                _pending.Add((time, item));
+            }
+
             return time;
+        }
+    }
+
+    /// <summary>
+    /// Ends the input: whatever arrived before is still handed out by the next <see cref="Drain"/>; anything added later is
+    /// dropped, and the watermark stops at the closing time.
+    /// </summary>
+    public void Close()
+    {
+        lock (_gate)
+        {
+            _closed = true;
         }
     }
 
@@ -47,6 +64,11 @@ public sealed class InputInbox<T>
             long now;
             lock (_gate)
             {
+                if (_closed && _pending.Count == 0)
+                {
+                    return Watermark;
+                }
+
                 now = _clock();
                 items = _pending;
                 _pending = [];

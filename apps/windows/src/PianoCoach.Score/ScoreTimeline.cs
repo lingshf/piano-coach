@@ -75,11 +75,15 @@ public sealed class ScoreTimeline
         MeasureIds = measureIds;
         _staffOrder = [.. mei.Descendants(Mei + "scoreDef").Take(1).Descendants(Mei + "staffDef")
             .Select(s => int.TryParse((string?)s.Attribute("n"), out var n) ? n : 0)];
+        // A cross-staff note (or chord) is written in its voice's <staff>, with @staff naming the staff it is drawn on,
+        // which is the staff MusicXML gives it.
         foreach (var note in mei.Descendants(Mei + "note"))
         {
             var id = XmlId(note);
-            var staff = note.Ancestors(Mei + "staff").FirstOrDefault();
-            if (id is not null && staff is not null && int.TryParse((string?)staff.Attribute("n"), out var s))
+            var staff = (string?)note.Attribute("staff")
+                ?? (string?)note.Ancestors(Mei + "chord").FirstOrDefault()?.Attribute("staff")
+                ?? (string?)note.Ancestors(Mei + "staff").FirstOrDefault()?.Attribute("n");
+            if (id is not null && int.TryParse(staff, out var s))
             {
                 _staffOf[id] = s;
             }
@@ -195,25 +199,41 @@ public sealed class ScoreTimeline
         var used = exact.SelectMany(x => x.Found.Values).SelectMany(l => l).Select(d => d.Id).ToHashSet();
 
         // Verovio plays on-beat grace notes before their principal, so the principal's timemap onset can come a little
-        // later than its written offset: take the nearest unused drawn note of that pitch up to half a quarter later.
-        // Each written note gets its fallback once, in written order, and reserves it; repeat occurrences reuse it.
+        // later than its written offset: take the nearest unused drawn note of that pitch up to half a quarter later (or
+        // 1/32 earlier, for written durations that do not quite add up, as in irregular cadenza runs), or, after grace
+        // notes (which Verovio may play for longer, past the other hand's next notes), up to the next written onset of that
+        // pitch in the measure. Each written note gets its fallback once, in written order, and reserves it; repeat
+        // occurrences reuse it.
         var late = OffsetKey(0.5);
+        var early = OffsetKey(1.0 / 32);
         var fallback = new Dictionary<(int, long, int, string), List<(int Staff, string Id, int Seq)>>();
-        foreach (var i in Enumerable.Range(0, events.Count).OrderBy(i => events[i].MeasureIndex).ThenBy(i => OffsetKey(events[i].Offset)))
+        var writtenOrder = Enumerable.Range(0, events.Count).OrderBy(i => events[i].MeasureIndex).ThenBy(i => OffsetKey(events[i].Offset)).ThenBy(i => i).ToList();
+        for (var n = 0; n < writtenOrder.Count; n++)
         {
+            var i = writtenOrder[n];
             var e = events[i];
             var staffKey = string.Join(',', exact[i].Staves.Order());
+            var offset = OffsetKey(e.Offset);
+
             foreach (var pitch in exact[i].Found.Where(kv => kv.Value.Count == 0).Select(kv => kv.Key))
             {
-                var key = (e.MeasureIndex, OffsetKey(e.Offset), pitch, staffKey);
+                var key = (e.MeasureIndex, offset, pitch, staffKey);
                 if (fallback.ContainsKey(key))
                 {
                     continue;
                 }
 
+                var limit = offset + late;
+                if (e.Graces.Count > 0)
+                {
+                    var next = writtenOrder.Skip(n + 1).Select(j => events[j]).TakeWhile(x => x.MeasureIndex == e.MeasureIndex)
+                        .FirstOrDefault(x => OffsetKey(x.Offset) > offset && x.Pitches.Contains(pitch));
+                    limit = Math.Max(limit, next is null ? offset + OffsetKey(4) : OffsetKey(next.Offset) - 1);
+                }
+
                 var pick = drawn.Where(d => d.Key.Item1 == e.MeasureIndex && d.Key.Item3 == pitch
-                        && d.Key.Item2 > OffsetKey(e.Offset) && d.Key.Item2 <= OffsetKey(e.Offset) + late)
-                    .OrderBy(d => d.Key.Item2)
+                        && d.Key.Item2 >= offset - early && d.Key.Item2 <= limit)
+                    .OrderBy(d => Math.Abs(d.Key.Item2 - offset))
                     .Select(d => d.Value.Where(x => !used.Contains(x.Id) && (!staffKnown || exact[i].Staves.Contains(x.Staff)))
                         .GroupBy(x => x.Staff).Select(g => g.MinBy(x => x.Seq)).ToList())
                     .FirstOrDefault(l => l.Count > 0) ?? [];

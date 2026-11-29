@@ -75,7 +75,10 @@ public sealed partial class MainWindow
             ShowStars(entry);
         }
 
-        _ = ChangeHistoryAsync(s.Store, list => PracticeHistory.Add(list, entry), "Could not save this session to the history");
+        if (s.Store is { } store)
+        {
+            _ = LeaveSaveAsync(_pendingSaves.Add(new PendingSave(store, entry))); // closing waits for it too
+        }
     }
 
     /// <summary>
@@ -91,7 +94,7 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// Writes a left practice in the background. It stays in <see cref="_pendingSaves"/> until it is written, so closing the
+    /// Writes a finished or left practice in the background. It stays in <see cref="_pendingSaves"/> until it is written, so closing the
     /// window waits for it (or asks) even when the new practice has nothing to save.
     /// </summary>
     private async Task LeaveSaveAsync(PendingSave save)

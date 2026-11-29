@@ -517,6 +517,31 @@ public sealed partial class MainWindow
             return;
         }
 
+        if (_quickFix is { } quick)
+        {
+            string? text = null;
+            try
+            {
+                text = await Task.Run(() => ScoreImport.MusicXml(content));
+            }
+            catch (ScoreImportException)
+            {
+            }
+
+            if (text == _quickFixOnDisk)
+            {
+                return; // a late or repeated change notice for the version quick fix is editing
+            }
+
+            if (quick.Dirty)
+            {
+                Show(InfoBarSeverity.Warning, $"\"{entry.Title}\" changed in another program", "Your unsaved quick fixes are kept; saving them replaces that change.");
+                return;
+            }
+
+            StopQuickFix(); // nothing unsaved: show the other program's version
+        }
+
         var place = new PracticePlace(SectionCheck.IsChecked == true, (int)FromBox.Value, (int)ToBox.Value, (int)FromPassBox.Value, Score.ScrollOffset, Score.Following);
         ScoreDocument doc;
         try

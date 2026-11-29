@@ -578,6 +578,33 @@ try {
     Wait-Until { if ((Get-Content $omrStored -Raw) -eq $scale) { $true } } 30 'the re-import from the Audiveris export' | Out-Null
     Wait-Until { Find-Name "Reloaded `"小星星 · $omrTitle`"" } 30 'the reload after the re-import' | Out-Null
     Check $true 'a new MusicXML export from Audiveris is re-imported and reloaded'
+
+    # Quick fix in the app: pick the first note, raise it a semitone, make it a half note (the measure is flagged), undo
+    # the duration, save. The stored MusicXML gets the sharp and stable note ids.
+    Import-Menu | Out-Null
+    $quick = Wait-Until { Find-Name 'Quick fix in Piano Coach' } 10 'the quick fix menu item'
+    $quick.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Wait-Until { (Text 'QuickFixNote') -like 'Measure 1: C4, quarter*' } 30 'quick fix on the first note' | Out-Null
+    function Tap-Vk([int[]]$Keys) {
+        [void][PcWin]::SetForegroundWindow([IntPtr]$script:Window.Current.NativeWindowHandle)
+        (Find 'ZoomResetButton').SetFocus()
+        Start-Sleep -Milliseconds 300
+        foreach ($k in $Keys) { [PcWin]::Tap([char]$k, 60); Start-Sleep -Milliseconds 300 }
+    }
+    Tap-Vk 0x26 # Up
+    Wait-Until { (Text 'QuickFixNote') -like 'Measure 1: C♯4, quarter*unsaved*' } 15 'the note raised to C#4' | Out-Null
+    Tap-Vk 0x32 # 2: half note
+    Wait-Until { (Text 'QuickFixIssues') -like '*measure 1 has 5 of 4 beats (too long)*' } 15 'the overfull measure flagged' | Out-Null
+    Check $true 'quick fix raises a note with ↑ and flags a measure made too long with 2 (half note)'
+    Shot '6h-quick-fix' 800
+    Click 'QuickFixUndo'
+    Wait-Until { (Text 'QuickFixIssues') -eq '' -and (Text 'QuickFixNote') -like 'Measure 1: C♯4, quarter*' } 15 'the duration undone' | Out-Null
+    Click 'QuickFixSave'
+    $saved = Wait-Until { $x = Get-Content $omrStored -Raw; if ($x -match '<accidental>sharp</accidental>' -and $x -match 'id="pcn') { $x } } 15 'the fixes saved'
+    Check ($saved -match '<step>C</step><alter>1</alter><octave>4</octave>' -or $saved -match '<step>C</step>\s*<alter>1</alter>\s*<octave>4</octave>') 'Save writes the fixed pitch and note ids to the stored MusicXML'
+    Click 'QuickFixDone'
+    Wait-Until { -not (Find 'QuickFixPanel') -or (Find 'QuickFixPanel').Current.IsOffscreen } 10 'quick fix closed' | Out-Null
+    Check $true 'Done leaves quick fix'
     Click 'DeleteScoreButton'
     Click 'PrimaryButton'
     Wait-Until { (Score-Items) -notcontains $omrName } 15 'the recognised score to be removed' | Out-Null
@@ -812,10 +839,12 @@ Check (-not (Find 'LibraryButton')) 'a kid picks from the shelves, not the adult
         (Find 'GoalBox').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern).SetValue(3)
         Select-Device 'Fake piano (test)'
         Click 'ConnectButton'
+        $started = Get-Date
         Wait-Until { (Text 'ProgressText') -like '*Pass 2*' } 180 "a completed pass ($What)" | Out-Null
         Click 'DisconnectButton'
+        return (Get-Date) - $started
     }
-    Stop-After-One-Pass 'before a profile switch'
+    Stop-After-One-Pass 'before a profile switch' | Out-Null
     Remove-Item $meFile -ErrorAction SilentlyContinue
     New-Item -ItemType Directory $meFile | Out-Null
     Click 'ProfileButton'
@@ -827,17 +856,22 @@ Check (-not (Find 'LibraryButton')) 'a kid picks from the shelves, not the adult
     Wait-Until { [bool](Find 'ImportButton') } 15 'the adult layout' | Out-Null
     # M0 #66: the practice is left by Restart (its save fails in the background) and the new one has no pass to save;
     # closing must still wait for the earlier saves (this one and the one from the switch) and ask.
-    Stop-After-One-Pass 'before a restart'
+    $onePass = @(Stop-After-One-Pass 'before a restart')[-1]
     Click 'RestartButton'
     Wait-Until { (Text 'ProgressText') -like 'Pass 1*' } 15 'the restarted practice' | Out-Null
+    # M0 #71: the fake piano keeps playing the new practice while the window waits to close; closing ended that practice
+    # (no pass yet), so the pass the piano completes meanwhile is not practice to save.
+    Select-Device 'Fake piano (test)'
+    Click 'ConnectButton'
     $script:Window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close()
     Wait-Until { Find-Name 'Practice not saved' } 15 'the Practice not saved dialog on close' | Out-Null
     Check (-not $proc.HasExited -and [bool](Find-Name 'Close anyway')) 'closing with a practice left unsaved by a restart keeps the window and offers Retry or Close anyway'
+    Start-Sleep -Seconds ([int]$onePass.TotalSeconds + 5) # the fake piano would complete a pass by now
     Remove-Item $meFile
     Click 'PrimaryButton'
     Check ($proc.WaitForExit(15000)) 'after Retry succeeds the window closes'
     $kept = Saved-History
-    Check ($kept.Count -eq 2 -and -not ($kept | Where-Object goalReached)) "Retry saved both left practices (switch and restart) to Me's history ($($kept.Count) entries)"
+    Check ($kept.Count -eq 2 -and -not ($kept | Where-Object goalReached)) "Retry saved both left practices (switch and restart) and nothing played after closing ($($kept.Count) entries)"
 
     # Dark theme (test-only override): with two profiles the app starts on the picker; the kid home and practice follow.
     if (-not $proc.HasExited) { Stop-Process -Id $proc.Id }

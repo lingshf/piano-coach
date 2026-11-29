@@ -102,9 +102,9 @@ the app and uploads it as the `PianoCoach-win-x64` artifact: unzip and run `Pian
 7. **History** (below the report) lists every finished session, and every wait-mode practice stopped (Restart, another
    score or setting, another profile, closing the app) after at least one completed pass (R4.4): date, score and part, Wait or Tempo %, the result
    (goal reached with clean passes, or the timing counts), accuracy, wrong notes and time. A stopped practice is never
-   lost silently: a failed save says whose history it was for, and closing the app waits up to 3 s for every stopped
-   practice not yet written (also ones left earlier by Restart or a switch), then offers **Retry** or **Close anyway**
-   ("Practice not saved"). It is kept only on this PC
+   lost silently: a failed save says whose history it was for, and closing the app ends the practice (notes played
+   after that do not count) and waits up to 3 s for every practice not yet written (also ones left earlier by Restart
+   or a switch), then offers **Retry** or **Close anyway** ("Practice not saved"). It is kept only on this PC
    in `%LOCALAPPDATA%\PianoCoach\history-<profile id>.json` (one file per profile) and never uploaded. **Delete** removes the selected session, **Clear
    all…** every one; deleting an imported score also removes its sessions. Saves go to a temporary file that is
    renamed into place. Each change reads the file afresh under a lock for that file, so two windows or app instances
