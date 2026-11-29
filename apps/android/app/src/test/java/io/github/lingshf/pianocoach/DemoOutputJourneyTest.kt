@@ -531,7 +531,11 @@ class DemoOutputJourneyTest {
         compose.onNodeWithTag("piano-error").assertDoesNotExist()
         rig.startDemo()
         assertTrue(rig.core.ui.value.demoOnPiano)
-        assertTrue(piano.received.value.ons().isNotEmpty())
+        assertTrue(
+            piano.received.value
+                .ons()
+                .isNotEmpty(),
+        )
         assertEquals(emptyList<Int>(), rig.synth.played)
 
         // Already paired: it is not asked again.
@@ -560,7 +564,11 @@ class DemoOutputJourneyTest {
         compose.onNodeWithTag("piano-error").assertDoesNotExist()
         rig.startDemo()
         assertTrue(rig.core.ui.value.demoOnPiano)
-        assertTrue(piano.received.value.ons().isNotEmpty())
+        assertTrue(
+            piano.received.value
+                .ons()
+                .isNotEmpty(),
+        )
         rig.close()
     }
 
