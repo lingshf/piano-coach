@@ -19,9 +19,8 @@
         </Grid.ColumnDefinitions>
 
         <!-- Score and practice commands -->
-        <Grid Grid.ColumnSpan="2" ColumnSpacing="8" RowSpacing="8">
+        <Grid x:Name="ToolbarGrid" Grid.ColumnSpan="2" ColumnSpacing="8" RowSpacing="8" SizeChanged="OnToolbarSizeChanged">
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
@@ -29,7 +28,9 @@
             <ColumnDefinition Width="*" />
             <ColumnDefinition Width="Auto" />
         </Grid.ColumnDefinitions>
-        <StackPanel Orientation="Horizontal" Spacing="8">
+        <!-- Score actions and practice settings: one row when they fit, else the settings wrap below (FitToolbar). -->
+        <StackPanel x:Name="TopBar" Orientation="Horizontal" Spacing="8" SizeChanged="OnToolbarSizeChanged">
+        <StackPanel x:Name="ScoreActions" Orientation="Horizontal" Spacing="8" SizeChanged="OnToolbarSizeChanged">
             <Button x:Name="HomeButton" AutomationProperties.AutomationId="HomeButton" AutomationProperties.Name="Home" Content="🏠 主页 · Home"
                     Visibility="Collapsed" VerticalAlignment="Bottom" Style="{StaticResource PcKidButton}" Click="OnHome" />
             <ComboBox x:Name="ScoreBox" Header="Score" MinWidth="180" SelectionChanged="OnScoreChanged" />
@@ -49,8 +50,7 @@
             </DropDownButton>
             <Button x:Name="DeleteScoreButton" Content="Delete" VerticalAlignment="Bottom" IsEnabled="False" Click="OnDeleteScore" ToolTipService.ToolTip="Remove an imported score" />
         </StackPanel>
-        <!-- Practice settings on their own row so the score actions above never push them past the window edge. -->
-        <StackPanel x:Name="PracticeBar" Grid.Row="2" Grid.ColumnSpan="2" Orientation="Horizontal" Spacing="8">
+        <StackPanel x:Name="PracticeBar" Orientation="Horizontal" Spacing="8" SizeChanged="OnToolbarSizeChanged">
             <ComboBox x:Name="HandsBox" Header="Hands" SelectedIndex="0" SelectionChanged="OnSettingsChanged">
                 <x:String>Both</x:String>
                 <x:String>Right</x:String>
@@ -72,7 +72,8 @@
             </ComboBox>
             <Button x:Name="DemoButton" Content="▶ Demo" VerticalAlignment="Bottom" Click="OnDemo" />
         </StackPanel>
-        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Bottom">
+        </StackPanel>
+        <StackPanel x:Name="ProfileBar" Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Bottom" SizeChanged="OnToolbarSizeChanged">
             <Button x:Name="ProfileButton" AutomationProperties.AutomationId="ProfileButton" Click="OnProfileButton" ToolTipService.ToolTip="换人 · Switch profile" />
             <Button x:Name="ParentButton" AutomationProperties.AutomationId="ParentButton" Content="🔒 家长 · Parent" Click="OnParent"
                     ToolTipService.ToolTip="Profiles, piano setup and importing scores, behind a parent check" />
