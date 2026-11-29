@@ -482,7 +482,15 @@ final class FakePianoUITests: XCTestCase {
     }
 
     private func tap(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertTrue(element.waitForExistence(timeout: 15), "missing \(element)", file: file, line: line)
+        guard element.waitForExistence(timeout: 15) else {
+            // The automatic failure screenshot is sometimes missing; keep what the screen showed (A17 run
+            // 46270317766: Play on the fake piano never showed Pause, with no frame of why).
+            snapshot("missing-element-line-\(line)")
+            let labels = app.staticTexts.allElementsBoundByIndex.map(\.label).filter { !$0.isEmpty }.prefix(12)
+            let buttons = app.buttons.allElementsBoundByIndex.map(\.label).filter { !$0.isEmpty }.prefix(12)
+            XCTFail("missing \(element); texts \(Array(labels)); buttons \(Array(buttons))", file: file, line: line)
+            return
+        }
         // Tap on-screen elements at their centre without asking `isHittable`: for SwiftUI menu items that
         // query can itself fail ("Activation point invalid") while the menu animates in.
         let frame = element.frame
