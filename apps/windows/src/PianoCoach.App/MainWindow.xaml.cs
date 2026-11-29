@@ -298,7 +298,9 @@ public sealed partial class MainWindow : Window
         /// <summary>Both titles when they differ ("Jasmine Flower · 茉莉花").</summary>
         public string Both => Piece.Title.Zh is { Length: > 0 } zh && zh != Title ? $"{Title} · {zh}" : Title;
 
-        public override string ToString() => Imported ? $"{Title} (imported)" : Both;
+        /// <summary>An imported score shows its titles as given on import, Chinese first ("小星星 · Twinkle (imported)").</summary>
+        public override string ToString() =>
+            Imported ? (Piece.Title.Zh != Piece.Title.En ? $"{Piece.Title.Zh} · {Piece.Title.En}" : Piece.Title.En) + " (imported)" : Both;
     }
 
     /// <summary>The file name a catalog piece is bundled under: its own, except the full Für Elise (the easy one has its name).</summary>
