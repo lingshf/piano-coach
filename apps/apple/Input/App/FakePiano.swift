@@ -110,23 +110,24 @@ final class FakePiano {
         let runner = FakeScriptRunner()
         self.runner = runner
         let source = self.source
+        let sent: @MainActor @Sendable (FakePianoScript.Action, OSStatus) -> Void = { [weak self] action, status in
+            self?.sent(action, status: status)
+        }
+        let control: @MainActor @Sendable (FakePianoScript.Action) -> Void = { [weak self] action in
+            guard !runner.isCancelled else { return }
+            self?.onControl?(action)
+        }
+        let finished: @MainActor @Sendable () -> Void = { [weak self] in self?.finished(runner) }
         // Detached: notes are sent off the main thread (see FakeScriptRunner).
-        playTask = Task.detached { [weak self] in
+        playTask = Task.detached {
             await runner.run(
                 script, clock: ContinuousClock(),
                 send: { action in
                     let status = Self.send(action.midiWords, from: source)
-                    DispatchQueue.main.async {
-                        MainActor.assumeIsolated { self?.sent(action, status: status) }
-                    }
+                    DispatchQueue.main.async { MainActor.assumeIsolated { sent(action, status) } }
                 },
-                control: { action in
-                    await MainActor.run {
-                        guard !runner.isCancelled else { return }
-                        self?.onControl?(action)
-                    }
-                })
-            await MainActor.run { self?.finished(runner) }
+                control: { action in await control(action) })
+            await finished()
         }
     }
 
