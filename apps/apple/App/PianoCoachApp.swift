@@ -260,7 +260,10 @@ struct LibraryView: View {
             for file in files {
                 do {
                     try await library.delete(file)
-                    await profiles.clearEverywhere(scoreId: file.id)
+                    let failures = await profiles.clearEverywhere(scoreId: file.id)
+                    if !failures.isEmpty {
+                        importError = ProfileModel.clearFailed(failures)
+                    }
                 } catch {
                     importError = error.localizedDescription
                 }

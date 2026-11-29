@@ -125,6 +125,7 @@ struct ScoreScreen: View {
                 KeyboardView(
                     expected: mode == .practice
                         ? (tempo.isActive ? tempo.expectedPitches : practice.expectedPitches) : [],
+                    kid: kid,
                     onPress: keyboardPressed,
                     onRelease: { sampler.noteOff(pitch: $0) }
                 )

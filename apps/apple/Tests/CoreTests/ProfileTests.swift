@@ -58,6 +58,16 @@ struct StarsTests {
         #expect(Stars.best(in: [legacy, stopped, other], scoreId: "ode") == 0)
         #expect(Stars.best(in: [], scoreId: "twinkle") == 0)
     }
+
+    @Test func hugeCountsJustBelowAThresholdStayBelowIt() {
+        let total = (Int.max / 20) * 20
+        for (twentieths, below) in [(19, 2), (16, 1), (12, 0)] {
+            let exact = total / 20 * twentieths
+            #expect(Stars.count(firstTry: exact - 1, of: total) == below, "\(twentieths)/20")
+            #expect(Stars.count(firstTry: exact, of: total) == below + 1, "\(twentieths)/20")
+        }
+        #expect(Stars.count(firstTry: Int.max, of: Int.max) == 3)
+    }
 }
 
 @Suite("D11 profiles")
@@ -100,7 +110,7 @@ struct ProfileTests {
 
         try Data("x".utf8).write(to: store.historyURL(for: mia.id))
         let afterDelete = try store.delete(id: mia.id, gate: gate, atMs: 4000)
-        #expect(afterDelete.map(\.id) == [Profiles.defaultId])
+        #expect(afterDelete == .init(profiles: [first.profiles[0]], historyKept: nil))
         #expect(!FileManager.default.fileExists(atPath: store.historyURL(for: mia.id).path))
         #expect(throws: ProfileError.lastProfile) {
             try store.delete(id: Profiles.defaultId, gate: gate, atMs: 4000)
@@ -182,16 +192,83 @@ struct ProfileTests {
         #expect(!again.migrated && again.profiles == state.profiles)
     }
 
-    @Test func aMigrationCutShortIsRepeated() throws {
+    @Test func aMigrationCutShortNeverReplacesANewerHistory() throws {
         let dir = Self.directory()
         defer { try? FileManager.default.removeItem(at: dir) }
-        let old = [PracticeHistoryTests.entry("a", at: 1)]
-        try HistoryFile(url: dir.appending(path: "history.json")).save(old)
+        let old = PracticeHistoryTests.entry("old", at: 1)
+        try HistoryFile(url: dir.appending(path: "history.json")).save([old])
         let store = ProfileStore(directory: dir)
-        // Stopped after the copy, before the list: an older copy is replaced by the old history again.
-        try HistoryFile(url: store.historyURL(for: Profiles.defaultId)).save([])
+        // Stopped after the copy, before the list; the default history has since gained a session.
+        let newer = [PracticeHistoryTests.entry("new", at: 2), old]
+        try HistoryFile(url: store.historyURL(for: Profiles.defaultId)).save(newer)
         #expect(try store.load().migrated)
-        #expect(try HistoryFile(url: store.historyURL(for: Profiles.defaultId)).load() == old)
+        #expect(try HistoryFile(url: store.historyURL(for: Profiles.defaultId)).load() == newer)
+        #expect(!FileManager.default.fileExists(atPath: store.legacyHistoryURL.path))
+    }
+
+    @Test func aRecoveryCutShortIsRepeatedAndHidesNobody() throws {
+        let dir = Self.directory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = ProfileStore(directory: dir)
+        _ = try store.load()
+        let kid = try store.create(nickname: "Kid", picture: "🐱", mode: .kid, gate: Self.openGate(), atMs: 1000).created
+        try HistoryFile(url: store.historyURL(for: kid.id)).save([PracticeHistoryTests.entry("k", at: 5)])
+        // A leftover history from before profiles is not copied over the newer default history.
+        let newer = [PracticeHistoryTests.entry("new", at: 2)]
+        try HistoryFile(url: store.historyURL(for: Profiles.defaultId)).save(newer)
+        try HistoryFile(url: store.legacyHistoryURL).save([PracticeHistoryTests.entry("old", at: 1)])
+        try Data("{".utf8).write(to: store.profilesURL)
+
+        // The rebuilt list cannot be written: the unreadable one stays, so the next load rebuilds again.
+        let failing = ProfileStore(directory: dir, protect: FailingCalls([2]).call)
+        #expect(throws: HistoryFileError.self) { try failing.load() }
+        #expect(try Data(contentsOf: store.profilesURL) == Data("{".utf8))
+
+        let state = try store.load()
+        #expect(state.profiles.map(\.id) == [Profiles.defaultId, kid.id] && state.setAsideAs != nil)
+        #expect(try HistoryFile(url: store.historyURL(for: Profiles.defaultId)).load() == newer)
+        #expect(try HistoryFile(url: store.historyURL(for: kid.id)).load().map(\.id) == ["k"])
+    }
+
+    @Test func aDeletedProfileNeverComesBack() throws {
+        let dir = Self.directory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = ProfileStore(directory: dir)
+        _ = try store.load()
+        try HistoryFile(url: store.historyURL(for: Profiles.defaultId)).save([])
+        let kid = try store.create(nickname: "Kid", picture: "🐱", mode: .kid, gate: Self.openGate(), atMs: 1000).created
+        try HistoryFile(url: store.historyURL(for: kid.id)).save([PracticeHistoryTests.entry("k", at: 5)])
+
+        // The list cannot be written: nothing is deleted.
+        let unwritable = ProfileStore(directory: dir, protect: FailingCalls([2]).call)
+        #expect(throws: HistoryFileError.self) { try unwritable.delete(id: kid.id, gate: Self.openGate(), atMs: 2000) }
+        #expect(try store.load().profiles.map(\.id) == [Profiles.defaultId, kid.id])
+        #expect(try HistoryFile(url: store.historyURL(for: kid.id)).load().map(\.id) == ["k"])
+
+        // The history file cannot be removed: the deletion still holds and says so.
+        let stuck = ProfileStore(
+            directory: dir, protect: { _ in }, remove: { _ in throw CocoaError(.fileWriteNoPermission) })
+        let deletion = try stuck.delete(id: kid.id, gate: Self.openGate(), atMs: 2000)
+        #expect(deletion.profiles.map(\.id) == [Profiles.defaultId] && deletion.historyKept != nil)
+        #expect(!FileManager.default.fileExists(atPath: store.historyURL(for: kid.id).path))
+
+        // An unreadable list later is rebuilt without it, and the leftover file is removed.
+        try Data("{".utf8).write(to: store.profilesURL)
+        #expect(try store.load().profiles.map(\.id) == [Profiles.defaultId])
+        #expect(!FileManager.default.fileExists(atPath: store.deletedHistoryURL(for: kid.id).path))
+    }
+
+    @Test func aListThatCannotBeReadIsNotRebuilt() throws {
+        let dir = Self.directory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = ProfileStore(directory: dir)
+        _ = try store.load()
+        // A directory where the list should be: it exists but cannot be read as a file.
+        try FileManager.default.removeItem(at: store.profilesURL)
+        try FileManager.default.createDirectory(at: store.profilesURL, withIntermediateDirectories: false)
+        #expect(throws: (any Error).self) { try store.load() }
+        let names = try FileManager.default.contentsOfDirectory(atPath: dir.path)
+        #expect(!names.contains { $0.hasPrefix("profiles.json.") })
     }
 
     @Test func anUnreadableListIsKeptAndRebuiltFromTheHistories() throws {
@@ -246,5 +323,22 @@ struct PracticeDaysTests {
         // Sunday belongs to the week that started on Monday.
         let sunday = Self.calendar.date(from: DateComponents(year: 2026, month: 11, day: 29, hour: 9))!
         #expect(PracticeDays.week(entries, today: sunday, calendar: Self.calendar)[3])
+    }
+}
+
+/// A `protect` that fails on the given calls (1-based), e.g. the write after a load's first check.
+final class FailingCalls: @unchecked Sendable {
+    private let lock = NSLock()
+    private var calls = 0
+    private let failing: Set<Int>
+
+    init(_ failing: Set<Int>) { self.failing = failing }
+
+    @Sendable func call(_ url: URL) throws {
+        lock.lock()
+        calls += 1
+        let fail = failing.contains(calls)
+        lock.unlock()
+        if fail { throw CocoaError(.fileWriteNoPermission) }
     }
 }

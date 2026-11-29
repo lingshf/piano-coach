@@ -1,0 +1,148 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/lingshf/piano-coach/fixtures/library/catalog.schema.json",
+  "title": "Piano Coach library catalog (D12)",
+  "type": "object",
+  "required": ["schemaVersion", "levels", "tags", "pieces"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "schemaVersion": { "const": 1 },
+    "levels": {
+      "description": "The fixed 6-level scale, in order 1..6.",
+      "type": "array",
+      "minItems": 6,
+      "maxItems": 6,
+      "items": { "$ref": "#/$defs/level" }
+    },
+    "tags": {
+      "description": "Controlled tag vocabulary: facet id -> {label, values: tag id -> label}.",
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/slug" },
+      "additionalProperties": {
+        "type": "object",
+        "required": ["label", "values"],
+        "additionalProperties": false,
+        "properties": {
+          "label": { "$ref": "#/$defs/bilingual" },
+          "values": {
+            "type": "object",
+            "minProperties": 1,
+            "propertyNames": { "$ref": "#/$defs/slug" },
+            "additionalProperties": { "$ref": "#/$defs/bilingual" }
+          }
+        }
+      }
+    },
+    "pieces": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/piece" }
+    }
+  },
+  "$defs": {
+    "slug": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" },
+    "pinyin": {
+      "description": "Lowercase toneless pinyin, syllables separated by single spaces.",
+      "type": "string",
+      "pattern": "^[a-z0-9]+( [a-z0-9]+)*$"
+    },
+    "bilingual": {
+      "type": "object",
+      "required": ["zh", "en"],
+      "additionalProperties": false,
+      "properties": {
+        "zh": { "type": "string", "minLength": 1 },
+        "en": { "type": "string", "minLength": 1 }
+      }
+    },
+    "named": {
+      "description": "A title or composer: Chinese, English and pinyin of the Chinese.",
+      "type": "object",
+      "required": ["zh", "en", "pinyin"],
+      "additionalProperties": false,
+      "properties": {
+        "zh": { "type": "string", "minLength": 1 },
+        "en": { "type": "string", "minLength": 1 },
+        "pinyin": { "$ref": "#/$defs/pinyin" }
+      }
+    },
+    "level": {
+      "type": "object",
+      "required": ["level", "name", "abrsm", "cmaGrade", "description"],
+      "additionalProperties": false,
+      "properties": {
+        "level": { "type": "integer", "minimum": 1, "maximum": 6 },
+        "name": { "$ref": "#/$defs/bilingual" },
+        "abrsm": { "type": "string", "description": "Approximate ABRSM grade(s)." },
+        "cmaGrade": { "type": "string", "description": "Approximate 中国音协 grade(s)." },
+        "henle": { "type": "string", "description": "Approximate Henle difficulty level(s)." },
+        "method": { "type": "string", "description": "Approximate method-book level, e.g. Faber." },
+        "description": { "$ref": "#/$defs/bilingual" }
+      }
+    },
+    "piece": {
+      "description": "One library entry. The same record is used for bundled, private-repo and imported scores.",
+      "type": "object",
+      "required": [
+        "id", "title", "composer", "level", "tags", "key", "metre", "tempo",
+        "measures", "durationSeconds", "source", "file", "licence", "attribution"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/slug" },
+        "title": { "$ref": "#/$defs/named" },
+        "composer": { "$ref": "#/$defs/named" },
+        "level": {
+          "description": "1..6; null only for source 'imported' (shown as 未分级 Unrated).",
+          "type": ["integer", "null"],
+          "minimum": 1,
+          "maximum": 6
+        },
+        "tags": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/slug" }
+        },
+        "key": { "type": "string", "pattern": "^[A-G](#|b)? (major|minor)$" },
+        "metre": { "type": "string", "pattern": "^[0-9]+/[0-9]+$" },
+        "tempo": { "type": "number", "exclusiveMinimum": 0, "description": "Opening quarter-note BPM." },
+        "measures": { "type": "integer", "minimum": 1, "description": "Measures in performance order (D9)." },
+        "durationSeconds": { "type": "integer", "minimum": 1, "description": "Approximate, at marked tempo." },
+        "source": { "enum": ["bundled", "private", "imported"] },
+        "file": {
+          "description": "bundled: path relative to fixtures/; private: path relative to the lingshf/scores root; imported: app-local name.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._/-]+\\.(musicxml|xml|mxl)$"
+        },
+        "licence": {
+          "type": "object",
+          "required": ["name", "url"],
+          "additionalProperties": false,
+          "properties": {
+            "name": { "type": "string", "minLength": 1 },
+            "url": { "type": "string" }
+          }
+        },
+        "attribution": { "type": "string", "minLength": 1, "description": "One line shown in the app." },
+        "notes": { "type": "string" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "source": { "const": "bundled" } } },
+          "then": {
+            "properties": {
+              "level": { "type": "integer" },
+              "licence": {
+                "properties": { "name": { "enum": ["CC0 1.0", "Public Domain Mark 1.0", "Piano Coach arrangement"] } }
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "source": { "const": "private" } } },
+          "then": { "properties": { "level": { "type": "integer" } } }
+        }
+      ]
+    }
+  }
+}
