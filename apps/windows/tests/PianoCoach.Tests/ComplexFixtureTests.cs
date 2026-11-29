@@ -303,6 +303,42 @@ public class ComplexFixtureTests
         Assert.Equal(["p1", "p2"], events.Select(e => Assert.Single(e.NoteIds)));
     }
 
+    /// <summary>A grace note of the principal's own pitch, then the principal (M0 #74).</summary>
+    internal const string SamePitchGraceXml = """
+        <score-partwise version="4.0">
+          <part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+          <part id="P1"><measure number="1">
+            <attributes><divisions>4</divisions><time><beats>2</beats><beat-type>4</beat-type></time><staves>1</staves></attributes>
+            <note><grace steal-time-following="25"/><pitch><step>C</step><octave>4</octave></pitch><voice>1</voice><type>eighth</type><staff>1</staff></note>
+            <note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+            <note><pitch><step>D</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+          </measure></part>
+        </score-partwise>
+        """;
+
+    // M0 #74: a principal links to its own drawn note, never to a grace note of the same pitch played before it.
+    [Fact]
+    public void APrincipalNeverLinksToASamePitchGraceNote()
+    {
+        const string mei = """
+            <mei xmlns="http://www.music-encoding.org/ns/mei"><music><body><mdiv><score>
+              <scoreDef><staffGrp><staffDef n="1"/></staffGrp></scoreDef>
+              <section><measure xml:id="m1" n="1"><staff n="1"><layer n="1">
+                <note xml:id="g" grace="acc"/><note xml:id="p"/><note xml:id="d"/>
+              </layer></staff></measure></section>
+            </score></mdiv></body></music></mei>
+            """;
+        const string timemap = """
+            [{"qstamp":0,"tstamp":0,"measureOn":"m1","on":["g"]},
+             {"qstamp":0.25,"tstamp":125,"on":["p"]},
+             {"qstamp":1,"tstamp":500,"on":["d"]}]
+            """;
+        var events = ScoreTimeline.Parse(timemap, mei, id => id == "d" ? 62 : 60, SamePitchGraceXml).ExpectedEvents(Hands.Both);
+
+        Assert.Equal([60], events[0].Pitches);
+        Assert.Equal(["p"], events[0].NoteIds);
+    }
+
     [Fact]
     public void CrossStaffAndShiftedNotesStillLink()
     {
