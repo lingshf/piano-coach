@@ -28,13 +28,12 @@ public sealed class DemoPlan
             _actions.Add(new(n.OnMs / speed, DemoActionKind.NoteOn, n.Pitch, n.NoteIds));
             _actions.Add(new(n.OffMs / speed, DemoActionKind.NoteOff, n.Pitch, n.NoteIds));
         }
-        var end = _actions.Count == 0 ? 0 : _actions.Max(a => a.AtMs);
-        foreach (var m in measures ?? [])
+        var marks = measures?.ToList() ?? [];
+        // The demo lasts the whole played span (R8.11): trailing rest measures are followed and timed too.
+        var end = Math.Max(_actions.Count == 0 ? 0 : _actions.Max(a => a.AtMs), marks.Count == 0 ? 0 : marks.Max(m => m.EndMs) / speed);
+        foreach (var m in marks)
         {
-            if (m.OnMs / speed <= end)
-            {
-                _actions.Add(new(m.OnMs / speed, DemoActionKind.Measure, 0, [m.MeasureId]));
-            }
+            _actions.Add(new(m.OnMs / speed, DemoActionKind.Measure, 0, [m.MeasureId]));
         }
 
         _actions.Add(new(end, DemoActionKind.End, 0, []));

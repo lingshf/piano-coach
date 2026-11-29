@@ -108,6 +108,26 @@ public class VerovioTests
     }
 
     [Fact]
+    public void DemoKeepsTrailingRestMeasures()
+    {
+        if (!Init.Value)
+        {
+            return;
+        }
+
+        const string Rest = """<note><rest measure="yes"/><duration>4</duration><type>whole</type><staff>1</staff></note>""";
+        using var tk = new VerovioToolkit(Path.Combine(Dir!, "data"));
+        var timeline = ScoreDocument.Load(tk, OneStaffScore(Measure(1, Whole("C", "")), Measure(2, Rest), Measure(3, Rest))).Timeline;
+        var plan = new Playback.DemoPlan(timeline.PerformancePlaybackNotes(), speed: 0.5, hands: Hands.Right, measures: timeline.PerformanceMeasureMarks());
+
+        var actions = plan.Due(double.MaxValue);
+        Assert.Equal(12000, plan.DurationMs);
+        Assert.Equal(timeline.MeasureIds.Take(3), actions.Where(a => a.Kind == Playback.DemoActionKind.Measure).Select(a => a.NoteIds[0]));
+        Assert.Equal([0d, 4000, 8000], actions.Where(a => a.Kind == Playback.DemoActionKind.Measure).Select(a => a.AtMs));
+        Assert.Equal(Playback.DemoActionKind.End, actions[^1].Kind);
+    }
+
+    [Fact]
     public async Task RepeatedTiesStrikeEachOccurrenceAndKeepALaterTie()
     {
         if (!Init.Value)

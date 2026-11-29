@@ -23,7 +23,7 @@ public sealed record PlaybackNote(double OnMs, double OffMs, int Pitch, int Staf
 
 /// <summary>Verovio's view of a score: timemap + MEI + note pitches, from which R1 events are derived.</summary>
 /// <summary>A played measure starting at <paramref name="OnMs"/> (score tempo); <paramref name="MeasureId"/> is its drawn id.</summary>
-public sealed record MeasureMark(double OnMs, string MeasureId);
+public sealed record MeasureMark(double OnMs, string MeasureId, double EndMs);
 
 public sealed class ScoreTimeline
 {
@@ -459,17 +459,20 @@ public sealed class ScoreTimeline
 
     /// <summary>
     /// Start of each played measure for the demo to follow (R8.5, R8.11), rests included: performance order with the
-    /// tempo map, or the drawn order without MusicXML. <see cref="MeasureMark.MeasureId"/> is the drawn measure id.
+    /// tempo map, or the drawn order without MusicXML. <see cref="MeasureMark.MeasureId"/> is the drawn measure id;
+    /// <see cref="MeasureMark.EndMs"/> is where the measure ends, so trailing rests stay in the performance span.
     /// </summary>
     public IReadOnlyList<MeasureMark> PerformanceMeasureMarks()
     {
         if (Performance is { } p)
         {
             return [.. p.Measures.Where(m => m.Index < MeasureIds.Count)
-                .Select(m => new MeasureMark(QuarterToMs(p.TempoMap, m.Quarter), MeasureIds[m.Index]))];
+                .Select(m => new MeasureMark(QuarterToMs(p.TempoMap, m.Quarter), MeasureIds[m.Index], QuarterToMs(p.TempoMap, m.Quarter + m.Length)))];
         }
 
-        return [.. _entries.Where(e => e.MeasureOn is not null).OrderBy(e => e.Qstamp).Select(e => new MeasureMark(e.Tstamp, e.MeasureOn!))];
+        var starts = _entries.Where(e => e.MeasureOn is not null).OrderBy(e => e.Qstamp).ToList();
+        var last = _entries.Count == 0 ? 0 : _entries.Max(e => e.Tstamp);
+        return [.. starts.Select((e, i) => new MeasureMark(e.Tstamp, e.MeasureOn!, i + 1 < starts.Count ? starts[i + 1].Tstamp : Math.Max(last, e.Tstamp)))];
     }
 
     /// <summary>Milliseconds from the start to <paramref name="quarter"/> under a tempo map (quarter-note beats).</summary>
