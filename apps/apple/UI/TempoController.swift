@@ -2,6 +2,7 @@ import Foundation
 import InputCore
 import Observation
 import Practice
+import ScoreCore
 
 /// Runs one tempo-mode practice (R6) for the screen: the clock that moves the song on, the count-in
 /// and metronome clicks, and live grade feedback. All grading happens in `TempoSession`.
@@ -12,7 +13,9 @@ final class TempoController {
     var enabled = false
     var tempoPercent = 100
     /// Click on every beat while playing, not only during the count-in.
-    var metronome = true
+    var metronome = true {
+        didSet { if !metronome { releaseClicks() } }
+    }
 
     private(set) var session: TempoSession?
     private(set) var lastResult: TempoSession.Result?
@@ -26,10 +29,9 @@ final class TempoController {
     /// Where the clicks sound (the speaker); never part of grading.
     @ObservationIgnored var clickOutput: NoteOutput?
     @ObservationIgnored private var clock: Task<Void, Never>?
-    @ObservationIgnored private var nextClick = 0
-
-    static let accentPitch: UInt8 = 96
-    static let clickPitch: UInt8 = 89
+    @ObservationIgnored private var clicks = MetronomeClicks()
+    /// Arrival stamps of played notes; expiry never passes a note still queued for grading.
+    @ObservationIgnored var timeline = inputTimeline
 
     var isActive: Bool { session != nil }
 
@@ -50,7 +52,7 @@ final class TempoController {
 
     var liveReport: TempoReport? {
         guard var session else { return nil }
-        return session.report(atMs: monotonicMilliseconds())
+        return session.report(atMs: timeline.watermark().watermark)
     }
 
     /// The score's first marked tempo, or the R6 default.
@@ -58,18 +60,25 @@ final class TempoController {
         score.timemap.lazy.compactMap(\.tempo).first { $0 > 0 } ?? TempoSession.defaultMarkedBpm
     }
 
-    /// The due times the session would use, for the fake piano's in-time script.
-    static func plan(score: LoadedScore, hands: HandSelection, section: Section?, tempoPercent: Int) -> TempoSession? {
-        try? TempoSession(
-            events: score.events(for: hands), section: section, markedBpm: markedBpm(score), tempoPercent: tempoPercent)
+    /// The session for a score, hands and section; also gives the fake piano's in-time script its due times.
+    /// The count-in is the length of the first played measure from the score's measure metadata.
+    static func plan(score: LoadedScore, hands: HandSelection, section: Section?, tempoPercent: Int) throws
+        -> TempoSession
+    {
+        let events = score.events(for: hands)
+        let first = events.first { section?.contains(measure: $0.measure) ?? true }
+        let quarters = first.flatMap {
+            ExpectedEventBuilder.measureQuarters($0.measure, timemap: score.timemap, mei: score.mei)
+        }
+        return try TempoSession(
+            events: events, section: section, markedBpm: markedBpm(score), tempoPercent: tempoPercent,
+            countInBeats: TempoSession.countIn(measureQuarters: quarters))
     }
 
     func start(score: LoadedScore, hands: HandSelection, section: Section?) {
         stopClock()
         do {
-            session = try TempoSession(
-                events: score.events(for: hands), section: section, markedBpm: Self.markedBpm(score),
-                tempoPercent: tempoPercent)
+            session = try Self.plan(score: score, hands: hands, section: section, tempoPercent: tempoPercent)
             setupError = nil
         } catch {
             session = nil
@@ -91,22 +100,23 @@ final class TempoController {
         begin()
     }
 
-    func handle(_ message: NoteMessage) {
+    /// Grades a played note at its arrival stamp (`InputTimeline`), not at the time it is handled.
+    func handle(_ message: NoteMessage, atMs arrival: Int64) {
         guard case .on(let pitch, _) = message, session != nil else { return }
-        let result = session?.play(pitch: pitch, atMs: monotonicMilliseconds())
+        let result = session?.play(pitch: pitch, atMs: arrival)
         if result != .ignored { lastResult = result }
         if session?.isFinished == true { stopClock() }
     }
 
     func pause() {
         guard let session, session.isStarted, !session.isPaused, !session.isFinished else { return }
-        self.session?.pause(atMs: monotonicMilliseconds())
+        self.session?.pause(atMs: timeline.now())
         stopClock()
     }
 
     func resume() {
         guard session?.isPaused == true else { return }
-        session?.resume(atMs: monotonicMilliseconds())
+        session?.resume(atMs: timeline.now())
         pausedForDeviceLoss = false
         runClock()
     }
@@ -141,10 +151,10 @@ final class TempoController {
     // MARK: - Clock
 
     private func begin() {
-        nextClick = 0
+        clicks = MetronomeClicks()
         songMs = 0
         _ = clickOutput?.prepare()
-        session?.start(atMs: monotonicMilliseconds())
+        session?.start(atMs: timeline.now())
         runClock()
     }
 
@@ -152,7 +162,11 @@ final class TempoController {
         stopClock()
         clock = Task { [weak self] in
             while !Task.isCancelled {
-                guard let self, self.tick() else { return }
+                guard let self else { return }
+                guard self.tick() else {
+                    self.releaseClicks()
+                    return
+                }
                 try? await Task.sleep(for: .milliseconds(10))
             }
         }
@@ -161,32 +175,35 @@ final class TempoController {
     private func stopClock() {
         clock?.cancel()
         clock = nil
-        clickOutput?.noteOff(pitch: Self.accentPitch)
-        clickOutput?.noteOff(pitch: Self.clickPitch)
+        releaseClicks()
     }
 
-    /// Moves the song on: misses expired events and sounds due clicks. `false` when finished.
+    /// Moves the song on: misses events whose window closed before every queued note's arrival and
+    /// sounds due clicks. `false` when finished or paused.
     private func tick() -> Bool {
         guard var session, !session.isPaused else { return false }
-        let now = monotonicMilliseconds()
-        session.update(atMs: now)
-        songMs = session.songTime(atMs: now)
+        let time = timeline.watermark()
+        session.update(atMs: time.watermark)
+        songMs = session.songTime(atMs: time.now)
         self.session = session
         if session.isFinished { return false }
-        let beat = Int(songMs / session.beatMs)
-        if beat >= nextClick {
-            nextClick = beat + 1
-            if beat < session.countInBeats || metronome {
-                click(accent: beat % max(session.countInBeats, 1) == 0)
-            }
-        }
+        send(
+            clicks.advance(
+                songMs: songMs, beatMs: session.beatMs, countInBeats: session.countInBeats, metronome: metronome))
         return true
     }
 
-    private func click(accent: Bool) {
+    private func releaseClicks() {
+        send(clicks.releaseAll())
+    }
+
+    private func send(_ actions: [MetronomeClicks.Action]) {
         guard let output = clickOutput else { return }
-        let pitch = accent ? Self.accentPitch : Self.clickPitch
-        output.noteOff(pitch: pitch)
-        output.noteOn(pitch: pitch, velocity: accent ? 110 : 70)
+        for action in actions {
+            switch action {
+            case .on(let pitch, let velocity): output.noteOn(pitch: pitch, velocity: velocity)
+            case .off(let pitch): output.noteOff(pitch: pitch)
+            }
+        }
     }
 }

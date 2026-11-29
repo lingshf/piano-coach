@@ -30,8 +30,9 @@ final class MIDIManager {
     /// Last failure sending to a destination (demo through the piano).
     private(set) var outputError: String?
 
-    /// Called on the main actor for every decoded note message, in arrival order.
-    @ObservationIgnored var onNote: ((NoteMessage) -> Void)?
+    /// Called on the main actor for every decoded note message, in arrival order, with the monotonic
+    /// milliseconds at which CoreMIDI delivered it (stamped by `inputTimeline` before the main-thread hop).
+    @ObservationIgnored var onNote: ((NoteMessage, Int64) -> Void)?
     /// Called once when the connected source goes away.
     @ObservationIgnored var onConnectionLost: (() -> Void)?
 
@@ -64,16 +65,21 @@ final class MIDIManager {
         }
         let inputStatus = MIDIInputPortCreateWithProtocol(client, "Input" as CFString, ._1_0, &inputPort) {
             @Sendable [weak self] list, refCon in
+            let receipt = inputTimeline.receive()
             let messages = Self.decode(list)
             let source = Int(bitPattern: refCon)
-            guard !messages.isEmpty else { return }
+            guard !messages.isEmpty else {
+                inputTimeline.delivered(receipt)
+                return
+            }
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
+                    defer { inputTimeline.delivered(receipt) }
                     guard let self, self.gate.accepts(tag: source) else {
                         return
                     }
                     for message in messages {
-                        self.onNote?(message)
+                        self.onNote?(message, receipt.atMs)
                     }
                 }
             }
@@ -211,3 +217,6 @@ final class MIDIManager {
 func monotonicMilliseconds() -> Int64 {
     Int64(ProcessInfo.processInfo.systemUptime * 1000)
 }
+
+/// Arrival stamps for every played note (CoreMIDI and the on-screen keyboard), on the same clock.
+let inputTimeline = InputTimeline { monotonicMilliseconds() }

@@ -1,5 +1,6 @@
 import Foundation
 import InputCore
+import ScoreCore
 import Testing
 
 @testable import Practice
@@ -179,5 +180,145 @@ struct TempoSetupTests {
         #expect(throws: TempoSession.SetupError.invalidTempo) {
             try TempoSession(events: events, markedBpm: 0)
         }
+    }
+
+    @Test func countInFollowsTheSelectedMeasureOfTheWholeScore() throws {
+        // 3/4 with a lone first event per measure: a one-measure section must still count three.
+        let events = [
+            ExpectedEvent(quarter: 0, measure: 1, beat: 1, pitches: [60]),
+            ExpectedEvent(quarter: 3, measure: 2, beat: 1, pitches: [62]),
+        ]
+        let session = try TempoSession(events: events, section: Section(from: 1, to: 1), markedBpm: 120)
+        #expect(session.countInBeats == 3 && session.due == [1500.0])
+        let last = try TempoSession(events: events, section: Section(from: 2, to: 2), markedBpm: 120)
+        #expect(last.countInBeats == 4)
+        #expect(TempoSession.countIn(measureQuarters: 3) == 3)
+        #expect(TempoSession.countIn(measureQuarters: 1.5) == 2)
+        #expect(TempoSession.countIn(measureQuarters: nil) == 4)
+        #expect(TempoSession.countIn(measureQuarters: 0) == 4)
+    }
+
+    @Test func measureQuartersComeFromTheScoreIncludingTheLastMeasure() throws {
+        let minuet = try Fixtures.verovio("minuet-in-g")
+        #expect(ExpectedEventBuilder.measureQuarters(1, timemap: minuet.timemap, mei: minuet.mei) == 3)
+        #expect(ExpectedEventBuilder.measureQuarters(4, timemap: minuet.timemap, mei: minuet.mei) == 3)
+        #expect(ExpectedEventBuilder.measureQuarters(8, timemap: minuet.timemap, mei: minuet.mei) == 3)
+        #expect(ExpectedEventBuilder.measureQuarters(99, timemap: minuet.timemap, mei: minuet.mei) == nil)
+    }
+}
+
+/// A manual clock for `InputTimeline`.
+private final class ManualClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Int64 = 0
+    var ms: Int64 {
+        get { lock.withLock { value } }
+        set { lock.withLock { value = newValue } }
+    }
+}
+
+@Suite("R6 arrival stamps")
+struct TempoArrivalTests {
+    private func oneEvent() throws -> TempoSession {
+        try TempoSession(
+            events: [ExpectedEvent(quarter: 0, measure: 1, beat: 1, pitches: [60])], countInBeats: 0)
+    }
+
+    @Test func queuedNoteGradesAtArrivalAndHoldsExpiryBack() throws {
+        let clock = ManualClock()
+        let timeline = InputTimeline { clock.ms }
+        var session = try oneEvent()
+        clock.ms = 1_000
+        session.start(atMs: timeline.now())
+        clock.ms = 1_100
+        let receipt = timeline.receive()
+        // The main thread is late: the window has closed in wall time, but the note is still queued.
+        clock.ms = 1_400
+        let time = timeline.watermark()
+        #expect(time.now == 1_400 && time.watermark == 1_100)
+        #expect(session.update(atMs: time.watermark).isEmpty)
+        #expect(session.play(pitch: 60, atMs: receipt.atMs) == .onTime)
+        timeline.delivered(receipt)
+        #expect(timeline.watermark().watermark == 1_400)
+        #expect(session.report(atMs: 1_400).timing.onTime == 1)
+    }
+
+    @Test func expiryAdvancesOnceTheQueueIsEmpty() throws {
+        let clock = ManualClock()
+        let timeline = InputTimeline { clock.ms }
+        var session = try oneEvent()
+        session.start(atMs: 0)
+        let receipt = timeline.receive()
+        timeline.delivered(receipt)
+        clock.ms = 251
+        #expect(session.update(atMs: timeline.watermark().watermark) == [0])
+    }
+
+    @Test func noteStampedBeforePauseStillGradesAndPausedInputIsIgnored() throws {
+        var session = try TempoSession(
+            events: [
+                ExpectedEvent(quarter: 0, measure: 1, beat: 1, pitches: [60]),
+                ExpectedEvent(quarter: 4, measure: 2, beat: 1, pitches: [62]),
+            ],
+            countInBeats: 0)
+        #expect(session.play(pitch: 60, atMs: 0) == .ignored)
+        session.start(atMs: 1_000)
+        session.pause(atMs: 1_150)
+        // Arrived at 1_120, handled after the pause.
+        #expect(session.play(pitch: 60, atMs: 1_120) == .late)
+        #expect(session.play(pitch: 62, atMs: 1_500) == .ignored)
+        #expect(session.songTime(atMs: 9_000) == 150)
+        session.resume(atMs: 10_000)
+        // 62 is due at song 2_000 = 10_000 + 1_850.
+        #expect(session.play(pitch: 62, atMs: 11_850) == .onTime)
+        #expect(session.isFinished)
+    }
+}
+
+@Suite("R6 metronome clicks")
+struct MetronomeClickTests {
+    typealias A = MetronomeClicks.Action
+
+    @Test func eachClickIsReleasedBeforeTheNextAndAccentsTheBar() {
+        var clicks = MetronomeClicks()
+        let beat = 500.0
+        var log: [A] = []
+        for ms in stride(from: 0.0, through: 1_550.0, by: 10.0) {
+            log += clicks.advance(songMs: ms, beatMs: beat, countInBeats: 3, metronome: true)
+        }
+        #expect(
+            log == [
+                .on(pitch: 96, velocity: 110), .off(pitch: 96),
+                .on(pitch: 89, velocity: 70), .off(pitch: 89),
+                .on(pitch: 89, velocity: 70), .off(pitch: 89),
+                .on(pitch: 96, velocity: 110),
+            ])
+        #expect(clicks.sounding == 96)
+        #expect(clicks.releaseAll() == [.off(pitch: 96)])
+        #expect(clicks.releaseAll().isEmpty)
+    }
+
+    @Test func metronomeOffClicksOnlyTheCountIn() {
+        var clicks = MetronomeClicks()
+        var ons = 0
+        for ms in stride(from: 0.0, through: 3_000.0, by: 10.0) {
+            ons +=
+                clicks.advance(songMs: ms, beatMs: 500, countInBeats: 2, metronome: false).filter {
+                    if case .on = $0 { return true } else { return false }
+                }.count
+        }
+        #expect(ons == 2 && clicks.sounding == nil)
+    }
+
+    @Test func clockStoppingMidClickLeavesNothingHeld() {
+        // All-missed finish or pause right on a beat: the clock stops before the click's release time.
+        var clicks = MetronomeClicks()
+        #expect(clicks.advance(songMs: 1_000, beatMs: 500, countInBeats: 0, metronome: true).count == 1)
+        #expect(clicks.releaseAll() == [.off(pitch: 96)])
+        // Rapid restart: a fresh value starts from beat 0 with nothing held.
+        clicks = MetronomeClicks()
+        #expect(clicks.sounding == nil)
+        #expect(
+            clicks.advance(songMs: 0, beatMs: 500, countInBeats: 4, metronome: true) == [.on(pitch: 96, velocity: 110)])
     }
 }

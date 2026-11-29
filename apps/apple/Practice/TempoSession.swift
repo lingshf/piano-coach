@@ -52,16 +52,26 @@ public struct TempoSession: Sendable {
     private var wrongPerEvent: [Int]
     private var errorsByMeasure: [Int: Int] = [:]
     private var wrongNotes: [TempoWrongNote] = []
-    private var songMs = 0.0
-    private var runningSince: Int64?
+    /// Running stretches of the song clock: monotonic start, song time at that start, monotonic end
+    /// once paused. Played notes are mapped through these by their arrival stamp, so a note that
+    /// arrived before a pause is graded at its own time even if it is handled after the pause.
+    private var runs: [Run] = []
     private var finishedAt: Double?
+
+    private struct Run: Sendable {
+        var startMs: Int64
+        var songStart: Double
+        var endMs: Int64?
+    }
 
     /// - Parameters:
     ///   - events: All expected events of the score for the chosen hands, in order.
     ///   - section: Measures to practise; `nil` means the whole score.
     ///   - markedBpm: The score's first marked tempo in quarter notes per minute.
     ///   - tempoPercent: Clamped to 50–120.
-    ///   - countInBeats: Quarter clicks before the first event; `nil` = the quarters of the first measure.
+    ///   - countInBeats: Quarter clicks before the first event; `nil` = the length in quarters of the
+    ///     first selected event's measure, measured to the next measure of the whole score (4 when the
+    ///     score has no later measure). Callers with the score's measure metadata should pass it.
     public init(
         events: [ExpectedEvent],
         section: Section? = nil,
@@ -72,7 +82,7 @@ public struct TempoSession: Sendable {
         let selected = section.map { section in events.filter { section.contains(measure: $0.measure) } } ?? events
         guard let first = selected.first else { throw .noExpectedEvents }
         guard markedBpm.isFinite, markedBpm > 0 else { throw .invalidTempo }
-        let countIn = countInBeats ?? Self.quartersInFirstMeasure(selected)
+        let countIn = countInBeats ?? Self.quartersInMeasure(of: first, events: events)
         guard countIn >= 0 else { throw .invalidCountIn }
         self.events = selected
         self.section = section
@@ -102,27 +112,35 @@ public struct TempoSession: Sendable {
     /// Song time at `time`, without changing the session.
     public func songTime(atMs time: Int64) -> Double {
         if let finishedAt { return finishedAt }
-        guard let since = runningSince else { return songMs }
-        return songMs + Double(max(0, time - since))
+        guard let run = runs.last(where: { $0.startMs <= time }) ?? runs.first else { return 0 }
+        let end = min(max(time, run.startMs), run.endMs ?? .max)
+        return run.songStart + Double(end - run.startMs)
+    }
+
+    /// Song time of a note that arrived at `time`, or `nil` when the clock was not running then
+    /// (before the start or while paused).
+    private func runningSongTime(atMs time: Int64) -> Double? {
+        guard let run = runs.last(where: { $0.startMs <= time }) else { return nil }
+        if let end = run.endMs, time > end { return nil }
+        return run.songStart + Double(time - run.startMs)
     }
 
     public mutating func start(atMs time: Int64) {
         guard !isStarted else { return }
         isStarted = true
-        runningSince = time
+        runs = [Run(startMs: time, songStart: 0)]
     }
 
     public mutating func pause(atMs time: Int64) {
-        guard isStarted, !isPaused, !isFinished else { return }
-        songMs = songTime(atMs: time)
-        runningSince = nil
+        guard isStarted, !isPaused, !isFinished, let last = runs.indices.last else { return }
+        runs[last].endMs = max(time, runs[last].startMs)
         isPaused = true
     }
 
     public mutating func resume(atMs time: Int64) {
-        guard isPaused, !isFinished else { return }
+        guard isPaused, !isFinished, let last = runs.last, let end = last.endMs else { return }
         isPaused = false
-        runningSince = time
+        runs.append(Run(startMs: max(time, end), songStart: last.songStart + Double(end - last.startMs)))
     }
 
     /// Grades events whose window has closed by `time` as missed (R6.6). Returns the newly missed indices.
@@ -132,10 +150,10 @@ public struct TempoSession: Sendable {
         return closeWindows(songTime(atMs: time))
     }
 
-    /// Grades one played note (note-on with velocity > 0). Releases are ignored in tempo mode.
+    /// Grades one played note (note-on with velocity > 0) at its arrival time. Releases are ignored in
+    /// tempo mode, and so are notes that arrived before the start or while paused.
     public mutating func play(pitch: UInt8, atMs time: Int64) -> Result {
-        guard isStarted, !isPaused, !isFinished else { return .ignored }
-        let now = songTime(atMs: time)
+        guard isStarted, !isFinished, let now = runningSongTime(atMs: time) else { return .ignored }
         closeWindows(now)
         guard !isFinished else { return .ignored }
         let open = due.indices.filter { abs(now - due[$0]) <= Self.acceptMs }
@@ -208,7 +226,6 @@ public struct TempoSession: Sendable {
         grades[i] = GradeRecord(event: i, measure: event.measure, beat: event.beat, grade: grade, offsetMs: offset)
         if !grades.contains(where: { $0 == nil }) {
             finishedAt = songTime
-            runningSince = nil
         }
     }
 
@@ -224,14 +241,19 @@ public struct TempoSession: Sendable {
         }
     }
 
-    /// The quarters between the first measure's start and the next measure's, or 4 when unknown.
-    static func quartersInFirstMeasure(_ events: [ExpectedEvent]) -> Int {
-        guard let first = events.first,
-            let next = events.first(where: { $0.measure != first.measure })
-        else { return 4 }
-        let length = (next.quarter - (next.beat - 1)) - (first.quarter - (first.beat - 1))
-        let quarters = Int(length.rounded())
-        return (1...12).contains(quarters) ? quarters : 4
+    /// Count-in beats for a measure `quarters` long: the quarters rounded, or 4 when unknown or odd.
+    public static func countIn(measureQuarters quarters: Double?) -> Int {
+        guard let quarters, quarters.isFinite else { return 4 }
+        let beats = Int(quarters.rounded())
+        return (1...12).contains(beats) ? beats : 4
+    }
+
+    /// The quarters from `first`'s measure start to the next measure's start in `events`.
+    static func quartersInMeasure(of first: ExpectedEvent, events: [ExpectedEvent]) -> Int {
+        guard let next = events.first(where: { $0.quarter > first.quarter && $0.measure != first.measure }) else {
+            return 4
+        }
+        return countIn(measureQuarters: (next.quarter - (next.beat - 1)) - (first.quarter - (first.beat - 1)))
     }
 }
 

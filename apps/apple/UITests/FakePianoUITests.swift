@@ -238,9 +238,15 @@ final class FakePianoUITests: XCTestCase {
         let report = app.navigationBars["Tempo report"]
         XCTAssertTrue(report.waitForExistence(timeout: 60), "tempo practice did not finish: \(status.label)")
         snapshot("6-tempo-report")
-        XCTAssertTrue(app.staticTexts["Missed"].exists)
-        let wrong = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Wrong notes'"))
-        XCTAssertTrue(wrong.firstMatch.exists)
+        // The script plays all 16 events on their due times with one wrong note before event 2 (measure 1).
+        // On time vs early depends on simulator scheduling within the ±250 ms window, so only the
+        // deterministic rows are asserted: nothing late or missed, and the wrong note counted once.
+        assertReportRow("Events played", "16 of 16")
+        assertReportRow("Right first time", "15")
+        assertReportRow("Wrong notes", "1")
+        assertReportRow("Late", "0")
+        assertReportRow("Missed", "0")
+        assertReportRow("Measure 1", "1")
     }
 
     private func playFromMenu(_ item: String) {

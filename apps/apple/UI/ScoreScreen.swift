@@ -514,7 +514,7 @@ struct ScoreScreen: View {
     /// Starts tempo practice from the script's `start` step and plays every event at its due time.
     private func playFakePieceInTime() {
         guard let score,
-            let plan = TempoController.plan(
+            let plan = try? TempoController.plan(
                 score: score, hands: practice.hands, section: practice.section, tempoPercent: tempo.tempoPercent)
         else { return }
         let chords = plan.events.map(\.pitches)
@@ -603,21 +603,21 @@ struct ScoreScreen: View {
     private func keyboardPressed(_ pitch: UInt8) {
         sampler.noteOn(pitch: pitch, velocity: 90)
         if mode == .practice {
-            routeNote(.on(pitch: pitch, velocity: 90))
+            routeNote(.on(pitch: pitch, velocity: 90), atMs: inputTimeline.now())
         }
     }
 
-    private func routeNote(_ message: NoteMessage) {
+    private func routeNote(_ message: NoteMessage, atMs arrival: Int64) {
         if tempo.isActive {
-            tempo.handle(message)
+            tempo.handle(message, atMs: arrival)
         } else {
             practice.handle(message)
         }
     }
 
     private func attachMIDI() {
-        midi.onNote = { message in
-            if mode == .practice { routeNote(message) }
+        midi.onNote = { message, arrival in
+            if mode == .practice { routeNote(message, atMs: arrival) }
         }
         midi.onConnectionLost = {
             practice.deviceLost()
