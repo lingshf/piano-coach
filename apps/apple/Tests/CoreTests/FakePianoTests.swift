@@ -150,9 +150,6 @@ struct FakeScriptRunnerTests {
         var all: [(FakePianoScript.Action, ContinuousClock.Instant)] { lock.withLock { entries } }
     }
 
-    /// Holds the calling (main) thread, like a UI-test snapshot.
-    @MainActor static func block(seconds: Double) { Thread.sleep(forTimeInterval: seconds) }
-
     static let notes = FakePianoScript(
         name: "notes",
         steps: [
@@ -170,11 +167,24 @@ struct FakeScriptRunnerTests {
         let task = Task.detached {
             await runner.run(Self.notes, clock: ContinuousClock(), send: log.add) { _ in }
         }
-        Self.block(seconds: 0.6)
+        // Hold the main thread until both notes are sent (or 5 s pass): a runner that needs the main actor
+        // cannot send while it is held (checked by starting it on the main actor: fails at 5 s). The old
+        // 450 ms budget also failed on Windows from task-pool start-up stalls (sends at 0.6-1.2 s).
+        let sentWhileHeld = Self.hold { log.all.count == Self.notes.steps.count }
         await task.value
         let sent = log.all.map { $0.1 - begin }
         #expect(log.all.map(\.0) == Self.notes.steps.map(\.action))
-        #expect(sent.allSatisfy { $0 < .milliseconds(450) }, "sent at \(sent)")
+        #expect(sentWhileHeld, "sent at \(sent), after the main thread was let go")
+    }
+
+    /// Holds the main thread, like a UI-test snapshot, until `done` or 5 s; whether `done` became true while it was held.
+    @MainActor static func hold(_ done: () -> Bool) -> Bool {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while !done() {
+            guard ContinuousClock.now < deadline else { return false }
+            Thread.sleep(forTimeInterval: 0.005)
+        }
+        return true
     }
 
     @Test func nothingIsSentOrControlledAfterCancel() async throws {
