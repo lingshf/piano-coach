@@ -108,6 +108,9 @@ public sealed class TempoSession
     /// <summary>Score tempo at the section start (count-in and metronome beat, R8.9).</summary>
     public double StartBpm { get; }
 
+    /// <summary>True if the tempo changes within the score (R8.7), so dues follow the tempo map.</summary>
+    public bool FollowsTempoMap => _map.Select(t => t.Bpm).Distinct().Skip(1).Any();
+
     /// <summary>Count-in beats by default (R6.3): the quarters in the section's first measure, at least one.</summary>
     public static int DefaultCountIn(double firstMeasureQuarters) => Math.Max(1, (int)Math.Round(firstMeasureQuarters, MidpointRounding.AwayFromZero));
 

@@ -180,12 +180,29 @@ public sealed class ScoreTimeline
         }
 
         var staffKnown = VerovioStaff(p, 1) != 0;
-        return [.. p.Events(hands).Select(e =>
+        var events = p.Events(hands);
+        var exact = events.Select(e =>
         {
             var staves = e.Staves.Select(s => VerovioStaff(p, s)).ToHashSet();
-            var ids = e.Pitches
-                .SelectMany(pitch => drawn.GetValueOrDefault((e.MeasureIndex, OffsetKey(e.Offset), pitch)) ?? [])
+            var found = e.Pitches.ToDictionary(pitch => pitch, pitch => (drawn.GetValueOrDefault((e.MeasureIndex, OffsetKey(e.Offset), pitch)) ?? [])
                 .Where(d => !staffKnown || staves.Contains(d.Staff))
+                .ToList());
+            return (Staves: staves, Found: found);
+        }).ToList();
+        var used = exact.SelectMany(x => x.Found.Values).SelectMany(l => l).Select(d => d.Id).ToHashSet();
+
+        // Verovio plays on-beat grace notes before their principal, so the principal's timemap onset can come a little
+        // later than its written offset: take the nearest unused drawn note of that pitch up to half a quarter later.
+        var late = OffsetKey(0.5);
+        return [.. events.Select((e, i) =>
+        {
+            var ids = exact[i].Found.SelectMany(kv => kv.Value.Count > 0
+                    ? kv.Value
+                    : drawn.Where(d => d.Key.Item1 == e.MeasureIndex && d.Key.Item3 == kv.Key
+                            && d.Key.Item2 > OffsetKey(e.Offset) && d.Key.Item2 <= OffsetKey(e.Offset) + late)
+                        .OrderBy(d => d.Key.Item2)
+                        .Select(d => d.Value.Where(x => !used.Contains(x.Id) && (!staffKnown || exact[i].Staves.Contains(x.Staff))).ToList())
+                        .FirstOrDefault(l => l.Count > 0) ?? [])
                 .OrderBy(d => d.Seq)
                 .Select(d => d.Id)
                 .ToList();

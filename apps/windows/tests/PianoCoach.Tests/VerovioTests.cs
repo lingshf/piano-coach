@@ -21,6 +21,29 @@ public class VerovioTests
     });
 
     [Theory]
+    [MemberData(nameof(ComplexFixtureTests.Scores), MemberType = typeof(ComplexFixtureTests))]
+    public void RealVerovioLoadsComplexScoresInPerformanceOrder(string name)
+    {
+        if (!Init.Value)
+        {
+            return;
+        }
+
+        using var tk = new VerovioToolkit(Path.Combine(Dir!, "data"));
+        var xml = File.ReadAllText(Path.Combine(FixtureTests.FixturesDir, "complex", "scores", name + ".musicxml"));
+        var live = tk.LoadTimeline(xml);
+        var performance = PerformanceScore.TryParse(xml)!;
+        foreach (var hands in Enum.GetValues<Hands>())
+        {
+            var want = performance.Events(hands);
+            var got = live.ExpectedEvents(hands);
+            Assert.Equal(want.Select(e => (e.Measure, e.Occurrence, string.Join(",", e.Pitches))), got.Select(e => (e.Measure, e.Occurrence, string.Join(",", e.Pitches))));
+            var undrawn = got.Where(e => e.NoteIds.Count == 0).ToList();
+            Assert.True(undrawn.Count == 0, $"{hands}: {undrawn.Count} events without drawn notes, e.g. {string.Join("; ", undrawn.Take(4).Select(e => $"q{e.Quarter} m{e.Measure} b{e.Beat} [{string.Join(",", e.Pitches)}]"))}");
+        }
+    }
+
+    [Theory]
     [MemberData(nameof(FixtureTests.Scores), MemberType = typeof(FixtureTests))]
     public void RealVerovioMatchesExpectedEvents(string name)
     {

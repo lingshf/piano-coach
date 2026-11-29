@@ -315,17 +315,22 @@ public sealed partial class MainWindow : Window
     {
         _score = score;
         Score.SetPages(_score.Pages);
-        var last = _score.Timeline.ExpectedEvents(Hands.Both).Max(ev => ev.Measure);
+        var all = _score.Timeline.ExpectedEvents(Hands.Both);
+        var last = all.Max(ev => ev.Measure);
         FromBox.Maximum = ToBox.Maximum = last;
         ToBox.Value = last;
         FromBox.Value = 1;
+        var times = all.Max(ev => ev.Occurrence);
+        FromPassBox.Maximum = times;
+        FromPassBox.Value = 1;
+        FromPassBox.Visibility = times > 1 ? Visibility.Visible : Visibility.Collapsed;
         NewSession();
     }
 
     /// <summary>While another score loads, notes are not graded and practice settings cannot change.</summary>
     private void SetLoading(bool loading)
     {
-        foreach (var control in new Control[] { HandsBox, SectionCheck, FromBox, ToBox, GoalBox, RestartButton, DemoButton, ModeBox, TempoBox })
+        foreach (var control in new Control[] { HandsBox, SectionCheck, FromBox, FromPassBox, ToBox, GoalBox, RestartButton, DemoButton, ModeBox, TempoBox })
         {
             control.IsEnabled = !loading;
         }
@@ -355,6 +360,12 @@ public sealed partial class MainWindow : Window
 
     private const string NothingToPractice = "Nothing to practice";
 
+    /// <summary>"measure 5", or "measure 5 (2nd time)" when repeats play it again (R8).</summary>
+    internal static string MeasureLabel(PracticeEvent e) =>
+        e.Occurrence <= 1 ? $"measure {e.Measure}" : $"measure {e.Measure} ({Ordinal(e.Occurrence)} time)";
+
+    private static string Ordinal(int n) => n + ((n % 100) is 11 or 12 or 13 ? "th" : (n % 10) switch { 1 => "st", 2 => "nd", 3 => "rd", _ => "th" });
+
     private bool TempoMode => ModeBox.SelectedIndex == 1;
 
     private void NewSession()
@@ -372,12 +383,12 @@ public sealed partial class MainWindow : Window
         var events = new List<PracticeEvent>();
         foreach (var ev in _score.Timeline.ExpectedEvents(SelectedHands))
         {
-            var pe = new PracticeEvent(ev.Measure, ev.Beat, ev.Pitches, ev.Quarter);
+            var pe = new PracticeEvent(ev.Measure, ev.Beat, ev.Pitches, ev.Quarter, ev.Occurrence, ev.Graces, ev.Ornaments, ev.Arpeggio);
             _drawn[pe] = ev;
             events.Add(pe);
         }
         var section = SectionCheck.IsChecked == true && !double.IsNaN(FromBox.Value) && !double.IsNaN(ToBox.Value)
-            ? new Section((int)FromBox.Value, (int)ToBox.Value)
+            ? new Section((int)FromBox.Value, (int)ToBox.Value, double.IsNaN(FromPassBox.Value) ? 1 : (int)FromPassBox.Value)
             : null;
         var goal = double.IsNaN(GoalBox.Value) ? PracticeSession.DefaultGoal : (int)GoalBox.Value;
         RememberSetup(section, goal);
@@ -386,9 +397,12 @@ public sealed partial class MainWindow : Window
             if (TempoMode)
             {
                 var percent = double.IsNaN(TempoBox.Value) ? 100 : (int)Math.Round(TempoBox.Value);
-                var firstMeasure = events.FirstOrDefault(e => section is null || (e.Measure >= section.From && e.Measure <= section.To))?.Measure ?? 0;
-                _tempo = new TempoSession(events, section, _score.Timeline.Tempo, percent,
-                    TempoSession.DefaultCountIn(_score.Timeline.MeasureQuarters(firstMeasure)));
+                // R8.9: count-in follows the section's first measure (that time through) and the score's tempo map.
+                var selected = section is null ? events : section.Select(events);
+                var first = selected.Count > 0 ? selected[0] : null;
+                var countIn = first is null ? 1 : TempoSession.DefaultCountIn(_score.Timeline.MeasureQuarters(first.Measure, first.Occurrence));
+                _tempo = new TempoSession(events, section, _score.Timeline.Tempo, percent, countIn,
+                    [.. _score.Timeline.TempoMap.Select(t => new TempoPoint(t.Quarter, t.Bpm))]);
             }
             else
             {
@@ -574,7 +588,7 @@ public sealed partial class MainWindow : Window
         }
         var cur = _session.Finished ? null : _session.CurrentEvent;
         ProgressText.Text = (cur is null ? $"Finished · clean streak {_session.Streak}/{_session.Goal}" : $"Pass {_session.Pass} in progress · clean streak {_session.Streak}/{_session.Goal}") +
-            (cur is null ? "" : $" · measure {cur.Measure}, beat {cur.Beat:0.##}: {string.Join(" ", cur.Pitches.Select(NoteName))}") +
+            (cur is null ? "" : $" · {MeasureLabel(cur)}, beat {cur.Beat:0.##}: {string.Join(" ", cur.Pitches.Select(NoteName))}") +
             (_session.Paused ? " · paused" : "");
         ReportText.Text = FormatReport(_session.Report(Now));
     }
@@ -793,8 +807,8 @@ public sealed partial class MainWindow : Window
             : song < countIn ? $"count-in {Math.Clamp(_nextClick, 1, tempo.CountInBeats)}/{tempo.CountInBeats}"
             : "playing";
         var next = tempo.Finished ? -1 : tempo.NextEvent;
-        ProgressText.Text = $"Tempo ♩ = {tempo.Bpm:0.#} ({tempo.TempoPercent}% of {tempo.MarkedBpm:0.#}) · {state}" +
-            (next < 0 ? "" : $" · next: measure {tempo.Events[next].Measure}, beat {tempo.Events[next].Beat:0.##}: {string.Join(" ", tempo.Events[next].Pitches.Select(NoteName))}") +
+        ProgressText.Text = $"Tempo ♩ = {tempo.StartBpm * tempo.TempoPercent / 100:0.#} ({tempo.TempoPercent}% of {tempo.StartBpm:0.#}{(tempo.FollowsTempoMap ? ", follows the score's tempo changes" : "")}) · {state}" +
+            (next < 0 ? "" : $" · next: {MeasureLabel(tempo.Events[next])}, beat {tempo.Events[next].Beat:0.##}: {string.Join(" ", tempo.Events[next].Pitches.Select(NoteName))}") +
             (tempo.Paused ? " · paused" : "");
         TempoInfo.Text = $"Count-in {tempo.CountInBeats} beats · metronome {(MetronomeCheck.IsChecked == true ? "on" : "off")} · " +
             $"{_metronome.Clicks} click{(_metronome.Clicks == 1 ? "" : "s")}{(MidiInputService.FakePianoEnabled ? " (silent in test mode)" : "")}";
