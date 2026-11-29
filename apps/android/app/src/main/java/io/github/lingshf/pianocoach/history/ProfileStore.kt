@@ -1,0 +1,132 @@
+package io.github.lingshf.pianocoach.history
+
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import pianocoach.profile.ProfileList
+import pianocoach.profile.ProfileMode
+import pianocoach.profile.Profiles
+import java.io.File
+import java.io.IOException
+
+/** Where the profiles and each profile's own history are kept (D11). Local only; nothing is uploaded. */
+interface ProfileStore {
+    /** The saved profiles, creating the default one (with any history from before profiles) on first use. */
+    suspend fun load(): ProfileList
+
+    suspend fun save(list: ProfileList)
+
+    /** The history of one profile; no other profile reads or writes it. */
+    fun history(id: String): HistoryStore
+
+    /** Removes the history of a deleted profile. */
+    suspend fun deleteHistory(id: String)
+}
+
+/** Keeps nothing on disk; for tests. One default profile, whose history is [first]. */
+class MemoryProfileStore(
+    first: HistoryStore = MemoryHistoryStore(),
+    var list: ProfileList = ProfileList(listOf(Profiles.legacyDefault()), null),
+) : ProfileStore {
+    val histories = mutableMapOf(Profiles.DEFAULT_ID to first)
+
+    override suspend fun load() = list
+
+    override suspend fun save(list: ProfileList) {
+        this.list = list
+    }
+
+    override fun history(id: String) = histories.getOrPut(id) { MemoryHistoryStore() }
+
+    override suspend fun deleteHistory(id: String) {
+        histories.remove(id)
+    }
+}
+
+/**
+ * `profiles.json` and one `history-<id>.json` per profile in the app's private files directory.
+ *
+ * - First start with profiles: an existing `history.json` is renamed to the default profile's file
+ *   before the list is written, so a crash in between simply repeats the move; nothing is lost.
+ * - A list that cannot be read is set aside (`profiles.json.unreadable…`) and rebuilt from the
+ *   history files on disk, so every profile's history stays reachable.
+ * - A history file whose profile is not listed (a delete cut short) is removed, except right
+ *   after a rebuild.
+ */
+class FileProfileStore(
+    private val dir: File,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+) : ProfileStore {
+    private val listFile = File(dir, "profiles.json")
+    private val legacy = File(dir, "history.json")
+
+    private fun historyFile(id: String): File {
+        require(id.matches(Regex("[A-Za-z0-9-]{1,64}"))) { "Bad profile id" }
+        return File(dir, "history-$id.json")
+    }
+
+    private fun historyIds() =
+        dir
+            .listFiles()
+            .orEmpty()
+            .mapNotNull { Regex("history-([A-Za-z0-9-]{1,64})\\.json").matchEntire(it.name)?.groupValues?.get(1) }
+            .sorted()
+
+    override suspend fun load(): ProfileList =
+        withContext(io) {
+            dir.mkdirs()
+            var rebuilt = false
+            val list =
+                if (!listFile.exists()) {
+                    val target = historyFile(Profiles.DEFAULT_ID)
+                    if (legacy.exists() && !target.exists() && !legacy.renameTo(target)) {
+                        throw IOException("The practice history could not be moved into the first profile")
+                    }
+                    ProfileList(listOf(Profiles.legacyDefault()), null).also(::write)
+                } else {
+                    try {
+                        Profiles.decode(listFile.readText())
+                    } catch (e: IllegalArgumentException) {
+                        val aside =
+                            generateSequence(0) { it + 1 }
+                                .map { File(listFile.path + if (it == 0) ".unreadable" else ".unreadable-$it") }
+                                .first { !it.exists() }
+                        if (!listFile.renameTo(aside)) throw IOException("The profiles could not be read", e)
+                        rebuilt = true
+                        rebuild().also(::write)
+                    }
+                }
+            val listed = list.profiles.map { it.id }.toSet()
+            // After a rebuild nothing is removed: a history it could not fit stays on disk.
+            if (!rebuilt) for (id in historyIds()) if (id !in listed) historyFile(id).delete()
+            list
+        }
+
+    /** A profile for every history file on disk (the default one first), named Player, Player 2… */
+    private fun rebuild(): ProfileList {
+        val ids = (listOf(Profiles.DEFAULT_ID) + historyIds()).distinct().take(Profiles.MAX)
+        var list = ProfileList(listOf(Profiles.legacyDefault()), null)
+        for ((i, id) in ids.withIndex().drop(1)) list = Profiles.add(list, id, "Player ${i + 1}", "smile", ProfileMode.ADULT)
+        return list
+    }
+
+    private fun write(list: ProfileList) {
+        val tmp = File(listFile.path + ".tmp")
+        tmp.writeText(Profiles.encode(list))
+        if (!tmp.renameTo(listFile) && !(listFile.delete() && tmp.renameTo(listFile))) {
+            tmp.delete()
+            throw IOException("Could not save the profiles")
+        }
+    }
+
+    override suspend fun save(list: ProfileList) = withContext(io) { write(list) }
+
+    override fun history(id: String): HistoryStore = FileHistoryStore(historyFile(id), io)
+
+    override suspend fun deleteHistory(id: String) {
+        withContext(io) {
+            val f = historyFile(id)
+            if (f.exists() && !f.delete()) throw IOException("Could not delete the profile's history")
+        }
+    }
+}

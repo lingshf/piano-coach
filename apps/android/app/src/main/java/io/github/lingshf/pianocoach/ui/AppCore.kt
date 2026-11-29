@@ -2,6 +2,8 @@ package io.github.lingshf.pianocoach.ui
 
 import io.github.lingshf.pianocoach.history.HistoryStore
 import io.github.lingshf.pianocoach.history.MemoryHistoryStore
+import io.github.lingshf.pianocoach.history.MemoryProfileStore
+import io.github.lingshf.pianocoach.history.ProfileStore
 import io.github.lingshf.pianocoach.history.UnreadableHistoryException
 import io.github.lingshf.pianocoach.playback.DemoPlayer
 import io.github.lingshf.pianocoach.playback.DemoSchedule
@@ -40,6 +42,10 @@ import pianocoach.practice.PracticeSession
 import pianocoach.practice.Section
 import pianocoach.practice.TempoReport
 import pianocoach.practice.TempoSession
+import pianocoach.profile.ParentGate
+import pianocoach.profile.ProfileList
+import pianocoach.profile.ProfileMode
+import pianocoach.profile.Profiles
 import pianocoach.score.ExpectedEvent
 import pianocoach.score.HandSelection
 import pianocoach.score.PerformanceScore
@@ -94,6 +100,18 @@ data class AppUiState(
     val tempoPercent: Int = 100,
     val metronome: Boolean = true,
     val tempoReport: TempoReport? = null,
+    /** The profile's best stars on this score before the session in [report] was saved (R9.4), to say when it beats them. */
+    val bestBefore: Int? = null,
+)
+
+/** The profiles (D11): [list] is null until read; [gate] is the open parent-gate question. */
+data class ProfilesState(
+    val list: ProfileList? = null,
+    val loading: Boolean = true,
+    val error: String? = null,
+    val gate: ParentGate? = null,
+    val gateFailed: Boolean = false,
+    val parentOpen: Boolean = false,
 )
 
 /**
@@ -117,7 +135,7 @@ class AppCore(
     keys: Flow<KeyEvent>,
     val practice: PracticeController = PracticeController(),
     private val clockMs: () -> Long = { System.nanoTime() / 1_000_000 },
-    private val historyStore: HistoryStore = MemoryHistoryStore(),
+    historyStore: HistoryStore = MemoryHistoryStore(),
     private val wallClockMs: () -> Long = System::currentTimeMillis,
     val tempo: TempoController = TempoController(clockMs),
     private val pianoOut: StateFlow<PianoOutput> = MutableStateFlow(PianoOutput.None),
@@ -126,6 +144,9 @@ class AppCore(
      * notes back; the run still belongs to [scope], and what it shows is applied there.
      */
     private val demoContext: CoroutineContext = EmptyCoroutineContext,
+    /** The profiles and each one's history (D11); by default one profile whose history is [historyStore]. */
+    private val profileStore: ProfileStore = MemoryProfileStore(historyStore),
+    private val newProfileId: () -> String = { UUID.randomUUID().toString() },
 ) {
     companion object {
         private const val RECONNECT_HINT = "Reconnect the piano, or disconnect it to hear the demo on this device."
@@ -200,14 +221,38 @@ class AppCore(
 
     private val _history = MutableStateFlow<List<HistoryEntry>>(emptyList())
 
-    /** Every saved session (AN10), newest first. */
+    /** Every saved session of the active profile (AN10, D11), newest first; empty while none is active. */
     val history: StateFlow<List<HistoryEntry>> = _history.asStateFlow()
-    private val historyLoaded = CompletableDeferred<Boolean>()
+
+    /** One profile's history while it is active: only this slot reads or writes that profile's file. */
+    private inner class Slot(
+        val profileId: String,
+        val store: HistoryStore,
+    ) {
+        var entries: List<HistoryEntry> = emptyList()
+        val loaded = CompletableDeferred<Boolean>()
+
+        /** Set once the profile is deleted: nothing of it is written again. */
+        var retired = false
+
+        // Removals made before the saved history is read; applied when it is merged in.
+        val removedScores = mutableSetOf<String>()
+        val removedEntries = mutableSetOf<String>()
+
+        fun publish() {
+            if (slot === this) _history.value = entries
+        }
+    }
+
+    private var slot: Slot? = null
+
+    /** Every history and profile list write, in order, so a deleted profile's file is never written after it went. */
     private val historyWrites = Mutex()
 
-    // Removals made before the saved history is read; applied when it is merged in.
-    private val removedScores = mutableSetOf<String>()
-    private val removedEntries = mutableSetOf<String>()
+    private val _profiles = MutableStateFlow(ProfilesState())
+
+    /** The profiles, the active one and the parent area (D11). */
+    val profiles: StateFlow<ProfilesState> = _profiles.asStateFlow()
 
     init {
         _ui.update { it.copy(audioError = synth.start()) }
@@ -234,24 +279,16 @@ class AppCore(
             }
         }
         scope.launch {
-            // Sessions finished before the file is read are merged in, and nothing is written
-            // until it has been read (or set aside), so an old history is never overwritten.
-            var dropped = false
-            val writable =
-                try {
-                    val read = historyStore.load()
-                    val saved = read.filter { it.scoreId !in removedScores && it.id !in removedEntries }
-                    dropped = saved.size != read.size
-                    _history.update { now -> now.fold(saved) { all, e -> PracticeHistory.add(all, e) } }
-                    true
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    _ui.update { it.copy(historyError = e.message ?: "The practice history could not be read") }
-                    e is UnreadableHistoryException && e.setAside
-                }
-            historyLoaded.complete(writable)
-            if (writable && (dropped || _history.value.isNotEmpty())) saveHistory()
+            try {
+                val list = profileStore.load()
+                // With more than one profile the app opens on the picker (D11).
+                _profiles.update { it.copy(list = list.copy(activeId = null), loading = false) }
+                Profiles.startProfile(list)?.let { selectProfile(it.id) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _profiles.update { it.copy(loading = false, error = e.message ?: "The profiles could not be read") }
+            }
         }
         scope.launch { keys.collect(::onKey) }
         scope.launch {
@@ -820,6 +857,7 @@ class AppCore(
     private fun record(report: PracticeReport) {
         val s = _ui.value
         val info = s.selected ?: return
+        val slot = slot ?: return
         val entry =
             PracticeHistory.entry(
                 id = UUID.randomUUID().toString(),
@@ -831,41 +869,217 @@ class AppCore(
                 report = report,
                 finishedAtMs = wallClockMs(),
             ) ?: return
-        _history.update { PracticeHistory.add(it, entry) }
-        saveHistory()
+        _ui.update { it.copy(bestBefore = PracticeHistory.bestStars(slot.entries, entry.scoreId)) }
+        slot.entries = PracticeHistory.add(slot.entries, entry)
+        slot.publish()
+        saveHistory(slot)
     }
 
     fun deleteHistoryEntry(id: String) {
-        if (!historyLoaded.isCompleted) removedEntries += id
-        _history.update { all -> all.filter { it.id != id } }
-        saveHistory()
+        val slot = slot ?: return
+        if (!slot.loaded.isCompleted) slot.removedEntries += id
+        slot.entries = slot.entries.filter { it.id != id }
+        slot.publish()
+        saveHistory(slot)
     }
 
     /** Removes every saved session of one score. */
     fun clearHistory(scoreId: String) {
-        if (!historyLoaded.isCompleted) removedScores += scoreId
-        if (_history.value.none { it.scoreId == scoreId }) return
-        _history.update { all -> all.filter { it.scoreId != scoreId } }
-        saveHistory()
+        val slot = slot ?: return
+        if (!slot.loaded.isCompleted) slot.removedScores += scoreId
+        if (slot.entries.none { it.scoreId == scoreId }) return
+        slot.entries = slot.entries.filter { it.scoreId != scoreId }
+        slot.publish()
+        saveHistory(slot)
     }
 
     fun dismissHistoryError() {
         _ui.update { it.copy(historyError = null) }
     }
 
-    private fun saveHistory() {
+    private fun loadHistory(slot: Slot) {
         scope.launch {
-            if (!historyLoaded.await()) return@launch
-            historyWrites.withLock {
+            // Sessions finished before the file is read are merged in, and nothing is written
+            // until it has been read (or set aside), so an old history is never overwritten.
+            var dropped = false
+            val writable =
                 try {
-                    historyStore.save(_history.value)
+                    val read = slot.store.load()
+                    val saved = read.filter { it.scoreId !in slot.removedScores && it.id !in slot.removedEntries }
+                    dropped = saved.size != read.size
+                    slot.entries = slot.entries.fold(saved) { all, e -> PracticeHistory.add(all, e) }
+                    slot.publish()
+                    true
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    _ui.update { it.copy(historyError = "Could not save the practice history: ${e.message ?: "unknown error"}") }
+                    if (this@AppCore.slot === slot) _ui.update { it.copy(historyError = e.message ?: "The practice history could not be read") }
+                    e is UnreadableHistoryException && e.setAside
+                }
+            slot.loaded.complete(writable)
+            if (writable && (dropped || slot.entries.isNotEmpty())) saveHistory(slot)
+        }
+    }
+
+    private fun saveHistory(slot: Slot) {
+        scope.launch {
+            if (!slot.loaded.await()) return@launch
+            historyWrites.withLock {
+                if (slot.retired) return@withLock
+                try {
+                    slot.store.save(slot.entries)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (this@AppCore.slot === slot) {
+                        _ui.update { it.copy(historyError = "Could not save the practice history: ${e.message ?: "unknown error"}") }
+                    }
                 }
             }
         }
+    }
+
+    /**
+     * Makes [id] the active profile: its history, its mode (kid: wait mode, goal one clean pass,
+     * D11) and a fresh practice. Another profile's sessions are never shown or written.
+     */
+    fun selectProfile(id: String) {
+        val list = _profiles.value.list ?: return
+        val profile = list.profiles.firstOrNull { it.id == id } ?: return
+        stopDemo()
+        val next = Slot(id, profileStore.history(id))
+        slot = next
+        _history.value = emptyList()
+        _profiles.update { it.copy(list = Profiles.select(list, id), parentOpen = false, gate = null) }
+        val kid = profile.mode == ProfileMode.KID
+        _ui.update {
+            it.copy(
+                historyError = null,
+                report = null,
+                tempoReport = null,
+                bestBefore = null,
+                mode = PracticeMode.WAIT,
+                goal = if (kid) 1 else PracticeSession.DEFAULT_GOAL,
+                demoTempo = 1.0,
+            )
+        }
+        loadHistory(next)
+        restartPractice()
+    }
+
+    /** Back to the picker: no profile is active and none of their history is shown. */
+    fun showProfilePicker() {
+        val list = _profiles.value.list ?: return
+        stopDemo()
+        stopTempo()
+        practice.stop()
+        slot = null
+        _history.value = emptyList()
+        _profiles.update { it.copy(list = list.copy(activeId = null), parentOpen = false, gate = null) }
+        _ui.update { it.copy(report = null, tempoReport = null, historyError = null) }
+    }
+
+    /** Shows a new parent-gate question (D11); the parent area opens only with its answer. */
+    fun askParentGate() {
+        _profiles.update { it.copy(gate = ParentGate.next(), gateFailed = false) }
+    }
+
+    fun answerParentGate(answer: String): Boolean {
+        val gate = _profiles.value.gate ?: return false
+        if (!gate.accepts(answer)) {
+            // A wrong answer gets a new question, so guessing one sum by tapping does not work.
+            _profiles.update { it.copy(gate = ParentGate.next(), gateFailed = true) }
+            return false
+        }
+        _profiles.update { it.copy(gate = null, gateFailed = false, parentOpen = true) }
+        return true
+    }
+
+    fun cancelParentGate() {
+        _profiles.update { it.copy(gate = null, gateFailed = false) }
+    }
+
+    fun closeParentArea() {
+        _profiles.update { it.copy(parentOpen = false, error = null) }
+    }
+
+    /** Runs a parent-area change on the list and saves it; refused unless the parent area is open. */
+    private fun changeProfiles(
+        change: (ProfileList) -> ProfileList,
+        after: suspend (ProfileList) -> Unit = {},
+    ): Boolean {
+        val state = _profiles.value
+        val list = state.list ?: return false
+        if (!state.parentOpen) {
+            _profiles.update { it.copy(error = "Ask a grown-up to open the parent area first") }
+            return false
+        }
+        val next =
+            try {
+                change(list)
+            } catch (e: IllegalArgumentException) {
+                _profiles.update { it.copy(error = e.message) }
+                return false
+            }
+        _profiles.update { it.copy(list = next, error = null) }
+        scope.launch {
+            historyWrites.withLock {
+                try {
+                    profileStore.save(next.copy(activeId = null))
+                    after(next)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    _profiles.update { it.copy(error = "Could not save the profiles: ${e.message ?: "unknown error"}") }
+                }
+            }
+        }
+        return true
+    }
+
+    fun addProfile(
+        nickname: String,
+        picture: String,
+        mode: ProfileMode,
+    ) = changeProfiles({ Profiles.add(it, newProfileId(), nickname, picture, mode) })
+
+    fun updateProfile(
+        id: String,
+        nickname: String,
+        picture: String,
+        mode: ProfileMode,
+    ): Boolean {
+        val wasMode =
+            _profiles.value.list
+                ?.profiles
+                ?.firstOrNull { it.id == id }
+                ?.mode
+        val ok = changeProfiles({ Profiles.update(it, id, nickname, picture, mode) })
+        if (ok && wasMode != mode && slot?.profileId == id) selectProfile(id)
+        return ok
+    }
+
+    /**
+     * Deletes a profile and its history (the UI asks again first). The list is saved without it
+     * before the file goes, so a crash leaves at most an unlisted file, removed on the next start.
+     */
+    fun deleteProfile(id: String): Boolean {
+        val doomed = slot?.takeIf { it.profileId == id }
+        val ok =
+            changeProfiles({ Profiles.remove(it, id) }) {
+                doomed?.retired = true
+                profileStore.deleteHistory(id)
+            }
+        if (ok && doomed != null) {
+            doomed.retired = true
+            showProfilePicker()
+            _profiles.update { it.copy(parentOpen = true) }
+        }
+        return ok
+    }
+
+    fun dismissProfileError() {
+        _profiles.update { it.copy(error = null) }
     }
 
     fun close() {
