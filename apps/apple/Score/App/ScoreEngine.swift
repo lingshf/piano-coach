@@ -52,11 +52,6 @@ actor ScoreEngine {
 
     private var toolkit: UnsafeMutableRawPointer?
 
-    /// About two layout units per point keeps a staff roughly 36 pt tall on any screen.
-    nonisolated static func layoutWidth(forViewWidth points: Double) -> Int {
-        Int(min(2800, max(800, points * 2)) / 100) * 100
-    }
-
     /// Page height in layout units. One tall page fits the built-in scores; UI tests pass
     /// `-scorePageHeight` to split a score into several pages, as a very long score would be.
     nonisolated static var pageHeight: Int {
@@ -90,7 +85,7 @@ actor ScoreEngine {
     }
 
     /// - Parameter width: Verovio page width in layout units. Callers derive it from the view width
-    ///   (see `ScoreEngine.layoutWidth`) so systems break to fit the screen.
+    ///   (see `ScoreZoom.layoutWidth`) so systems break to fit the screen.
     func load(_ file: ScoreFile, width: Int) throws -> LoadedScore {
         let data = try Data(contentsOf: file.url)
         let tk = try handle()

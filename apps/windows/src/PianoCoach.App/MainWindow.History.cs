@@ -79,10 +79,50 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// Saves the wait-mode practice the player is leaving (restart, another score or setting, another profile, closing) if
-    /// it has a completed pass and was not saved yet (R4.4). Returns the save, or null if there is nothing to save.
+    /// Saves the wait-mode practice the player is leaving (restart, another score or setting, another profile) if it has a
+    /// completed pass and was not saved yet (R4.4). A failure is shown, also when it was another profile's history.
     /// </summary>
-    private Task? SaveStoppedSession(bool closing = false)
+    private void SaveStoppedSession()
+    {
+        if (StoppedSave() is { } save)
+        {
+            _ = LeaveSaveAsync(_pendingSaves.Add(save));
+        }
+    }
+
+    /// <summary>
+    /// Writes a left practice in the background. It stays in <see cref="_pendingSaves"/> until it is written, so closing the
+    /// window waits for it (or asks) even when the new practice has nothing to save.
+    /// </summary>
+    private async Task LeaveSaveAsync(PendingSave save)
+    {
+        const string failure = "Could not save this session to the history";
+        var outcome = await save.TryAsync(Timeout.InfiniteTimeSpan);
+        if (_closed)
+        {
+            return;
+        }
+
+        if (outcome == SaveOutcome.Saved)
+        {
+            if (save.Store == CurrentStore)
+            {
+                await LoadHistoryAsync();
+            }
+        }
+        else if (save.Store == CurrentStore)
+        {
+            Show(InfoBarSeverity.Error, failure, save.Error ?? "");
+        }
+        else
+        {
+            // A profile the player just left (its stopped practice is saved after the switch): say whose it was.
+            Show(InfoBarSeverity.Warning, $"{OwnerOf(save.Store)}: {failure}", save.Error ?? "");
+        }
+    }
+
+    /// <summary>The report of the wait-mode practice being left, if R4.4 saves it (marked as saved: the caller saves it).</summary>
+    private PendingSave? StoppedSave()
     {
         if (_historySaved || _setup is not { } s || _tempo is not null || _session is not { Finished: false } session)
         {
@@ -97,9 +137,7 @@ public sealed partial class MainWindow
         }
 
         _historySaved = true;
-        return closing
-            ? store.UpdateAsync(list => PracticeHistory.Add(list, entry))
-            : ChangeHistoryAsync(store, list => PracticeHistory.Add(list, entry), "Could not save this session to the history");
+        return new PendingSave(store, entry);
     }
 
     private Task LoadHistoryAsync() => ChangeHistoryAsync(CurrentStore, null, "Could not read the practice history");
@@ -131,13 +169,22 @@ public sealed partial class MainWindow
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ObjectDisposedException)
         {
-            if (!_closed && store == CurrentStore)
+            if (_closed)
+            {
+                return;
+            }
+
+            if (store == CurrentStore)
             {
                 Show(InfoBarSeverity.Error, failure, ex.Message);
                 if (!_historyLoaded)
                 {
                     HistoryStatus.Text = "The history could not be read.";
                 }
+            }
+            else
+            {
+                Show(InfoBarSeverity.Warning, $"{OwnerOf(store)}: {failure}", ex.Message);
             }
         }
     }

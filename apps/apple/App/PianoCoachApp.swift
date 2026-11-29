@@ -104,9 +104,12 @@ struct LibraryView: View {
     @State private var importError: String?
     @State private var importing = false
     @State private var filter = LibraryFilter()
+    /// The list shows while no piece is chosen, also in iPad portrait, where it would start hidden; a chosen
+    /// piece gets the whole width (the sidebar button brings the list back).
+    @State private var columns = NavigationSplitViewVisibility.all
 
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columns) {
             List(selection: $selection) {
                 Section {
                     LibraryFilterBar(filter: $filter, catalog: LibraryText.catalog)
@@ -208,6 +211,9 @@ struct LibraryView: View {
         }
         .sheet(isPresented: $showDevices) {
             DevicesView()
+        }
+        .onChange(of: selection) { _, chosen in
+            columns = chosen == nil ? .all : .detailOnly
         }
     }
 

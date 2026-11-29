@@ -24,6 +24,100 @@ public sealed class HistoryTests : IDisposable
         new(id, score, "A", PracticeMode.Wait, "Both", null, 3, null, 3, 3, true, 1, 0, null, 60_000, T0.AddMinutes(minutes));
 
     [Fact]
+    public async Task AFailedPendingSaveKeepsTheReportAndARetrySavesItOnce()
+    {
+        Directory.CreateDirectory(HistoryPath); // every write to the history fails
+        using var store = new HistoryStore(HistoryPath);
+        var save = new PendingSave(store, Entry("stopped", 1));
+
+        Assert.Equal(SaveOutcome.Failed, await save.TryAsync(TimeSpan.FromSeconds(10)));
+        Assert.False(save.Saved);
+        Assert.NotNull(save.Error);
+
+        Directory.Delete(HistoryPath);
+        Assert.Equal(SaveOutcome.Saved, await save.TryAsync(TimeSpan.FromSeconds(10)));
+        Assert.Equal(SaveOutcome.Saved, await save.TryAsync(TimeSpan.FromSeconds(10)));
+        Assert.Equal(["stopped"], PracticeHistory.Decode(File.ReadAllText(HistoryPath)).Select(e => e.Id));
+    }
+
+    [Fact]
+    public async Task APendingSaveThatWaitsTooLongTimesOutAndARetryFinishesTheSameWrite()
+    {
+        using var other = new HistoryStore(HistoryPath);
+        using var store = new HistoryStore(HistoryPath);
+        using var inside = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var holder = other.UpdateAsync(l =>
+        {
+            inside.Set();
+            release.Wait(TimeSpan.FromSeconds(10)); // another window holds the file
+            return l;
+        });
+        Assert.True(inside.Wait(TimeSpan.FromSeconds(10)));
+        var save = new PendingSave(store, Entry("stopped", 1));
+
+        Assert.Equal(SaveOutcome.TimedOut, await save.TryAsync(TimeSpan.FromMilliseconds(200)));
+        Assert.False(save.Saved);
+
+        release.Set();
+        await holder;
+        Assert.Equal(SaveOutcome.Saved, await save.TryAsync(TimeSpan.FromSeconds(10)));
+        Assert.Equal(["stopped"], PracticeHistory.Decode(File.ReadAllText(HistoryPath)).Select(e => e.Id));
+    }
+
+    [Fact]
+    public async Task ASaveLeftBehindByARestartOrSwitchIsStillTrackedWhenTheWindowCloses()
+    {
+        // M0's #66 case: one completed pass, the history is held by another window, the player restarts (or switches
+        // profile) and closes; the new practice has nothing to save, but the earlier one must not be lost silently.
+        using var other = new HistoryStore(HistoryPath);
+        using var store = new HistoryStore(HistoryPath);
+        using var inside = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var holder = other.UpdateAsync(l =>
+        {
+            inside.Set();
+            release.Wait(TimeSpan.FromSeconds(10));
+            return l;
+        });
+        Assert.True(inside.Wait(TimeSpan.FromSeconds(10)));
+        var saves = new PendingSaves();
+        var left = saves.Add(new PendingSave(store, Entry("left", 1)));
+        var leaving = left.TryAsync(Timeout.InfiniteTimeSpan); // started on restart, not awaited by anyone
+
+        Assert.True(saves.Any);
+        var unsaved = await saves.TryAllAsync(TimeSpan.FromMilliseconds(200)); // closing
+        Assert.Same(left, Assert.Single(unsaved));
+        Assert.NotNull(left.Error);
+
+        release.Set();
+        await holder;
+        Assert.Empty(await saves.TryAllAsync(TimeSpan.FromSeconds(10))); // Retry
+        Assert.Equal(SaveOutcome.Saved, await leaving);
+        Assert.False(saves.Any);
+        Assert.Equal(["left"], PracticeHistory.Decode(File.ReadAllText(HistoryPath)).Select(e => e.Id));
+    }
+
+    [Fact]
+    public async Task ClosingTriesEveryPendingSaveAndReportsOnlyTheOnesNotSaved()
+    {
+        var blocked = Path.Combine(Path.GetDirectoryName(HistoryPath)!, "history-other.json");
+        Directory.CreateDirectory(blocked); // a folder where the other profile's file should be
+        using var mine = new HistoryStore(HistoryPath);
+        using var theirs = new HistoryStore(blocked);
+        var saves = new PendingSaves();
+        saves.Add(new PendingSave(mine, Entry("mine", 1)));
+        var failing = saves.Add(new PendingSave(theirs, Entry("theirs", 1)));
+
+        Assert.Same(failing, Assert.Single(await saves.TryAllAsync(TimeSpan.FromSeconds(10))));
+        Assert.Equal(["mine"], PracticeHistory.Decode(File.ReadAllText(HistoryPath)).Select(e => e.Id));
+
+        Directory.Delete(blocked);
+        Assert.Empty(await saves.TryAllAsync(TimeSpan.FromSeconds(10)));
+        Assert.Equal(["theirs"], PracticeHistory.Decode(File.ReadAllText(blocked)).Select(e => e.Id));
+    }
+
+    [Fact]
     public void AStoppedWaitSessionIsSavedOnlyAfterACompletedPass()
     {
         var session = new PracticeSession([new PracticeEvent(1, 1, [60]), new PracticeEvent(1, 2, [62])], new Section(1, 1), 3);

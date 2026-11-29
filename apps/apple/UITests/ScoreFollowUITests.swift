@@ -17,14 +17,7 @@ final class ScoreFollowUITests: XCTestCase {
         app.launchArguments = ["-fakePiano", "NO", "-scorePageHeight", "1500"]
         app.launch()
 
-        // The library is long: search for the simplified piece (level 2) rather than scroll to it.
-        let search = app.searchFields.firstMatch
-        XCTAssertTrue(search.waitForExistence(timeout: 30))
-        search.tap()
-        search.typeText("Elise")
-        let row = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Für Elise (easy)'")).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 10))
-        row.tap()
+        openFurElise()
         tap(app.buttons["Hide keyboard"])
         XCTAssertTrue(score.waitForExistence(timeout: 30))
 
@@ -79,6 +72,57 @@ final class ScoreFollowUITests: XCTestCase {
         tap(app.buttons["Stop"])
     }
 
+    /// Zoom (A19, R8.11): at 50%, 100% and 200% the score is drawn again and the whole current system
+    /// (everything above and below its staves) stays inside the visible score.
+    func testZoomKeepsTheWholeCurrentSystemInView() {
+        continueAfterFailure = false
+        app = XCUIApplication()
+        app.launchArguments = ["-fakePiano", "NO", "-uiTestFreshData", "YES"]
+        app.launch()
+
+        openFurElise()
+        tap(app.buttons["Hide keyboard"])
+        XCTAssertTrue(score.waitForExistence(timeout: 30))
+        tap(app.buttons["Whole piece"])
+        let from = app.steppers.matching(NSPredicate(format: "label BEGINSWITH 'From measure'")).firstMatch
+        XCTAssertTrue(from.waitForExistence(timeout: 10))
+        for _ in 1..<18 {
+            from.buttons.element(boundBy: 1).tap()
+        }
+        dismissPopover()
+        XCTAssertTrue(waitUntil { self.currentMeasure == 18 && self.systemInView }, describe())
+        XCTAssertEqual(zoomLabel, "100%")
+        snapshot("25-zoom-100")
+
+        for _ in 0..<4 { tap(app.buttons["zoomOut"]) }
+        XCTAssertEqual(zoomLabel, "50%")
+        XCTAssertFalse(app.buttons["zoomOut"].isEnabled)
+        XCTAssertTrue(waitUntil { self.currentMeasure == 18 && self.systemInView }, describe())
+        snapshot("26-zoom-50")
+
+        tap(app.buttons["zoomReset"])
+        for _ in 0..<6 { tap(app.buttons["zoomIn"]) }
+        XCTAssertEqual(zoomLabel, "200%")
+        XCTAssertFalse(app.buttons["zoomIn"].isEnabled)
+        XCTAssertTrue(waitUntil { self.currentMeasure == 18 && self.systemInView }, describe())
+        snapshot("27-zoom-200")
+    }
+
+    private var system: XCUIElement { app.descendants(matching: .any)["currentSystem"].firstMatch }
+
+    /// "100%" from the reset button's label "Zoom 100 percent, reset".
+    private var zoomLabel: String {
+        let label = app.buttons["zoomReset"].label
+        return label.split(separator: " ").dropFirst().first.map { "\($0)%" } ?? label
+    }
+
+    /// The whole current system (not just the measure's centre) is inside the visible score.
+    private var systemInView: Bool {
+        guard system.exists, score.exists else { return false }
+        let box = system.frame
+        return !box.isEmpty && box.minY >= score.frame.minY - 1 && box.maxY <= score.frame.maxY + 1
+    }
+
     /// From the label "Measure 14, page 2".
     private var currentMeasure: Int? { labelNumber(after: "Measure ") }
     private var currentPage: Int? { labelNumber(after: "page ") }
@@ -96,8 +140,9 @@ final class ScoreFollowUITests: XCTestCase {
     }
 
     private func describe() -> String {
-        "measure \(measure.exists ? measure.label : "none") at \(measure.exists ? measure.frame : .zero), "
-            + "score \(score.frame)"
+        "measure \(measure.exists ? measure.label : "none") (\(measure.value as? String ?? "-")) at "
+            + "\(measure.exists ? measure.frame : .zero), zoom \(zoomLabel), "
+            + "system \(system.exists ? system.frame : .zero), score \(score.frame)"
     }
 
     private func waitUntil(timeout: TimeInterval = 10, _ condition: () -> Bool) -> Bool {
@@ -116,6 +161,17 @@ final class ScoreFollowUITests: XCTestCase {
                 !self.app.steppers.matching(NSPredicate(format: "label BEGINSWITH 'From measure'")).firstMatch.exists
             },
             "the section popover stayed open")
+    }
+
+    /// The library is long: search for the simplified piece (level 2) rather than scroll to it.
+    private func openFurElise() {
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 30))
+        search.tap()
+        search.typeText("Elise")
+        let row = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Für Elise (easy)'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.tap()
     }
 
     private func tap(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
