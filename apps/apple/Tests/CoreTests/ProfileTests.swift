@@ -135,12 +135,15 @@ struct ProfileTests {
         defer { try? FileManager.default.removeItem(at: dir) }
         let store = ProfileStore(directory: dir)
         _ = try store.load()
-        var gate = ParentGate(a: 23, b: 48)
-        // Tapping around: nothing, guesses, letters and other digits never open it.
+        // Tapping around: nothing, guesses, letters and other digits never open it. A wrong answer asks
+        // a new random question, so each guess gets the same one (else a later guess may be right).
         for guess in ["", "7", "70", "72", "abc", "٧١", "71.0", "+71"] {
-            let opened = gate.answer(guess, atMs: 0)
+            var fresh = ParentGate(a: 23, b: 48)
+            let opened = fresh.answer(guess, atMs: 0)
             #expect(!opened, "\(guess)")
         }
+        var gate = ParentGate(a: 23, b: 48)
+        _ = gate.answer("70", atMs: 0)
         #expect(throws: ProfileError.parentGateClosed) {
             try store.create(nickname: "Kid", picture: "🐱", mode: .kid, gate: gate, atMs: 0)
         }
