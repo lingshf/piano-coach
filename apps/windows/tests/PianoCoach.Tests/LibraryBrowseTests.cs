@@ -74,6 +74,18 @@ public class LibraryBrowseTests
         Assert.Equal(length, (Catalog.Pieces[0] with { DurationSeconds = seconds }).Length);
 
     [Fact]
+    public void AnImportedScoreUsesTheTitlesLevelAndTagsGivenOnImport()
+    {
+        var mine = Piece.Imported("imported:m.musicxml", "m", "m.musicxml", zh: "我的曲子", en: "", level: 2, tags: ["china"]);
+        Assert.Equal(("我的曲子", "我的曲子", 2), (mine.Title.Zh, mine.Title.En, mine.Level));
+        var all = Catalog.Pieces.Append(mine).ToList();
+        Assert.Contains(mine, LibraryBrowse.Apply(Catalog, all, new LibraryFilter(Query: "我的", Level: 2, Tags: ["china"])));
+
+        var bare = Piece.Imported("imported:b.musicxml", "b", "b.musicxml", level: 9);
+        Assert.Equal(("b", "b", (int?)null), (bare.Title.Zh, bare.Title.En, bare.Level));
+    }
+
+    [Fact]
     public void SortsByLevelTitleOrRecentPractice()
     {
         var imported = Piece.Imported("imported:a.musicxml", "Aaa my piece", "a.musicxml");
