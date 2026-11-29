@@ -68,12 +68,12 @@ struct AboutView: View {
             SwiftUI.Section {
                 Text(
                     """
-                    The simplified built-in pieces are public-domain melodies arranged for this app. Three \
-                    full pieces come unchanged from PDMX / MuseScore.com under the licences below. Scores you \
-                    import stay on this device and are never part of the app download.
+                    The built-in pieces are public-domain works: most are arranged for this app, and some \
+                    come unchanged from PDMX / MuseScore.com, each under the licence in its line below. Scores \
+                    you import stay on this device and are never part of the app download.
                     """)
-                ForEach(ScoreFile.pdmx, id: \.name) { entry in
-                    Text(ScoreFile.attribution(work: entry.work, licence: entry.licence))
+                ForEach(ScoreFile.bundled().filter { $0.attribution != nil }) { file in
+                    Text(file.attribution ?? "")
                         .font(.footnote)
                 }
             } header: {

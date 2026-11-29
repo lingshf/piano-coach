@@ -17,8 +17,13 @@ final class ScoreFollowUITests: XCTestCase {
         app.launchArguments = ["-fakePiano", "NO", "-scorePageHeight", "1500"]
         app.launch()
 
-        let row = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Für Elise'")).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 30))
+        // The library is long: search for the simplified piece (level 2) rather than scroll to it.
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 30))
+        search.tap()
+        search.typeText("Elise")
+        let row = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Für Elise (easy)'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()
         tap(app.buttons["Hide keyboard"])
         XCTAssertTrue(score.waitForExistence(timeout: 30))

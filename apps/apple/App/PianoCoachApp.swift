@@ -1,6 +1,7 @@
 import CoreMIDI
 import Observation
 import Practice
+import ScoreCore
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -102,32 +103,34 @@ struct LibraryView: View {
     @State private var showImporter = false
     @State private var importError: String?
     @State private var importing = false
+    @State private var filter = LibraryFilter()
 
     var body: some View {
         NavigationSplitView {
             List(selection: $selection) {
-                Section("Built-in") {
-                    ForEach(library.bundled) { score in
-                        NavigationLink(value: score) {
-                            HStack {
-                                Label(score.title, systemImage: "music.note")
-                                Spacer()
-                                bestStars(score)
-                            }
+                Section {
+                    LibraryFilterBar(filter: $filter, catalog: LibraryText.catalog)
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                }
+                let results = results
+                if results.isEmpty {
+                    Section {
+                        Text("No pieces match. Try fewer filters or another search.")
+                            .foregroundStyle(.secondary)
+                    }
+                } else if filter.sort == .level {
+                    ForEach(LibraryCatalog.shelves(results) { $0.piece?.level }, id: \.level) { shelf in
+                        Section(LibraryText.shelf(shelf.level)) {
+                            rows(shelf.items)
                         }
+                    }
+                } else {
+                    Section {
+                        rows(results)
                     }
                 }
                 Section {
-                    ForEach(library.imported) { score in
-                        NavigationLink(value: score) {
-                            HStack {
-                                Label(score.title, systemImage: "doc.richtext")
-                                Spacer()
-                                bestStars(score)
-                            }
-                        }
-                    }
-                    .onDelete(perform: deleteImported)
                     if importing {
                         ProgressView("Importing…")
                     } else {
@@ -144,6 +147,10 @@ struct LibraryView: View {
                 }
             }
             .navigationTitle("Piano Coach")
+            .searchable(
+                text: $filter.query, placement: .navigationBarDrawer(displayMode: .always),
+                prompt: Text("Title, composer or pinyin")
+            )
             .fileImporter(
                 isPresented: $showImporter, allowedContentTypes: Self.importTypes, allowsMultipleSelection: true,
                 onCompletion: importFiles
@@ -243,16 +250,28 @@ struct LibraryView: View {
         }
     }
 
-    @ViewBuilder
-    private func bestStars(_ score: ScoreFile) -> some View {
-        let best = Stars.best(in: history.entries, scoreId: score.id)
-        if best > 0 {
-            StarsView(count: best, size: 11)
+    /// Built-in and imported pieces that pass the filter; imported ones have no level ("未分级 Unrated").
+    private var results: [ScoreFile] {
+        let last = Dictionary(history.entries.map { ($0.scoreId, $0.finishedAtMs) }, uniquingKeysWith: max)
+        return LibraryText.catalog.select(
+            library.bundled + library.imported, filter: filter, piece: \.piece, title: \.title,
+            lastPractisedMs: { last[$0.id] })
+    }
+
+    private func rows(_ files: [ScoreFile]) -> some View {
+        ForEach(files) { score in
+            NavigationLink(value: score) {
+                LibraryRow(file: score, best: Stars.best(in: history.entries, scoreId: score.id))
+            }
+            .swipeActions {
+                if score.isImported {
+                    Button("Delete", systemImage: "trash", role: .destructive) { deleteImported([score]) }
+                }
+            }
         }
     }
 
-    private func deleteImported(at offsets: IndexSet) {
-        let files = offsets.map { library.imported[$0] }
+    private func deleteImported(_ files: [ScoreFile]) {
         if let selection, files.contains(selection) {
             self.selection = nil
         }
