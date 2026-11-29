@@ -47,9 +47,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -63,7 +63,6 @@ import androidx.compose.ui.window.DialogProperties
 import io.github.lingshf.pianocoach.score.ScoreInfo
 import pianocoach.practice.HistoryEntry
 import pianocoach.practice.PracticeDays
-import pianocoach.practice.PracticeHistory
 import pianocoach.practice.PracticeReport
 import pianocoach.practice.Stars
 import pianocoach.profile.Profile

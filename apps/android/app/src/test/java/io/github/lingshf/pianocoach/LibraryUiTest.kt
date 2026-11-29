@@ -9,12 +9,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -82,7 +84,8 @@ class LibraryUiTest {
         filter = LibraryFilter()
         compose.onNodeWithTag("level-unrated").performScrollTo().performClick()
         compose.waitForIdle()
-        compose.onNodeWithTag("library-mine.musicxml").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("libraryList").performScrollToNode(hasTestTag("library-mine.musicxml"))
+        compose.onNodeWithTag("library-mine.musicxml").assertIsDisplayed()
         compose.onAllNodesWithTag("library-twinkle.musicxml").assertCountEquals(0)
 
         filter = LibraryFilter()
@@ -92,7 +95,9 @@ class LibraryUiTest {
         val expected = catalog.pieces.count { "china" in it.tags || "japan" in it.tags }
         compose.onNodeWithText("$expected of ${bundled.size + 1} pieces").assertIsDisplayed()
 
-        compose.onNodeWithTag("libraryInfo-${bundled.first { it.piece?.id == "sakura" }.asset}").performScrollTo().performClick()
+        val info = "libraryInfo-${bundled.first { it.piece?.id == "sakura" }.asset}"
+        compose.onNodeWithTag("libraryList").performScrollToNode(hasTestTag(info))
+        compose.onNodeWithTag(info).performClick()
         compose.onNodeWithTag("pieceAttribution").assertIsDisplayed()
     }
 
@@ -102,9 +107,9 @@ class LibraryUiTest {
             Column(Modifier.verticalScroll(rememberScrollState())) { KidShelves(bundled + imported, catalog, emptyList(), onOpen = {}) }
         }
         for (level in 1..6) compose.onNodeWithTag("kidShelf-$level").assertExists()
-        compose.onNodeWithTag("kidShelf-unrated").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("启蒙 Starter").assertIsDisplayed()
-        compose.onNodeWithTag("shelf-mine.musicxml").assertExists()
         compose.onNodeWithText("小星星").assertIsDisplayed()
+        compose.onNodeWithTag("kidShelf-unrated").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("shelf-mine.musicxml").assertExists()
     }
 }

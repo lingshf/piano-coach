@@ -6,6 +6,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getBoundsInRoot
@@ -29,6 +30,7 @@ import io.github.lingshf.pianocoach.input.OutMessage
 import io.github.lingshf.pianocoach.ui.AppViewModel
 import io.github.lingshf.pianocoach.ui.PageRenderer
 import io.github.lingshf.pianocoach.ui.PracticeMode
+import io.github.lingshf.pianocoach.ui.ScoreFollow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -507,15 +509,21 @@ class EmulatorJourneyTest {
         assertTrue("$what: measure $measure inside the score view $view", measure.top >= view.top && measure.bottom <= view.bottom)
     }
 
-    private fun scrolledBy(): Float =
-        compose
-            .onNodeWithTag("score")
-            .getBoundsInRoot()
-            .top.value -
+    /** How far the score is scrolled, in dp; page 0's unclipped position (its bounds are clipped once it scrolls away). */
+    private fun scrolledBy(): Float {
+        val density = compose.activity.resources.displayMetrics.density
+        val view =
+            compose
+                .onNodeWithTag("score")
+                .fetchSemanticsNode()
+                .positionInRoot.y
+        val page =
             compose
                 .onNodeWithTag("score-page-0")
-                .getBoundsInRoot()
-                .top.value
+                .fetchSemanticsNode()
+                .positionInRoot.y
+        return (view - page) / density
+    }
 
     private fun playUntilMeasure(measure: Int) {
         while (vm.practice.view.value!!
@@ -595,6 +603,104 @@ class EmulatorJourneyTest {
         compose.onNodeWithTag("demo").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
         waitFor("demo stopped, back at the section start") { !vm.ui.value.demoPlaying && vm.ui.value.followMeasure == sectionStart }
     }
+
+    /**
+     * The whole current system, as drawn (R8.11), is in the score view, and the next one too when both
+     * fit. The view turns (current system to the top) only when they are not, as on Windows (#43).
+     */
+    private fun currentSystemInView(what: String) {
+        compose.waitForIdle()
+        val density = compose.activity.resources.displayMetrics.density
+        val view = compose.onNodeWithTag("score").getBoundsInRoot()
+        val widthPx = (view.right - view.left).value * density
+        val heightPx = (view.bottom - view.top).value * density
+        val scrollPx = scrolledBy() * density
+        val layouts =
+            vm.ui.value.pages
+                .map { it.layout }
+        val (current, next) = ScoreFollow.spans(layouts, vm.ui.value.followMeasure!!, widthPx)!!
+        val top = current.top - scrollPx
+        val bottom = current.bottom - scrollPx
+        val measure = compose.onNodeWithTag("score-measure").getBoundsInRoot()
+        val state =
+            "scroll $scrollPx px, measure ${vm.ui.value.followMeasure} at " +
+                "${(measure.top - view.top).value * density}..${(measure.bottom - view.top).value * density} px, " +
+                "system $current, following ${vm.ui.value.following}"
+        assertTrue("$what: the system's top ($top px) is in view; $state", top >= -2f)
+        // A system taller than the view shows from its top; otherwise all of it is in view.
+        assertTrue(
+            "$what: its bottom ($bottom px) is in the view ($heightPx px); $state",
+            bottom <= heightPx + 2f || current.bottom - current.top > heightPx,
+        )
+        if (next.bottom - current.top <= heightPx) {
+            assertTrue("$what: the next system (to ${next.bottom - scrollPx} px) is in view too; $state", next.bottom - scrollPx <= heightPx + 2f)
+        }
+    }
+
+    private fun zoomTo(percent: Int, how: () -> Unit) {
+        val before = vm.ui.value.engraving
+        how()
+        waitFor("engraved at $percent%", 30_000) {
+            vm.ui.value.zoom == percent && vm.ui.value.engraving != before && vm.ui.value.following
+        }
+        compose.onNodeWithTag("zoomReset").assertTextEquals("$percent%")
+        // The follow scroll animates after the new pages are laid out.
+        SystemClock.sleep(800)
+    }
+
+    /** AN18: zoom 50–200% re-engraves the score, which reflows; the whole current system stays in view. */
+    @Test
+    fun zoomReEngravesTheScoreAndKeepsTheWholeCurrentSystemInView() {
+        waitFor("bundled scores listed") {
+            vm.ui.value.scores
+                .isNotEmpty()
+        }
+        val prelude =
+            vm.ui.value.scores
+                .first { it.asset.contains("prelude") }
+        onUi { vm.selectScore(prelude) }
+        waitFor("Prelude loaded and rendered", 90_000) {
+            val s = vm.ui.value
+            s.selected == prelude && !s.loading && s.error == null && s.pages.isNotEmpty() && vm.practice.view.value != null
+        }
+        connectFakePiano()
+        compose.onNodeWithTag("zoomReset").assertTextEquals("100%")
+        playUntilMeasure(12)
+        // The follow scroll animates after the cursor moves.
+        SystemClock.sleep(800)
+        val systems = mutableMapOf<Int, Int>()
+
+        currentSystemInView("100%")
+        systems[100] = systemCount()
+        shot("emu-zoom-100")
+
+        zoomTo(50) { onUi { vm.core.setZoom(50) } }
+        compose.onNodeWithTag("zoomOut").assertIsNotEnabled()
+        assertMeasureInView("50%")
+        currentSystemInView("50%")
+        systems[50] = systemCount()
+        shot("emu-zoom-50")
+
+        zoomTo(200) { onUi { vm.core.setZoom(200) } }
+        compose.onNodeWithTag("zoomIn").assertIsNotEnabled()
+        assertMeasureInView("200%")
+        currentSystemInView("200%")
+        systems[200] = systemCount()
+        shot("emu-zoom-200")
+
+        assertTrue("smaller notes fit more measures on a line: $systems", systems[50]!! < systems[100]!! && systems[100]!! < systems[200]!!)
+
+        zoomTo(175) { compose.onNodeWithTag("zoomOut").performClick() }
+        zoomTo(100) { compose.onNodeWithTag("zoomReset").performClick() }
+        currentSystemInView("back to 100%")
+        assertEquals("the same layout as before", systems[100], systemCount())
+        val profiles = checkNotNull(vm.core.profiles.value.list)
+        assertEquals(100, profiles.active?.zoom)
+    }
+
+    private fun systemCount() =
+        vm.ui.value.pages
+            .sumOf { it.layout.systems.size }
 
     /**
      * AN15: the demo's position follows measure starts, also through a leading rest (right hand of
@@ -833,7 +939,11 @@ class EmulatorJourneyTest {
             )
         val problems = mutableListOf<String>()
         for (id in pieces) {
-            val info = checkNotNull(vm.ui.value.scores.firstOrNull { it.piece?.id == id }) { "$id is not bundled" }
+            val info =
+                checkNotNull(
+                    vm.ui.value.scores
+                        .firstOrNull { it.piece?.id == id },
+                ) { "$id is not bundled" }
             onUi { vm.selectScore(info) }
             waitFor("$id loaded", 180_000) {
                 val s = vm.ui.value
@@ -846,7 +956,8 @@ class EmulatorJourneyTest {
                 assertTrue("$id $hands has events", events.isNotEmpty())
                 val unlinked = events.filter { e -> e.noteIds.mapNotNull { score.pitches[it] }.toSet() != e.pitches.toSet() }
                 if (unlinked.isNotEmpty()) {
-                    problems += "$id $hands: ${unlinked.size}/${events.size} events miss notes, first m${unlinked.first().measure} beat ${unlinked.first().beat}"
+                    problems +=
+                        "$id $hands: ${unlinked.size}/${events.size} events miss notes, first m${unlinked.first().measure} beat ${unlinked.first().beat}"
                 }
             }
         }

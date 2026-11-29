@@ -110,7 +110,7 @@ fun LibraryScreen(
         }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize().testTag("library")) {
-            LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyColumn(Modifier.fillMaxSize().padding(16.dp).testTag("libraryList"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 item {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("曲库 Library", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
@@ -155,7 +155,11 @@ fun LibraryScreen(
                 catalog?.facets?.forEach { facet ->
                     item {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.Center) {
-                            Text(facet.label.inLanguage(chinese), style = MaterialTheme.typography.labelLarge, modifier = Modifier.align(Alignment.CenterVertically))
+                            Text(
+                                facet.label.inLanguage(chinese),
+                                style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier.align(Alignment.CenterVertically),
+                            )
                             facet.values.forEach { (tag, label) ->
                                 FilterChip(
                                     selected = tag in filter.tags,
@@ -169,7 +173,11 @@ fun LibraryScreen(
                 }
                 item {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.Center) {
-                        Text(if (chinese) "长度" else "Length", style = MaterialTheme.typography.labelLarge, modifier = Modifier.align(Alignment.CenterVertically))
+                        Text(
+                            if (chinese) "长度" else "Length",
+                            style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.align(Alignment.CenterVertically),
+                        )
                         PieceLength.entries.forEach { len ->
                             FilterChip(
                                 selected = len in filter.lengths,
@@ -179,7 +187,8 @@ fun LibraryScreen(
                             )
                         }
                         Text("Sort", style = MaterialTheme.typography.labelLarge, modifier = Modifier.align(Alignment.CenterVertically).padding(start = 12.dp))
-                        listOf(LibrarySort.LEVEL to "Level", LibrarySort.TITLE to "Title", LibrarySort.RECENT to "Recently practised").forEach { (sort, label) ->
+                        val sorts = listOf(LibrarySort.LEVEL to "Level", LibrarySort.TITLE to "Title", LibrarySort.RECENT to "Recently practised")
+                        sorts.forEach { (sort, label) ->
                             FilterChip(
                                 selected = filter.sort == sort,
                                 onClick = { onFilter(filter.copy(sort = sort)) },
@@ -244,7 +253,14 @@ fun PieceDetail(
                 Text(levelName(catalog, p?.level))
                 if (p != null) {
                     listOfNotNull(p.key, p.metre, lengthText(p)).takeIf { it.isNotEmpty() }?.let { Text(it.joinToString(" · ")) }
-                    val tags = p.tags.mapNotNull { t -> catalog?.facetOf(t)?.values?.get(t)?.inLanguage(chinese) }
+                    val tags =
+                        p.tags.mapNotNull { t ->
+                            catalog
+                                ?.facetOf(t)
+                                ?.values
+                                ?.get(t)
+                                ?.inLanguage(chinese)
+                        }
                     if (tags.isNotEmpty()) Text(tags.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
                 }
                 (p?.attribution ?: info.attribution)?.let {

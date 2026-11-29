@@ -18,6 +18,8 @@ data class Profile(
     val nickname: String,
     val picture: String,
     val mode: ProfileMode,
+    /** The score zoom this player last chose ([ScoreZoom]). */
+    val zoom: Int = ScoreZoom.DEFAULT,
 )
 
 /** The device's profiles, in the order they were created, and the one in use (null until a player picks one). */
@@ -104,7 +106,17 @@ object Profiles {
         require(picture in PICTURES) { "Unknown picture" }
         val name = nickname(nickname)
         checkFree(list, name, id)
-        return list.copy(profiles = list.profiles.map { if (it.id == id) Profile(id, name, picture, mode) else it })
+        return list.copy(profiles = list.profiles.map { if (it.id == id) it.copy(nickname = name, picture = picture, mode = mode) else it })
+    }
+
+    /** Remembers the score zoom of profile [id], clamped to [ScoreZoom.MIN]..[ScoreZoom.MAX]. */
+    fun setZoom(
+        list: ProfileList,
+        id: String,
+        percent: Int,
+    ): ProfileList {
+        require(list.profiles.any { it.id == id }) { "No such profile" }
+        return list.copy(profiles = list.profiles.map { if (it.id == id) it.copy(zoom = ScoreZoom.clamp(percent)) else it })
     }
 
     /** Without the profile [id]; the last one cannot go. If it was active, none is active. */
@@ -142,6 +154,7 @@ object Profiles {
                                     "nickname" to JsonPrimitive(it.nickname),
                                     "picture" to JsonPrimitive(it.picture),
                                     "mode" to JsonPrimitive(it.mode.name),
+                                    "zoom" to JsonPrimitive(it.zoom),
                                 ),
                             )
                         },
@@ -158,6 +171,12 @@ object Profiles {
             for (o in root.getValue("profiles").jsonArray.map { it.jsonObject }) {
                 fun p(k: String) = o.getValue(k).jsonPrimitive.content
                 list = add(list, p("id"), p("nickname"), p("picture"), ProfileMode.valueOf(p("mode")))
+                // Files from before zoom have none; an unreadable zoom is the default, never a lost profile.
+                o["zoom"]
+                    ?.jsonPrimitive
+                    ?.content
+                    ?.toDoubleOrNull()
+                    ?.let { list = setZoom(list, p("id"), ScoreZoom.clamp(it)) }
             }
             require(list.profiles.isNotEmpty()) { "No profiles" }
             val active = root["active"]?.takeIf { it != JsonNull }?.jsonPrimitive?.content

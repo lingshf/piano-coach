@@ -12,8 +12,17 @@ data class Box(val left: Float, val top: Float, val right: Float, val bottom: Fl
     fun union(o: Box) = Box(minOf(left, o.left), minOf(top, o.top), maxOf(right, o.right), maxOf(bottom, o.bottom))
 }
 
-/** One system (a line of music) and its measures, keyed by the measure ids Verovio shares with the MEI. */
-data class SystemLayout(val box: Box, val measures: Map<String, Box>)
+/**
+ * One system (a line of music) and its measures, keyed by the measure ids Verovio shares with the
+ * MEI. [box] spans its staff lines; [drawnTop]..[drawnBottom] is everything drawn for it (slurs,
+ * ornaments, ledger lines, dynamics, pedal marks), never reaching into a neighbour's staves (R8.11).
+ */
+data class SystemLayout(
+    val box: Box,
+    val measures: Map<String, Box>,
+    val drawnTop: Float = box.top,
+    val drawnBottom: Float = box.bottom,
+)
 
 /**
  * Where the systems and measures are on one Verovio SVG page (AN15), so the screen can highlight
@@ -27,6 +36,11 @@ data class PageLayout(val aspect: Float, val systems: List<SystemLayout>, val no
         val EMPTY = PageLayout(1f, emptyList())
 
         private val TRANSLATE = Regex("""translate\(\s*(-?[\d.]+)[\s,]+(-?[\d.]+)\s*\)""")
+        private val SCALE = Regex("""scale\(\s*(-?[\d.]+)""")
+        private val NUMBER = Regex("""-?\d+(?:\.\d+)?""")
+
+        // Relative or one-axis path commands: their numbers are not all x, y positions.
+        private val NOT_ABSOLUTE_XY = Regex("[a-zHV]")
         private val LINE = Regex("""^\s*M\s*(-?[\d.]+)[\s,]+(-?[\d.]+)\s*L\s*(-?[\d.]+)[\s,]+(-?[\d.]+)\s*$""")
 
         /**
@@ -49,6 +63,14 @@ data class PageLayout(val aspect: Float, val systems: List<SystemLayout>, val no
             var inner: FloatArray? = null
             val systems = ArrayList<Pair<String, LinkedHashMap<String, Box>>>()
             var system: LinkedHashMap<String, Box>? = null
+            // Per system: the lowest and highest y drawn, in definition-scale units.
+            val drawn = ArrayList<FloatArray>()
+
+            fun mark(y: Float) {
+                val d = drawn.lastOrNull() ?: return
+                if (y < d[0]) d[0] = y
+                if (y > d[1]) d[1] = y
+            }
             val notes = HashSet<String>()
 
             fun walk(node: Node, dx: Float, dy: Float, measure: String?, inStaff: Boolean) {
@@ -64,10 +86,16 @@ data class PageLayout(val aspect: Float, val systems: List<SystemLayout>, val no
                     x += it.groupValues[1].toFloat()
                     y += it.groupValues[2].toFloat()
                 }
-                if ("system" in classes) system = LinkedHashMap<String, Box>().also { systems += node.getAttribute("id") to it }
+                // Hidden placeholders (Verovio's milestones) draw nothing.
+                if ("placeholder" in classes) return
+                if ("system" in classes) {
+                    system = LinkedHashMap<String, Box>().also { systems += node.getAttribute("id") to it }
+                    drawn += floatArrayOf(Float.MAX_VALUE, -Float.MAX_VALUE)
+                }
                 if ("measure" in classes) m = node.getAttribute("id")
                 if ("staff" in classes) staff = true
                 if ("note" in classes) notes += node.getAttribute("id")
+                if (system != null && inner != null) markDrawn(node, name, y, ::mark)
                 val size = inner
                 if (name == "path" && staff && m != null && size != null) {
                     LINE.find(node.getAttribute("d"))?.let { line ->
@@ -85,13 +113,69 @@ data class PageLayout(val aspect: Float, val systems: List<SystemLayout>, val no
                 }
             }
             walk(root, 0f, 0f, null, false)
+            val size = inner
+            require(size != null) { "the page has no engraving scale (definition-scale viewBox)" }
+            val staves =
+                systems.indices
+                    .filter { systems[it].second.isNotEmpty() }
+                    .map { i -> Triple(systems[i].second.values.reduce(Box::union), systems[i].second, drawn[i]) }
             val layouts =
-                systems
-                    .filter { it.second.isNotEmpty() }
-                    .map { (_, measures) -> SystemLayout(measures.values.reduce(Box::union), measures) }
-            require(inner != null) { "the page has no engraving scale (definition-scale viewBox)" }
+                staves.mapIndexed { k, (box, measures, ys) ->
+                    // Never into the neighbours' staves (a slur's control points overshoot what is drawn) nor off the page.
+                    val floor = if (k > 0) staves[k - 1].first.bottom else 0f
+                    val ceiling = staves.getOrNull(k + 1)?.first?.top ?: 1f
+                    val top = (ys[0] / size[1]).coerceAtLeast(floor).coerceAtMost(box.top)
+                    val bottom = (ys[1] / size[1]).coerceAtMost(ceiling).coerceAtLeast(box.bottom)
+                    SystemLayout(box, measures, top, bottom)
+                }
             require(layouts.isNotEmpty()) { "no measures were found on the page" }
             return PageLayout(outer[0] / outer[1], layouts, notes)
+        }
+
+        /**
+         * The heights [node] draws at, given its offset [y]: absolute paths (slurs, ties, stems, beams,
+         * hairpins), ellipses, rectangles, polygons and glyphs (a `use`, whose em of 1000 units is
+         * scaled by its transform, reaching about 3/4 em above its origin and 1/2 em below).
+         */
+        private fun markDrawn(
+            node: Element,
+            name: String,
+            y: Float,
+            mark: (Float) -> Unit,
+        ) {
+            fun num(a: String) = node.getAttribute(a).toFloatOrNull() ?: 0f
+            when (name) {
+                "path" -> {
+                    val d = node.getAttribute("d")
+                    if (d.isNotBlank() && !NOT_ABSOLUTE_XY.containsMatchIn(d)) {
+                        NUMBER.findAll(d).forEachIndexed { i, m -> if (i % 2 == 1) mark(m.value.toFloat() + y) }
+                    }
+                }
+                "ellipse", "circle" -> {
+                    val r = if (name == "circle") num("r") else num("ry")
+                    mark(num("cy") + y - r)
+                    mark(num("cy") + y + r)
+                }
+                "rect" -> {
+                    mark(num("y") + y)
+                    mark(num("y") + y + num("height"))
+                }
+                "polygon", "polyline" ->
+                    NUMBER.findAll(node.getAttribute("points")).forEachIndexed { i, m -> if (i % 2 == 1) mark(m.value.toFloat() + y) }
+                "use" -> {
+                    val em =
+                        1000f * (
+                            SCALE
+                                .find(node.getAttribute("transform"))
+                                ?.groupValues
+                                ?.get(1)
+                                ?.toFloat() ?: 1f
+                        )
+                    val at = y + num("y")
+                    mark(at - 0.75f * em)
+                    mark(at + 0.5f * em)
+                }
+            }
         }
 
         private fun viewBox(e: Element): FloatArray? =

@@ -102,7 +102,13 @@ class LibraryCatalog(
                     (!filter.unrated || p?.level == null) &&
                     byFacet.values.all { tags -> p != null && tags.any { it in p.tags } } &&
                     (filter.lengths.isEmpty() || p?.length in filter.lengths) &&
-                    (filter.query.isBlank() || p == null && LibrarySearch.matchesText(filter.query, titleOf(item)) || p != null && LibrarySearch.matches(filter.query, p))
+                    (
+                        filter.query.isBlank() ||
+                            p == null &&
+                            LibrarySearch.matchesText(filter.query, titleOf(item)) ||
+                            p != null &&
+                            LibrarySearch.matches(filter.query, p)
+                    )
             }
         val byTitle = compareBy<T> { Normalizer.normalize(titleOf(it), Normalizer.Form.NFD).lowercase() }
         return when (filter.sort) {
@@ -153,7 +159,12 @@ class LibraryCatalog(
                 title = o.bilingual("title"),
                 composer = o.bilingual("composer"),
                 level = o.str("level")?.toInt(),
-                tags = o["tags"]?.jsonArray?.map { it.jsonPrimitive.content }?.toSet().orEmpty(),
+                tags =
+                    o["tags"]
+                        ?.jsonArray
+                        ?.map { it.jsonPrimitive.content }
+                        ?.toSet()
+                        .orEmpty(),
                 key = o.str("key"),
                 metre = o.str("metre"),
                 durationSeconds = o.str("durationSeconds")?.toDouble()?.toInt(),
