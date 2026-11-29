@@ -223,7 +223,7 @@ try {
     # 2. Practice with a wrong note until the goal is reached.
     Select-Device 'Fake piano (test)'
     Click 'ConnectButton'
-    Wait-Until { (Text 'DeviceStatus') -eq 'Connected: Fake piano (test)' } 15 'connected' | Out-Null
+    Wait-Until { (Text 'DeviceStatus') -eq 'Connected: Fake piano (test). The demo plays on the piano.' } 15 'connected' | Out-Null
     Wait-Until { (Text 'MidiActivity') -like 'Receiving:*' } 15 'notes arriving' | Out-Null
     Shot '1-practising'
     Wait-Until { (Text 'ProgressText') -like 'Finished*' } 180 'the goal to be reached' | Out-Null
@@ -235,7 +235,7 @@ try {
     Check ($true) "the finished wait session is in the history list: $wait"
     Shot '2-goal-reached'
 
-    # 3. Demo-out to the fake piano (silent synth in test mode).
+    # 3. With a piano connected the demo plays on it (D8/R7): the fake piano records it, ending with All Notes Off.
     # Locally, about 1 run in 8 the button got a second click (from no call of this script) that stops the demo
     # ("Stopped by: Stop demo button"). That case alone is retried once and reported; the count check stays exact.
     $demoRuns = 0
@@ -250,7 +250,18 @@ try {
     Check (-not $doubled -and $why -match 'Stopped by: end') "the demo played to its end: $why"
     $expected = 2 * ([regex]::Matches($defaultScore, '<pitch>').Count - [regex]::Matches($defaultScore, '<tie type="stop"').Count)
     Check ($out -eq $expected) "demo-out: the fake piano received $out messages (a note-on and note-off for each of the score's $($expected / 2) notes)"
+    Check ($why -match 'MIDI note messages and 1 All Notes Off\.') "the demo ended with exactly one All Notes Off (CC123) to the piano: $why"
     Shot '3-demo-out'
+
+    # 3b. Disconnecting during the demo stops it; the piano gets its held notes released and All Notes Off on closing.
+    Click 'DemoButton'
+    Wait-Until { (Text 'DemoButton') -match 'Stop demo' } 30 'the second demo to play' | Out-Null
+    Start-Sleep -Milliseconds 800
+    Click 'DisconnectButton'
+    $closing = Wait-Until { $t = Text 'MidiActivity'; if ($t -like 'Disconnected: on closing*') { $t } } 15 'the disconnect'
+    Check ($closing -match 'received \d+ MIDI note messages and [1-9]\d* All Notes Off') "disconnecting mid-demo sends All Notes Off to the piano: $closing"
+    Wait-Until { (Text 'DemoButton') -notmatch 'Stop|Cancel' } 15 'the demo to stop' | Out-Null
+    Check $true 'the demo stopped with the disconnect'
 
     # 4. A dropped connection is reported.
     Select-Device 'Fake piano, drops after playing (test)'

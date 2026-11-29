@@ -28,6 +28,11 @@ public sealed partial class MainWindow : Window
     private readonly MidiInputService _input = new();
     private readonly DemoPlayer _demo;
 
+    // The piano the running demo plays on (null: this PC). Routing is automatic (D8): a connected piano, else the PC.
+    private MidiDeviceEntry? _demoPiano;
+    private FakePiano? _connectedFake;
+    private PianoOut? _connectedOut;
+
     // Test mode reports why a demo stopped and how much of it played (diagnoses short demo-out counts in the UIA run).
     private string _demoStoppedBy = "end";
     private int _demoPlayed;
@@ -56,9 +61,7 @@ public sealed partial class MainWindow : Window
         InitializeComponent();
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1400, 900));
         _demo = new DemoPlayer(
-            async () => new MirroredDemoOutput(
-                MidiInputService.FakePianoEnabled ? new SilentDemoOutput() : await SynthOutput.OpenAsync(),
-                () => _input.ConnectedFakePiano is { } fake ? new FakePianoDemoOutput(fake) : null),
+            async () => MidiInputService.FakePianoEnabled ? new SilentDemoOutput() : await SynthOutput.OpenAsync(),
             action => DispatcherQueue.TryEnqueue(() => action()));
         _demo.ActionPlayed += OnDemoAction;
         _demo.Stopped += OnDemoStopped;
@@ -863,6 +866,13 @@ public sealed partial class MainWindow : Window
         {
             return;
         }
+        if (_input.ConnectedOutProblem is { } problem && _input.Connected is { } connected)
+        {
+            // The piano may have MIDI in: do not quietly play the demo on the PC instead (D8).
+            Show(InfoBarSeverity.Error, "Demo unavailable",
+                $"The demo plays on the connected piano, but {problem}. Reconnect {connected} to try again, or Disconnect to play the demo on this PC.");
+            return;
+        }
         var speed = SpeedBox.SelectedIndex switch { 0 => 0.5, 1 => 0.75, _ => 1.0 };
         var plan = new DemoPlan(_score.Timeline.PlaybackNotes(), speed, SelectedHands);
         _demoStoppedBy = "end";
@@ -874,7 +884,11 @@ public sealed partial class MainWindow : Window
             _demoOutBefore = piano.Received.Count;
             MidiActivity.Text = "Demo-out: playing…";
         }
-        var start = _demo.StartAsync(plan);
+        // With a piano connected the demo plays on it and nothing sounds on the PC; otherwise on the PC.
+        var pianoOut = _input.ConnectedOut;
+        _demoPiano = pianoOut is null ? null : _input.Connected;
+        var where = _demoPiano is { } p ? $"on {p.Name}" : MidiInputService.FakePianoEnabled ? "on this PC (silent in test mode)" : "on this PC";
+        var start = _demo.StartAsync(plan, pianoOut is null ? null : new PianoDemoOutput(pianoOut));
         DemoButton.Content = "■ Cancel demo";
         LastResultText.Text = "Starting the demo… Practice waits until it stops.";
         HoldForDemo();
@@ -884,7 +898,7 @@ public sealed partial class MainWindow : Window
             if (await start && _demo.Active)
             {
                 DemoButton.Content = "■ Stop demo";
-                LastResultText.Text = "Demo playing. Practice waits until it stops.";
+                LastResultText.Text = $"Demo playing {where}. Practice waits until it stops.";
             }
         }
         catch (Exception ex) when (ex is InvalidOperationException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
@@ -926,10 +940,30 @@ public sealed partial class MainWindow : Window
         LastResultText.Text = "";
         ReleaseFromDemo();
         Refresh();
+        _demoPiano = null;
         if (_input.ConnectedFakePiano is { } fake)
         {
-            MidiActivity.Text = $"Demo-out: the fake piano received {fake.Received.Count - _demoOutBefore} MIDI messages. " +
+            MidiActivity.Text = $"Demo-out: the fake piano received {DescribeOut(fake.Received.Skip(_demoOutBefore))}. " +
                 $"Stopped by: {_demoStoppedBy}, {_demoPlayed} note-on/off shown, after {Environment.TickCount64 - _demoStartedAt} of {_demoLengthMs} ms.";
+        }
+    }
+
+    /// <summary>Test mode: what the app sent to the fake piano, e.g. "42 MIDI note messages and 1 All Notes Off".</summary>
+    private static string DescribeOut(IEnumerable<byte[]> messages)
+    {
+        var list = messages.ToList();
+        var notes = list.Count(m => m.Length == 3 && (m[0] & 0xE0) == 0x80);
+        var allOff = list.Count(m => m.Length == 3 && (m[0] & 0xF0) == 0xB0 && m[1] == 123);
+        return $"{notes} MIDI note messages and {allOff} All Notes Off" + (list.Count > notes + allOff ? $" ({list.Count - notes - allOff} other)" : "");
+    }
+
+    /// <summary>The demo plays on the piano being closed, switched or lost: stop it (its notes were already released there).</summary>
+    private void StopDemoOnPiano(string reason)
+    {
+        if (_demo.Active && _demoPiano is not null)
+        {
+            _demoStoppedBy = reason;
+            _demo.Stop();
         }
     }
 
@@ -1016,13 +1050,25 @@ public sealed partial class MainWindow : Window
         }
         ConnectButton.IsEnabled = false;
         DeviceStatus.Text = $"Connecting to {device}…";
+        StopDemoOnPiano("switching device");
+        var previousOut = _connectedOut;
         try
         {
-            if (!await _input.ConnectAsync(device))
+            var connected = await _input.ConnectAsync(device);
+            ForgetClosedOut(previousOut);
+            if (!connected)
             {
                 return; // replaced by a later connect, a disconnect or closing the window
             }
-            DeviceStatus.Text = $"Connected: {device}";
+            _connectedOut = _input.ConnectedOut;
+            DeviceStatus.Text = $"Connected: {device}. " + (_connectedOut is not null ? "The demo plays on the piano."
+                : _input.ConnectedOutProblem is { } problem ? $"The demo is off: {problem}."
+                : "It has no MIDI in, so the demo plays on this PC.");
+            if (_connectedOut is { } pianoOut)
+            {
+                pianoOut.Faulted += ex => DispatcherQueue.TryEnqueue(() => OnPianoOutFaulted(device, pianoOut, ex));
+            }
+            _connectedFake = _input.ConnectedFakePiano;
             _receivedNotes = 0;
             MidiActivity.Text = "Waiting for notes… play a key on the piano.";
             DisconnectButton.IsEnabled = true;
@@ -1030,6 +1076,7 @@ public sealed partial class MainWindow : Window
         }
         catch (Exception ex) when (ex is InvalidOperationException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
         {
+            ForgetClosedOut(previousOut);
             DeviceStatus.Text = "Could not connect: " + ex.Message;
         }
         finally
@@ -1040,19 +1087,60 @@ public sealed partial class MainWindow : Window
 
     private void OnDisconnect(object sender, RoutedEventArgs e)
     {
+        var fake = _input.ConnectedFakePiano;
+        var before = fake?.Received.Count ?? 0;
+        StopDemoOnPiano("disconnect");
         _input.Disconnect();
+        ReportUnconfirmedRelease(_connectedOut);
+        _connectedOut = null;
         DisconnectButton.IsEnabled = false;
-        MidiActivity.Text = "";
-        DeviceStatus.Text = "Not connected. The on-screen keyboard works without a device.";
+        MidiActivity.Text = fake is null ? "" : $"Disconnected: on closing the fake piano received {DescribeOut(fake.Received.Skip(before))}.";
+        DeviceStatus.Text = "Not connected. The on-screen keyboard works without a device; the demo plays on this PC.";
     }
 
     private void OnDeviceLost(MidiDeviceEntry device)
     {
+        var demoStopped = _demo.Active && _demoPiano is not null;
+        StopDemoOnPiano("piano lost");
         DisconnectButton.IsEnabled = false;
-        MidiActivity.Text = "";
+        MidiActivity.Text = _connectedFake?.Received is [.., [0xB0, 123, 0]] ? "Lost: the fake piano's last message was All Notes Off." : "";
         DeviceStatus.Text = $"Lost connection to {device}.";
-        Show(InfoBarSeverity.Warning, "Piano disconnected",
-            $"{device} is no longer connected. Pick a device and press Connect to continue. The on-screen keyboard still works.");
+        // The link closed its output before this runs; its release error is reported whether or not a demo was playing.
+        var closed = _connectedOut;
+        _connectedOut = null;
+        Show(InfoBarSeverity.Warning, "Piano disconnected", PianoOut.LossNotice(device.ToString(), demoStopped, closed));
+    }
+
+    /// <summary>The piano stopped accepting MIDI out (e.g. a refused Bluetooth write): stop a demo on it and say so.</summary>
+    private void OnPianoOutFaulted(MidiDeviceEntry device, PianoOut pianoOut, Exception error)
+    {
+        if (_connectedOut != pianoOut)
+        {
+            return;
+        }
+        StopDemoOnPiano("piano MIDI out failed");
+        Show(InfoBarSeverity.Error, "Piano MIDI out failed",
+            $"{device} stopped accepting MIDI: {error.Message}. The demo does not play until you reconnect it.");
+    }
+
+    /// <summary>After a connect closed the previous link: report its release and stop treating it as the current out.</summary>
+    private void ForgetClosedOut(PianoOut? previous)
+    {
+        ReportUnconfirmedRelease(previous);
+        if (_connectedOut == previous)
+        {
+            _connectedOut = null;
+        }
+    }
+
+    /// <summary>A closed piano output whose note release (All Notes Off) could not be confirmed is reported, not hidden.</summary>
+    private void ReportUnconfirmedRelease(PianoOut? closed)
+    {
+        if (closed is { CloseError: { } error } && _input.ConnectedOut != closed)
+        {
+            Show(InfoBarSeverity.Warning, "Notes may still sound",
+                $"{error.Message} If a note keeps sounding on the piano, switch it off and on.");
+        }
     }
 
     private void Show(InfoBarSeverity severity, string title, string message)

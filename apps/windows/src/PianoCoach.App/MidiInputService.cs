@@ -129,6 +129,15 @@ public sealed class MidiInputService : IDisposable
     /// <summary>The script a fake piano plays when connected; the argument tells whether it should drop the connection at the end.</summary>
     public Func<bool, FakePianoScript>? FakeScript { get; set; }
 
+    /// <summary>MIDI out to the connected piano (the demo plays there), or null if none is connected or it has no MIDI in.</summary>
+    public PianoOut? ConnectedOut => _core.ConnectedLink?.Out;
+
+    /// <summary>
+    /// Why the connected piano's MIDI out is unavailable although it may have one (lookup or open failed), else null.
+    /// The demo must not quietly play on the PC instead.
+    /// </summary>
+    public string? ConnectedOutProblem => _core.ConnectedLink?.OutProblem;
+
     /// <summary>The connected fake piano, if the current device is one.</summary>
     public FakePiano? ConnectedFakePiano => _core.ConnectedLink?.Fake?.Piano;
 
@@ -155,9 +164,23 @@ public sealed class MidiInputService : IDisposable
                 link.Attempt.Lost();
             }
         };
+        (link.UsbOut, link.OutProblem) = await OpenUsbOutAsync(device);
+        link.Attempt.EnsureCurrent();
         link.UsbWatcher.Added += link.UsbAdded;
         link.UsbWatcher.Removed += link.UsbRemoved;
         link.UsbWatcher.Start();
+    }
+
+    /// <summary>The MIDI out port of the same device as the input <paramref name="device"/> (<see cref="PianoOutSelection"/>).</summary>
+    private static Task<PianoOutResult> OpenUsbOutAsync(MidiDeviceEntry device)
+    {
+        const string container = "System.Devices.ContainerId";
+        static MidiPortInfo Info(DeviceInformation d) =>
+            new(d.Id, d.Name, d.Properties.TryGetValue(container, out var c) && c is Guid g ? g : null);
+        return PianoOutSelection.OpenAsync(
+            async () => Info(await DeviceInformation.CreateFromIdAsync(device.Id, [container])),
+            async () => [.. (await DeviceInformation.FindAllAsync(MidiOutPort.GetDeviceSelector(), [container])).Select(Info)],
+            async port => await MidiOutPort.FromIdAsync(port.Id) is { } opened ? new UsbPianoOut(opened) : null);
     }
 
     private static async Task OpenBluetoothAsync(Link link)
@@ -230,6 +253,15 @@ public sealed class MidiInputService : IDisposable
             }
         };
         link.BleDevice.ConnectionStatusChanged += link.BleStatusChanged;
+        var properties = characteristic.CharacteristicProperties;
+        if (properties.HasFlag(GattCharacteristicProperties.WriteWithoutResponse) || properties.HasFlag(GattCharacteristicProperties.Write))
+        {
+            link.BleOut = BlePianoOut.Create(characteristic);
+        }
+        else
+        {
+            link.OutProblem = "its MIDI characteristic does not accept writes";
+        }
     }
 
     public void Disconnect() => _core.Disconnect();
@@ -255,6 +287,11 @@ public sealed class MidiInputService : IDisposable
         public GattCharacteristic? BleCharacteristic { get; set; }
         public TypedEventHandler<GattCharacteristic, GattValueChangedEventArgs>? BleValueChanged { get; set; }
         public FakePianoLink? Fake { get; set; }
+        public PianoOut? UsbOut { get; set; }
+        public PianoOut? BleOut { get; set; }
+        public string? OutProblem { get; set; }
+
+        public PianoOut? Out => Fake?.Out ?? UsbOut ?? BleOut;
 
         public void Dispose()
         {
@@ -263,6 +300,9 @@ public sealed class MidiInputService : IDisposable
                 return;
             }
             _disposed = true;
+            // First, while the device is still open: release the piano's notes and send All Notes Off.
+            UsbOut?.Dispose();
+            BleOut?.Dispose();
             Fake?.Dispose();
             if (UsbWatcher is not null)
             {
@@ -304,5 +344,39 @@ public sealed class MidiInputService : IDisposable
             BleSession?.Dispose();
             BleDevice?.Dispose();
         }
+    }
+}
+
+/// <summary>MIDI out over the piano's USB MIDI port.</summary>
+internal sealed class UsbPianoOut(IMidiOutPort port) : PianoOut
+{
+    protected override void Write(byte[] message) => port.SendBuffer(message.AsBuffer());
+
+    protected override void Release() => port.Dispose();
+}
+
+/// <summary>
+/// MIDI out over BLE-MIDI: each message is one packet written to the MIDI I/O characteristic (without response if the
+/// piano allows it), queued and written in order (<see cref="QueuedPianoOut"/>). A write the piano does not accept
+/// (any status other than Success) faults the output; closing waits at most 500 ms for All Notes Off to be written.
+/// </summary>
+internal static class BlePianoOut
+{
+    private static readonly TimeSpan DrainTimeout = TimeSpan.FromMilliseconds(500);
+
+    public static QueuedPianoOut Create(GattCharacteristic characteristic)
+    {
+        var option = characteristic.CharacteristicProperties.HasFlag(GattCharacteristicProperties.WriteWithoutResponse)
+            ? GattWriteOption.WriteWithoutResponse
+            : GattWriteOption.WriteWithResponse;
+        return new QueuedPianoOut(async message =>
+        {
+            var result = await characteristic.WriteValueWithResultAsync(BleMidiParser.Encode(message, Environment.TickCount64).AsBuffer(), option);
+            if (result.Status != GattCommunicationStatus.Success)
+            {
+                throw new IOException($"the piano did not accept a MIDI write ({result.Status}" +
+                    (result.ProtocolError is { } p ? $", protocol error {p}" : "") + ")");
+            }
+        }, DrainTimeout);
     }
 }

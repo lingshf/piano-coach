@@ -141,3 +141,21 @@ start), `wrong-note-cap` (1003 wrong notes, 1000 records, counts and measureErro
 note, 120 %), `slow-tempo-pause` (75 %, before-start and paused notes, pause shifts song time, mid-run
 report), `overlapping-windows` (144 BPM eighths, earliest-open assignment, wrong note before any window).
 Each step is `start`, `pause`, `resume`, `on` or `off` with the expected `result` for `on`/`off`.
+
+## R7. Demo output (D8)
+
+Demo playback is not graded and has no fixtures; this section fixes where it sounds so every platform behaves the same.
+
+1. **Routing is automatic.** When the demo starts with a piano connected (a device the user opened under D5 that has
+   MIDI in: USB MIDI out or a BLE-MIDI characteristic write), the demo plays on that piano as MIDI note-on/note-off
+   messages and nothing sounds on the device running the app. With no piano connected, it plays on the device's own
+   audio (built-in sampler or synth). There is no output choice to make.
+2. **Releasing notes.** Whenever the demo stops (end, Stop, pause, switching or disconnecting the device, app exit),
+   every note the app is still holding on the piano gets a note-off, then All Notes Off (CC 123, value 0) is sent on
+   each channel used. The same happens when the device is disconnected or the app exits without a demo running.
+3. **Lost piano.** If the piano is lost during a demo, the app first sends note-offs and All Notes Off best effort,
+   then either stops the demo or continues it on the device's own audio; each platform chooses one and documents it.
+   The loss is reported under D5.
+4. **Tests.** Platforms test this with their fake piano's recorder of received MIDI: a demo with the fake piano
+   connected sends only to it and ends with All Notes Off; disconnecting mid-demo releases held notes and sends All
+   Notes Off.
