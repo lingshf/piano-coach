@@ -50,6 +50,12 @@ struct DevicesView: View {
                     }
                 }
 
+                if !midi.health.unreleased.isEmpty || !midi.health.cleanupFailures.isEmpty {
+                    SwiftUI.Section {
+                        PianoWarnings(health: midi.health, identified: false)
+                    }
+                }
+
                 #if os(iOS)
                     SwiftUI.Section {
                         Button {

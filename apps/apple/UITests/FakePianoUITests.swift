@@ -209,6 +209,9 @@ final class FakePianoUITests: XCTestCase {
         XCTAssertTrue(textContaining("The piano disconnected. Demo paused").exists)
         let released = waitForLog(timeout: 5, Self.isBalanced)
         XCTAssertTrue(Self.isBalanced(released), "notes left sounding on the piano: \(released)")
+        // Disconnecting retires the run at once: no note-on reaches the piano after its release.
+        let afterRelease = released.split(separator: " ").drop { $0 != "cc123" }
+        XCTAssertFalse(afterRelease.contains { $0.hasPrefix("+") }, "a note-on followed the release: \(released)")
         snapshot("12-demo-paused-on-disconnect")
 
         // Play continues on this device, and the disconnected piano gets nothing more.
@@ -241,6 +244,10 @@ final class FakePianoUITests: XCTestCase {
         sleep(1)
         tap(app.buttons["Stop"])
         XCTAssertTrue(warning.exists, "the release warning disappeared after playing on this device")
+        // It is about the piano, not the demo: Practice shows it too.
+        tap(app.buttons["Practice"])
+        XCTAssertTrue(warning.waitForExistence(timeout: 5), "the release warning is hidden in Practice")
+        tap(app.buttons["Demo"])
 
         // Plug back in and reconnect: the warning stays until all notes off reaches that piano.
         playFromMenu("Plug in")
@@ -270,6 +277,31 @@ final class FakePianoUITests: XCTestCase {
         sleep(2)
         app.activate()
         XCTAssertEqual(waitForLog(timeout: 5) { $0 == "cc123" }, "cc123", "idle background sent no CC123")
+
+        // Unplugging with no demo: all notes off cannot reach it. Nothing was playing, so no notes are
+        // said to be sounding, but the failed release is shown in Practice too, until one reaches it.
+        playFromMenu("Unplug")
+        let cleanup = app.descendants(matching: .any)["cleanupWarning"].firstMatch
+        XCTAssertTrue(cleanup.waitForExistence(timeout: 5), "a failed idle all notes off was not shown")
+        XCTAssertTrue(cleanup.label.contains("Fake Piano"), cleanup.label)
+        XCTAssertFalse(warning.exists)
+        tap(app.buttons["Practice"])
+        XCTAssertTrue(cleanup.waitForExistence(timeout: 5), "the cleanup warning is hidden in Practice")
+        snapshot("15-idle-release-failed")
+        playFromMenu("Plug in")
+        tap(app.buttons["Demo"])
+        tap(routeLabel("Plays on this device"))
+        tap(app.buttons["source.Fake Piano"])
+        XCTAssertTrue(routeLabel("Plays on Fake Piano").waitForExistence(timeout: 5))
+        tap(app.buttons["source.Fake Piano"])
+        XCTAssertTrue(routeLabel("Plays on this device").waitForExistence(timeout: 5))
+        tap(app.buttons["Done"])
+        XCTAssertTrue(waitUntilGone(cleanup), "the cleanup warning stayed after all notes off reached the piano")
+    }
+
+    private func waitUntilGone(_ element: XCUIElement, timeout: TimeInterval = 5) -> Bool {
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: element)
+        return XCTWaiter.wait(for: [gone], timeout: timeout) == .completed
     }
 
     private var demoLog: String {

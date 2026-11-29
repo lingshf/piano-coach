@@ -54,11 +54,34 @@ public struct OutputHealth: Equatable, Sendable {
         case note, noteOff, allNotesOff
     }
 
+    /// An all-notes-off that could not be sent, and why. Kept per piano, whether or not notes were
+    /// sent to it, until an all-notes-off reaches that piano.
+    public struct CleanupFailure: Equatable, Sendable {
+        public let piano: DemoEndpoint
+        public let error: String
+
+        public init(piano: DemoEndpoint, error: String) {
+            self.piano = piano
+            self.error = error
+        }
+    }
+
     public private(set) var unreleased: [DemoEndpoint] = []
+    public private(set) var cleanupFailures: [CleanupFailure] = []
     /// Pianos sent a note since their last confirmed all-notes-off.
     private var played: Set<Int32> = []
 
     public init() {}
+
+    /// Records an outcome with its error (`nil` when it was sent).
+    public mutating func record(_ kind: Kind, to piano: DemoEndpoint, error: String?) {
+        record(kind, to: piano, ok: error == nil)
+        guard kind == .allNotesOff else { return }
+        cleanupFailures.removeAll { $0.piano.id == piano.id }
+        if let error {
+            cleanupFailures.append(CleanupFailure(piano: piano, error: error))
+        }
+    }
 
     public mutating func record(_ kind: Kind, to piano: DemoEndpoint, ok: Bool) {
         switch (kind, ok) {

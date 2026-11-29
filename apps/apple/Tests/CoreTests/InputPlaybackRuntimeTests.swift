@@ -214,3 +214,83 @@ struct OutputHealthTests {
         #expect(health.unreleased.isEmpty)
     }
 }
+
+/// `MIDIManager` lets go of a piano (disconnect, piano gone, background, quit) only through
+/// `PianoOutputs.cleanUp`; `MIDIDeviceOutput` sends a demo run only through `PianoRun`.
+@Suite("Piano cleanup (R7)")
+@MainActor
+struct PianoCleanupTests {
+    let piano = DemoEndpoint(id: 2, name: "FP-10", device: 100)
+
+    final class Wire {
+        var sent: [PianoMessage] = []
+        var failing: (PianoMessage) -> Bool = { _ in false }
+    }
+
+    func outputs(_ wire: Wire) -> PianoOutputs {
+        PianoOutputs { message, _ in
+            wire.sent.append(message)
+            return wire.failing(message) ? "Could not send" : nil
+        }
+    }
+
+    @Test func lettingGoRetiresTheRunBeforeItsNextDueNote() {
+        let wire = Wire()
+        let outputs = outputs(wire)
+        let run = outputs.startRun(on: piano)
+        var reported: [String] = []
+        run.onFailure = { reported.append($0) }
+        run.noteOn(48, velocity: 80)
+        run.noteOn(60, velocity: 80)
+        run.noteOff(48)
+        wire.failing = { $0 == .allNotesOff }
+
+        let error = outputs.cleanUp(piano)
+        // The demo's timer has not paused it yet: its next due note and its own release come later.
+        run.noteOn(62, velocity: 80)
+        run.noteOff(60)
+        run.allNotesOff()
+
+        #expect(
+            wire.sent == [
+                .noteOn(48, velocity: 80), .noteOn(60, velocity: 80), .noteOff(48),
+                .noteOff(60), .allNotesOff, .allNotesOff,
+            ])
+        #expect(run.isRetired)
+        #expect(error == "Could not send")
+        #expect(reported == ["Could not send"])
+        #expect(outputs.health.unreleased == [piano])
+        #expect(outputs.health.cleanupFailures.map(\.piano) == [piano])
+    }
+
+    @Test func aFailedIdleReleaseStaysVisibleUntilOneReachesThatPiano() {
+        let wire = Wire()
+        let outputs = outputs(wire)
+        var changes = 0
+        outputs.onHealthChange = { _ in changes += 1 }
+        let other = DemoEndpoint(id: 9, name: "Other", device: nil)
+        wire.failing = { _ in true }
+
+        // Nothing was played: no notes can be sounding, but the failed release is still reported.
+        outputs.cleanUp(piano)
+        #expect(outputs.health.unreleased.isEmpty)
+        #expect(outputs.health.cleanupFailures == [.init(piano: piano, error: "Could not send")])
+        #expect(changes == 1)
+
+        wire.failing = { _ in false }
+        outputs.cleanUp(other)
+        #expect(outputs.health.cleanupFailures.map(\.piano) == [piano])
+        outputs.cleanUp(piano)
+        #expect(outputs.health.cleanupFailures.isEmpty)
+    }
+
+    @Test func runsOnOtherPianosKeepPlaying() {
+        let wire = Wire()
+        let outputs = outputs(wire)
+        let run = outputs.startRun(on: piano)
+        outputs.cleanUp(DemoEndpoint(id: 9, name: "Other", device: nil))
+        run.noteOn(60, velocity: 80)
+        #expect(!run.isRetired)
+        #expect(wire.sent == [.allNotesOff, .noteOn(60, velocity: 80)])
+    }
+}

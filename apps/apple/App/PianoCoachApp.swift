@@ -25,10 +25,10 @@ struct PianoCoachApp: App {
                 }
                 // All notes off to the connected piano when the app leaves, demo or not (R7).
                 .onChange(of: scenePhase) { _, phase in
-                    if phase == .background { midi.releaseConnectedPiano() }
+                    if phase == .background { midi.cleanUpConnectedPiano() }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.willTerminateNotification)) { _ in
-                    midi.releaseConnectedPiano()
+                    midi.cleanUpConnectedPiano()
                 }
         }
     }

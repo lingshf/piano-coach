@@ -47,6 +47,14 @@ struct ScoreScreen: View {
             controls
                 .padding(.horizontal)
                 .padding(.vertical, 8)
+            // Piano warnings are about the connection, not the mode, so they show in both (R7).
+            if !midi.health.unreleased.isEmpty || !midi.health.cleanupFailures.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    PianoWarnings(health: midi.health)
+                }
+                .padding(.horizontal)
+                .padding(.bottom, 8)
+            }
             if settings.fakePianoEnabled {
                 fakePianoBar
             }
@@ -461,21 +469,6 @@ struct ScoreScreen: View {
         }
         .buttonStyle(.borderless)
         .accessibilityIdentifier("demoRoute")
-        // A piano that may still be sounding stays listed until all notes off reaches it, whatever
-        // plays next (R7).
-        ForEach(midi.health.unreleased, id: \.id) { unreleased in
-            Label(
-                String(
-                    localized:
-                        "Notes may still be sounding on \(unreleased.name): all notes off could not be sent."),
-                systemImage: "exclamationmark.triangle"
-            )
-            .labelStyle(.titleAndIcon)
-            .foregroundStyle(.orange)
-            .font(.callout)
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("releaseWarning")
-        }
         if let error = demoError ?? (piano == nil ? sampler.lastError : pianoOutput?.failure) {
             Label(error, systemImage: "speaker.slash")
                 .labelStyle(.titleAndIcon)

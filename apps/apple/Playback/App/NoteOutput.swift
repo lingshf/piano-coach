@@ -107,13 +107,16 @@ final class SamplerOutput: NoteOutput {
     func endDemo() {}
 }
 
-/// Sends notes to a MIDI destination, so the FP-10 itself plays the demo. One per demo run on that
+/// Sends notes to the connected piano, so the FP-10 itself plays the demo. One per demo run on that
 /// piano; its first failure is kept (a later successful send does not clear it), and pianos whose
-/// notes could not be released stay in `MIDIManager.health`.
+/// notes could not be released stay in `MIDIManager.health`. Letting go of the piano
+/// (`MIDIManager.cleanUp`) retires the run at once: its held notes are released and nothing more
+/// reaches the piano, even before the demo itself pauses.
 @MainActor
 @Observable
 final class MIDIDeviceOutput: NoteOutput {
     @ObservationIgnored private let midi: MIDIManager
+    @ObservationIgnored private let run: PianoRun?
     let destination: MIDIEndpointInfo
     /// Why sending to the piano failed during this run; `nil` while everything was sent.
     private(set) var failure: String?
@@ -121,31 +124,28 @@ final class MIDIDeviceOutput: NoteOutput {
     init(midi: MIDIManager, destination: MIDIEndpointInfo) {
         self.midi = midi
         self.destination = destination
+        run = midi.startRun(on: destination)
+        run?.onFailure = { [weak self] error in self?.failure = error }
     }
 
     func prepare() -> Bool {
-        midi.destinations.contains { $0.id == destination.id }
+        guard let run, !run.isRetired else { return false }
+        return midi.destinations.contains { $0.id == destination.id }
     }
 
     func noteOn(pitch: UInt8, velocity: UInt8) {
-        send(MIDIEncoder.noteOn(pitch: pitch, velocity: velocity), .note)
+        run?.noteOn(pitch, velocity: velocity)
     }
 
     func noteOff(pitch: UInt8) {
-        send(MIDIEncoder.noteOff(pitch: pitch), .noteOff)
+        run?.noteOff(pitch)
     }
 
     func allNotesOff() {
-        send(MIDIEncoder.allNotesOff(), .allNotesOff)
+        run?.allNotesOff()
     }
 
     func endDemo() {
         allNotesOff()
-    }
-
-    private func send(_ word: UInt32, _ kind: OutputHealth.Kind) {
-        if let error = midi.send([word], to: destination, kind: kind), failure == nil {
-            failure = error
-        }
     }
 }

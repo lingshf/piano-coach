@@ -30,7 +30,8 @@ final class MIDIManager {
     private(set) var destinations: [MIDIEndpointInfo] = []
     private(set) var connection: ConnectionState = .none
     private(set) var setupError: String?
-    /// Pianos whose notes could not be confirmed released (kept until a CC123 reaches them).
+    /// Pianos whose notes could not be confirmed released, and all-notes-off that could not be sent
+    /// (each kept until a CC123 reaches that piano).
     private(set) var health = OutputHealth()
 
     /// Called on the main actor with each callback's decoded note messages, in arrival order, and the
@@ -49,6 +50,8 @@ final class MIDIManager {
     @ObservationIgnored private var connectedEndpoint: MIDIEndpointRef?
     /// Tags each connection so messages still queued from an old one are dropped (D5).
     @ObservationIgnored private var gate = ConnectionGate()
+    /// Everything sent to pianos; ends demo runs on a piano before it is let go.
+    @ObservationIgnored private var outputs: PianoOutputs?
 
     private static let lastSourceKey = "midi.lastSourceName"
 
@@ -56,6 +59,11 @@ final class MIDIManager {
     var lastSourceName: String? { UserDefaults.standard.string(forKey: Self.lastSourceKey) }
 
     init() {
+        let outputs = PianoOutputs { [weak self] message, piano in
+            self?.transmit(message, to: piano) ?? String(localized: "MIDI is unavailable.")
+        }
+        outputs.onHealthChange = { [weak self] health in self?.health = health }
+        self.outputs = outputs
         // CoreMIDI calls these blocks on its own threads, hence @Sendable and the hop to main.
         let status = MIDIClientCreateWithBlock("PianoCoach" as CFString, &client) {
             @Sendable [weak self] notification in
@@ -102,7 +110,7 @@ final class MIDIManager {
         checkConnection()
         // The piano was lost (or its output went away): all notes off to its old output, best effort.
         if let previousPiano, demoDestination?.id != previousPiano.id {
-            releaseAll(on: previousPiano)
+            cleanUp(previousPiano)
         }
     }
 
@@ -128,7 +136,7 @@ final class MIDIManager {
     func disconnect() {
         // All notes off before letting go of the piano, whether or not a demo is playing (R7).
         if let piano = demoDestination {
-            releaseAll(on: piano)
+            cleanUp(piano)
         }
         gate.close()
         if let endpoint = connectedEndpoint {
@@ -152,48 +160,47 @@ final class MIDIManager {
         return destinations.first { $0.id == id }
     }
 
-    /// Sends MIDI 1.0 UMP words to a piano and records the outcome in `health`. Returns why it
-    /// failed, or `nil` when it was sent.
-    @discardableResult
-    func send(_ words: [UInt32], to destination: MIDIEndpointInfo, kind: OutputHealth.Kind) -> String? {
-        guard !words.isEmpty else { return nil }
-        let error: String?
-        if let endpoint = Self.endpoint(destination.id, sources: false) {
-            var list = MIDIEventList()
-            let status = withUnsafeMutablePointer(to: &list) { pointer -> OSStatus in
-                let packet: UnsafeMutablePointer<MIDIEventPacket> = MIDIEventListInit(pointer, ._1_0)
-                let added = words.withUnsafeBufferPointer { buffer in
-                    MIDIEventListAdd(
-                        pointer, MemoryLayout<MIDIEventList>.size, packet, 0, buffer.count, buffer.baseAddress!)
-                }
-                guard added != nil else { return OSStatus(kMIDIMessageSendErr) }
-                return MIDISendEventList(outputPort, endpoint, pointer)
-            }
-            error = status == noErr ? nil : String(localized: "Could not send to \(destination.name) (\(status)).")
-        } else {
-            error = String(localized: "The MIDI output of \(destination.name) is no longer available.")
-        }
-        var updated = health
-        updated.record(kind, to: destination.demoEndpoint, ok: error == nil)
-        if updated != health {
-            health = updated
-        }
-        return error
+    /// A demo run on a piano. `cleanUp` retires it.
+    func startRun(on destination: MIDIEndpointInfo) -> PianoRun? {
+        outputs?.startRun(on: destination.demoEndpoint)
     }
 
-    /// All notes off (CC123) to a piano, best effort; a failure stays in `health`.
-    @discardableResult
-    func releaseAll(on destination: MIDIEndpointInfo) -> String? {
-        send([MIDIEncoder.allNotesOff()], to: destination, kind: .allNotesOff)
+    /// Lets go of a piano: its demo runs stop sending and release their notes, then all notes off
+    /// (CC123). A failure stays in `health` until a later all notes off reaches that piano.
+    func cleanUp(_ destination: MIDIEndpointInfo) {
+        outputs?.cleanUp(destination.demoEndpoint)
     }
 
-    /// All notes off to the connected piano, e.g. when the app goes to the background or quits.
-    func releaseConnectedPiano() {
+    /// Lets go of the connected piano, e.g. when the app goes to the background or quits.
+    func cleanUpConnectedPiano() {
         if let piano = demoDestination {
-            releaseAll(on: piano)
+            cleanUp(piano)
         }
     }
     // MARK: - Private
+
+    /// Sends one MIDI 1.0 message; returns why it failed, or `nil` when it was sent.
+    private func transmit(_ message: PianoMessage, to destination: DemoEndpoint) -> String? {
+        let word: UInt32
+        switch message {
+        case .noteOn(let pitch, let velocity): word = MIDIEncoder.noteOn(pitch: pitch, velocity: velocity)
+        case .noteOff(let pitch): word = MIDIEncoder.noteOff(pitch: pitch)
+        case .allNotesOff: word = MIDIEncoder.allNotesOff()
+        }
+        guard let endpoint = Self.endpoint(destination.id, sources: false) else {
+            return String(localized: "The MIDI output of \(destination.name) is no longer available.")
+        }
+        var list = MIDIEventList()
+        let status = withUnsafeMutablePointer(to: &list) { pointer -> OSStatus in
+            let packet: UnsafeMutablePointer<MIDIEventPacket> = MIDIEventListInit(pointer, ._1_0)
+            let added = withUnsafePointer(to: word) { wordPointer in
+                MIDIEventListAdd(pointer, MemoryLayout<MIDIEventList>.size, packet, 0, 1, wordPointer)
+            }
+            guard added != nil else { return OSStatus(kMIDIMessageSendErr) }
+            return MIDISendEventList(outputPort, endpoint, pointer)
+        }
+        return status == noErr ? nil : String(localized: "Could not send to \(destination.name) (\(status)).")
+    }
 
     private func handleSetupChange(_ id: MIDINotificationMessageID) {
         switch id {
