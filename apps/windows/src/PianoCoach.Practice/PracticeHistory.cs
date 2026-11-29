@@ -117,8 +117,8 @@ public static class PracticeHistory
 
     private static readonly string[] HandsNames = ["Both", "Right", "Left"];
 
-    /// <summary>Every value of a saved entry is one the app could have written and can show.</summary>
-    private static bool IsValid(HistoryEntry e) =>
+    /// <summary>Every value of the entry is one the app can save and show; <see cref="Decode"/> rejects a file with any other, and <see cref="HistoryStore"/> refuses to save one.</summary>
+    public static bool IsValid(HistoryEntry e) =>
         !string.IsNullOrWhiteSpace(e.Id) && !string.IsNullOrWhiteSpace(e.ScoreId) && !string.IsNullOrWhiteSpace(e.ScoreTitle)
         && Enum.IsDefined(e.Mode) && HandsNames.Contains(e.Hands)
         && e.Section is null or { From: >= 1 } && (e.Section is null || e.Section.To >= e.Section.From)

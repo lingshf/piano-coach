@@ -139,6 +139,25 @@ public sealed class HistoryTests : IDisposable
     }
 
     [Fact]
+    public async Task ASessionTooLongToSaveIsRefusedAndTheHistoryStaysReadable()
+    {
+        var tooLong = (long)PracticeHistory.MaxDuration.TotalMilliseconds + 1;
+        var session = new PracticeSession([new PracticeEvent(1, 1, [60]), new PracticeEvent(1, 2, [62])], new Section(1, 1), 1);
+        session.Play(60, 0);
+        session.Play(62, tooLong);
+        var entry = PracticeHistory.FromWait("long", "bundled:a.musicxml", "A", "Right", null, 1, session.Report(tooLong), T0)!;
+        using var store = new HistoryStore(HistoryPath);
+        await store.UpdateAsync(l => PracticeHistory.Add(l, Entry("earlier", 1)));
+
+        await Assert.ThrowsAsync<IOException>(() => store.UpdateAsync(l => PracticeHistory.Add(l, entry)));
+
+        var loaded = await store.LoadAsync();
+        Assert.Null(loaded.SetAsideAs);
+        Assert.Equal(["earlier"], loaded.Entries.Select(e => e.Id));
+        Assert.Empty(Directory.GetFiles(_dir, "*.partial"));
+    }
+
+    [Fact]
     public async Task AnotherOwnerCannotResurrectADeletedSession()
     {
         File.WriteAllText(HistoryPath, PracticeHistory.Encode([Entry("deleted", 1)]));

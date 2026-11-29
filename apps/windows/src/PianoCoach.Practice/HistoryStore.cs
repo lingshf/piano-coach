@@ -46,7 +46,14 @@ public sealed class HistoryStore(string path) : IDisposable
                     var entries = Read(out var setAside);
                     if (change is not null)
                     {
-                        entries = change(entries);
+                        var changed = change(entries);
+                        if (changed.Any(e => !PracticeHistory.IsValid(e)))
+                        {
+                            // Saving it would make the whole file unreadable next time; keep the history as it is.
+                            throw new IOException($"The session could not be saved: some of its values are out of range (for example a session longer than {PracticeHistory.MaxDuration.TotalDays:0} days).");
+                        }
+
+                        entries = changed;
                         Write(entries);
                     }
 

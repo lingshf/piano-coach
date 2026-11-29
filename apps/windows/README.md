@@ -90,7 +90,7 @@ pressed note by note; the metronome only counts its clicks.
 - `HistoryTests` check which reports become history entries, order, cap, delete and clear, strict JSON decoding, and
   the store: atomic save with no partial left, a delete before the first read applied to the saved file, concurrent
   saves all kept, an unreadable file set aside without overwriting an earlier one, a failed save keeping the old file,
-  unsafe values (such as a huge time) rejected, and two stores on one file (another window or instance) keeping each
+  unsafe values (such as a huge time) rejected when read and refused when saved (the history stays readable), and two stores on one file (another window or instance) keeping each
   other's saves and deletes, waiting for the lock and leaving the other's partial file alone.
 - `tests/ui/FakePianoE2E.ps1` drives the published app with UI Automation (find, practise to the goal, demo-out
   count from the score, lost notice, reconnect, Import… of a bad file and of an `.mxl` through the real file picker,
