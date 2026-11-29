@@ -457,7 +457,8 @@ class MidiInput(
         ): String? =
             when {
                 !bluetoothAddress.isNullOrBlank() -> "ble:${bluetoothAddress.uppercase()}"
-                !serial.isNullOrBlank() -> "usb:${manufacturer.orEmpty()}/${product.orEmpty()}/$serial"
+                // Length-prefixed, so no field's contents can be mistaken for a separator.
+                !serial.isNullOrBlank() -> "usb:" + listOf(manufacturer.orEmpty(), product.orEmpty(), serial).joinToString("") { "${it.length}:$it" }
                 else -> null
             }
 

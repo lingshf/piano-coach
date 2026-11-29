@@ -69,7 +69,20 @@ class MidiInputStateTest {
     @Test
     fun aPianoIsRecognisedByItsAddressOrSerialNumberNotItsName() {
         assertEquals("ble:AA:BB", MidiInput.deviceIdentity("aa:bb", "Roland", "FP-10", null))
-        assertEquals("usb:Roland/FP-10/123", MidiInput.deviceIdentity(null, "Roland", "FP-10", "123"))
+        assertEquals("usb:6:Roland5:FP-103:123", MidiInput.deviceIdentity(null, "Roland", "FP-10", "123"))
+        // Field contents never collide with another split of the same characters.
+        val keys =
+            listOf(
+                Triple("A/B", "C", "123"),
+                Triple("A", "B/C", "123"),
+                Triple("A", "B", "C/123"),
+                Triple("A", "B/C/1", "23"),
+                Triple("1:A", "B", "1"),
+                Triple("1", "A1:B", "1"),
+                Triple("", "AB", "1"),
+                Triple("AB", "", "1"),
+            ).map { (m, p, s) -> MidiInput.deviceIdentity(null, m, p, s) }
+        assertEquals(keys.size, keys.toSet().size)
         assertEquals(null, MidiInput.deviceIdentity(null, "Roland", "FP-10", " "))
     }
 }
