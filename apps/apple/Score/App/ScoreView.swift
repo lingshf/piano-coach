@@ -39,35 +39,38 @@ struct ScoreView: View {
                 ScrollView(.vertical) {
                     VStack(spacing: 12) {
                         ForEach(Array(score.pages.enumerated()), id: \.offset) { index, page in
-                            PageCanvas(
-                                page: page,
-                                width: width,
-                                highlighted: highlighted,
-                                matched: matched,
-                                follow: target?.page == index ? target?.follow : nil,
-                                measureNumber: target?.follow.measureIDs.first.flatMap {
-                                    score.mei.measureNumberByID[$0]
-                                },
-                                following: following,
-                                highlightColor: highlightColor
-                            )
+                            let follow = target?.page == index ? target?.follow : nil
+                            ZStack(alignment: .topLeading) {
+                                PageCanvas(
+                                    page: page,
+                                    width: width,
+                                    highlighted: highlighted,
+                                    matched: matched,
+                                    follow: follow,
+                                    measureNumber: target?.follow.measureIDs.first.flatMap {
+                                        score.mei.measureNumberByID[$0]
+                                    },
+                                    following: following,
+                                    highlightColor: highlightColor
+                                )
+                                if let follow {
+                                    FollowRegion(page: page, follow: follow, width: width)
+                                }
+                            }
                             .id("page-\(index)")
                         }
                     }
                 }
                 .accessibilityIdentifier("scoreScroll")
                 .onManualScroll { following = false }
+                .onAppear { if following, target != nil { scrollToFollow(proxy) } }
                 .onChange(of: target?.follow.view) { _, view in
                     guard following, view != nil else { return }
-                    withAnimation(.easeInOut(duration: 0.3)) {
-                        proxy.scrollTo(FollowAnchor.id, anchor: .top)
-                    }
+                    scrollToFollow(proxy)
                 }
                 .onChange(of: following) { _, isFollowing in
                     guard isFollowing, target != nil else { return }
-                    withAnimation(.easeInOut(duration: 0.3)) {
-                        proxy.scrollTo(FollowAnchor.id, anchor: .top)
-                    }
+                    scrollToFollow(proxy)
                 }
                 .overlay(alignment: .bottomTrailing) {
                     if !following, target != nil {
@@ -84,10 +87,40 @@ struct ScoreView: View {
             }
         }
     }
+
+    /// Scrolls after the update that moved the anchor has been laid out.
+    private func scrollToFollow(_ proxy: ScrollViewProxy) {
+        Task { @MainActor in
+            withAnimation(.easeInOut(duration: 0.3)) {
+                proxy.scrollTo(FollowAnchor.id, anchor: .top)
+            }
+        }
+    }
 }
 
 private enum FollowAnchor {
     static let id = "follow"
+}
+
+/// The region kept in view (the current system and the next one, with a margin), laid out as a real
+/// child of the page so scrollTo finds its position.
+private struct FollowRegion: View {
+    let page: ScorePage
+    let follow: ScoreFollow
+    let width: Double
+
+    var body: some View {
+        let scale = page.viewBox.width > 0 ? width / page.viewBox.width : 1
+        let pageHeight = page.viewBox.height * scale
+        let height = min(pageHeight, follow.view.height * scale + 16)
+        let top = min(max(0, follow.view.minY * scale - 12), pageHeight - height)
+        VStack(spacing: 0) {
+            Color.clear.frame(width: width, height: top)
+            Color.clear.frame(width: width, height: height).id(FollowAnchor.id)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
 }
 
 extension View {
@@ -144,13 +177,6 @@ private struct PageCanvas: View {
         .accessibilityHidden(true)
         .background(alignment: .topLeading) {
             if let follow {
-                // The region kept in view: the current system and the next one, with a margin. Placed with
-                // padding, not offset, because scrollTo uses the layout frame.
-                Color.clear
-                    .frame(width: width, height: follow.view.height * scale + 16)
-                    .id(FollowAnchor.id)
-                    .padding(.top, max(0, follow.view.minY * scale - 12))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 RoundedRectangle(cornerRadius: 6)
                     .fill(highlightColor.opacity(0.07))
                     .stroke(highlightColor.opacity(0.35), lineWidth: 1)
