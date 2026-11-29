@@ -129,8 +129,15 @@ function Select-Item([string]$Id, [string]$Name) {
     $expand = $box.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
     $expand.Expand()
     $item = Wait-Until {
-        $box.FindAll('Descendants', (New-Object $PC ($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem))) |
+        $found = $box.FindAll('Descendants', (New-Object $PC ($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem))) |
             Where-Object { $_.Current.Name -eq $Name } | Select-Object -First 1
+        if (-not $found) {
+            # A long list (the song library) is virtualized: realize the item the way a scrolling user would.
+            $containers = $box.GetCurrentPattern([System.Windows.Automation.ItemContainerPattern]::Pattern)
+            $found = $containers.FindItemByProperty($null, $AE::NameProperty, $Name)
+            if ($found) { $found.GetCurrentPattern([System.Windows.Automation.VirtualizedItemPattern]::Pattern).Realize() }
+        }
+        $found
     } 10 "'$Name' in $Id"
     $item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
     $expand.Collapse()
