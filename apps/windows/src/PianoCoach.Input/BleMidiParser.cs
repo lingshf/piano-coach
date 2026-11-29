@@ -96,6 +96,25 @@ public sealed class BleMidiParser
         }
     }
 
+    /// <summary>
+    /// One BLE-MIDI packet carrying one MIDI 1.0 channel message (not SysEx): header byte, timestamp byte, then the
+    /// message. <paramref name="timeMs"/> is any millisecond clock; only its low 13 bits are sent, as the spec says.
+    /// </summary>
+    public static byte[] Encode(ReadOnlySpan<byte> message, long timeMs)
+    {
+        if (message.Length == 0 || (message[0] & 0x80) == 0 || message[0] == 0xF0)
+        {
+            throw new ArgumentException("A MIDI message starting with a status byte (not SysEx) is required.", nameof(message));
+        }
+
+        var ts = (int)(timeMs & 0x1FFF);
+        var packet = new byte[message.Length + 2];
+        packet[0] = (byte)(0x80 | (ts >> 7));
+        packet[1] = (byte)(0x80 | (ts & 0x7F));
+        message.CopyTo(packet.AsSpan(2));
+        return packet;
+    }
+
     private static int DataLength(byte status) => (status & 0xF0) switch
     {
         0xC0 or 0xD0 => 1,
