@@ -55,7 +55,7 @@ public sealed partial class MainWindow : Window
     private readonly InputInbox<QueuedInput> _played;
     private ScoreLoader? _loader;
     private static readonly TimeSpan CloseSaveLimit = TimeSpan.FromSeconds(3);
-    private PendingSave? _closeSave;
+    private readonly PendingSaves _pendingSaves = new();
     private bool _closeSaving;
     private bool _closeAnyway;
     private ScoreDocument? _score;
@@ -111,9 +111,14 @@ public sealed partial class MainWindow : Window
         };
         Closed += (_, e) =>
         {
-            if (!_closeAnyway && (_closeSave ??= StoppedSave()) is not null)
+            if (StoppedSave() is { } stopped)
             {
-                // A stopped practice is being saved (R4.4): the window stays until it is, or the player says to close anyway.
+                _pendingSaves.Add(stopped);
+            }
+
+            if (!_closeAnyway && _pendingSaves.Any)
+            {
+                // Stopped practices are being saved (R4.4): the window stays until they are, or the player says to close anyway.
                 e.Handled = true;
                 if (!_closeSaving)
                 {
@@ -191,7 +196,7 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Saves the stopped practice before closing, waiting up to <see cref="CloseSaveLimit"/>; if it fails or is still
+    /// Saves every stopped practice not written yet before closing, waiting up to <see cref="CloseSaveLimit"/>; if one fails or is still
     /// waiting, asks whether to try again or close without it ("Practice not saved").
     /// </summary>
     private async Task CloseAfterSaveAsync()
@@ -199,12 +204,12 @@ public sealed partial class MainWindow : Window
         _closeSaving = true;
         try
         {
-            while (_closeSave is { } save)
+            while (true)
             {
                 ProgressText.Text = "Saving your practice…";
-                var outcome = await save.TryAsync(CloseSaveLimit);
+                var unsaved = await _pendingSaves.TryAllAsync(CloseSaveLimit);
                 ProgressText.Text = "";
-                if (outcome == SaveOutcome.Saved)
+                if (unsaved.Count == 0)
                 {
                     break;
                 }
@@ -223,7 +228,9 @@ public sealed partial class MainWindow : Window
                     Title = "Practice not saved",
                     Content = new TextBlock
                     {
-                        Text = $"This practice could not be saved to {OwnerOf(save.Store)}'s history. {save.Error}",
+                        Text = (unsaved.Count == 1 ? "This practice" : $"{unsaved.Count} practices")
+                            + $" could not be saved to {string.Join(" and ", unsaved.Select(u => OwnerOf(u.Store)).Distinct())}'s history. "
+                            + string.Join(" ", unsaved.Select(u => u.Error).Distinct()),
                         TextWrapping = TextWrapping.Wrap,
                     },
                     PrimaryButtonText = "Retry",
