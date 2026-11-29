@@ -23,6 +23,7 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="*" />
@@ -47,6 +48,9 @@
                 </DropDownButton.Flyout>
             </DropDownButton>
             <Button x:Name="DeleteScoreButton" Content="Delete" VerticalAlignment="Bottom" IsEnabled="False" Click="OnDeleteScore" ToolTipService.ToolTip="Remove an imported score" />
+        </StackPanel>
+        <!-- Practice settings on their own row so the score actions above never push them past the window edge. -->
+        <StackPanel x:Name="PracticeBar" Grid.Row="2" Grid.ColumnSpan="2" Orientation="Horizontal" Spacing="8">
             <ComboBox x:Name="HandsBox" Header="Hands" SelectedIndex="0" SelectionChanged="OnSettingsChanged">
                 <x:String>Both</x:String>
                 <x:String>Right</x:String>
