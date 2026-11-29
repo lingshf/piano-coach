@@ -152,6 +152,7 @@ class AppCore(
     private val newProfileId: () -> String = { UUID.randomUUID().toString() },
 ) {
     companion object {
+        private const val PARENT_FIRST = "Ask a grown-up to open the parent area first"
         private const val RECONNECT_HINT = "Reconnect the piano, or disconnect it to hear the demo on this device."
 
         /** How often a tempo run checks the clock for clicks and missed notes. */
@@ -256,6 +257,9 @@ class AppCore(
 
     private var slot: Slot? = null
     private val slots = mutableMapOf<String, Slot>()
+
+    /** Histories set aside while another profile was active; shown when their profile is chosen. */
+    private val setAsideNotices = mutableMapOf<String, String>()
 
     /** Every history and profile list write, in order, so a deleted profile's file is never written after it went. */
     private val historyWrites = Mutex()
@@ -957,7 +961,8 @@ class AppCore(
     /**
      * An imported score is shared by every profile, so its sessions go from the other profiles'
      * files too, and from their kept slots (a history still being read drops them when it arrives).
-     * Returns why a readable history could not be cleaned, or null.
+     * Returns why a history could not be cleaned, or null. A history that could not be read and was
+     * set aside is reported here, and again when its profile is chosen, since a later read finds no file.
      */
     private suspend fun clearInOtherProfiles(scoreId: String): String? {
         val ids =
@@ -976,15 +981,21 @@ class AppCore(
                     if (entries.any { it.scoreId == scoreId }) store.save(entries.filter { it.scoreId != scoreId })
                 } catch (e: CancellationException) {
                     throw e
-                } catch (e: UnreadableHistoryException) {
-                    // Left as it is; that profile reports it when it is opened.
                 } catch (e: Exception) {
-                    failures += e.message ?: e::class.java.simpleName
+                    val message = e.message ?: e::class.java.simpleName
+                    if (e is UnreadableHistoryException && e.setAside) setAsideNotices[id] = message
+                    failures += "${nicknameOf(id)}: $message"
                 }
             }
         }
         return failures.distinct().joinToString("; ").ifEmpty { null }
     }
+
+    private fun nicknameOf(id: String) =
+        _profiles.value.list
+            ?.profiles
+            ?.firstOrNull { it.id == id }
+            ?.nickname ?: id
 
     fun dismissHistoryError() {
         _ui.update { it.copy(historyError = null) }
@@ -1050,7 +1061,7 @@ class AppCore(
         val kid = profile.mode == ProfileMode.KID
         _ui.update {
             it.copy(
-                historyError = null,
+                historyError = setAsideNotices.remove(id),
                 report = null,
                 tempoReport = null,
                 bestBefore = null,
@@ -1113,7 +1124,7 @@ class AppCore(
         val state = _profiles.value
         val list = state.list ?: return false
         if (!state.parentOpen) {
-            _profiles.update { it.copy(error = "Ask a grown-up to open the parent area first") }
+            _profiles.update { it.copy(error = PARENT_FIRST) }
             return false
         }
         val next =
@@ -1163,28 +1174,79 @@ class AppCore(
     }
 
     /**
-     * Deletes a profile and its history (the UI asks again first). The list is saved without it
-     * before the file goes, so a crash leaves at most an unlisted file, removed on the next start.
+     * Deletes a profile and its history (the UI asks again first). The list without the profile is
+     * saved before the file goes, so a failed save never loses a listed profile's history; a crash in
+     * between leaves an unlisted file, which is kept (files are never removed for being unlisted).
+     * If either step fails the profile comes back, is listed on disk again and keeps its history slot.
      */
     fun deleteProfile(id: String): Boolean {
-        val doomed = slots[id]
-        // The history goes before the list without the profile is saved, so no file is left unlisted.
-        val ok =
-            changeProfiles(
-                change = { Profiles.remove(it, id) },
-                before = {
-                    doomed?.retired = true
-                    profileStore.deleteHistory(id)
-                },
-            )
-        if (!ok) return false
-        doomed?.retired = true
-        slots.remove(id, doomed)
-        if (doomed != null && slot === doomed) {
+        val state = _profiles.value
+        val list = state.list ?: return false
+        if (!state.parentOpen) {
+            _profiles.update { it.copy(error = PARENT_FIRST) }
+            return false
+        }
+        val index = list.profiles.indexOfFirst { it.id == id }
+        val next =
+            try {
+                Profiles.remove(list, id)
+            } catch (e: IllegalArgumentException) {
+                _profiles.update { it.copy(error = e.message) }
+                return false
+            }
+        val profile = list.profiles[index]
+        _profiles.update { it.copy(list = next, error = null) }
+        if (slot?.profileId == id) {
             showProfilePicker()
             _profiles.update { it.copy(parentOpen = true) }
         }
-        return ok
+        scope.launch {
+            historyWrites.withLock {
+                var unlisted = false
+                try {
+                    profileStore.save(next.copy(activeId = null))
+                    unlisted = true
+                    profileStore.deleteHistory(id)
+                    // Inside the lock, so no queued save of this profile writes its file again.
+                    slots.remove(id)?.retired = true
+                    setAsideNotices.remove(id)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    var back: ProfileList? = null
+                    _profiles.update { s ->
+                        val now = s.list ?: return@update s
+                        val restored =
+                            if (now.profiles.any { it.id == id }) {
+                                now
+                            } else {
+                                now.copy(profiles = now.profiles.toMutableList().apply { add(minOf(index, size), profile) })
+                            }
+                        back = restored
+                        s.copy(list = restored)
+                    }
+                    val relisted =
+                        !unlisted ||
+                            try {
+                                back?.let { profileStore.save(it.copy(activeId = null)) }
+                                true
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                false
+                            }
+                    val why = e.message ?: "unknown error"
+                    _profiles.update {
+                        it.copy(
+                            error =
+                                "Could not delete ${profile.nickname}: $why" +
+                                    if (relisted) "" else ". Its history is still on this device but the profile list could not be saved",
+                        )
+                    }
+                }
+            }
+        }
+        return true
     }
 
     fun dismissProfileError() {
