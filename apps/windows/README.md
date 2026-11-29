@@ -41,7 +41,9 @@ the app and uploads it as the `PianoCoach-win-x64` artifact: unzip and run `Pian
    Changing any of these starts a new practice.
 2. **Piano:** press **Find devices** (lists USB/OS MIDI inputs and scans 5 s for Bluetooth LE MIDI), pick one, press
    **Connect**. Nothing is opened automatically. If the piano disconnects, the app says so and waits for you to pick
-   and connect again; it never switches device by itself (D5). The on-screen keyboard always works.
+   and connect again; it never switches device by itself (D5). The on-screen keyboard always works. While the picked
+   device is connected, Connect is disabled and reads **Connected ✓** (its tooltip names the device); pick another device
+   to switch, or use Disconnect.
    **No MIDI piano?** Pick **Computer keyboard (QWERTY)** (always in the list) and Connect: A W S E D F T G Y H U J K
    play C to the next C with the sharps on the top row, Z/X shift the octave (C1–C8), velocity is fixed at 80. The
    keys send MIDI through the same input path as a piano, so practice rules are unchanged. The letters are drawn on

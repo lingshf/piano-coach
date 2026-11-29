@@ -135,6 +135,17 @@ function Select-Item([string]$Id, [string]$Name) {
     Start-Sleep -Milliseconds 800
 }
 function Select-Device([string]$Name) { Select-Item 'DeviceBox' $Name }
+# While the picked device is the connected one, Connect is disabled, says so and names the device; another pick enables it.
+function Check-ConnectState([string]$Device, [string]$Other) {
+    $b = Find 'ConnectButton'
+    $state = Wait-Until { if (-not $b.Current.IsEnabled -and $b.Current.Name -eq 'Connected ✓') { $b.Current.HelpText } } 10 "Connect disabled while $Device is connected"
+    Check ($state -eq "Connected to $Device" -and (Find 'DisconnectButton').Current.IsEnabled) "Connect is disabled and names the connected device ($state); Disconnect is enabled"
+    Select-Device $Other
+    $again = Wait-Until { if ($b.Current.IsEnabled -and $b.Current.Name -eq 'Connect') { $true } } 10 "Connect enabled for $Other"
+    Select-Device $Device
+    $off = Wait-Until { if (-not $b.Current.IsEnabled) { $true } } 10 "Connect disabled again for $Device"
+    Check ($again -and $off) "picking $Other re-enables Connect, picking $Device back disables it"
+}
 # -Settle waits for the scene to be drawn: UIA sees a panel before its first frame reaches the window, and PrintWindow
 # would otherwise capture the previous scene (or black, just after a start).
 function Shot([string]$Name, [int]$Settle = 0) {
@@ -264,6 +275,7 @@ try {
     $wait = Wait-Until { (History-Items) | Where-Object { $_ -like '* · Wait · goal reached*1 wrong*' } } 15 'the finished session in the history'
     Check ($true) "the finished wait session is in the history list: $wait"
     Shot '2-goal-reached'
+    Check-ConnectState 'Fake piano (test)' 'Computer keyboard (QWERTY)'
 
     # 3. With a piano connected the demo plays on it (D8/R7): the fake piano records it, ending with All Notes Off.
     # Locally, about 1 run in 8 the button got a second click (from no call of this script) that stops the demo
@@ -297,6 +309,8 @@ try {
     Select-Device 'Fake piano, drops after playing (test)'
     Click 'ConnectButton'
     Wait-Until { (Text 'DeviceStatus') -like 'Lost connection to Fake piano, drops after playing*' } 180 'the lost device' | Out-Null
+    $b = Find 'ConnectButton'
+    Check ((Wait-Until { if ($b.Current.IsEnabled -and -not (Find 'DisconnectButton').Current.IsEnabled) { $true } } 10 'Connect enabled after the loss') -eq $true) 'a dropped connection re-enables Connect and disables Disconnect'
     $notice = Wait-Until { $script:Window.FindFirst('Descendants', (New-Object $PC ($AE::NameProperty, 'Piano disconnected'))) } 10 'the Piano disconnected notice'
     Check ($null -ne $notice) 'Piano disconnected notice shown'
     Shot '4-lost'
@@ -328,13 +342,14 @@ try {
     Wait-Until { (Text 'DeviceStatus') -eq 'Connected: Computer keyboard (QWERTY). Play with the letter keys; the demo plays on this PC.' } 15 'the computer keyboard' | Out-Null
     $map = Text 'KeyMapText'
     Check ($map -eq 'Keys: A W S E D F T G Y H U J K = C4–C5 · Z/X octave down/up') "the key map is shown: $map"
+    Check-ConnectState 'Computer keyboard (QWERTY)' 'Fake piano (test)'
     Select-Item 'HandsBox' 'Right'
     (Find 'GoalBox').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern).SetValue(1)
     Click 'RestartButton'
     Wait-Until { (Text 'ProgressText') -like 'Pass 1*' } 15 'a new right-hand session' | Out-Null
     function Type-Keys([string]$Keys) {
         [void][PcWin]::SetForegroundWindow([IntPtr]$script:Window.Current.NativeWindowHandle)
-        (Find 'ConnectButton').SetFocus()
+        (Find 'DisconnectButton').SetFocus()
         Start-Sleep -Milliseconds 300
         foreach ($k in $Keys.ToCharArray()) { [PcWin]::Tap($k, 60); Start-Sleep -Milliseconds 120 }
     }
