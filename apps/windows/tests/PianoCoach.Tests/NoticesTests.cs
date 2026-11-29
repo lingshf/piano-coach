@@ -54,6 +54,7 @@ public partial class NoticesTests
         var links = XDocument.Load(Path.Combine(WindowsDir, "src", "PianoCoach.App", "PianoCoach.App.csproj"))
             .Descendants("Content")
             .Where(c => ((string?)c.Attribute("Link"))?.StartsWith(@"Scores\", StringComparison.Ordinal) == true)
+            .Where(c => !((string)c.Attribute("Include")!).Contains('*', StringComparison.Ordinal))
             .ToDictionary(c => (string)c.Attribute("Link")!, c => (string)c.Attribute("Include")!);
 
         Assert.Equal(3, ThirdPartyNotices.BundledScores.Length);
@@ -62,6 +63,7 @@ public partial class NoticesTests
             Assert.Equal(@"..\..\..\..\fixtures\complex\scores\" + s.Fixture, links[@"Scores\" + s.File]);
             Assert.True(File.Exists(Path.Combine(FixtureTests.FixturesDir, "complex", "scores", s.Fixture)), s.Fixture);
             Assert.False(File.Exists(Path.Combine(FixtureTests.FixturesDir, "scores", s.File)), $"{s.File} would replace a bundled example");
+            Assert.False(File.Exists(Path.Combine(FixtureTests.FixturesDir, "library", "scores", s.File)), $"{s.File} would replace a library piece");
             var row = Assert.Single(sources.Split('\n'), l => l.StartsWith($"| `{s.Fixture}` |", StringComparison.Ordinal));
             Assert.Contains($"| {s.Work} |", row, StringComparison.Ordinal);
             Assert.Contains($"| {s.License} <{s.LicenseUrl}> |", row, StringComparison.Ordinal);
