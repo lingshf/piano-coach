@@ -47,6 +47,23 @@ class PracticeHistoryTest {
     }
 
     @Test
+    fun aStoppedSessionIsRecordedOnlyAfterACompletedPass() {
+        val session = PracticeSession(events, goal = 3)
+        session.play(60, 0)
+        assertNull(PracticeHistory.entry("x", "bundled:a", "A", HandSelection.BOTH, null, 3, session.report(100), 0, stopped = true))
+        session.play(61, 200)
+        session.play(62, 300)
+        session.play(60, 400) // the second pass is under way
+        assertNull(PracticeHistory.entry("x", "bundled:a", "A", HandSelection.BOTH, null, 3, session.report(500), 0))
+        val e = PracticeHistory.entry("x", "bundled:a", "A", HandSelection.BOTH, null, 3, session.report(500), 0, stopped = true)!!
+        assertEquals(1, e.passes)
+        assertEquals(0, e.cleanPasses)
+        assertEquals(false, e.goalReached)
+        assertEquals(1, e.wrongNotes)
+        assertEquals("2 of 3 completed events first try (R9.1)", 1, e.stars)
+    }
+
+    @Test
     fun bestStarsPerScoreAndSessionsFromBeforeStars() {
         val all = listOf(entry("a", 1, 0.95), entry("b", 2, 0.8, Section(1, 1)), entry("c", 3, 1.0, score = "bundled:other"))
         assertEquals(3, PracticeHistory.bestStars(all, "bundled:a"))

@@ -135,8 +135,9 @@ Each finished practice (goal reached, or the 100-pass stop) is saved on the devi
 section, goal, passes, accuracy, wrong notes, date and duration. **Practice history** (bottom of
 the side panel) shows the open score's best accuracy per section and hand selection and its recent
 sessions; **Delete** removes one session and **Clear all** (after confirming) every session of
-that score. Restarted or unfinished sessions are not saved, and removing an imported score also
-removes its history.
+that score. A wait-mode practice left after at least one completed pass (restart, another score,
+setting or profile, closing the app) is saved too, as a partial report with its stars (R4.4); one
+left before a completed pass is not saved. Removing an imported score also removes its history.
 
 History is kept only in the app's private storage (`history.json`, at most 1000 sessions). It is
 never uploaded, synced or backed up, and never part of CI artifacts. If the file cannot be read it

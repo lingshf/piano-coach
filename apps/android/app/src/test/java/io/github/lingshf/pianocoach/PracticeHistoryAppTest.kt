@@ -7,6 +7,7 @@ import io.github.lingshf.pianocoach.history.UnreadableHistoryException
 import io.github.lingshf.pianocoach.practice.PracticeController
 import io.github.lingshf.pianocoach.score.ScoreInfo
 import io.github.lingshf.pianocoach.ui.AppCore
+import io.github.lingshf.pianocoach.ui.PracticeMode
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -112,6 +113,38 @@ class PracticeHistoryAppTest {
             assertEquals(1_700_000_000_000L + run.now, saved.finishedAtMs)
             assertEquals(store.entries, run.core.history.value)
             run.core.close()
+        }
+
+    @Test
+    fun aWaitPracticeStoppedAfterACompletedPassIsSavedAsAPartialReport() =
+        runTest(UnconfinedTestDispatcher()) {
+            val store = MemoryHistoryStore()
+            val run = Run(this, store, ReadyBackend(score))
+            run.play(60, 61, 62) // pass 1 with a wrong note; the goal of 3 clean passes is far away
+            run.play(60) // pass 2 under way
+            run.core.setHands(HandSelection.RIGHT) // leaving it saves it, with the settings it was played with (R4.4)
+            runCurrent()
+
+            val saved = store.entries.single()
+            assertEquals(HandSelection.BOTH, saved.hands)
+            assertEquals(3, saved.goal)
+            assertEquals(1, saved.passes)
+            assertEquals(0, saved.cleanPasses)
+            assertFalse(saved.goalReached)
+            assertEquals(1, saved.wrongNotes)
+            assertEquals("2 of 3 completed events first try, counting the pass under way, is one star (R9.1)", 1, saved.stars)
+            assertEquals(store.entries, run.core.history.value)
+
+            run.play(60) // stopped before a pass was completed: not saved
+            run.core.setMode(PracticeMode.TEMPO)
+            run.core.setMode(PracticeMode.WAIT) // an unfinished tempo run is not saved either
+            runCurrent()
+            assertEquals(1, store.entries.size)
+
+            run.play(60, 62)
+            run.core.close() // closing the app saves the practice under way
+            assertEquals(2, store.entries.size)
+            assertEquals(HandSelection.RIGHT, store.entries.first().hands)
         }
 
     @Test
