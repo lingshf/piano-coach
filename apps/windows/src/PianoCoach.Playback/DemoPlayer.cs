@@ -2,11 +2,16 @@ using System.Diagnostics;
 
 namespace PianoCoach.Playback;
 
-/// <summary>Where demo notes sound (the Windows GS synth in the app, a fake in tests).</summary>
+/// <summary>Where demo notes sound: the connected piano, else the Windows GS synth (fakes in tests).</summary>
 public interface IDemoOutput
 {
     void NoteOn(int pitch);
     void NoteOff(int pitch);
+
+    /// <summary>Called when a run ends (played to the end, stopped, replaced or failed), after its notes were released.</summary>
+    void AllNotesOff()
+    {
+    }
 }
 
 /// <summary>
@@ -56,8 +61,23 @@ public sealed class DemoPlayer(Func<Task<IDemoOutput>> openOutput, Action<Action
         }
     }
 
-    /// <summary>Returns false if the start was cancelled or replaced while waiting.</summary>
-    public async Task<bool> StartAsync(DemoPlan plan)
+    /// <summary>Completes when the last started run has released its notes (also after <see cref="Stop"/> or <see cref="Dispose"/>).</summary>
+    public Task Idle
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _lastRunDone;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Plays <paramref name="plan"/> on <paramref name="output"/> (the connected piano), or on the player's own output
+    /// if null. Returns false if the start was cancelled or replaced while waiting.
+    /// </summary>
+    public async Task<bool> StartAsync(DemoPlan plan, IDemoOutput? output = null)
     {
         int revision;
         Task previous;
@@ -77,9 +97,8 @@ public sealed class DemoPlayer(Func<Task<IDemoOutput>> openOutput, Action<Action
             {
                 return false;
             }
-            opening = Output();
+            opening = output is null ? Output() : Task.FromResult(output);
         }
-        IDemoOutput output;
         try
         {
             output = await opening.ConfigureAwait(false);
@@ -109,7 +128,8 @@ public sealed class DemoPlayer(Func<Task<IDemoOutput>> openOutput, Action<Action
             _run = new Run(revision);
             _lastRunDone = _run.Done.Task;
             var run = _run;
-            new Thread(() => Play(plan, output, run)) { IsBackground = true, Name = "Demo playback", Priority = ThreadPriority.AboveNormal }.Start();
+            var sink = output;
+            new Thread(() => Play(plan, sink, run)) { IsBackground = true, Name = "Demo playback", Priority = ThreadPriority.AboveNormal }.Start();
             return true;
         }
     }
@@ -194,6 +214,14 @@ public sealed class DemoPlayer(Func<Task<IDemoOutput>> openOutput, Action<Action
                 {
                     failure ??= ex;
                 }
+            }
+            try
+            {
+                output.AllNotesOff();
+            }
+            catch (Exception ex)
+            {
+                failure ??= ex;
             }
             if (failure is { } f)
             {

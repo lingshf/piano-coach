@@ -1,0 +1,152 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using PianoCoach.Practice;
+
+namespace PianoCoach.App;
+
+/// <summary>Practice history (R4.4): finished sessions are kept in history.json on this PC only, never uploaded.</summary>
+public sealed partial class MainWindow
+{
+    /// <summary>%LOCALAPPDATA%\PianoCoach (the app is unpackaged, so this is its private local folder); in test mode PIANOCOACH_HISTORY_DIR can point it at a scratch folder.</summary>
+    private static string HistoryDir { get; } =
+        MidiInputService.FakePianoEnabled && Environment.GetEnvironmentVariable("PIANOCOACH_HISTORY_DIR") is { Length: > 0 } dir
+            ? dir
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PianoCoach");
+
+    private readonly HistoryStore _history = new(Path.Combine(HistoryDir, "history.json"));
+    private bool _historyLoaded;
+    private bool _closed;
+
+    /// <summary>What a session was set up with, kept for its history entry.</summary>
+    private sealed record SessionSetup(string ScoreId, string ScoreTitle, string Hands, Section? Section, int Goal, int TempoPercent);
+
+    private SessionSetup? _setup;
+    private bool _historySaved;
+
+    private static string ScoreIdOf(ScoreEntry entry) => (entry.Imported ? "imported:" : "bundled:") + Path.GetFileName(entry.Path);
+
+    /// <summary>A row of the history list; its text is also its UI Automation name.</summary>
+    private sealed record HistoryRow(HistoryEntry Entry)
+    {
+        public override string ToString()
+        {
+            var e = Entry;
+            var time = TimeSpan.FromMilliseconds(e.DurationMs);
+            var result = e.Mode == PracticeMode.Tempo && e.Timing is { } t
+                ? $"{t.OnTime} on time, {t.Early} early, {t.Late} late, {t.Missed} missed"
+                : e.GoalReached ? $"goal reached ({e.CleanPasses} of {e.Passes} passes clean)" : $"stopped after {e.Passes} passes, {e.CleanPasses} clean";
+            var mode = e.Mode == PracticeMode.Tempo ? $"Tempo {e.TempoPercent}%" : "Wait";
+            var part = (e.Section is { } s ? $"m{s.From}–{s.To}" : "whole score") + (e.Hands == "Both" ? "" : $", {e.Hands.ToLowerInvariant()} hand");
+            return $"{e.FinishedAt.ToLocalTime():yyyy-MM-dd HH:mm} · {e.ScoreTitle} ({part}) · {mode} · {result} · " +
+                $"{e.Accuracy:P0}, {e.WrongNotes} wrong, {(int)time.TotalMinutes}:{time.Seconds:00}";
+        }
+    }
+
+    private void RememberSetup(Section? section, int goal)
+    {
+        _historySaved = false;
+        _setup = _selection.CurrentKey is ScoreEntry entry
+            ? new SessionSetup(ScoreIdOf(entry), entry.Title, HandsBox.SelectedItem as string ?? "Both", section, goal,
+                double.IsNaN(TempoBox.Value) ? 100 : (int)Math.Round(TempoBox.Value))
+            : null;
+    }
+
+    /// <summary>Saves the session that has just finished, once.</summary>
+    private void SaveFinishedSession()
+    {
+        if (_historySaved || _setup is not { } s)
+        {
+            return;
+        }
+
+        var id = Guid.NewGuid().ToString("N");
+        var entry = _tempo is { } tempo
+            ? PracticeHistory.FromTempo(id, s.ScoreId, s.ScoreTitle, s.Hands, s.Section, tempo.TempoPercent, tempo.Report(_played.Watermark), DateTimeOffset.Now)
+            : _session is { } session
+                ? PracticeHistory.FromWait(id, s.ScoreId, s.ScoreTitle, s.Hands, s.Section, s.Goal, session.Report(_played.Watermark), DateTimeOffset.Now)
+                : null;
+        if (entry is null)
+        {
+            return;
+        }
+
+        _historySaved = true;
+        _ = ChangeHistoryAsync(list => PracticeHistory.Add(list, entry), "Could not save this session to the history");
+    }
+
+    private Task LoadHistoryAsync() => ChangeHistoryAsync(null, "Could not read the practice history");
+
+    /// <summary>Applies a change on a worker (the store runs one at a time and always on the saved history), then shows the result.</summary>
+    private async Task ChangeHistoryAsync(Func<IReadOnlyList<HistoryEntry>, IReadOnlyList<HistoryEntry>>? change, string failure)
+    {
+        try
+        {
+            var state = await _history.UpdateAsync(change);
+            if (_closed)
+            {
+                return;
+            }
+
+            _historyLoaded = true;
+            ShowHistory(state.Entries);
+            if (state.SetAsideAs is { } aside)
+            {
+                Show(InfoBarSeverity.Warning, "The practice history could not be read", $"It was kept as {aside} in {HistoryDir} and a new history was started.");
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            if (!_closed)
+            {
+                Show(InfoBarSeverity.Error, failure, ex.Message);
+                if (!_historyLoaded)
+                {
+                    HistoryStatus.Text = "The history could not be read.";
+                }
+            }
+        }
+    }
+
+    private void ShowHistory(IReadOnlyList<HistoryEntry> entries)
+    {
+        HistoryList.ItemsSource = entries.Select(e => new HistoryRow(e)).ToList();
+        HistoryStatus.Text = entries.Count == 0
+            ? "No finished sessions yet. They are kept on this PC only."
+            : $"{entries.Count} finished session{(entries.Count == 1 ? "" : "s")}, kept on this PC only.";
+        ClearHistoryButton.IsEnabled = entries.Count > 0;
+        DeleteHistoryButton.IsEnabled = false;
+    }
+
+    private void OnHistorySelectionChanged(object sender, SelectionChangedEventArgs e) =>
+        DeleteHistoryButton.IsEnabled = HistoryList.SelectedItem is HistoryRow;
+
+    private async void OnDeleteHistory(object sender, RoutedEventArgs e)
+    {
+        if (HistoryList.SelectedItem is not HistoryRow row)
+        {
+            return;
+        }
+
+        DeleteHistoryButton.IsEnabled = false;
+        await ChangeHistoryAsync(list => PracticeHistory.Remove(list, row.Entry.Id), "Could not delete the session");
+    }
+
+    private async void OnClearHistory(object sender, RoutedEventArgs e)
+    {
+        var confirm = new ContentDialog
+        {
+            XamlRoot = Content.XamlRoot,
+            Title = "Clear the practice history?",
+            Content = "This deletes every saved session from this PC. Your scores are not touched.",
+            PrimaryButtonText = "Clear all",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Close,
+        };
+        if (await confirm.ShowAsync() != ContentDialogResult.Primary)
+        {
+            return;
+        }
+
+        await ChangeHistoryAsync(_ => [], "Could not clear the history");
+    }
+}

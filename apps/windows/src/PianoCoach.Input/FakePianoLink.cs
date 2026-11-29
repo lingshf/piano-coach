@@ -21,9 +21,13 @@ public sealed class FakePianoLink : IDisposable
         _lost = attempt.Lost;
         piano.MessageSent += _message;
         piano.ConnectionLost += _lost;
+        Out = new FakePianoOut(piano);
     }
 
     public FakePiano Piano { get; }
+
+    /// <summary>MIDI out to the fake piano; closed (held notes released, All Notes Off) when the link is disposed.</summary>
+    public PianoOut Out { get; }
 
     /// <summary>The connection's callbacks; tests keep it to deliver a late callback after a reconnect.</summary>
     public InputAttempt Attempt { get; }
@@ -50,6 +54,7 @@ public sealed class FakePianoLink : IDisposable
         {
             return;
         }
+        Out.Dispose();
         Piano.MessageSent -= _message;
         Piano.ConnectionLost -= _lost;
         _stop.Cancel();

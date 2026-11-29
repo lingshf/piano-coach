@@ -119,6 +119,11 @@ would carry). Non-debuggable builds never offer the fake; USB and Bluetooth path
 `MidiInput` with the fake on Robolectric (native graphics) and write screenshots to
 `app/build/outputs/fake-piano-screenshots/`, which CI uploads as `fake-piano-screenshots`.
 
+`EmulatorJourneyTest` (`app/src/androidTest`) runs the debug APK on a real emulator with the fake
+piano: a wait-mode run (a pass with a mistake, then a clean pass to the goal report), a tempo run
+with stamped early/late/missed/wrong notes checked in the report, and unplug/plug-in/re-pick. Its
+screenshots go to `app/build/outputs/connected_android_test_additional_output/…/emulator-screenshots/`.
+
 ## Build and test
 
 Needs JDK 17 and the Android SDK with NDK `27.2.12479018` and CMake `3.22.1`.
@@ -128,6 +133,7 @@ cd apps/android
 ./gradlew :core:score:test :core:input:test :core:practice:test   # shared fixtures, plain JVM
 ./gradlew :app:testDebugUnitTest                                   # app logic + Robolectric UI
 ./gradlew :app:assembleDebug                                       # APK, builds Verovio (slow first time)
+./gradlew :app:connectedDebugAndroidTest                           # emulator journeys (needs a running emulator/device)
 ./gradlew ktlintCheck :app:lintDebug                               # Kotlin format + Android lint (ktlintFormat fixes)
 "$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/<host>/bin/clang-format" \
   --dry-run --Werror app/src/main/cpp/synth.cpp app/src/main/cpp/verovio_jni.cpp
@@ -139,6 +145,9 @@ The first build downloads Verovio 6.4.1 into `apps/android/.verovio/` and compil
 CI: [`.github/workflows/android.yml`](../../.github/workflows/android.yml) caches the NDK, the
 Verovio source and the native build, runs the format/lint gates and all tests, and uploads the
 APK together with `THIRD_PARTY.md` and `licenses/`.
+A separate `emulator` job boots an API 34 x86_64 `pixel_tablet` emulator (KVM, cached AVD
+snapshot, 60 min timeout), runs `connectedDebugAndroidTest` and uploads `emulator-screenshots` and
+`emulator-test-reports`. It does not gate the `build` job.
 
 ## Architecture
 
