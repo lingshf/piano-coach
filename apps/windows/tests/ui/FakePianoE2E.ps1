@@ -591,13 +591,18 @@ try {
     Start-Sleep -Milliseconds 800
     $win = $script:Window.Current.BoundingRectangle
     # The text element can be re-created while it is read (a stale element throws): read it again until it answers.
+    # WinUI's TextBlock text pattern has no FindText, so take the document's last seven characters ('down/up').
     $glyphs = Wait-Until {
-        $range = (Find 'KidKeyMap').GetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern).DocumentRange.FindText('down/up', $false, $false)
-        [pscustomobject]@{ Rects = if ($range) { @($range.GetBoundingRectangles()) } else { @() } }
+        $doc = (Find 'KidKeyMap').GetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern).DocumentRange
+        $tail = $doc.Clone()
+        $tail.MoveEndpointByRange([System.Windows.Automation.Text.TextPatternRangeEndpoint]::Start, $doc, [System.Windows.Automation.Text.TextPatternRangeEndpoint]::End)
+        [void]$tail.MoveEndpointByUnit([System.Windows.Automation.Text.TextPatternRangeEndpoint]::Start, [System.Windows.Automation.Text.TextUnit]::Character, -7)
+        if ($tail.GetText(-1) -eq 'down/up') { [pscustomobject]@{ Rects = @($tail.GetBoundingRectangles()); All = @($doc.GetBoundingRectangles()) } }
     } 15 'the kid key map text'
     $rects = $glyphs.Rects
-    $drawn = $rects.Count -gt 0 -and @($rects | Where-Object { $_.Width -le 0 -or $_.Left -lt $win.Left -or $_.Right -gt $win.Right -or $_.Bottom -gt $win.Bottom }).Count -eq 0
-    Check $drawn "kid key map at 1044x780 is drawn to its end inside the window: $map ($($rects.Count) glyph boxes for 'down/up')"
+    $out = @(@($rects) + @($glyphs.All) | Where-Object { $_.Width -le 0 -or $_.Left -lt $win.Left -or $_.Right -gt $win.Right -or $_.Bottom -gt $win.Bottom })
+    $drawn = $rects.Count -gt 0 -and $out.Count -eq 0
+    Check $drawn "kid key map at 1044x780 is drawn to its end inside the window: $map ($($rects.Count) glyph boxes for 'down/up', $($glyphs.All.Count) lines)"
     Shot '15b-kid-computer-keyboard'
     Click 'DisconnectButton'
     Click 'HomeButton'
