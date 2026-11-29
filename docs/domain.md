@@ -25,7 +25,7 @@ This document defines what the app's words mean and which rules every platform m
 | Section | A continuous range of measures chosen for practice. | |
 | Pass | One play-through of a section from its first to its last expected event. A pass ends when the last event is completed, and the cursor then returns to the section's start automatically. | |
 | Clean pass | A pass with zero wrong notes. | |
-| Demo playback | The app plays the score itself (built-in sampler, later the piano) and highlights along. Demo playback never counts as a pass. | |
+| Demo playback | The app plays the score itself and highlights along: on the connected piano over MIDI out, or on the device's own audio when no piano is connected (D8). Demo playback never counts as a pass. | |
 | Input source | The selected MIDI device (USB or Bluetooth) or the on-screen keyboard. | |
 
 ## Contexts
@@ -50,6 +50,8 @@ Data flows one way only: Score and Input feed Practice, and Practice feeds the U
 6. **Same results everywhere.** For the same score and the same input, every platform must produce exactly the expected JSON in `fixtures/`. A rule change edits this document and `spec/matching-rules.md` first, then the fixtures, then each platform.
 
 7. **Tempo mode grades timing.** In tempo mode the score advances at the chosen tempo whether or not the player keeps up. Each expected event gets one timing grade from the time of its latest matched note (a chord is graded by its last note): within ±100 ms is `onTime`, up to 250 ms early or late is `early` or `late`, and an event not completed within 250 ms after its time is `missed`. Wrong notes are still recorded (D3). The report adds timing counts and offsets. Wait mode (D2) is unchanged.
+
+8. **Demo plays on the piano when one is connected.** With a piano connected the demo is sent to it as MIDI out (USB or BLE) and nothing sounds locally; with none it plays on the device's own audio. Routing is automatic. When the demo stops, pauses, or the piano is switched, disconnected or lost, or the app exits, every held note is released and All Notes Off (CC 123) is sent; a piano lost mid-demo gets All Notes Off first, then the demo either stops or falls back to local audio, as the platform chooses (R7).
 
 ## Where it lives in code
 

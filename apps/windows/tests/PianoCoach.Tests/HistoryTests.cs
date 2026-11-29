@@ -1,0 +1,286 @@
+using PianoCoach.Practice;
+
+namespace PianoCoach.Tests;
+
+/// <summary>Practice history (R4.4): finished reports only, kept in one local file written atomically.</summary>
+public sealed class HistoryTests : IDisposable
+{
+    private static readonly DateTimeOffset T0 = new(2026, 11, 28, 18, 0, 0, TimeSpan.Zero);
+    private readonly string _dir = Directory.CreateTempSubdirectory("pianocoach-history-").FullName;
+
+    public void Dispose()
+    {
+        foreach (var f in Directory.EnumerateFiles(_dir))
+        {
+            File.SetAttributes(f, FileAttributes.Normal);
+        }
+
+        Directory.Delete(_dir, true);
+    }
+
+    private string HistoryPath => Path.Combine(_dir, "history.json");
+
+    private static HistoryEntry Entry(string id, int minutes, string score = "bundled:a.musicxml") =>
+        new(id, score, "A", PracticeMode.Wait, "Both", null, 3, null, 3, 3, true, 1, 0, null, 60_000, T0.AddMinutes(minutes));
+
+    [Fact]
+    public void OnlyAFinishedWaitSessionMakesAnEntry()
+    {
+        var session = new PracticeSession([new PracticeEvent(1, 1, [60])], new Section(1, 1), 1);
+        Assert.Null(PracticeHistory.FromWait("x", "s", "S", "Right", new Section(1, 1), 1, session.Report(0), T0));
+
+        session.Play(61, 0);
+        session.Play(60, 100);
+        Assert.Equal(GradeResult.GoalReached, session.Play(60, 300));
+        var entry = PracticeHistory.FromWait("x", "s", "S", "Right", new Section(1, 1), 1, session.Report(400), T0);
+
+        Assert.NotNull(entry);
+        Assert.Equal((PracticeMode.Wait, 2, 1, true, 1, 1, (int?)null), (entry.Mode, entry.Passes, entry.CleanPasses, entry.GoalReached, entry.WrongNotes, entry.Goal, entry.TempoPercent));
+        Assert.Equal(0.5, entry.Accuracy, 6);
+        Assert.Equal(300, entry.DurationMs);
+        Assert.Equal(new Section(1, 1), entry.Section);
+    }
+
+    [Fact]
+    public void OnlyAFinishedTempoRunMakesAnEntryWithItsTiming()
+    {
+        var tempo = new TempoSession([new PracticeEvent(1, 1, [60], 0), new PracticeEvent(1, 2, [62], 1)], null, 120, 100, 0);
+        tempo.Start(0);
+        Assert.Null(PracticeHistory.FromTempo("t", "s", "S", "Both", null, 100, tempo.Report(0), T0));
+
+        tempo.Play(60, 0);
+        tempo.Play(65, 400);
+        tempo.Play(62, 650);
+        var entry = PracticeHistory.FromTempo("t", "s", "S", "Both", null, 100, tempo.Report(650), T0);
+
+        Assert.NotNull(entry);
+        Assert.Equal((PracticeMode.Tempo, 1, 0, 1, 100, (int?)null), (entry.Mode, entry.Passes, entry.CleanPasses, entry.WrongNotes, entry.TempoPercent, entry.Goal));
+        Assert.Equal(new TimingCounts(1, 0, 1, 0), entry.Timing);
+    }
+
+    [Fact]
+    public void AddKeepsTheNewestThousandNewestFirstAndRemoveDeletesOneOrAScore()
+    {
+        IReadOnlyList<HistoryEntry> list = [];
+        for (var i = 0; i < PracticeHistory.MaxEntries + 5; i++)
+        {
+            list = PracticeHistory.Add(list, Entry($"e{i}", i, i % 2 == 0 ? "bundled:a.musicxml" : "imported:b.musicxml"));
+        }
+
+        Assert.Equal(PracticeHistory.MaxEntries, list.Count);
+        Assert.Equal("e1004", list[0].Id);
+        Assert.Equal("e5", list[^1].Id);
+        Assert.Equal(PracticeHistory.MaxEntries - 1, PracticeHistory.Remove(list, "e500").Count);
+        Assert.All(PracticeHistory.RemoveScore(list, "imported:b.musicxml"), e => Assert.Equal("bundled:a.musicxml", e.ScoreId));
+        Assert.Single(PracticeHistory.Add([Entry("same", 1)], Entry("same", 2)));
+    }
+
+    [Fact]
+    public void EncodeDecodeRoundTripsBothModes()
+    {
+        var tempo = new HistoryEntry("t", "imported:x.musicxml", "Für Elise", PracticeMode.Tempo, "Left", new Section(2, 5), null, 80, 1, 0, false,
+            0.75, 2, new TimingCounts(5, 1, 1, 1), 12_345, T0.AddHours(1));
+        var back = PracticeHistory.Decode(PracticeHistory.Encode([Entry("w", 0), tempo]));
+        Assert.Equal([tempo, Entry("w", 0)], back);
+    }
+
+    [Theory]
+    [InlineData("not json")]
+    [InlineData("{\"version\":2,\"entries\":[]}")]
+    [InlineData("{\"version\":1}")]
+    [InlineData("{\"version\":1,\"entries\":[{\"id\":\"x\"}]}")]
+    [InlineData("{\"version\":1,\"entries\":[null]}")]
+    public void DecodeRejectsWhatIsNotAHistoryFile(string text) =>
+        Assert.Throws<FormatException>(() => PracticeHistory.Decode(text));
+
+    public static TheoryData<string> UnsafeEntries => new()
+    {
+        "durationMs too long", "negative duration", "accuracy above 1", "unknown hands", "empty title",
+        "more clean passes than passes", "negative wrong notes", "reversed section", "wait without goal",
+        "tempo without timing", "tempo percent out of range", "finished at year 1",
+    };
+
+    private static HistoryEntry Unsafe(string what)
+    {
+        var w = Entry("x", 0);
+        var tempo = new HistoryEntry("t", "s", "S", PracticeMode.Tempo, "Both", null, null, 100, 1, 1, false, 1, 0, new TimingCounts(1, 0, 0, 0), 1000, T0);
+        return what switch
+        {
+            "durationMs too long" => w with { DurationMs = long.MaxValue },
+            "negative duration" => w with { DurationMs = -1 },
+            "accuracy above 1" => w with { Accuracy = 1.5 },
+            "unknown hands" => w with { Hands = "Feet" },
+            "empty title" => w with { ScoreTitle = " " },
+            "more clean passes than passes" => w with { CleanPasses = 4 },
+            "negative wrong notes" => w with { WrongNotes = -1 },
+            "reversed section" => w with { Section = new Section(5, 2) },
+            "wait without goal" => w with { Goal = null },
+            "tempo without timing" => tempo with { Timing = null },
+            "tempo percent out of range" => tempo with { TempoPercent = 500 },
+            _ => w with { FinishedAt = DateTimeOffset.MinValue },
+        };
+    }
+
+    [Theory]
+    [MemberData(nameof(UnsafeEntries))]
+    public void DecodeRejectsAValueTheAppNeverWritesOrCannotShow(string what) =>
+        Assert.Throws<FormatException>(() => PracticeHistory.Decode(PracticeHistory.Encode([Entry("ok", 1), Unsafe(what)])));
+
+    [Fact]
+    public async Task AnUnsafeValueSetsTheFileAsideLikeAnyUnreadableFile()
+    {
+        var text = PracticeHistory.Encode([Entry("x", 0) with { DurationMs = long.MaxValue }]);
+        File.WriteAllText(HistoryPath, text);
+        using var store = new HistoryStore(HistoryPath);
+        var state = await store.LoadAsync();
+        Assert.Empty(state.Entries);
+        Assert.Equal("history.json.unreadable", state.SetAsideAs);
+        Assert.Equal(text, File.ReadAllText(HistoryPath + ".unreadable"));
+    }
+
+    [Fact]
+    public async Task ASessionTooLongToSaveIsRefusedAndTheHistoryStaysReadable()
+    {
+        var tooLong = (long)PracticeHistory.MaxDuration.TotalMilliseconds + 1;
+        var session = new PracticeSession([new PracticeEvent(1, 1, [60]), new PracticeEvent(1, 2, [62])], new Section(1, 1), 1);
+        session.Play(60, 0);
+        session.Play(62, tooLong);
+        var entry = PracticeHistory.FromWait("long", "bundled:a.musicxml", "A", "Right", null, 1, session.Report(tooLong), T0)!;
+        using var store = new HistoryStore(HistoryPath);
+        await store.UpdateAsync(l => PracticeHistory.Add(l, Entry("earlier", 1)));
+
+        await Assert.ThrowsAsync<IOException>(() => store.UpdateAsync(l => PracticeHistory.Add(l, entry)));
+
+        var loaded = await store.LoadAsync();
+        Assert.Null(loaded.SetAsideAs);
+        Assert.Equal(["earlier"], loaded.Entries.Select(e => e.Id));
+        Assert.Empty(Directory.GetFiles(_dir, "*.partial"));
+    }
+
+    [Fact]
+    public async Task AnotherOwnerCannotResurrectADeletedSession()
+    {
+        File.WriteAllText(HistoryPath, PracticeHistory.Encode([Entry("deleted", 1)]));
+        using var first = new HistoryStore(HistoryPath);
+        using var second = new HistoryStore(HistoryPath);
+        await first.LoadAsync();
+        await second.LoadAsync();
+        await first.UpdateAsync(l => PracticeHistory.Remove(l, "deleted"));
+        var after = await second.UpdateAsync(l => PracticeHistory.Add(l, Entry("new", 2)));
+        Assert.Equal(["new"], after.Entries.Select(e => e.Id));
+        Assert.Equal(["new"], PracticeHistory.Decode(File.ReadAllText(HistoryPath)).Select(e => e.Id));
+    }
+
+    [Fact]
+    public async Task TwoOwnersKeepEachOthersSavedSessions()
+    {
+        using var first = new HistoryStore(HistoryPath);
+        using var second = new HistoryStore(HistoryPath);
+        await first.LoadAsync();
+        await second.LoadAsync();
+        await first.UpdateAsync(l => PracticeHistory.Add(l, Entry("first", 1)));
+        await second.UpdateAsync(l => PracticeHistory.Add(l, Entry("second", 2)));
+        await Task.WhenAll(Enumerable.Range(0, 20).Select(i => (i % 2 == 0 ? first : second).UpdateAsync(l => PracticeHistory.Add(l, Entry($"e{i}", 10 + i)))));
+        Assert.Equal(22, PracticeHistory.Decode(File.ReadAllText(HistoryPath)).Count);
+    }
+
+    [Fact]
+    public async Task AnOwnerWaitsWhileAnotherHoldsTheFileAndItsPartialIsNotRemoved()
+    {
+        using var first = new HistoryStore(HistoryPath);
+        using var second = new HistoryStore(HistoryPath);
+        await first.UpdateAsync(l => PracticeHistory.Add(l, Entry("a", 1)));
+        using var inside = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var slow = first.UpdateAsync(l =>
+        {
+            File.WriteAllText(HistoryPath + ".other.partial", "another owner's write in progress");
+            inside.Set();
+            release.Wait(TimeSpan.FromSeconds(10));
+            File.Delete(HistoryPath + ".other.partial");
+            return PracticeHistory.Add(l, Entry("b", 2));
+        });
+        Assert.True(inside.Wait(TimeSpan.FromSeconds(10)));
+        var waiting = second.UpdateAsync(l => PracticeHistory.Add(l, Entry("c", 3)));
+        await Task.Delay(300);
+        Assert.False(waiting.IsCompleted);
+        Assert.True(File.Exists(HistoryPath + ".other.partial"));
+        release.Set();
+        await slow;
+        Assert.Equal(["c", "b", "a"], (await waiting).Entries.Select(e => e.Id));
+    }
+
+    [Fact]
+    public async Task SavedHistoryIsReadBackAndNoPartialFileIsLeft()
+    {
+        using (var store = new HistoryStore(HistoryPath))
+        {
+            await store.UpdateAsync(l => PracticeHistory.Add(l, Entry("a", 1)));
+            await store.UpdateAsync(l => PracticeHistory.Add(l, Entry("b", 2)));
+        }
+
+        using var again = new HistoryStore(HistoryPath);
+        var state = await again.LoadAsync();
+        Assert.Equal(["b", "a"], state.Entries.Select(e => e.Id));
+        Assert.Null(state.SetAsideAs);
+        Assert.Equal(["history.json"], Directory.EnumerateFiles(_dir).Select(Path.GetFileName));
+    }
+
+    [Fact]
+    public async Task ADeleteBeforeTheFirstLoadAppliesToTheSavedHistory()
+    {
+        File.WriteAllText(HistoryPath, PracticeHistory.Encode([Entry("a", 1), Entry("b", 2)]));
+        using var store = new HistoryStore(HistoryPath);
+        var load = store.LoadAsync();
+        var delete = store.UpdateAsync(l => PracticeHistory.Remove(l, "a"));
+        await Task.WhenAll(load, delete);
+
+        Assert.Equal(["b"], (await delete).Entries.Select(e => e.Id));
+        Assert.Equal(["b"], PracticeHistory.Decode(File.ReadAllText(HistoryPath)).Select(e => e.Id));
+    }
+
+    [Fact]
+    public async Task ConcurrentAddsAreAllKept()
+    {
+        using var store = new HistoryStore(HistoryPath);
+        await Task.WhenAll(Enumerable.Range(0, 40).Select(i => store.UpdateAsync(l => PracticeHistory.Add(l, Entry($"e{i}", i)))));
+        Assert.Equal(40, PracticeHistory.Decode(File.ReadAllText(HistoryPath)).Count);
+    }
+
+    [Fact]
+    public async Task AnUnreadableFileIsSetAsideUnderItsOwnNameNotOverwritten()
+    {
+        File.WriteAllText(HistoryPath + ".unreadable", "older copy");
+        File.WriteAllText(HistoryPath, "{ broken");
+        using (var store = new HistoryStore(HistoryPath))
+        {
+            var state = await store.LoadAsync();
+            Assert.Empty(state.Entries);
+            Assert.Equal("history.json.unreadable-1", state.SetAsideAs);
+            await store.UpdateAsync(l => PracticeHistory.Add(l, Entry("new", 1)));
+        }
+
+        Assert.Equal("older copy", File.ReadAllText(HistoryPath + ".unreadable"));
+        Assert.Equal("{ broken", File.ReadAllText(HistoryPath + ".unreadable-1"));
+        Assert.Equal(["new"], PracticeHistory.Decode(File.ReadAllText(HistoryPath)).Select(e => e.Id));
+    }
+
+    [Fact]
+    public async Task AFailedSaveKeepsTheOldFileAndEntriesAndLeavesNoPartialFile()
+    {
+        var before = PracticeHistory.Encode([Entry("a", 1)]);
+        File.WriteAllText(HistoryPath, before);
+        File.WriteAllText(HistoryPath + ".0123.partial", "cut short");
+        using var store = new HistoryStore(HistoryPath);
+        Assert.Single((await store.LoadAsync()).Entries);
+        Assert.False(File.Exists(HistoryPath + ".0123.partial"));
+
+        File.SetAttributes(HistoryPath, FileAttributes.ReadOnly); // the move over it fails
+        await Assert.ThrowsAnyAsync<UnauthorizedAccessException>(() => store.UpdateAsync(l => PracticeHistory.Add(l, Entry("b", 2))));
+
+        Assert.Equal(before, File.ReadAllText(HistoryPath));
+        Assert.Equal(["history.json"], Directory.EnumerateFiles(_dir).Select(Path.GetFileName));
+        File.SetAttributes(HistoryPath, FileAttributes.Normal);
+        Assert.Equal(["a"], (await store.LoadAsync()).Entries.Select(e => e.Id));
+    }
+}

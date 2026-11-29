@@ -249,6 +249,64 @@ final class FakePianoUITests: XCTestCase {
         assertReportRow("Measure 1", "1")
     }
 
+    /// Practice history (R4.4): a finished wait-mode session is listed with its score, mode and results,
+    /// and deleting it removes it.
+    func testHistoryKeepsAFinishedSessionUntilDeleted() {
+        continueAfterFailure = false
+        app = XCUIApplication()
+        app.launchArguments = ["-fakePiano", "YES"]
+        app.launch()
+
+        // Other journeys may already have saved sessions on this simulator.
+        let entries = app.descendants(matching: .any).matching(identifier: "historyEntry")
+        tap(app.buttons["History"])
+        XCTAssertTrue(app.navigationBars["History"].waitForExistence(timeout: 10))
+        let before = entries.count
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+
+        openScore("C Major Scale")
+        tap(app.buttons["Connect piano"])
+        tap(app.buttons["source.Fake Piano"])
+        tap(app.buttons["Done"])
+        tap(app.buttons["Right"])
+        let goal = app.steppers.firstMatch
+        XCTAssertTrue(goal.waitForExistence(timeout: 10))
+        goal.buttons.element(boundBy: 0).tap()
+        goal.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(
+            app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Goal: 1 clean'")).firstMatch
+                .waitForExistence(timeout: 5))
+        tap(app.buttons["Start"])
+        playFromMenu("Play this piece")
+        XCTAssertTrue(app.navigationBars["Practice report"].waitForExistence(timeout: 30), "the goal was not reached")
+        tap(app.buttons["Close"])
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+
+        tap(app.buttons["History"])
+        XCTAssertTrue(waitForCount(entries, before + 1), "the finished session was not saved")
+        let newest = entries.element(boundBy: 0)
+        for text in [
+            "C Major Scale", "Wait mode", "Right hand", "Whole piece", "Goal reached", "1 of 1 passes clean",
+            "100% right first time", "0 wrong",
+        ] {
+            XCTAssertTrue(newest.label.contains(text), "history entry lacks \(text): \(newest.label)")
+        }
+        snapshot("9-history-entry")
+
+        newest.swipeLeft()
+        tap(app.buttons["Delete"])
+        XCTAssertTrue(waitForCount(entries, before), "the entry was not deleted")
+        snapshot("10-history-after-delete")
+    }
+
+    private func waitForCount(_ query: XCUIElementQuery, _ count: Int, timeout: TimeInterval = 10) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while query.count != count, Date() < deadline {
+            usleep(200_000)
+        }
+        return query.count == count
+    }
+
     private func playFromMenu(_ item: String) {
         tap(app.buttons["fakePianoMenu"])
         tap(app.buttons[item])
