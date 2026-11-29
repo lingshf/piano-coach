@@ -42,6 +42,7 @@ import pianocoach.practice.TempoReport
 import pianocoach.practice.TempoSession
 import pianocoach.score.ExpectedEvent
 import pianocoach.score.HandSelection
+import pianocoach.score.PerformanceScore
 import java.io.InputStream
 import java.util.UUID
 import kotlin.coroutines.CoroutineContext
@@ -636,7 +637,7 @@ class AppCore(
     }
 
     fun setDemoTempo(factor: Double) {
-        _ui.update { it.copy(demoTempo = factor.coerceIn(0.25, 2.0)) }
+        _ui.update { it.copy(demoTempo = factor.coerceIn(PerformanceScore.MIN_DEMO_SPEED, 2.0)) }
     }
 
     fun toggleDemo() {

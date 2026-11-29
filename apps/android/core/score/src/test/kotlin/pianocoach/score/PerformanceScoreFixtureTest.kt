@@ -118,7 +118,15 @@ class PerformanceScoreFixtureTest {
 
     @Test
     fun tempoAndTimingThatCannotBeRepresentedRejectTheScore() {
-        for ((first, second) in listOf("9".repeat(400) to "120", "120" to "9".repeat(400), "1e-320" to "120")) {
+        for ((first, second) in listOf(
+            "9".repeat(400) to "120",
+            "120" to "9".repeat(400),
+            "1e-320" to "120",
+            // Finite, but the Long demo schedule would overflow.
+            "0.00000000000000000001" to "120",
+            // 2.4e15 ms fits 2^53 at the marked tempo, not at the slowest demo speed.
+            "1e-10" to "120",
+        )) {
             try {
                 PerformanceScore.parse(tempos(first, second))
                 fail("${first.take(8)}/${second.take(8)} was accepted")
@@ -127,6 +135,7 @@ class PerformanceScoreFixtureTest {
             }
         }
         assertEquals(listOf(TempoPoint(0.0, 1e300), TempoPoint(4.0, 120.0)), PerformanceScore.parse(tempos("1e300", "120"))!!.tempoMap)
+        assertEquals(2.4e14 + 2000, PerformanceScore.parse(tempos("1e-9", "120"))!!.timeMs(8.0), 1.0)
     }
 
     @Test

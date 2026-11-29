@@ -49,6 +49,12 @@ class PerformanceScore internal constructor(
 
     companion object {
         const val DEFAULT_BPM = 120.0
+
+        /** The slowest demo speed the app offers, as a factor of the marked tempo. */
+        const val MIN_DEMO_SPEED = 0.25
+
+        /** The longest schedule, in ms, kept exact as a Double and as a Long millisecond timestamp (2^53). */
+        const val MAX_SCHEDULE_MS = 9_007_199_254_740_992.0
         const val MAX_MEASURES_PLAYED = 100_000
 
         fun timeMs(
@@ -608,8 +614,13 @@ private fun build(
         }
     }
 
-    // A tiny tempo can still make the score's length unrepresentable in milliseconds.
-    if (!PerformanceScore.timeMs(tempoMap, q.toDouble()).isFinite()) throw ScoreRejectedException("the score's tempo makes its length too long to play")
+    // A tiny tempo can still make the score's length unrepresentable as a schedule, even at the slowest demo speed.
+    val totalMs = PerformanceScore.timeMs(tempoMap, q.toDouble())
+    if (!totalMs.isFinite() ||
+        totalMs / PerformanceScore.MIN_DEMO_SPEED > PerformanceScore.MAX_SCHEDULE_MS
+    ) {
+        throw ScoreRejectedException("the score's tempo makes its length too long to play")
+    }
 
     fun select(hands: HandSelection) =
         events(notes.filter { (if (twoStaves) it.note.staff else 1) in hands.staves }, measures, starts)
