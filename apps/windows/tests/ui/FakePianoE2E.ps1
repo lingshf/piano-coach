@@ -704,8 +704,38 @@ try {
     Remove-Item "$miaFile.unreadable"
     Click 'CloseButton'
 
+    # M0 #55: a stopped practice (one completed pass, goal not reached) whose save fails is never lost silently. Me's history
+    # file is replaced by a folder, so every write to it fails.
+    $meFile = Join-Path $historyDir 'history-default.json'
+    function Stop-After-One-Pass([string]$What) {
+        (Find 'GoalBox').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern).SetValue(3)
+        Select-Device 'Fake piano (test)'
+        Click 'ConnectButton'
+        Wait-Until { (Text 'ProgressText') -like '*Pass 2*' } 180 "a completed pass ($What)" | Out-Null
+        Click 'DisconnectButton'
+    }
+    Stop-After-One-Pass 'before a profile switch'
+    Remove-Item $meFile -ErrorAction SilentlyContinue
+    New-Item -ItemType Directory $meFile | Out-Null
+    Click 'ProfileButton'
+    (Wait-Until { Find-Name '🐰 Mia' } 15 'Mia in the picker').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Wait-Until { Find-Name 'Me: Could not save this session to the history' } 30 "the failed save of Me's practice after switching to Mia" | Out-Null
+    Check $true "switching profiles reports the old profile's failed save by its name"
+    Click 'KidSwitchButton'
+    (Wait-Until { Find-Name '🙂 Me' } 15 'Me in the picker').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Wait-Until { [bool](Find 'ImportButton') } 15 'the adult layout' | Out-Null
+    Stop-After-One-Pass 'before closing'
+    $script:Window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close()
+    Wait-Until { Find-Name 'Practice not saved' } 15 'the Practice not saved dialog on close' | Out-Null
+    Check (-not $proc.HasExited -and [bool](Find-Name 'Close anyway')) 'closing with an unsaved practice keeps the window and offers Retry or Close anyway'
+    Remove-Item $meFile
+    Click 'PrimaryButton'
+    Check ($proc.WaitForExit(15000)) 'after Retry succeeds the window closes'
+    $kept = Saved-History
+    Check ($kept.Count -eq 1 -and -not $kept[0].goalReached) "Retry saved the stopped practice to Me's history ($($kept.Count) entry)"
+
     # Dark theme (test-only override): with two profiles the app starts on the picker; the kid home and practice follow.
-    Stop-Process -Id $proc.Id
+    if (-not $proc.HasExited) { Stop-Process -Id $proc.Id }
     $proc.WaitForExit()
     $env:PIANOCOACH_THEME = 'Dark'
     $proc = Start-Process -FilePath $App -PassThru
