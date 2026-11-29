@@ -181,7 +181,7 @@ final class FakePianoUITests: XCTestCase {
         tap(app.buttons["Pause"])
         let paused = waitForLog(timeout: 5, Self.isBalanced)
         XCTAssertTrue(Self.isBalanced(paused), "Pause did not release everything with CC123: \(paused)")
-        XCTAssertTrue(paused.hasPrefix("+60 "), paused)
+        XCTAssertTrue(paused.hasPrefix("+48 +60 "), "the demo did not start on the piano: \(paused)")
         snapshot("11-demo-on-piano-paused")
 
         // Disconnect the piano mid-demo: the demo pauses, its notes are released with CC123, and
