@@ -1,22 +1,63 @@
 namespace PianoCoach.Practice;
 
 /// <summary>
-/// Stars for a finished practice of the whole score or a section (W16, same on every platform): accuracy of at least
-/// 60% is 1 star, 80% is 2 and 95% is 3. Accuracy is the existing practice accuracy (R4/R6).
+/// Stars for one saved practice of the whole score or a section (spec/matching-rules.md R9, same on every platform):
+/// first-try events of at least 60% of the events is 1 star, 80% is 2 and 95% is 3, compared in whole numbers.
 /// </summary>
 public static class Stars
 {
     public const int Max = 3;
 
+    /// <summary>
+    /// R9.1–3. Wait mode: <paramref name="firstTry"/> of <paramref name="completed"/> (summed over passes), once at least one
+    /// pass was completed. Tempo mode: <paramref name="firstTry"/> of <paramref name="total"/>, so a missed event counts
+    /// against the player, and only a finished run earns stars.
+    /// </summary>
+    public static int For(PracticeMode mode, int total, int completed, int firstTry, int passes, bool finished)
+    {
+        if (mode == PracticeMode.Wait ? passes < 1 : !finished)
+        {
+            return 0;
+        }
+
+        long f = firstTry;
+        long n = mode == PracticeMode.Wait ? completed : total;
+        return n <= 0 ? 0 : 100 * f >= 95 * n ? 3 : 100 * f >= 80 * n ? 2 : 100 * f >= 60 * n ? 1 : 0;
+    }
+
+    /// <summary>
+    /// Stars from an accuracy alone, for history saved before the counts were kept. Only floating-point noise
+    /// (19 of 20 is 0.95 give or take 1e-16) counts as reaching a threshold; 94.999% does not.
+    /// </summary>
     public static int For(double accuracy)
     {
-        // Only floating-point noise (19 of 20 is 0.95 give or take 1e-16) counts as reaching a threshold; 94.999% does not.
         const double Noise = 1e-9;
         return accuracy >= 0.95 - Noise ? 3 : accuracy >= 0.8 - Noise ? 2 : accuracy >= 0.6 - Noise ? 1 : 0;
     }
 
-    /// <summary>A saved session earns stars once at least one pass was played through.</summary>
-    public static int For(HistoryEntry entry) => entry.Passes >= 1 ? For(entry.Accuracy) : 0;
+    /// <summary>Stars for a saved entry (only finished practices are saved, R4.4).</summary>
+    public static int For(HistoryEntry entry)
+    {
+        if (entry.TotalEvents is { } total && entry.CompletedEvents is { } completed && entry.FirstTryEvents is { } firstTry)
+        {
+            return For(entry.Mode, total, completed, firstTry, entry.Passes, finished: true);
+        }
+
+        if (entry.Passes < 1)
+        {
+            return 0;
+        }
+
+        // Older tempo entries: their accuracy left missed events out (R6.8); rebuild the R9 counts from the timing counts.
+        if (entry is { Mode: PracticeMode.Tempo, Timing: { } t })
+        {
+            var all = t.OnTime + t.Early + t.Late + t.Missed;
+            var done = all - t.Missed;
+            return For(PracticeMode.Tempo, all, done, (int)Math.Round(entry.Accuracy * done), 1, finished: true);
+        }
+
+        return For(entry.Accuracy);
+    }
 
     /// <summary>The best stars a profile's history holds for a score (0 if it was never finished).</summary>
     public static int Best(IEnumerable<HistoryEntry> history, string scoreId) =>
