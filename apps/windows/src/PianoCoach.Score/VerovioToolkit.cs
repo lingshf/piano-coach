@@ -61,8 +61,43 @@ public sealed partial class VerovioToolkit : IDisposable
     /// <summary>Loads a score and returns its R1 timeline from Verovio's own timemap and MEI.</summary>
     public ScoreTimeline LoadTimeline(string musicXml)
     {
-        LoadData(musicXml);
-        return ScoreTimeline.Parse(RenderToTimemap(), GetMei(), GetMidiPitch);
+        LoadData(StaffCountsUpFront(musicXml));
+        return ScoreTimeline.Parse(RenderToTimemap(), GetMei(), GetMidiPitch, musicXml);
+    }
+
+    /// <summary>
+    /// Verovio fixes a part's staff count at its first &lt;staves&gt; and aborts the process when a later measure uses
+    /// another staff ("Staff 2 cannot be found"). R8.1 counts a part by its largest &lt;staves&gt;, so declare that up front.
+    /// Only the copy given to Verovio changes; the timeline still reads the original.
+    /// </summary>
+    public static string StaffCountsUpFront(string musicXml)
+    {
+        System.Xml.Linq.XDocument doc;
+        try
+        {
+            using var reader = System.Xml.XmlReader.Create(new StringReader(musicXml), new System.Xml.XmlReaderSettings { DtdProcessing = System.Xml.DtdProcessing.Ignore, XmlResolver = null });
+            doc = System.Xml.Linq.XDocument.Load(reader, System.Xml.Linq.LoadOptions.PreserveWhitespace);
+        }
+        catch (System.Xml.XmlException)
+        {
+            return musicXml;
+        }
+
+        var changed = false;
+        // By local name, as PerformanceScore reads it, so a default namespace is covered too.
+        foreach (var part in doc.Descendants().Where(e => e.Name.LocalName == "part"))
+        {
+            var staves = part.Descendants().Where(e => e.Name.LocalName == "staves").ToList();
+            var max = staves.Select(e => int.TryParse(e.Value.Trim(), out var n) ? n : 0).DefaultIfEmpty(0).Max();
+            var text = max.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            foreach (var e in staves.Where(e => e.Value.Trim() != text))
+            {
+                e.Value = text;
+                changed = true;
+            }
+        }
+
+        return changed ? doc.Declaration + doc.ToString(System.Xml.Linq.SaveOptions.DisableFormatting) : musicXml;
     }
 
     private string Log() => Str(Native.GetLog(Handle));

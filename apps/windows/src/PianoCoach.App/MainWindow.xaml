@@ -29,6 +29,8 @@
             </ComboBox>
             <CheckBox x:Name="SectionCheck" Content="Section" VerticalAlignment="Bottom" Click="OnSettingsChanged" />
             <NumberBox x:Name="FromBox" Header="From" Value="1" Minimum="1" SpinButtonPlacementMode="Compact" ValueChanged="OnSettingsChanged" />
+            <NumberBox x:Name="FromPassBox" Header="Time" Value="1" Minimum="1" Maximum="1" SpinButtonPlacementMode="Compact" Visibility="Collapsed"
+                       ToolTipService.ToolTip="Which time through the From measure the section starts at (repeats)" ValueChanged="OnSettingsChanged" />
             <NumberBox x:Name="ToBox" Header="To" Value="4" Minimum="1" SpinButtonPlacementMode="Compact" ValueChanged="OnSettingsChanged" />
             <NumberBox x:Name="GoalBox" Header="Clean passes" Value="3" Minimum="1" Maximum="100" SpinButtonPlacementMode="Compact" ValueChanged="OnSettingsChanged" />
             <Button x:Name="RestartButton" Content="Restart" VerticalAlignment="Bottom" Click="OnRestart" />

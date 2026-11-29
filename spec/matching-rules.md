@@ -1,7 +1,7 @@
 # Matching rules
 
 Detailed rules behind the invariants in [`docs/domain.md`](../docs/domain.md) (cited as
-**D1**–**D7**). Every platform implements them independently and must produce exactly the
+**D1**–**D10**). Every platform implements them independently and must produce exactly the
 expected JSON in [`fixtures/`](../fixtures/README.md) (D6). A rule change edits domain.md and
 this file first, then the fixtures, then each platform.
 
@@ -61,7 +61,7 @@ Fixtures: `chord-and-wrong-notes.json` (any order, repeat, wrong), `pause-and-pa
 ## R4. Sections, passes and goal (D4)
 
 1. A section is measures `from`–`to` inclusive (default: the whole score). Its expected events are
-   the R1 events in those measures.
+   the R1 events in those measures. For scores with repeats or jumps, sections follow performance order (R8.10).
 2. Completing the section's last event ends a pass. The pass is clean if it had zero wrong notes.
    A clean pass adds 1 to the streak; any other pass resets the streak to 0.
 3. If the streak reaches the goal (default 3), the result is `goalReached` and the session finishes.
@@ -159,3 +159,108 @@ Demo playback is not graded and has no fixtures; this section fixes where it sou
 4. **Tests.** Platforms test this with their fake piano's recorder of received MIDI: a demo with the fake piano
    connected sends only to it and ends with All Notes Off; disconnecting mid-demo releases held notes and sends All
    Notes Off.
+
+## R8. Complex scores (D9)
+
+R8 reads expected events straight from the MusicXML (`score-partwise`), independently of Verovio, so repeats and
+jumps can be expanded. For a score without repeats, jumps, graces, ornaments, arpeggios or tempo changes it gives
+exactly the R1 events (checked against every `fixtures/expected` file); R8 adds the fields below.
+
+1. **Piano part.** The first part that declares `<staves>2</staves>` anywhere (its largest `<staves>` value is 2, so a
+   part may change from one staff to two later): staff 1 is the right hand, staff 2 the left. If no part
+   has two staves, the first part whose `part-name` contains "piano" or whose `instrument-sound` contains
+   `keyboard.piano`, else the first part; all its notes are the right hand. Other parts are ignored for notes.
+   Pedal marks are never graded.
+2. **Measures.** Measure *k* is the *k*-th `<measure>` element (all parts have the same count). Its `number` is the
+   integer `number` attribute (a non-integer one takes the previous measure's number, 0 for the first). Its length,
+   in quarters, is the furthest position any part reaches in it (`<duration>` ÷ `<divisions>`, moved by `<backup>`
+   and `<forward>`; `<chord/>` notes share the previous note's onset, grace notes included; grace notes take no time). A pickup is therefore short.
+   Structure is read from every part: `<repeat>` and `<ending>` in `<barline>`, and the `<sound>` attributes
+   `segno`, `coda`, `tocoda`, `dacapo`, `dalsegno`, `fine` (value `no` means absent), wherever the `<sound>` is in
+   the measure. Words such as "D.S. al Coda" without a `<sound>` are not read.
+3. **Performance order.** Repeats nest and expand fully; a score whose structure cannot be expanded unambiguously
+   is rejected (step 4) and never imported silently.
+   1. *Endings and volta groups.* An ending runs from `<ending type="start">` to the measure with `type="stop"` or
+      `"discontinue"` (or up to the measure before the next ending start). Its numbers are the integers in `number`
+      ("1, 2"). Endings that follow each other directly form a *volta group*; the last one is *final*.
+   2. *Repeats.* Scan the measures in order with a stack of forward repeats. A backward repeat pairs with the most
+      recent unpaired forward repeat (inner repeats close first, so repeats nest); with none open, its start is the
+      measure after the previous outermost repeat (including that repeat's volta group), else measure 0. A backward
+      repeat inside a volta group belongs to that group's repeat when its start is before the group; the group is
+      then part of the repeat, and a later backward repeat in the same group repeats the same region. `times` = the
+      backward repeat's `times` attribute, else (in an ending) the ending's largest number + 1, else 2.
+   3. *Walk.* Start at measure 0 and repeat until past the last measure. Each repeat has a pass counter that starts at
+      1 whenever the walk enters its first measure without already being inside it, and is dropped when the walk
+      leaves its measures; so an inner repeat is played in full again on every pass of the outer one.
+      - At a volta group's first measure before any D.C./D.S. jump, its repeat's pass *k* must appear in one of the
+        group's endings. At an ending's first measure, play it only if *k* is one of its numbers before a jump, or
+        only if it is final after a jump; otherwise skip past it.
+      - Play the measure, then check in order:
+        - a backward repeat, unless a D.C./D.S. jump was taken: if its repeat's pass < `times`, add 1 to the pass and
+          go to the repeat's start;
+        - `fine`, after a D.C./D.S. jump: stop;
+        - `tocoda`, after a D.C./D.S. jump: go to the `coda` mark (step 4);
+        - `dacapo`, the first time this measure reaches it: mark the jump and go to measure 0;
+        - `dalsegno`, the first time this measure reaches it: mark the jump and go to the `segno` mark (step 4);
+        - otherwise go to the next measure.
+      After a jump, repeats are not taken again and no pass counters start.
+   4. *Jump targets and rejected scores.* A jump goes to the measure whose `segno`/`coda` has the jump's value, else to
+      the only such mark. The score is rejected with an import error naming the measure when:
+      - a volta group contains no backward repeat that belongs to it (it cannot tell which pass plays which ending);
+      - a pass reaches a volta group that has no ending for that pass number;
+      - a D.S. or a taken To Coda has no single target: not exactly one mark with its value, and not exactly one
+        such mark in the score;
+      - the order passes 100 000 played measures.
+      A forward repeat that is never closed has no effect.
+   - Each played measure has an *occurrence*: 1 + the times that `<measure>` element was played before.
+   - Performance quarter = the sum of the lengths of the measures played before, plus the position in the measure.
+4. **Expected events.** Notes of the selected hands with a `<pitch>` (no rests, `<unpitched>` or `<cue/>`) that are
+   not grace notes and do not have `<tie type="stop"/>` are struck. One expected event = the distinct MIDI pitches
+   struck at one performance quarter (`(octave + 1) × 12 + step + round(alter)`). Fields:
+   - `quarter` (performance quarter), `measure` (number), `occurrence`, `beat` (= quarter − the measure's start + 1),
+     `pitches` (ascending);
+   - `graces`: the pitches of the selected hands' grace notes whose onset is at or before this event and after the
+     previous event (a grace note takes the onset of the note it precedes); omitted when empty;
+   - `ornaments`: the struck pitches carrying `trill-mark`, `mordent`, `inverted-mordent`, `turn`, `delayed-turn`,
+     `inverted-turn`, `delayed-inverted-turn`, `vertical-turn`, `inverted-vertical-turn`, `shake` or `haydn`;
+     omitted when empty;
+   - `arpeggio: true` if any struck note has `<arpeggiate>`; omitted otherwise.
+5. **Measures list.** `measures` lists the played measures in performance order: `{measure, occurrence, quarter,
+   length}`. Platforms use it for following and page turning (R8.11).
+6. Quarters and beats compare within 1e-6.
+7. **Tempo map.** Each `<sound tempo>` (any part, at its position in the measure; `<offset>` is ignored) takes effect
+   at its performance quarter each time the measure is played. `tempo` is the first one (120 if none, which is
+   R6's `markedBpm`). `tempoMap` = `{quarter, bpm}` from quarter 0 with `tempo`, then each change of bpm in
+   performance order; time between quarters is summed piecewise at `60000 / bpm` ms per quarter.
+8. **Wait mode** (R3 with these additions). After the R3 checks for a pitch in the current event (match, completion,
+   `ignored` repeat), and before `wrong`:
+   - a pitch in the current event's `graces` is `ignored`;
+   - a pitch within 2 semitones of an *active ornament pitch* is `ignored`. Active = the current event's `ornaments`,
+     plus the `ornaments` of the last completed event that had some, until a later event matches a pitch more than
+     2 semitones from all of them. A new pass clears them.
+   - A required pitch always matches first, even within an ornament's range.
+9. **Tempo mode** (R6 with these changes).
+   - `due(i) = countInBeats × beatMs(start) + (T(quarter(i)) − T(quarter(first))) × 100 / tempoPercent`, where *T*
+     is the tempo-map time at 100 % (R8.7) and `beatMs(start) = 60000 × 100 / (bpm at quarter(first) × tempoPercent)`.
+     Count-in clicks are `k × beatMs(start)`.
+   - An `arpeggio` event is graded by the offset of its earliest matched note (others: latest, R6.5). It is still
+     graded only when its last pitch is matched inside its window.
+   - After the R6.5 `ignored` check and before `wrong`: a pitch in event *i*'s `graces` is `ignored` while
+     `due(i) − 500 ≤ now ≤ due(i) + 250`; a pitch within 2 semitones of event *i*'s `ornaments` is `ignored` while
+     `due(i) − 250 ≤ now ≤ max(due(i) + 250, due(i + 1))`.
+10. **Sections.** A section is given as `from` (measure number), `fromOccurrence` (default 1) and `to`. It runs from
+    the first expected event in measure `from`, occurrence `fromOccurrence`, to the last event of the first run of
+    consecutive events in measure `to` at or after it, in performance order. Wrong-note records, `measureErrors`
+    and timing grades keep the written measure number; `event` is the index in the section.
+11. **Following** (D10, UI only, no fixtures). The current measure is the R8.5 entry containing the current event's
+    quarter (or the demo position). Platforms highlight it and its notes, keep it and the next system visible,
+    pause following on manual scrolling until "跟随" is tapped, and jump to a section's start when practice starts.
+
+Fixtures: `fixtures/complex/` (see its README). `expected/` from the hand-written scores in `scores/`
+(`synthetic-ds-coda`: three parts, piano with two staves, repeat with voltas, D.S. al Coda, tempo changes mid-measure,
+trill, grace note, tie, arpeggio, left-hand mordent, pedal; `synthetic-single-staff`: one-staff piano among three
+parts, pickup, `times="3"` repeat, D.C. al Fine) and public-domain scores; `synthetic-nested-repeats`: a repeat nested in a repeat with a volta, a repeat
+with no forward mark, a grace chord, a piano part that changes from one staff to two before a two-staff organ part)
+and public-domain scores; `rejected/` (R8.3 step 4: each score must be rejected; `rejected.json` lists the
+reference reason, wording not compared); `practice/` (R8.8, R8.10) and `tempo/` (R8.9). Each practice and tempo file names its `score` and `hands`; `expected` is the full event list for that
+selection and the optional `section` selects from it.

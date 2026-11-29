@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Hand-written test score; CC0 1.0 (public domain dedication). -->
+<score-partwise version="4.0">
+<work><work-title>To Coda with two unmatched codas (synthetic, rejected)</work-title></work>
+<part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+<part id="P1">
+<measure number="1"><attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>2</beats><beat-type>4</beat-type></time><staves>1</staves><clef><sign>G</sign><line>2</line></clef></attributes><note><pitch><step>C</step><octave>4</octave></pitch><duration>2</duration><type>half</type></note><direction><direction-type><words>To Coda</words></direction-type><sound tocoda="x"/></direction></measure>
+<measure number="2"><note><pitch><step>D</step><octave>4</octave></pitch><duration>2</duration><type>half</type></note><direction><direction-type><words>D.C. al Coda</words></direction-type><sound dacapo="yes"/></direction></measure>
+<measure number="3"><direction><direction-type><coda/></direction-type><sound coda="a"/></direction><note><pitch><step>E</step><octave>4</octave></pitch><duration>2</duration><type>half</type></note></measure>
+<measure number="4"><direction><direction-type><coda/></direction-type><sound coda="b"/></direction><note><pitch><step>F</step><octave>4</octave></pitch><duration>2</duration><type>half</type></note></measure>
+</part>
+</score-partwise>

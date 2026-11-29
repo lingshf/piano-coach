@@ -6,8 +6,17 @@ namespace PianoCoach.Score;
 
 public enum Hands { Both, Right, Left }
 
-/// <summary>An expected event (R1) plus the note ids that draw it.</summary>
-public sealed record ExpectedEvent(double Quarter, int Measure, double Beat, IReadOnlyList<int> Pitches, IReadOnlyList<string> NoteIds);
+/// <summary>An expected event (R1, or R8 for MusicXML) plus the note ids that draw it.</summary>
+public sealed record ExpectedEvent(
+    double Quarter,
+    int Measure,
+    double Beat,
+    IReadOnlyList<int> Pitches,
+    IReadOnlyList<string> NoteIds,
+    int Occurrence = 1,
+    IReadOnlyList<int>? Graces = null,
+    IReadOnlyList<int>? Ornaments = null,
+    bool Arpeggio = false);
 
 /// <summary>One sounding note for demo playback (tied notes merged into one).</summary>
 public sealed record PlaybackNote(double OnMs, double OffMs, int Pitch, int Staff, IReadOnlyList<string> NoteIds);
@@ -22,8 +31,9 @@ public sealed class ScoreTimeline
     private readonly HashSet<string> _tieEnds;
     private readonly Func<string, int> _pitchOf;
 
-    private ScoreTimeline(List<TimemapEntry> entries, XDocument mei, Func<string, int> pitchOf)
+    private ScoreTimeline(List<TimemapEntry> entries, XDocument mei, Func<string, int> pitchOf, PerformanceScore? performance)
     {
+        Performance = performance;
         _entries = entries;
         // Resolved now, while the toolkit still holds this score: later loads replace the toolkit's document.
         var pitches = new Dictionary<string, int>();
@@ -41,14 +51,27 @@ public sealed class ScoreTimeline
         _tieStartToEnd = [];
         _tieEnds = [];
 
+        _measureIndex = [];
+        var measureIds = new List<string>();
         foreach (var measure in mei.Descendants(Mei + "measure"))
         {
             var id = XmlId(measure);
-            if (id is not null && int.TryParse((string?)measure.Attribute("n"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var n))
+            if (id is null)
+            {
+                continue;
+            }
+
+            _measureIndex[id] = measureIds.Count;
+            measureIds.Add(id);
+            if (int.TryParse((string?)measure.Attribute("n"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var n))
             {
                 _measureNumber[id] = n;
             }
         }
+
+        MeasureIds = measureIds;
+        _staffOrder = [.. mei.Descendants(Mei + "scoreDef").Take(1).Descendants(Mei + "staffDef")
+            .Select(s => int.TryParse((string?)s.Attribute("n"), out var n) ? n : 0)];
         foreach (var note in mei.Descendants(Mei + "note"))
         {
             var id = XmlId(note);
@@ -73,8 +96,20 @@ public sealed class ScoreTimeline
                 _tieStartToEnd[start] = end;
             }
         }
-        Tempo = entries.Select(e => e.Tempo).FirstOrDefault(t => t is not null) ?? 120;
+        Tempo = performance?.Tempo ?? entries.Select(e => e.Tempo).FirstOrDefault(t => t is not null) ?? 120;
     }
+
+    private readonly Dictionary<string, int> _measureIndex;
+    private readonly List<int> _staffOrder;
+
+    /// <summary>The R8 reading of the MusicXML, or null when the score is not <c>score-partwise</c> (then R1 applies).</summary>
+    public PerformanceScore? Performance { get; }
+
+    /// <summary>Verovio measure ids in written order (index = written measure element).</summary>
+    public IReadOnlyList<string> MeasureIds { get; }
+
+    /// <summary>The score's tempo map (R8.7); one entry at <see cref="Tempo"/> without MusicXML.</summary>
+    public IReadOnlyList<TempoChange> TempoMap => Performance?.TempoMap ?? [new TempoChange(0, Tempo)];
 
     private static readonly XNamespace Mei = "http://www.music-encoding.org/ns/mei";
     private static readonly XNamespace Xml = XNamespace.Xml;
@@ -85,8 +120,10 @@ public sealed class ScoreTimeline
     /// <param name="timemapJson">Verovio renderToTimemap with includeMeasures=true, includeRests=false.</param>
     /// <param name="meiXml">Verovio getMEI output.</param>
     /// <param name="pitchOf">Note id → MIDI pitch (Verovio getMIDIValuesForElement).</param>
-    public static ScoreTimeline Parse(string timemapJson, string meiXml, Func<string, int> pitchOf)
+    /// <param name="musicXml">The MusicXML Verovio loaded; when it is <c>score-partwise</c>, events follow R8.</param>
+    public static ScoreTimeline Parse(string timemapJson, string meiXml, Func<string, int> pitchOf, string? musicXml = null)
     {
+        var performance = musicXml is null ? null : PerformanceScore.TryParse(musicXml);
         using var doc = JsonDocument.Parse(timemapJson);
         var entries = doc.RootElement.EnumerateArray().Select(e => new TimemapEntry
         {
@@ -97,11 +134,111 @@ public sealed class ScoreTimeline
             On = e.TryGetProperty("on", out var on) ? [.. on.EnumerateArray().Select(x => x.GetString()!)] : null,
             Off = e.TryGetProperty("off", out var off) ? [.. off.EnumerateArray().Select(x => x.GetString()!)] : null,
         }).ToList();
-        return new ScoreTimeline(entries, XDocument.Parse(meiXml), pitchOf);
+        return new ScoreTimeline(entries, XDocument.Parse(meiXml), pitchOf, performance);
     }
 
-    /// <summary>Rule R1.</summary>
-    public IReadOnlyList<ExpectedEvent> ExpectedEvents(Hands hands)
+    /// <summary>Rule R8 for MusicXML (performance order), else rule R1.</summary>
+    public IReadOnlyList<ExpectedEvent> ExpectedEvents(Hands hands) => Performance is { } p ? PerformanceEvents(p, hands) : WrittenEvents(hands);
+
+    /// <summary>Verovio staff number of the piano part's staff <paramref name="local"/> (1 or 2), or 0 if unknown.</summary>
+    private int VerovioStaff(PerformanceScore p, int local)
+    {
+        var before = p.PartStaves.Take(p.PianoPart).Sum();
+        return p.PartStaves.Sum() == _staffOrder.Count && before + local - 1 < _staffOrder.Count ? _staffOrder[before + local - 1] : 0;
+    }
+
+    private List<ExpectedEvent> PerformanceEvents(PerformanceScore p, Hands hands)
+    {
+        // Drawn notes by (written measure, quarter offset in it, staff, pitch); Verovio does not expand repeats.
+        var drawn = new Dictionary<(int, long, int), List<(int Staff, string Id, int Seq)>>();
+        var seq = 0;
+        var index = -1;
+        double start = 0;
+        foreach (var entry in _entries.OrderBy(e => e.Qstamp))
+        {
+            if (entry.MeasureOn is not null)
+            {
+                index = _measureIndex.GetValueOrDefault(entry.MeasureOn, -1);
+                start = entry.Qstamp;
+            }
+
+            foreach (var id in entry.On ?? [])
+            {
+                if (_tieEnds.Contains(id))
+                {
+                    continue;
+                }
+
+                var key = (index, OffsetKey(entry.Qstamp - start), _pitchOf(id));
+                if (!drawn.TryGetValue(key, out var ids))
+                {
+                    drawn[key] = ids = [];
+                }
+
+                ids.Add((_staffOf.GetValueOrDefault(id), id, seq++));
+            }
+        }
+
+        var staffKnown = VerovioStaff(p, 1) != 0;
+        var events = p.Events(hands);
+        var exact = events.Select(e =>
+        {
+            var staves = e.Staves.Select(s => VerovioStaff(p, s)).ToHashSet();
+            var found = e.Pitches.ToDictionary(pitch => pitch, pitch => (drawn.GetValueOrDefault((e.MeasureIndex, OffsetKey(e.Offset), pitch)) ?? [])
+                .Where(d => !staffKnown || staves.Contains(d.Staff))
+                .ToList());
+            return (Staves: staves, Found: found);
+        }).ToList();
+        var used = exact.SelectMany(x => x.Found.Values).SelectMany(l => l).Select(d => d.Id).ToHashSet();
+
+        // Verovio plays on-beat grace notes before their principal, so the principal's timemap onset can come a little
+        // later than its written offset: take the nearest unused drawn note of that pitch up to half a quarter later.
+        // Each written note gets its fallback once, in written order, and reserves it; repeat occurrences reuse it.
+        var late = OffsetKey(0.5);
+        var fallback = new Dictionary<(int, long, int, string), List<(int Staff, string Id, int Seq)>>();
+        foreach (var i in Enumerable.Range(0, events.Count).OrderBy(i => events[i].MeasureIndex).ThenBy(i => OffsetKey(events[i].Offset)))
+        {
+            var e = events[i];
+            var staffKey = string.Join(',', exact[i].Staves.Order());
+            foreach (var pitch in exact[i].Found.Where(kv => kv.Value.Count == 0).Select(kv => kv.Key))
+            {
+                var key = (e.MeasureIndex, OffsetKey(e.Offset), pitch, staffKey);
+                if (fallback.ContainsKey(key))
+                {
+                    continue;
+                }
+
+                var pick = drawn.Where(d => d.Key.Item1 == e.MeasureIndex && d.Key.Item3 == pitch
+                        && d.Key.Item2 > OffsetKey(e.Offset) && d.Key.Item2 <= OffsetKey(e.Offset) + late)
+                    .OrderBy(d => d.Key.Item2)
+                    .Select(d => d.Value.Where(x => !used.Contains(x.Id) && (!staffKnown || exact[i].Staves.Contains(x.Staff)))
+                        .GroupBy(x => x.Staff).Select(g => g.MinBy(x => x.Seq)).ToList())
+                    .FirstOrDefault(l => l.Count > 0) ?? [];
+                used.UnionWith(pick.Select(x => x.Id));
+                fallback[key] = pick;
+            }
+        }
+
+        return [.. events.Select((e, i) =>
+        {
+            var staffKey = string.Join(',', exact[i].Staves.Order());
+            var ids = exact[i].Found.SelectMany(kv => kv.Value.Count > 0
+                    ? kv.Value
+                    : fallback[(e.MeasureIndex, OffsetKey(e.Offset), kv.Key, staffKey)])
+                .OrderBy(d => d.Seq)
+                .Select(d => d.Id)
+                .ToList();
+            return new ExpectedEvent(e.Quarter, e.Measure, e.Beat, e.Pitches, ids, e.Occurrence, e.Graces, e.Ornaments, e.Arpeggio);
+        })];
+    }
+
+    /// <summary>Length in quarters of the played measure holding the first event of a section (count-in, R6.3).</summary>
+    public double MeasureQuarters(int number, int occurrence) =>
+        Performance?.Measures.FirstOrDefault(m => m.Measure == number && m.Occurrence == occurrence)?.Length ?? MeasureQuarters(number);
+
+    private static long OffsetKey(double quarters) => (long)Math.Round(quarters * 10000);
+
+    private List<ExpectedEvent> WrittenEvents(Hands hands)
     {
         var result = new List<ExpectedEvent>();
         string? measureId = null;
