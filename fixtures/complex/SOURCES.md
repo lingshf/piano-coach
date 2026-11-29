@@ -9,6 +9,8 @@ dataset recommends). Each `.mxl` was unzipped to its root MusicXML file without 
 | --- | --- | --- | --- |
 | `synthetic-ds-coda.musicxml` | Hand-written test score | — | CC0 1.0 (written for this repo) |
 | `synthetic-single-staff.musicxml` | Hand-written test score | — | CC0 1.0 (written for this repo) |
+| `synthetic-nested-repeats.musicxml` | Hand-written test score | — | CC0 1.0 (written for this repo) |
+| `../rejected/*.musicxml` | Hand-written scores that R8.3 must reject | — | CC0 1.0 (written for this repo) |
 | `fur-elise.musicxml` | Beethoven, Bagatelle in A minor WoO 59 "Für Elise" | `mxl/3/53/QmdXWkWbF5xQQnBwYR2LFiiSDjY7kWswUocDNAwKbeviFe.mxl` | CC0 1.0 <https://creativecommons.org/publicdomain/zero/1.0/> |
 | `chopin-nocturne-op9-no2.musicxml` | Chopin, Nocturne in E-flat major Op. 9 No. 2 | `mxl/3/4/Qmd5ipEVB79GcLu47C1xmjg69dBwXjffA4YPFCe3oHLKyc.mxl` | Public Domain Mark 1.0 <https://creativecommons.org/publicdomain/mark/1.0/> |
 | `satie-gymnopedie-1.musicxml` | Satie, Gymnopédie No. 1 (1888) | `mxl/9/12/QmRBLhDuMdEtFet2nSQ5vKRny8wQG42VMBsitwhwL65Eet.mxl` | CC0 1.0 <https://creativecommons.org/publicdomain/zero/1.0/> |

@@ -166,37 +166,52 @@ R8 reads expected events straight from the MusicXML (`score-partwise`), independ
 jumps can be expanded. For a score without repeats, jumps, graces, ornaments, arpeggios or tempo changes it gives
 exactly the R1 events (checked against every `fixtures/expected` file); R8 adds the fields below.
 
-1. **Piano part.** The first part with `<staves>2</staves>`: staff 1 is the right hand, staff 2 the left. If no part
+1. **Piano part.** The first part that declares `<staves>2</staves>` anywhere (its largest `<staves>` value is 2, so a
+   part may change from one staff to two later): staff 1 is the right hand, staff 2 the left. If no part
    has two staves, the first part whose `part-name` contains "piano" or whose `instrument-sound` contains
    `keyboard.piano`, else the first part; all its notes are the right hand. Other parts are ignored for notes.
    Pedal marks are never graded.
 2. **Measures.** Measure *k* is the *k*-th `<measure>` element (all parts have the same count). Its `number` is the
    integer `number` attribute (a non-integer one takes the previous measure's number, 0 for the first). Its length,
    in quarters, is the furthest position any part reaches in it (`<duration>` ÷ `<divisions>`, moved by `<backup>`
-   and `<forward>`; `<chord/>` notes share the previous onset; grace notes take no time). A pickup is therefore short.
+   and `<forward>`; `<chord/>` notes share the previous note's onset, grace notes included; grace notes take no time). A pickup is therefore short.
    Structure is read from every part: `<repeat>` and `<ending>` in `<barline>`, and the `<sound>` attributes
    `segno`, `coda`, `tocoda`, `dacapo`, `dalsegno`, `fine` (value `no` means absent), wherever the `<sound>` is in
    the measure. Words such as "D.S. al Coda" without a `<sound>` are not read.
-3. **Performance order.** Start at measure 0 and repeat until past the last measure:
-   1. *Endings.* An ending runs from `<ending type="start">` to the measure with `type="stop"` or `"discontinue"`
-      (or up to the measure before the next ending start). Its numbers are the integers in `number` ("1, 2").
-      An ending is *final* if the next measure does not start another ending. At an ending's first measure, let
-      *k* = 1 + the jumps already taken back to its repeat start (step 2). Before any D.C./D.S. jump, play the
-      ending only if *k* is one of its numbers; after a jump, play only final endings. Otherwise skip past it.
-   2. *Repeat start* of measure *m* (for a measure in an ending, of the ending's first measure): scanning back from
-      *m*, the first measure with a forward repeat; or, before *m*, the measure after a backward repeat that is not
-      in an ending, or the measure after the last measure of a final ending; else measure 0.
-   3. Play the measure, then check in order:
-      - a backward repeat, unless a D.C./D.S. jump was taken: `times` = its `times` attribute, else (in an ending)
-        the ending's largest number + 1, else 2. If fewer than `times − 1` jumps were taken back to its repeat
-        start, take one more and go there;
-      - `fine`, after a D.C./D.S. jump: stop;
-      - `tocoda`, after a D.C./D.S. jump: go to the measure whose `coda` has the same value, else the first `coda`
-        after this measure;
-      - `dacapo`, the first time this measure reaches it: mark the jump and go to measure 0;
-      - `dalsegno`, the first time this measure reaches it: mark the jump and go to the measure whose `segno` has
-        the same value, else the first `segno`;
-      - otherwise go to the next measure.
+3. **Performance order.** Repeats nest and expand fully; a score whose structure cannot be expanded unambiguously
+   is rejected (step 4) and never imported silently.
+   1. *Endings and volta groups.* An ending runs from `<ending type="start">` to the measure with `type="stop"` or
+      `"discontinue"` (or up to the measure before the next ending start). Its numbers are the integers in `number`
+      ("1, 2"). Endings that follow each other directly form a *volta group*; the last one is *final*.
+   2. *Repeats.* Scan the measures in order with a stack of forward repeats. A backward repeat pairs with the most
+      recent unpaired forward repeat (inner repeats close first, so repeats nest); with none open, its start is the
+      measure after the previous outermost repeat (including that repeat's volta group), else measure 0. A backward
+      repeat inside a volta group belongs to that group's repeat when its start is before the group; the group is
+      then part of the repeat, and a later backward repeat in the same group repeats the same region. `times` = the
+      backward repeat's `times` attribute, else (in an ending) the ending's largest number + 1, else 2.
+   3. *Walk.* Start at measure 0 and repeat until past the last measure. Each repeat has a pass counter that starts at
+      1 whenever the walk enters its first measure without already being inside it, and is dropped when the walk
+      leaves its measures; so an inner repeat is played in full again on every pass of the outer one.
+      - At a volta group's first measure before any D.C./D.S. jump, its repeat's pass *k* must appear in one of the
+        group's endings. At an ending's first measure, play it only if *k* is one of its numbers before a jump, or
+        only if it is final after a jump; otherwise skip past it.
+      - Play the measure, then check in order:
+        - a backward repeat, unless a D.C./D.S. jump was taken: if its repeat's pass < `times`, add 1 to the pass and
+          go to the repeat's start;
+        - `fine`, after a D.C./D.S. jump: stop;
+        - `tocoda`, after a D.C./D.S. jump: go to the `coda` mark (step 4);
+        - `dacapo`, the first time this measure reaches it: mark the jump and go to measure 0;
+        - `dalsegno`, the first time this measure reaches it: mark the jump and go to the `segno` mark (step 4);
+        - otherwise go to the next measure.
+      After a jump, repeats are not taken again and no pass counters start.
+   4. *Jump targets and rejected scores.* A jump goes to the measure whose `segno`/`coda` has the jump's value, else to
+      the only such mark. The score is rejected with an import error naming the measure when:
+      - a volta group contains no backward repeat that belongs to it (it cannot tell which pass plays which ending);
+      - a pass reaches a volta group that has no ending for that pass number;
+      - a D.S. or a taken To Coda has no single target: not exactly one mark with its value, and not exactly one
+        such mark in the score;
+      - the order passes 100 000 played measures.
+      A forward repeat that is never closed has no effect.
    - Each played measure has an *occurrence*: 1 + the times that `<measure>` element was played before.
    - Performance quarter = the sum of the lengths of the measures played before, plus the position in the measure.
 4. **Expected events.** Notes of the selected hands with a `<pitch>` (no rests, `<unpitched>` or `<cue/>`) that are
@@ -244,6 +259,8 @@ exactly the R1 events (checked against every `fixtures/expected` file); R8 adds 
 Fixtures: `fixtures/complex/` (see its README). `expected/` from the hand-written scores in `scores/`
 (`synthetic-ds-coda`: three parts, piano with two staves, repeat with voltas, D.S. al Coda, tempo changes mid-measure,
 trill, grace note, tie, arpeggio, left-hand mordent, pedal; `synthetic-single-staff`: one-staff piano among three
-parts, pickup, `times="3"` repeat, D.C. al Fine) and public-domain scores; `practice/` (R8.8, R8.10) and `tempo/`
-(R8.9). Each practice and tempo file names its `score` and `hands`; `expected` is the full event list for that
+parts, pickup, `times="3"` repeat, D.C. al Fine) and public-domain scores; `synthetic-nested-repeats`: a repeat nested in a repeat with a volta, a repeat
+with no forward mark, a grace chord, a piano part that changes from one staff to two before a two-staff organ part)
+and public-domain scores; `rejected/` (R8.3 step 4: each score must be rejected; `rejected.json` lists the
+reference reason, wording not compared); `practice/` (R8.8, R8.10) and `tempo/` (R8.9). Each practice and tempo file names its `score` and `hands`; `expected` is the full event list for that
 selection and the optional `section` selects from it.

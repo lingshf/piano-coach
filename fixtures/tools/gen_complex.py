@@ -12,14 +12,25 @@ computed results and report.
 
 from __future__ import annotations
 
-import sys
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from fractions import Fraction
 from pathlib import Path
-from typing import Any
+from typing import Literal, NotRequired, Protocol, TypedDict
 
-from gen_tempo import ACCEPT_MS, MAX_WRONG_RECORDS, ON_TIME_MS, dump
+from gen_tempo import (
+    ACCEPT_MS,
+    MAX_WRONG_RECORDS,
+    ON_TIME_MS,
+    GradeRecord,
+    MeasureErrors,
+    StepType,
+    Timing,
+    WrongRecord,
+    dump,
+)
+from gen_tempo import Grade as TempoGrade
+from gen_tempo import Report as TempoReport
 
 ROOT = Path(__file__).resolve().parent.parent / "complex"
 STEPS = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
@@ -42,7 +53,125 @@ ORNAMENT_RANGE = 2
 GRACE_LEAD_MS = 500.0
 MAX_PASSES = 100
 
-Event = dict[str, Any]
+HandName = Literal["both", "right", "left"]
+Result = Literal[
+    "onTime",
+    "early",
+    "late",
+    "match",
+    "wrong",
+    "ignored",
+    "eventCompleted",
+    "passCompleted",
+    "goalReached",
+    "passLimitReached",
+]
+
+
+class Event(TypedDict):
+    """An expected event (R8.4): onset in performance order with its written measure and pass."""
+
+    quarter: float
+    measure: int
+    occurrence: int
+    beat: float
+    pitches: list[int]
+    graces: NotRequired[list[int]]
+    ornaments: NotRequired[list[int]]
+    arpeggio: NotRequired[bool]
+
+
+class TempoPoint(TypedDict):
+    quarter: float
+    bpm: float
+
+
+class PlayedMeasure(TypedDict):
+    measure: int
+    occurrence: int
+    quarter: float
+    length: float
+
+
+class Expected(TypedDict):
+    tempo: float
+    tempoMap: list[TempoPoint]
+    measures: list[PlayedMeasure]
+    both: list[Event]
+    right: list[Event]
+    left: list[Event]
+
+
+class Step(TypedDict):
+    t: int
+    type: StepType
+    pitch: NotRequired[int]
+    velocity: NotRequired[int]
+    want: NotRequired[Result]
+    result: NotRequired[Result]
+
+
+SectionSpec = TypedDict(
+    "SectionSpec", {"from": int, "fromOccurrence": NotRequired[int], "to": int}
+)
+
+
+class PracticeCase(TypedDict):
+    description: str
+    score: str
+    hands: HandName
+    goal: NotRequired[int]
+    section: NotRequired[SectionSpec]
+    input: list[Step]
+    reportAt: int
+
+
+class TempoCase(TypedDict):
+    description: str
+    score: str
+    hands: HandName
+    section: NotRequired[SectionSpec]
+    tempoPercent: int
+    countInBeats: int
+    input: list[Step]
+    reportAt: int
+
+
+class PassRecord(TypedDict):
+    wrongNotes: int
+    clean: bool
+
+
+WaitWrong = TypedDict(
+    "WaitWrong",
+    {
+        "pass": int,
+        "event": int,
+        "measure": int,
+        "beat": float,
+        "expected": list[int],
+        "played": int,
+    },
+)
+
+
+class WaitReport(TypedDict):
+    totalEvents: int
+    completedEvents: int
+    firstTryEvents: int
+    accuracy: float
+    wrongNoteCount: int
+    elapsedMs: int
+    streak: int
+    goalReached: bool
+    finished: bool
+    passes: list[PassRecord]
+    wrongNotes: list[WaitWrong]
+    measureErrors: list[MeasureErrors]
+
+
+class Engine(Protocol):
+    def step(self, s: Step) -> Result | None: ...
 
 
 # ---------------------------------------------------------------- MusicXML reading (R8.1, R8.2)
@@ -123,10 +252,9 @@ def midi_of(pitch: ET.Element) -> int:
 
 
 def part_staves(part: ET.Element) -> int:
-    for s in descendants(part, "staves"):
-        if s.text:
-            return int(s.text.strip())
-    return 1
+    """The most staves the part declares anywhere (a part may switch from one staff to two later)."""
+    counts = [int(s.text.strip()) for s in descendants(part, "staves") if s.text]
+    return max(counts, default=1)
 
 
 def choose_piano(root: ET.Element) -> ET.Element:
@@ -179,10 +307,9 @@ def read_part(part: ET.Element, measures: list[Measure], piano: bool) -> None:
                 grace = child(c, "grace") is not None
                 chord = child(c, "chord") is not None
                 onset = last_onset if chord else cursor
-                if not grace:
-                    last_onset = onset
-                    if not chord:
-                        cursor += Fraction(text(c, "duration") or "0") / divisions
+                last_onset = onset
+                if not grace and not chord:
+                    cursor += Fraction(text(c, "duration") or "0") / divisions
                 if piano:
                     note = read_note(c, onset, grace)
                     if note is not None:
@@ -287,90 +414,185 @@ def endings(ms: list[Measure]) -> dict[int, Ending]:
     return {k: s for s in spans for k in range(s.first, s.last + 1)}
 
 
-def repeat_start(ms: list[Measure], ends: dict[int, Ending], i: int) -> int:
-    """The measure a backward repeat at (or the ending containing) measure i goes back to."""
-    if i in ends:
-        i = ends[i].first
-    for j in range(i, -1, -1):
-        if ms[j].forward:
-            return j
-        if j < i:
-            if ms[j].backward is not None and j not in ends:
-                return j + 1
-            if j in ends and ends[j].final and ends[j].last == j:
-                return j + 1
-    return 0
+class Unsupported(ValueError):
+    """A repeat or jump structure that cannot be expanded unambiguously (R8.3); the score is rejected."""
+
+
+@dataclass
+class Group:
+    """Consecutive ending spans (one volta group) and the repeat they belong to."""
+
+    first: int
+    last: int
+    spans: list[Ending]
+
+
+@dataclass
+class Repeat:
+    start: int
+    extent: int  # last measure inside the repeat, including its volta group
+
+
+@dataclass
+class Frame:
+    repeat: Repeat
+    passes: int
+
+
+def groups(ms: list[Measure], ends: dict[int, Ending]) -> dict[int, Group]:
+    out: dict[int, Group] = {}
+    i = 0
+    while i < len(ms):
+        if i not in ends:
+            i += 1
+            continue
+        spans = [ends[i]]
+        while spans[-1].last + 1 in ends:
+            spans.append(ends[spans[-1].last + 1])
+        g = Group(spans[0].first, spans[-1].last, spans)
+        for k in range(g.first, g.last + 1):
+            out[k] = g
+        i = g.last + 1
+    return out
+
+
+def repeats(
+    ms: list[Measure], vg: dict[int, Group]
+) -> tuple[dict[int, Repeat], dict[int, Repeat]]:
+    """Pair every backward repeat with its start (R8.3): the innermost open forward repeat, else the
+    measure after the previous top-level repeat (its volta group included), else the first measure.
+    A backward repeat in a volta group whose repeat is already known repeats that same region."""
+    by_back: dict[int, Repeat] = {}
+    by_group: dict[int, Repeat] = {}
+    forwards: list[int] = []
+    after = 0
+    for i, m in enumerate(ms):
+        if m.forward:
+            forwards.append(i)
+        if m.backward is None:
+            continue
+        g = vg.get(i)
+        if g is not None and g.first in by_group:
+            by_back[i] = by_group[g.first]
+            continue
+        start = forwards.pop() if forwards else after
+        if g is not None and start < g.first:
+            r = Repeat(start, g.last)
+            by_group[g.first] = r
+        else:
+            r = Repeat(start, i)
+        by_back[i] = r
+        if not forwards:
+            after = r.extent + 1
+    for g in {id(g): g for g in vg.values()}.values():
+        if g.first not in by_group:
+            raise Unsupported(
+                f"measure {ms[g.first].number}: a volta group without a backward repeat"
+            )
+    return by_back, by_group
+
+
+def times(ms: list[Measure], ends: dict[int, Ending], i: int) -> int:
+    """How often the repeat ending at backward repeat i is played."""
+    given = ms[i].backward
+    if given:
+        return given
+    return max(ends[i].numbers, default=1) + 1 if i in ends else 2
 
 
 def performance_order(ms: list[Measure]) -> list[int]:
+    """R8.3: expand nested repeats, voltas and D.C./D.S./Coda into the order the measures are played."""
     ends = endings(ms)
+    vg = groups(ms, ends)
+    by_back, by_group = repeats(ms, vg)
+    starts: dict[int, list[Repeat]] = {}
+    for r in {id(r): r for r in by_back.values()}.values():
+        starts.setdefault(r.start, []).append(r)
+    for rs in starts.values():
+        rs.sort(key=lambda r: -r.extent)
     order: list[int] = []
-    jumps: dict[int, int] = {}
+    frames: list[Frame] = []
     jumped = False
     used: set[tuple[str, int]] = set()
-    i = 0
+
+    def enter(j: int) -> int:
+        frames[:] = [f for f in frames if f.repeat.start <= j <= f.repeat.extent]
+        if not jumped:
+            active = [f.repeat for f in frames]
+            for r in starts.get(j, []):
+                if all(a is not r for a in active):
+                    frames.append(Frame(r, 1))
+        return j
+
+    def passes(r: Repeat) -> Frame:
+        f = next((f for f in frames if f.repeat is r), None)
+        if f is None:
+            f = Frame(r, 1)
+            frames.append(f)
+        return f
+
+    i = enter(0)
     while i < len(ms):
         if len(order) > MAX_MEASURES_PLAYED:
-            raise SystemExit("performance order does not end")
+            raise Unsupported("the performance order does not end")
+        if i in vg and vg[i].first == i and not jumped:
+            k = passes(by_group[i]).passes
+            if not any(k in span.numbers for span in vg[i].spans):
+                raise Unsupported(
+                    f"measure {ms[i].number}: no volta for pass {k} of its repeat"
+                )
         if i in ends and ends[i].first == i:
             span = ends[i]
-            k = 1 + jumps.get(repeat_start(ms, ends, i), 0)
+            k = passes(by_group[vg[i].first]).passes if not jumped else 0
             if not (span.final if jumped else k in span.numbers):
-                i = span.last + 1
+                i = enter(span.last + 1)
                 continue
         order.append(i)
         m = ms[i]
         if m.backward is not None and not jumped:
-            start = repeat_start(ms, ends, i)
-            times = m.backward or (
-                max(ends[i].numbers, default=1) + 1 if i in ends else 2
-            )
-            if jumps.get(start, 0) < times - 1:
-                jumps[start] = jumps.get(start, 0) + 1
-                i = start
+            r = by_back[i]
+            f = passes(r)
+            if f.passes < times(ms, ends, i):
+                f.passes += 1
+                i = enter(r.start)
                 continue
         if m.fine and jumped:
             break
         if m.tocoda is not None and jumped:
-            target = find_mark(ms, "coda", m.tocoda, i)
-            if target is not None:
-                i = target
-                continue
+            i = enter(find_mark(ms, "coda", m.tocoda))
+            continue
         if m.dacapo and ("dc", i) not in used:
             used.add(("dc", i))
             jumped = True
-            i = 0
+            i = enter(0)
             continue
         if m.dalsegno is not None and ("ds", i) not in used:
             used.add(("ds", i))
-            target = find_mark(ms, "segno", m.dalsegno, -1)
-            if target is not None:
-                jumped = True
-                i = target
-                continue
-        i += 1
+            jumped = True
+            i = enter(find_mark(ms, "segno", m.dalsegno))
+            continue
+        i = enter(i + 1)
     return order
 
 
-def find_mark(ms: list[Measure], kind: str, value: str, after: int) -> int | None:
-    """The measure with the matching segno/coda value, else the first such mark after `after`."""
+def find_mark(ms: list[Measure], kind: str, value: str) -> int:
+    """The segno/coda a jump goes to: the mark with the same value, else the only such mark."""
     marks = [(j, getattr(m, kind)) for j, m in enumerate(ms) if getattr(m, kind)]
-    for j, v in marks:
-        if v == value:
-            return j
-    for j, _ in marks:
-        if j > after:
-            return j
-    return marks[0][0] if marks else None
+    exact = [j for j, v in marks if v == value]
+    if len(exact) == 1 or (not exact and len(marks) == 1):
+        return exact[0] if exact else marks[0][0]
+    raise Unsupported(
+        f"no unambiguous {kind} for '{value}' ({len(marks)} {kind} marks)"
+    )
 
 
 # ---------------------------------------------------------------- Expected events (R8.4-R8.7)
 
 
-def build(ms: list[Measure], two_staves: bool) -> dict[str, Any]:
+def build(ms: list[Measure], two_staves: bool) -> Expected:
     order = performance_order(ms)
     seen: dict[int, int] = {}
-    measures: list[dict[str, Any]] = []
+    measures: list[PlayedMeasure] = []
     tempo_changes: list[tuple[Fraction, float]] = []
     notes: list[
         tuple[Fraction, int, Note]
@@ -393,7 +615,7 @@ def build(ms: list[Measure], two_staves: bool) -> dict[str, Any]:
         notes += [(q + n.offset, len(measures) - 1, n) for n in m.notes]
         q += m.length
     marked = tempo_changes[0][1] if tempo_changes else DEFAULT_BPM
-    tempo_map = [{"quarter": 0.0, "bpm": marked}]
+    tempo_map: list[TempoPoint] = [{"quarter": 0.0, "bpm": marked}]
     for at, bpm in tempo_changes:
         if bpm == tempo_map[-1]["bpm"]:
             continue
@@ -401,19 +623,22 @@ def build(ms: list[Measure], two_staves: bool) -> dict[str, Any]:
             tempo_map[-1]["bpm"] = bpm
         else:
             tempo_map.append({"quarter": float(at), "bpm": bpm})
-    hands = {"both": {1, 2}, "right": {1}, "left": {2}}
-    out: dict[str, Any] = {
-        "tempo": marked,
-        "tempoMap": tempo_map,
-        "measures": measures,
-    }
-    for name, staves in hands.items():
-        out[name] = events(
+
+    def select(staves: set[int]) -> list[Event]:
+        return events(
             [(pq, mi, n) for pq, mi, n in notes if hand(n, two_staves) in staves],
             measures,
             starts,
         )
-    return out
+
+    return {
+        "tempo": marked,
+        "tempoMap": tempo_map,
+        "measures": measures,
+        "both": select({1, 2}),
+        "right": select({1}),
+        "left": select({2}),
+    }
 
 
 def hand(n: Note, two_staves: bool) -> int:
@@ -422,7 +647,7 @@ def hand(n: Note, two_staves: bool) -> int:
 
 def events(
     notes: list[tuple[Fraction, int, Note]],
-    measures: list[dict[str, Any]],
+    measures: list[PlayedMeasure],
     starts: list[Fraction],
 ) -> list[Event]:
     by_onset: dict[Fraction, list[tuple[int, Note]]] = {}
@@ -461,9 +686,20 @@ def events(
 
 
 def order_keys(e: Event) -> Event:
-    keys = ["quarter", "measure", "occurrence", "beat", "pitches"]
-    keys += [k for k in ("graces", "ornaments", "arpeggio") if k in e]
-    return {k: e[k] for k in keys}
+    out: Event = {
+        "quarter": e["quarter"],
+        "measure": e["measure"],
+        "occurrence": e["occurrence"],
+        "beat": e["beat"],
+        "pitches": e["pitches"],
+    }
+    if "graces" in e:
+        out["graces"] = e["graces"]
+    if "ornaments" in e:
+        out["ornaments"] = e["ornaments"]
+    if "arpeggio" in e:
+        out["arpeggio"] = e["arpeggio"]
+    return out
 
 
 def near_ornament(pitch: int, ornaments: list[int] | set[int]) -> bool:
@@ -473,7 +709,7 @@ def near_ornament(pitch: int, ornaments: list[int] | set[int]) -> bool:
 # ---------------------------------------------------------------- Sections (R8.10)
 
 
-def section(events_: list[Event], spec: dict[str, int] | None) -> list[Event]:
+def section(events_: list[Event], spec: SectionSpec | None) -> list[Event]:
     if spec is None:
         return events_
     occ = spec.get("fromOccurrence", 1)
@@ -506,11 +742,11 @@ class Wait:
         self.pass_no = 1
         self.pass_wrong = 0
         self.event_wrong = 0
-        self.passes: list[dict[str, Any]] = []
+        self.passes: list[PassRecord] = []
         self.streak = 0
         self.completed = 0
         self.first_try = 0
-        self.wrong: list[dict[str, Any]] = []
+        self.wrong: list[WaitWrong] = []
         self.wrong_count = 0
         self.per_measure: dict[int, int] = {}
         self.finished = False
@@ -529,7 +765,7 @@ class Wait:
             self.elapsed += t - self.clock_from
             self.clock_from = None
 
-    def step(self, s: dict[str, Any]) -> str | None:
+    def step(self, s: Step) -> Result | None:
         kind, t = s["type"], s["t"]
         if kind == "pause":
             if not self.paused:
@@ -555,7 +791,7 @@ class Wait:
                 self.stop_clock(t)
         return result
 
-    def play(self, pitch: int) -> str:
+    def play(self, pitch: int) -> Result:
         e = self.events[self.cursor]
         if pitch in e["pitches"]:
             if pitch in self.matched:
@@ -587,7 +823,7 @@ class Wait:
             )
         return "wrong"
 
-    def complete(self) -> str:
+    def complete(self) -> Result:
         e = self.events[self.cursor]
         self.completed += 1
         if self.event_wrong == 0:
@@ -614,7 +850,7 @@ class Wait:
             return "passLimitReached"
         return "passCompleted"
 
-    def report(self, t: int) -> dict[str, Any]:
+    def report(self, t: int) -> WaitReport:
         elapsed = self.elapsed + (
             t - self.clock_from if self.clock_from is not None else 0
         )
@@ -639,7 +875,7 @@ class Wait:
 # ---------------------------------------------------------------- Tempo mode (R6 + R8.9)
 
 
-def map_ms(tempo_map: list[dict[str, float]], q: float) -> float:
+def map_ms(tempo_map: list[TempoPoint], q: float) -> float:
     """Milliseconds from quarter 0 to quarter q at 100 %, following the tempo map."""
     ms = 0.0
     for k, entry in enumerate(tempo_map):
@@ -651,30 +887,35 @@ def map_ms(tempo_map: list[dict[str, float]], q: float) -> float:
     return ms
 
 
-def bpm_at(tempo_map: list[dict[str, float]], q: float) -> float:
+def bpm_at(tempo_map: list[TempoPoint], q: float) -> float:
     return [e["bpm"] for e in tempo_map if e["quarter"] <= q][-1]
 
 
 class Tempo:
     """Reference implementation of tempo mode (R6) with the tempo map, graces, ornaments and arpeggios (R8.9)."""
 
-    def __init__(self, case: dict[str, Any]) -> None:
-        self.events: list[Event] = case["expected"]
-        tmap = case["tempoMap"]
-        p = max(50, min(120, case["tempoPercent"])) / 100
+    def __init__(
+        self,
+        events_: list[Event],
+        tmap: list[TempoPoint],
+        tempo_percent: int,
+        count_in: int,
+    ) -> None:
+        self.events = events_
+        p = max(50, min(120, tempo_percent)) / 100
         q0 = self.events[0]["quarter"]
         beat_ms = 60000 / (bpm_at(tmap, q0) * p)
         base = map_ms(tmap, q0)
         self.due = [
-            case["countInBeats"] * beat_ms + (map_ms(tmap, e["quarter"]) - base) / p
+            count_in * beat_ms + (map_ms(tmap, e["quarter"]) - base) / p
             for e in self.events
         ]
         self.need = [set(e["pitches"]) for e in self.events]
         self.first_offset: list[float | None] = [None] * len(self.events)
-        self.grades: list[dict[str, Any] | None] = [None] * len(self.events)
+        self.grades: list[GradeRecord | None] = [None] * len(self.events)
         self.wrong_per_event = [0] * len(self.events)
         self.wrong_per_measure: dict[int, int] = {}
-        self.wrong: list[dict[str, Any]] = []
+        self.wrong: list[WrongRecord] = []
         self.started: int | None = None
         self.paused_at: int | None = None
         self.paused_total = 0
@@ -693,7 +934,7 @@ class Tempo:
             if self.grades[i] is None and due + ACCEPT_MS < now:
                 self.grade(i, "missed", None, due + ACCEPT_MS)
 
-    def grade(self, i: int, grade: str, offset: float | None, at: float) -> None:
+    def grade(self, i: int, grade: TempoGrade, offset: float | None, at: float) -> None:
         e = self.events[i]
         self.grades[i] = {
             "event": i,
@@ -705,7 +946,7 @@ class Tempo:
         if all(g is not None for g in self.grades):
             self.finished_song = at
 
-    def step(self, s: dict[str, Any]) -> str | None:
+    def step(self, s: Step) -> Result | None:
         kind, t = s["type"], s["t"]
         if kind == "start":
             self.started = t
@@ -730,7 +971,7 @@ class Tempo:
     def is_open(self, i: int, now: float) -> bool:
         return self.due[i] - ACCEPT_MS <= now <= self.due[i] + ACCEPT_MS
 
-    def play(self, pitch: int, now: float) -> str:
+    def play(self, pitch: int, now: float) -> Result:
         n = len(self.events)
         for i in range(n):
             if (
@@ -746,7 +987,7 @@ class Tempo:
                     return "match"
                 if self.events[i].get("arpeggio"):
                     offset = self.first_offset[i] or 0.0
-                g = (
+                g: Literal["onTime", "early", "late"] = (
                     "onTime"
                     if abs(offset) <= ON_TIME_MS
                     else ("early" if offset < 0 else "late")
@@ -786,7 +1027,7 @@ class Tempo:
             )
         return "wrong"
 
-    def report(self, t: int) -> dict[str, Any]:
+    def report(self, t: int) -> TempoReport:
         now = self.song(t)
         if now is not None:
             self.close_windows(now)
@@ -795,9 +1036,19 @@ class Tempo:
         offsets = [g["offsetMs"] for g in graded if g["offsetMs"] is not None]
         hit = [g for g in graded if g["grade"] != "missed"]
         first_try = sum(1 for g in hit if self.wrong_per_event[g["event"]] == 0)
-        count = {
-            k: sum(1 for g in graded if g["grade"] == k)
-            for k in ("onTime", "early", "late", "missed")
+
+        def count(k: TempoGrade) -> int:
+            return sum(1 for g in graded if g["grade"] == k)
+
+        timing: Timing = {
+            "onTime": count("onTime"),
+            "early": count("early"),
+            "late": count("late"),
+            "missed": count("missed"),
+            "meanOffsetMs": sum(offsets) / len(offsets) if offsets else 0.0,
+            "meanAbsOffsetMs": sum(abs(o) for o in offsets) / len(offsets)
+            if offsets
+            else 0.0,
         }
         return {
             "totalEvents": len(self.events),
@@ -808,13 +1059,7 @@ class Tempo:
             "elapsedMs": now if now is not None else 0.0,
             "finished": self.finished_song is not None,
             "grades": graded,
-            "timing": {
-                **count,
-                "meanOffsetMs": sum(offsets) / len(offsets) if offsets else 0.0,
-                "meanAbsOffsetMs": sum(abs(o) for o in offsets) / len(offsets)
-                if offsets
-                else 0.0,
-            },
+            "timing": timing,
             "wrongNotes": self.wrong,
             "measureErrors": [
                 {"measure": m, "errors": c}
@@ -826,19 +1071,19 @@ class Tempo:
 # ---------------------------------------------------------------- Cases
 
 
-def on(t: int, pitch: int, want: str) -> dict[str, Any]:
+def on(t: int, pitch: int, want: Result) -> Step:
     return {"t": t, "type": "on", "pitch": pitch, "velocity": 64, "want": want}
 
 
-def step(t: int, kind: str) -> dict[str, Any]:
+def step(t: int, kind: StepType) -> Step:
     return {"t": t, "type": kind}
 
 
-def seq(t0: int, notes: list[tuple[int, str]], gap: int = 100) -> list[dict[str, Any]]:
+def seq(t0: int, notes: list[tuple[int, Result]], gap: int = 100) -> list[Step]:
     return [on(t0 + k * gap, p, w) for k, (p, w) in enumerate(notes)]
 
 
-PRACTICE: dict[str, dict[str, Any]] = {
+PRACTICE: dict[str, PracticeCase] = {
     "ds-coda-ornaments": {
         "description": "synthetic-ds-coda, both hands, goal 1, in performance order (repeat, volta, D.S. al Coda). Trill and mordent neighbours within 2 semitones are ignored while the ornament event is current and after it until a note outside that range matches; a grace note of the current event is ignored; a later non-neighbour is wrong. The pass has a wrong note, so it is not clean.",
         "score": "synthetic-ds-coda",
@@ -934,6 +1179,24 @@ PRACTICE: dict[str, dict[str, Any]] = {
         ),
         "reportAt": 5000,
     },
+    "nested-grace-chord": {
+        "description": "synthetic-nested-repeats, right hand, goal 1, section from measure 1 to measure 2 (C4, D4, E4). A grace note and a grace chord before D4 both belong to D4 and are ignored while it is current; they are not wrong for C4.",
+        "score": "synthetic-nested-repeats",
+        "hands": "right",
+        "goal": 1,
+        "section": {"from": 1, "to": 2},
+        "input": seq(
+            500,
+            [
+                (60, "eventCompleted"),
+                (76, "ignored"),
+                (79, "ignored"),
+                (62, "eventCompleted"),
+                (64, "goalReached"),
+            ],
+        ),
+        "reportAt": 2000,
+    },
     "single-staff-dc": {
         "description": "synthetic-single-staff, right hand (the one-staff piano part), default goal 3: D.C. al Fine with a pickup and a repeat played 3 times; pause stops the clock; mid-pass report.",
         "score": "synthetic-single-staff",
@@ -962,7 +1225,7 @@ PRACTICE: dict[str, dict[str, Any]] = {
     },
 }
 
-TEMPO: dict[str, dict[str, Any]] = {
+TEMPO: dict[str, TempoCase] = {
     "tempo-map-ornaments": {
         "description": "synthetic-ds-coda, right hand, 100 %, 2-beat count-in at the start tempo (100 BPM). Dues follow the tempo map (100, 80 from m4 beat 2, 100 after the D.S., 80, then 120 in the coda). Trill neighbours and a grace note are ignored; an arpeggio is graded by its earliest note; a missed event; a wrong note against the nearest event.",
         "score": "synthetic-ds-coda",
@@ -1017,14 +1280,19 @@ TEMPO: dict[str, dict[str, Any]] = {
 }
 
 
-def run(engine: Any, name: str, steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    out: list[dict[str, Any]] = []
+def run(engine: Engine, name: str, steps: list[Step]) -> list[Step]:
+    """Grade the steps; every step's result must equal its "want" (both absent for controls)."""
+    out: list[Step] = []
     for s in steps:
         result = engine.step(s)
         want = s.get("want")
-        if result is not None and want != result:
+        if want != result:
             raise SystemExit(f"{name} t={s['t']}: want {want}, got {result}")
-        o = {k: s[k] for k in ("t", "type", "pitch", "velocity") if k in s}
+        o: Step = {"t": s["t"], "type": s["type"]}
+        if "pitch" in s:
+            o["pitch"] = s["pitch"]
+        if "velocity" in s:
+            o["velocity"] = s["velocity"]
         if result is not None:
             o["result"] = result
         out.append(o)
@@ -1037,8 +1305,34 @@ def write(path: Path, value: object) -> None:
     print(f"wrote {path.relative_to(ROOT.parent).as_posix()}")
 
 
+class PracticeFile(TypedDict):
+    description: str
+    score: str
+    hands: HandName
+    goal: NotRequired[int]
+    section: NotRequired[SectionSpec]
+    expected: list[Event]
+    input: list[Step]
+    reportAt: int
+    report: WaitReport
+
+
+class TempoFile(TypedDict):
+    description: str
+    score: str
+    hands: HandName
+    section: NotRequired[SectionSpec]
+    tempoMap: list[TempoPoint]
+    tempoPercent: int
+    countInBeats: int
+    expected: list[Event]
+    input: list[Step]
+    reportAt: int
+    report: TempoReport
+
+
 def main() -> None:
-    expected: dict[str, dict[str, Any]] = {}
+    expected: dict[str, Expected] = {}
     for score in sorted((ROOT / "scores").glob("*.musicxml")):
         ms = load(score)
         root = ET.parse(score).getroot()
@@ -1048,51 +1342,63 @@ def main() -> None:
             ROOT / "expected" / f"{score.stem}.expected-events.json",
             expected[score.stem],
         )
+    rejected: dict[str, str] = {}
+    for score in sorted((ROOT / "rejected").glob("*.musicxml")):
+        try:
+            build(load(score), False)
+        except Unsupported as e:
+            rejected[score.stem] = str(e)
+            continue
+        raise SystemExit(f"{score.name}: expected an R8.3 rejection")
+    write(ROOT / "rejected" / "rejected.json", rejected)
     for name, case in PRACTICE.items():
         evs = expected[case["score"]][case["hands"]]
-        sec = section(evs, case.get("section"))
-        engine = Wait(sec, case.get("goal", 3))
+        engine = Wait(section(evs, case.get("section")), case.get("goal", 3))
         steps = run(engine, name, case["input"])
-        out: dict[str, Any] = {
+        practice: PracticeFile = {
             "description": case["description"],
             "score": case["score"],
             "hands": case["hands"],
-        }
-        if "goal" in case:
-            out["goal"] = case["goal"]
-        if "section" in case:
-            out["section"] = case["section"]
-        out |= {
             "expected": evs,
             "input": steps,
             "reportAt": case["reportAt"],
             "report": engine.report(case["reportAt"]),
         }
-        write(ROOT / "practice" / f"{name}.json", out)
-    for name, case in TEMPO.items():
-        exp = expected[case["score"]]
-        sec = section(exp[case["hands"]], case.get("section"))
-        full = {**case, "expected": sec, "tempoMap": exp["tempoMap"]}
-        engine = Tempo(full)
-        steps = run(engine, name, case["input"])
-        out = {
-            "description": case["description"],
-            "score": case["score"],
-            "hands": case["hands"],
-        }
+        if "goal" in case:
+            practice["goal"] = case["goal"]
         if "section" in case:
-            out["section"] = case["section"]
-        out |= {
+            practice["section"] = case["section"]
+        write(ROOT / "practice" / f"{name}.json", ordered(practice, PracticeFile))
+    for name, tcase in TEMPO.items():
+        exp = expected[tcase["score"]]
+        tempo = Tempo(
+            section(exp[tcase["hands"]], tcase.get("section")),
+            exp["tempoMap"],
+            tcase["tempoPercent"],
+            tcase["countInBeats"],
+        )
+        steps = run(tempo, name, tcase["input"])
+        out: TempoFile = {
+            "description": tcase["description"],
+            "score": tcase["score"],
+            "hands": tcase["hands"],
             "tempoMap": exp["tempoMap"],
-            "tempoPercent": case["tempoPercent"],
-            "countInBeats": case["countInBeats"],
-            "expected": exp[case["hands"]],
+            "tempoPercent": tcase["tempoPercent"],
+            "countInBeats": tcase["countInBeats"],
+            "expected": exp[tcase["hands"]],
             "input": steps,
-            "reportAt": case["reportAt"],
-            "report": engine.report(case["reportAt"]),
+            "reportAt": tcase["reportAt"],
+            "report": tempo.report(tcase["reportAt"]),
         }
-        write(ROOT / "tempo" / f"{name}.json", out)
+        if "section" in tcase:
+            out["section"] = tcase["section"]
+        write(ROOT / "tempo" / f"{name}.json", ordered(out, TempoFile))
+
+
+def ordered(value: PracticeFile | TempoFile, shape: type) -> dict[str, object]:
+    """The file's keys in the order its TypedDict declares them."""
+    return {k: value[k] for k in shape.__annotations__ if k in value}  # type: ignore[literal-required]
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()
