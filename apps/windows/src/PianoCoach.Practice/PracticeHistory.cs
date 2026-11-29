@@ -53,12 +53,15 @@ public static class PracticeHistory
         RespectRequiredConstructorParameters = true,
     };
 
-    /// <summary>The entry for a finished wait-mode report, or null if the session has not finished.</summary>
+    /// <summary>
+    /// The entry for a finished wait-mode report, or, when the player <paramref name="stopped"/> it, for a partial one with
+    /// at least one completed pass (R4.4; its counts include the pass in progress, R9.1); otherwise null.
+    /// </summary>
     public static HistoryEntry? FromWait(string id, string scoreId, string scoreTitle, string hands, Section? section, int goal,
-        PracticeReport report, DateTimeOffset finishedAt)
+        PracticeReport report, DateTimeOffset finishedAt, bool stopped = false)
     {
         ArgumentNullException.ThrowIfNull(report);
-        return report.Finished
+        return report.Finished || (stopped && report.Passes.Count >= 1)
             ? new HistoryEntry(id, scoreId, scoreTitle, PracticeMode.Wait, hands, section, goal, null, report.Passes.Count,
                 report.Passes.Count(p => p.Clean), report.GoalReached, report.Accuracy, report.WrongNoteCount, null, report.ElapsedMs, finishedAt,
                 report.TotalEvents, report.CompletedEvents, report.FirstTryEvents)

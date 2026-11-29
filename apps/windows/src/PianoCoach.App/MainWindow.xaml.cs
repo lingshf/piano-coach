@@ -109,6 +109,15 @@ public sealed partial class MainWindow : Window
         {
             _closed = true;
             _tempoTimer.Stop();
+            try
+            {
+                // The history file is written on a worker; give it a moment so a stopped practice is not lost.
+                SaveStoppedSession(closing: true)?.Wait(TimeSpan.FromSeconds(3));
+            }
+            catch (AggregateException)
+            {
+                // Could not be saved while closing (file in use or unwritable); nothing to show it on any more.
+            }
             _selection.Close();
             _demo.Dispose();
             _input.Dispose();
@@ -414,6 +423,7 @@ public sealed partial class MainWindow : Window
 
         _tempoTimer.Stop();
         Advance(); // input that arrived before the change belongs to the old practice
+        SaveStoppedSession();
         _session = null;
         _tempo = null;
         _drawn.Clear();
@@ -471,6 +481,8 @@ public sealed partial class MainWindow : Window
             return;
         }
 
+        Advance();
+        SaveStoppedSession();
         _session?.Restart();
         _historySaved = false;
         ResetPracticeView();
