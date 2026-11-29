@@ -193,16 +193,38 @@ public sealed class ScoreTimeline
 
         // Verovio plays on-beat grace notes before their principal, so the principal's timemap onset can come a little
         // later than its written offset: take the nearest unused drawn note of that pitch up to half a quarter later.
+        // Each written note gets its fallback once, in written order, and reserves it; repeat occurrences reuse it.
         var late = OffsetKey(0.5);
+        var fallback = new Dictionary<(int, long, int, string), List<(int Staff, string Id, int Seq)>>();
+        foreach (var i in Enumerable.Range(0, events.Count).OrderBy(i => events[i].MeasureIndex).ThenBy(i => OffsetKey(events[i].Offset)))
+        {
+            var e = events[i];
+            var staffKey = string.Join(',', exact[i].Staves.Order());
+            foreach (var pitch in exact[i].Found.Where(kv => kv.Value.Count == 0).Select(kv => kv.Key))
+            {
+                var key = (e.MeasureIndex, OffsetKey(e.Offset), pitch, staffKey);
+                if (fallback.ContainsKey(key))
+                {
+                    continue;
+                }
+
+                var pick = drawn.Where(d => d.Key.Item1 == e.MeasureIndex && d.Key.Item3 == pitch
+                        && d.Key.Item2 > OffsetKey(e.Offset) && d.Key.Item2 <= OffsetKey(e.Offset) + late)
+                    .OrderBy(d => d.Key.Item2)
+                    .Select(d => d.Value.Where(x => !used.Contains(x.Id) && (!staffKnown || exact[i].Staves.Contains(x.Staff)))
+                        .GroupBy(x => x.Staff).Select(g => g.MinBy(x => x.Seq)).ToList())
+                    .FirstOrDefault(l => l.Count > 0) ?? [];
+                used.UnionWith(pick.Select(x => x.Id));
+                fallback[key] = pick;
+            }
+        }
+
         return [.. events.Select((e, i) =>
         {
+            var staffKey = string.Join(',', exact[i].Staves.Order());
             var ids = exact[i].Found.SelectMany(kv => kv.Value.Count > 0
                     ? kv.Value
-                    : drawn.Where(d => d.Key.Item1 == e.MeasureIndex && d.Key.Item3 == kv.Key
-                            && d.Key.Item2 > OffsetKey(e.Offset) && d.Key.Item2 <= OffsetKey(e.Offset) + late)
-                        .OrderBy(d => d.Key.Item2)
-                        .Select(d => d.Value.Where(x => !used.Contains(x.Id) && (!staffKnown || exact[i].Staves.Contains(x.Staff))).ToList())
-                        .FirstOrDefault(l => l.Count > 0) ?? [])
+                    : fallback[(e.MeasureIndex, OffsetKey(e.Offset), kv.Key, staffKey)])
                 .OrderBy(d => d.Seq)
                 .Select(d => d.Id)
                 .ToList();

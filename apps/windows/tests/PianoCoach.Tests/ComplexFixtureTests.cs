@@ -213,7 +213,8 @@ public class ComplexFixtureTests
         }
         else
         {
-            Assert.Throws<UnsupportedScoreException>(() => PerformanceScore.TryParse(xml));
+            var ex = Assert.Throws<UnsupportedScoreException>(() => PerformanceScore.TryParse(xml));
+            Assert.Equal("Measure 2: the performance order passes 100000 played measures.", ex.Message);
         }
     }
 
@@ -243,4 +244,62 @@ public class ComplexFixtureTests
     }
 
     private static string Name<T>(T value) where T : Enum => char.ToLowerInvariant(value.ToString()[0]) + value.ToString()[1..];
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(" xmlns=\"urn:example:musicxml\"")]
+    public void StaffGrowthIsMovedUpFrontWithOrWithoutADefaultNamespace(string ns)
+    {
+        var xml = $"""
+            <score-partwise version="4.0"{ns}>
+              <part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+              <part id="P1">
+                <measure number="1"><attributes><divisions>1</divisions><staves>1</staves></attributes>
+                  <note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><staff>1</staff></note>
+                </measure>
+                <measure number="2"><attributes><staves>2</staves></attributes>
+                  <note><pitch><step>C</step><octave>3</octave></pitch><duration>1</duration><staff>2</staff></note>
+                </measure>
+              </part>
+            </score-partwise>
+            """;
+        Assert.Equal(xml, ScoreImport.MusicXml(System.Text.Encoding.UTF8.GetBytes(xml)));
+        Assert.Equal(2, PerformanceScore.TryParse(xml)!.PartStaves[0]);
+        var prepared = System.Xml.Linq.XDocument.Parse(VerovioToolkit.StaffCountsUpFront(xml));
+        Assert.Equal(["2", "2"], prepared.Descendants().Where(e => e.Name.LocalName == "staves").Select(e => e.Value));
+    }
+
+    [Fact]
+    public void LateDrawnPrincipalsAreNotSharedBetweenWrittenNotes()
+    {
+        const string xml = """
+            <score-partwise version="4.0">
+              <part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+              <part id="P1"><measure number="1">
+                <attributes><divisions>4</divisions><staves>1</staves></attributes>
+                <note><grace/><pitch><step>G</step><octave>4</octave></pitch><voice>1</voice><staff>1</staff></note>
+                <note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><staff>1</staff></note>
+                <backup><duration>4</duration></backup><forward><duration>1</duration></forward>
+                <note><grace/><pitch><step>A</step><octave>4</octave></pitch><voice>2</voice><staff>1</staff></note>
+                <note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><voice>2</voice><staff>1</staff></note>
+              </measure></part>
+            </score-partwise>
+            """;
+        const string mei = """
+            <mei xmlns="http://www.music-encoding.org/ns/mei"><music><body><mdiv><score>
+              <scoreDef><staffGrp><staffDef n="1"/></staffGrp></scoreDef>
+              <section><measure xml:id="m1" n="1"><staff n="1"><layer n="1">
+                <note xml:id="p1"/><note xml:id="p2"/>
+              </layer></staff></measure></section>
+            </score></mdiv></body></music></mei>
+            """;
+        const string timemap = """
+            [{"qstamp":0,"tstamp":0,"measureOn":"m1"},
+             {"qstamp":0.4,"tstamp":200,"on":["p1"]},
+             {"qstamp":0.6,"tstamp":300,"on":["p2"]}]
+            """;
+        var events = ScoreTimeline.Parse(timemap, mei, _ => 60, xml).ExpectedEvents(Hands.Both);
+        Assert.Equal([0.0, 0.25], events.Select(e => e.Quarter));
+        Assert.Equal(["p1", "p2"], events.Select(e => Assert.Single(e.NoteIds)));
+    }
 }

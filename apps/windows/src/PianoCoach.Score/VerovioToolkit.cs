@@ -84,9 +84,10 @@ public sealed partial class VerovioToolkit : IDisposable
         }
 
         var changed = false;
-        foreach (var part in doc.Descendants("part"))
+        // By local name, as PerformanceScore reads it, so a default namespace is covered too.
+        foreach (var part in doc.Descendants().Where(e => e.Name.LocalName == "part"))
         {
-            var staves = part.Descendants("staves").ToList();
+            var staves = part.Descendants().Where(e => e.Name.LocalName == "staves").ToList();
             var max = staves.Select(e => int.TryParse(e.Value.Trim(), out var n) ? n : 0).DefaultIfEmpty(0).Max();
             var text = max.ToString(System.Globalization.CultureInfo.InvariantCulture);
             foreach (var e in staves.Where(e => e.Value.Trim() != text))

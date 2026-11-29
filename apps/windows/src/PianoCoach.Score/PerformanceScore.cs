@@ -643,7 +643,7 @@ public sealed class PerformanceScore
 
             if (order.Count == MaxMeasuresPlayed)
             {
-                throw new UnsupportedScoreException("The score's repeats and jumps do not end.");
+                throw new UnsupportedScoreException(string.Create(CultureInfo.InvariantCulture, $"Measure {ms[i].Number}: the performance order passes {MaxMeasuresPlayed} played measures."));
             }
 
             order.Add(i);
