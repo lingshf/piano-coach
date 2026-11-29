@@ -536,15 +536,22 @@ struct ScoreScreen: View {
                 if fakePiano.playing != nil {
                     Button("Stop script", systemImage: "stop", action: fakePiano.stop)
                 }
-                if fakePiano.isPlugged {
-                    Button("Unplug", systemImage: "powerplug", action: fakePiano.unplug)
-                } else {
-                    Button("Plug in", systemImage: "powerplug.fill", action: fakePiano.plugIn)
-                }
             } label: {
                 Label("Fake piano", systemImage: "testtube.2")
             }
             .accessibilityIdentifier("fakePianoMenu")
+            // A plain button, not a menu item: opening the menu while a demo plays can hold the UI test
+            // for 60 s waiting for idle, long enough for the demo to end (A17 run 46276597260).
+            Group {
+                if fakePiano.isPlugged {
+                    Button("Unplug", systemImage: "powerplug", action: fakePiano.unplug)
+                        .accessibilityIdentifier("fakePianoUnplug")
+                } else {
+                    Button("Plug in", systemImage: "powerplug.fill", action: fakePiano.plugIn)
+                        .accessibilityIdentifier("fakePianoPlugIn")
+                }
+            }
+            .labelStyle(.iconOnly)
             Text(fakePianoStatus)
                 .font(.caption)
                 .monospacedDigit()
