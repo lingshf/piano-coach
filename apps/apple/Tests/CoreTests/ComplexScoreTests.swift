@@ -101,6 +101,68 @@ struct ComplexScoreTests {
         #expect(Section(from: 2, to: 2, fromOccurrence: 2).select(plain).isEmpty)
     }
 
+    /// One-part score: `measures` are the raw contents of each `<measure>`, numbered from 1.
+    private static func tiny(_ measures: [String]) -> String {
+        let body = measures.enumerated().map { #"<measure number="\#($0 + 1)">\#($1)</measure>"# }.joined()
+        return
+            #"<score-partwise><part-list><score-part id="P1"/></part-list><part id="P1">\#(body)</part></score-partwise>"#
+    }
+
+    private static func note(_ step: String, _ duration: String = "1") -> String {
+        "<note><pitch><step>\(step)</step><octave>4</octave></pitch><duration>\(duration)</duration></note>"
+    }
+
+    @Test func sectionKeepsItsDirectionThroughRepeats() throws {
+        let text = Self.tiny([
+            #"<attributes><divisions>1</divisions></attributes><barline location="left"><repeat direction="forward"/></barline>"#
+                + Self.note("C"),
+            Self.note("D"),
+            Self.note("E") + #"<barline location="right"><repeat direction="backward"/></barline>"#,
+        ])
+        let events = try #require(try PerformanceScore.parse(text)).events(.both).map(\.event)
+        #expect(events.map(\.measure) == [1, 2, 3, 1, 2, 3])
+        let picked = Section(from: 3, to: 2).select(events)
+        #expect(picked.map { [$0.measure, $0.occurrence] } == [[3, 1], [1, 2], [2, 2]])
+        #expect(Section(from: 3, to: 2, fromOccurrence: 2).select(events).isEmpty)
+        #expect(Section(from: 3, to: 2).contains(measure: 2) && !Section(from: 3, to: 2).contains(measure: 1))
+
+        let saved = try JSONEncoder().encode(Section(from: 3, to: 2))
+        #expect(try JSONDecoder().decode(Section.self, from: saved) == Section(from: 3, to: 2))
+        let explicit = Data(#"{"from":3,"to":2,"fromOccurrence":1}"#.utf8)
+        #expect(try JSONDecoder().decode(Section.self, from: explicit).select(events) == picked)
+    }
+
+    @Test func numbersTooLargeToTimeAreRefusedNotTrapped() throws {
+        let fine = Self.tiny([
+            "<attributes><divisions>4000000007</divisions></attributes>" + Self.note("C"),
+            "<attributes><divisions>4000000009</divisions></attributes>" + Self.note("D"),
+        ])
+        let error = #expect(throws: UnsupportedScore.self) { try PerformanceScore.parse(fine) }
+        #expect(error?.message == "measure 2: durations cannot be timed exactly")
+
+        let huge = String(repeating: "9", count: 400)
+        for tempo in [huge, "inf", "nan", "1001"] {
+            let text = Self.tiny([
+                #"<attributes><divisions>1</divisions></attributes><sound tempo="\#(tempo)"/>"# + Self.note("C")
+            ])
+            let error = #expect(throws: UnsupportedScore.self, "\(tempo)") { try PerformanceScore.parse(text) }
+            #expect(error?.message.hasPrefix("measure 1: tempo") == true, "\(tempo)")
+        }
+        let long = Self.tiny([
+            "<attributes><divisions>1</divisions></attributes>" + Self.note("C", huge)
+        ])
+        #expect(throws: UnsupportedScore.self) { try PerformanceScore.parse(long) }
+
+        let strange = Self.tiny([
+            "<attributes><divisions>1</divisions></attributes>"
+                + "<note><pitch><step>C</step><alter>1e300</alter><octave>4</octave></pitch><duration>1</duration></note>"
+                + "<note><pitch><step>C</step><octave>\(Int.max)</octave></pitch><duration>1</duration></note>"
+                + Self.note("G")
+        ])
+        let events = try #require(try PerformanceScore.parse(strange)).events(.both).map(\.event)
+        #expect(events.map(\.pitches) == [[67]])
+    }
+
     @Test func sectionDecodesWithoutOccurrenceAndRejectsZero() throws {
         let old = try JSONDecoder().decode(Section.self, from: Data(#"{"from":5,"to":2}"#.utf8))
         #expect(old == Section(from: 2, to: 5))

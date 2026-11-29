@@ -105,9 +105,11 @@ public struct Section: Sendable, Equatable, Codable {
     /// Which time the `from` measure is played; 1 = its first time.
     public var fromOccurrence: Int
 
+    /// Keeps the direction given: in performance order a section may run from a later written measure to an
+    /// earlier one that is played after it (R8.10).
     public init(from: Int, to: Int, fromOccurrence: Int = 1) {
-        self.from = min(from, to)
-        self.to = max(from, to)
+        self.from = from
+        self.to = to
         self.fromOccurrence = Swift.max(1, fromOccurrence)
     }
 
@@ -118,13 +120,19 @@ public struct Section: Sendable, Equatable, Codable {
             throw DecodingError.dataCorruptedError(
                 forKey: .fromOccurrence, in: container, debugDescription: "fromOccurrence must be at least 1")
         }
-        self.init(
-            from: try container.decode(Int.self, forKey: .from), to: try container.decode(Int.self, forKey: .to),
-            fromOccurrence: occurrence)
+        let from = try container.decode(Int.self, forKey: .from)
+        let to = try container.decode(Int.self, forKey: .to)
+        if container.contains(.fromOccurrence) {
+            self.init(from: from, to: to, fromOccurrence: occurrence)
+        } else {
+            // Written before R8: sections were always stored lowest measure first.
+            self.init(from: min(from, to), to: max(from, to))
+        }
     }
 
+    /// Whether `measure` lies between the two ends, in either direction.
     public func contains(measure: Int) -> Bool {
-        (from...to).contains(measure)
+        (min(from, to)...max(from, to)).contains(measure)
     }
 
     /// The section's events: without repeats, those in `from...to`; in performance order, from the first

@@ -53,7 +53,6 @@ public struct PerformanceScore: Sendable {
 
     private let twoStaves: Bool
     private let notes: [(quarter: Fraction, play: Int, note: Note)]
-    private let starts: [Fraction]
 
     /// Whether any measure is played more than once.
     public var hasRepeats: Bool { measures.contains { $0.occurrence > 1 } }
@@ -67,7 +66,7 @@ public struct PerformanceScore: Sendable {
         let piano = choosePiano(root, parts)
         var written: [WrittenMeasure] = []
         for (k, part) in parts.enumerated() {
-            readPart(part, into: &written, piano: k == piano)
+            try readPart(part, into: &written, piano: k == piano)
         }
         guard !written.isEmpty else { return nil }
         return try PerformanceScore(
@@ -87,18 +86,24 @@ public struct PerformanceScore: Sendable {
         var measures: [PlayedMeasure] = []
         var changes: [(at: Fraction, bpm: Double)] = []
         var notes: [(quarter: Fraction, play: Int, note: Note)] = []
-        var starts: [Fraction] = []
         var q = Fraction.zero
         for i in order {
             let m = written[i]
             seen[i, default: 0] += 1
-            starts.append(q)
             measures.append(
                 PlayedMeasure(
                     measure: m.number, occurrence: seen[i]!, quarter: q.double, length: m.length.double, index: i))
-            changes += m.tempos.sorted { ($0.offset, $0.bpm) < ($1.offset, $1.bpm) }.map { (q + $0.offset, $0.bpm) }
-            notes += m.notes.map { (q + $0.offset, measures.count - 1, $0) }
-            q = q + m.length
+            do {
+                for tempo in m.tempos.sorted(by: { ($0.offset, $0.bpm) < ($1.offset, $1.bpm) }) {
+                    changes.append((try q + tempo.offset, tempo.bpm))
+                }
+                for note in m.notes {
+                    notes.append((try q + note.offset, measures.count - 1, note))
+                }
+                q = try q + m.length
+            } catch {
+                throw UnsupportedScore(message: "measure \(m.number): durations cannot be timed exactly")
+            }
         }
         let marked = changes.first?.bpm ?? Self.defaultBpm
         var map: [(at: Fraction, bpm: Double)] = [(.zero, marked)]
@@ -113,7 +118,6 @@ public struct PerformanceScore: Sendable {
         tempoMap = map.map { TempoPoint(quarter: $0.at.double, bpm: $0.bpm) }
         self.measures = measures
         self.notes = notes
-        self.starts = starts
     }
 
     /// R8.4: the expected events of `hands` in performance order, with their written positions.
@@ -134,12 +138,13 @@ public struct PerformanceScore: Sendable {
             let group = byOnset[pq]!
             let play = group[0].play
             let m = measures[play]
-            let offset = pq - starts[play]
+            // Every note in the group starts at the same written offset of its measure.
+            let offset = group[0].note.offset
             let event = ExpectedEvent(
                 quarter: pq.double,
                 timeMs: tempoMap.milliseconds(atQuarter: pq.double),
                 measure: m.measure,
-                beat: (offset + .one).double,
+                beat: offset.double + 1,
                 pitches: group.map(\.note.midi),
                 occurrence: m.occurrence,
                 graces: Array(graces[k]),
@@ -215,55 +220,75 @@ public struct PerformanceScore: Sendable {
     }
 
     /// Adds one part's structure, marks and (for the piano) notes to the shared measure list.
-    private static func readPart(_ part: XMLNode, into measures: inout [WrittenMeasure], piano: Bool) {
+    private static func readPart(_ part: XMLNode, into measures: inout [WrittenMeasure], piano: Bool)
+        throws(UnsupportedScore)
+    {
         var divisions = Fraction.one
         var number = 0
         for (i, m) in part.children.filter({ $0.name == "measure" }).enumerated() {
             number = m.attributes["number"].flatMap { Int($0.trimmingCharacters(in: .whitespaces)) } ?? number
             if i == measures.count { measures.append(WrittenMeasure(number: number)) }
-            var cursor = Fraction.zero
-            var lastOnset = Fraction.zero
-            var longest = Fraction.zero
-            for c in m.children {
-                switch c.name {
-                case "attributes":
-                    if let d = c.child("divisions").flatMap({ Fraction($0.text) }), d != .zero { divisions = d }
-                case "backup":
-                    cursor = cursor - duration(c) / divisions
-                case "forward":
-                    cursor = cursor + duration(c) / divisions
-                case "direction", "sound":
-                    for s in c.name == "sound" ? [c] : c.descendants("sound") {
-                        readSound(s, &measures[i], cursor)
-                    }
-                case "barline":
-                    readBarline(c, &measures[i])
-                case "note":
-                    let grace = c.child("grace") != nil
-                    let chord = c.child("chord") != nil
-                    let onset = chord ? lastOnset : cursor
-                    lastOnset = onset
-                    if !grace, !chord { cursor = cursor + duration(c) / divisions }
-                    if piano, let note = readNote(c, onset, grace) { measures[i].notes.append(note) }
-                default:
-                    break
-                }
-                longest = max(longest, cursor)
+            do {
+                try readMeasure(m, into: &measures[i], divisions: &divisions, piano: piano)
+            } catch let error as UnsupportedScore {
+                throw error
+            } catch {
+                throw UnsupportedScore(
+                    message: "measure \(measures[i].number): durations cannot be timed exactly")
             }
-            measures[i].length = max(measures[i].length, longest)
         }
     }
 
-    private static func duration(_ e: XMLNode) -> Fraction {
-        e.child("duration").flatMap { Fraction($0.text) } ?? .zero
+    private static func readMeasure(
+        _ m: XMLNode, into measure: inout WrittenMeasure, divisions: inout Fraction, piano: Bool
+    )
+        throws
+    {
+        var cursor = Fraction.zero
+        var lastOnset = Fraction.zero
+        var longest = Fraction.zero
+        for c in m.children {
+            switch c.name {
+            case "attributes":
+                if let text = c.child("divisions")?.text, let d = try Fraction(text), d != .zero { divisions = d }
+            case "backup":
+                cursor = try cursor - duration(c) / divisions
+            case "forward":
+                cursor = try cursor + duration(c) / divisions
+            case "direction", "sound":
+                for s in c.name == "sound" ? [c] : c.descendants("sound") {
+                    try readSound(s, &measure, cursor)
+                }
+            case "barline":
+                readBarline(c, &measure)
+            case "note":
+                let grace = c.child("grace") != nil
+                let chord = c.child("chord") != nil
+                let onset = chord ? lastOnset : cursor
+                lastOnset = onset
+                if !grace, !chord { cursor = try cursor + duration(c) / divisions }
+                if piano, let note = readNote(c, onset, grace) { measure.notes.append(note) }
+            default:
+                break
+            }
+            longest = max(longest, cursor)
+        }
+        measure.length = max(measure.length, longest)
+    }
+
+    private static func duration(_ e: XMLNode) throws(Fraction.Overflow) -> Fraction {
+        guard let text = e.child("duration")?.text else { return .zero }
+        return try Fraction(text) ?? .zero
     }
 
     private static func readNote(_ c: XMLNode, _ onset: Fraction, _ grace: Bool) -> Note? {
         guard let pitch = c.child("pitch"), c.child("cue") == nil else { return nil }
         let step = steps[pitch.child("step")?.text ?? "C"] ?? 0
-        let alter = Int((Double(pitch.child("alter")?.text ?? "0") ?? 0).rounded(.toNearestOrEven))
+        let alterValue = (Double(pitch.child("alter")?.text ?? "0") ?? 0).rounded(.toNearestOrEven)
         let octave = Int(pitch.child("octave")?.text ?? "4") ?? 4
-        let midi = (octave + 1) * 12 + step + alter
+        // Anything this far out is not a MIDI pitch; checked before converting so nothing overflows.
+        guard alterValue.isFinite, abs(alterValue) <= 1000, (-1000...1000).contains(octave) else { return nil }
+        let midi = (octave + 1) * 12 + step + Int(alterValue)
         guard (0...127).contains(midi) else { return nil }
         let ornaments = c.descendants("ornaments").flatMap(\.children).map(\.name)
         return Note(
@@ -277,7 +302,11 @@ public struct PerformanceScore: Sendable {
         )
     }
 
-    private static func readSound(_ s: XMLNode, _ m: inout WrittenMeasure, _ cursor: Fraction) {
+    /// Tempos the app can time and show; anything outside is refused, not clamped.
+    public static let tempoRange = 1.0...1000.0
+
+    private static func readSound(_ s: XMLNode, _ m: inout WrittenMeasure, _ cursor: Fraction) throws(UnsupportedScore)
+    {
         func mark(_ name: String) -> String? {
             guard let value = s.attributes[name]?.trimmingCharacters(in: .whitespacesAndNewlines),
                 value.lowercased() != "no"
@@ -287,8 +316,11 @@ public struct PerformanceScore: Sendable {
         /// Python's `a or b`: keeps a non-empty first mark.
         func or(_ a: String?, _ b: String?) -> String? { a?.isEmpty == false ? a : b }
         if let raw = s.attributes["tempo"], !raw.isEmpty, let bpm = Double(raw.trimmingCharacters(in: .whitespaces)),
-            bpm > 0, !m.tempos.contains(where: { $0.offset == cursor })
+            !(bpm <= 0), !m.tempos.contains(where: { $0.offset == cursor })
         {
+            guard tempoRange.contains(bpm) else {
+                throw UnsupportedScore(message: "measure \(m.number): tempo \(raw) is outside 1–1000 BPM")
+            }
             m.tempos.append((cursor, bpm))
         }
         m.segno = or(m.segno, mark("segno"))
@@ -580,18 +612,26 @@ struct Fraction: Sendable, Hashable, Comparable {
     static let zero = Fraction(0, 1)
     static let one = Fraction(1, 1)
 
+    /// Raised instead of trapping when exact quarters no longer fit in 64 bits.
+    struct Overflow: Error {}
+
     init(_ num: Int, _ den: Int) {
+        // Callers keep both within ±Int.max, so negation cannot overflow.
         let sign = den < 0 ? -1 : 1
-        let g = Swift.max(Self.gcd(Swift.abs(num), Swift.abs(den)), 1)
-        self.num = sign * num / g
-        self.den = sign * den / g
+        let g = Swift.max(Self.gcd(num.magnitude, den.magnitude), 1)
+        self.num = sign * (num / Int(g))
+        self.den = sign * (den / Int(g))
     }
 
-    /// Parses an integer, decimal or `a/b` string.
-    init?(_ text: String) {
+    /// Parses an integer, decimal or `a/b` string; `nil` when it is not a number.
+    /// - Throws: `Overflow` for a number too large to count exactly.
+    init?(_ text: String) throws(Overflow) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if let slash = t.firstIndex(of: "/") {
-            guard let n = Int(t[..<slash]), let d = Int(t[t.index(after: slash)...]), d != 0 else { return nil }
+            let (a, b) = (t[..<slash], t[t.index(after: slash)...])
+            guard Self.isInteger(a), Self.isInteger(b) else { return nil }
+            guard let n = Int(a), let d = Int(b), n != .min, d != .min else { throw Overflow() }
+            guard d != 0 else { return nil }
             self.init(n, d)
             return
         }
@@ -603,32 +643,54 @@ struct Fraction: Sendable, Hashable, Comparable {
             !(parts.count == 1 && parts[0].isEmpty), parts.contains(where: { !$0.isEmpty })
         else { return nil }
         let fraction = parts.count == 2 ? String(parts[1]) : ""
-        guard fraction.count <= 6, let whole = Int(parts[0].isEmpty ? "0" : String(parts[0])),
-            let frac = Int(fraction.isEmpty ? "0" : fraction)
-        else { return nil }
+        guard fraction.count <= 6 else { return nil }
         var den = 1
         for _ in 0..<fraction.count { den *= 10 }
-        self.init((whole * den + frac) * (negative ? -1 : 1), den)
+        guard let whole = Int(parts[0].isEmpty ? "0" : String(parts[0])),
+            let frac = Int(fraction.isEmpty ? "0" : fraction)
+        else { throw Overflow() }
+        let num = try Self.add(try Self.multiply(whole, den), frac)
+        self.init(negative ? -num : num, den)
+    }
+
+    private static func isInteger(_ text: Substring) -> Bool {
+        let digits = text.hasPrefix("-") || text.hasPrefix("+") ? text.dropFirst() : text
+        return !digits.isEmpty && digits.allSatisfy { $0.isASCII && $0.isNumber }
     }
 
     var double: Double { Double(num) / Double(den) }
 
-    static func + (a: Fraction, b: Fraction) -> Fraction {
-        let l = a.den / gcd(a.den, b.den) * b.den
-        return Fraction(a.num * (l / a.den) + b.num * (l / b.den), l)
+    static func + (a: Fraction, b: Fraction) throws(Overflow) -> Fraction {
+        let l = try multiply(a.den / Int(gcd(a.den.magnitude, b.den.magnitude)), b.den)
+        return Fraction(try add(try multiply(a.num, l / a.den), try multiply(b.num, l / b.den)), l)
     }
-    static func - (a: Fraction, b: Fraction) -> Fraction { a + Fraction(-b.num, b.den) }
-    static func / (a: Fraction, b: Fraction) -> Fraction {
-        let g1 = Swift.max(gcd(Swift.abs(a.num), Swift.abs(b.num)), 1)
-        let g2 = gcd(a.den, b.den)
-        return Fraction((a.num / g1) * (b.den / g2), (a.den / g2) * (b.num / g1))
+    static func - (a: Fraction, b: Fraction) throws(Overflow) -> Fraction { try a + Fraction(-b.num, b.den) }
+    static func / (a: Fraction, b: Fraction) throws(Overflow) -> Fraction {
+        guard b.num != 0 else { throw Overflow() }
+        let g1 = Int(Swift.max(gcd(a.num.magnitude, b.num.magnitude), 1))
+        let g2 = Int(gcd(a.den.magnitude, b.den.magnitude))
+        return Fraction(try multiply(a.num / g1, b.den / g2), try multiply(a.den / g2, b.num / g1))
     }
+    /// Exact in 128 bits, so comparing never overflows.
     static func < (a: Fraction, b: Fraction) -> Bool {
-        let l = a.den / gcd(a.den, b.den) * b.den
-        return a.num * (l / a.den) < b.num * (l / b.den)
+        let left = a.num.multipliedFullWidth(by: b.den)
+        let right = b.num.multipliedFullWidth(by: a.den)
+        return (left.high, left.low) < (right.high, right.low)
     }
 
-    private static func gcd(_ a: Int, _ b: Int) -> Int { b == 0 ? a : gcd(b, a % b) }
+    /// Checked within ±Int.max (never `Int.min`, so signs can always flip).
+    private static func multiply(_ a: Int, _ b: Int) throws(Overflow) -> Int {
+        let (r, o) = a.multipliedReportingOverflow(by: b)
+        guard !o, r != .min else { throw Overflow() }
+        return r
+    }
+    private static func add(_ a: Int, _ b: Int) throws(Overflow) -> Int {
+        let (r, o) = a.addingReportingOverflow(b)
+        guard !o, r != .min else { throw Overflow() }
+        return r
+    }
+
+    private static func gcd(_ a: UInt, _ b: UInt) -> UInt { b == 0 ? a : gcd(b, a % b) }
 }
 
 // MARK: - A small XML tree

@@ -170,10 +170,12 @@ Under *My scores*, tap *Import from Files…* and pick MusicXML (`.musicxml`, `.
 its own storage on the device; swipe left to delete. Imported scores never go into this public repo,
 CI or the IPA, so keep your own transcriptions in a private folder or repo and import them here.
 
-MusicXML scores are played in performance order (shared rule R8): repeats, first and second
-endings, D.C./D.S./Coda/Fine, optional grace notes, trills and other ornaments (only the main note
-counts) and tempo changes. A score whose repeats are ambiguous is refused with the measure to fix.
-Compressed `.mxl` files are still read in written order.
+Practice (wait and tempo modes) follows MusicXML scores in performance order (shared rule R8):
+repeats, first and second endings, D.C./D.S./Coda/Fine, optional grace notes, trills and other
+ornaments (only the main note counts) and tempo changes. A section can start at a chosen pass of a
+repeated measure. A score whose repeats are ambiguous, or whose durations or tempos cannot be timed
+exactly, is refused with the measure to fix. The demo still plays in written order (repeats are not
+expanded), and compressed `.mxl` files are still practised in written order.
 
 ## Known gaps
 

@@ -304,18 +304,21 @@ struct ScoreScreen: View {
     private var sectionEditor: some View {
         let range = score?.measureRange ?? 1...1
         let section = { practice.section ?? Practice.Section(from: range.lowerBound, to: range.upperBound) }
+        // With repeats a section may end on an earlier written measure played later (R8.10), so the ends
+        // move independently; otherwise they stay in ascending order.
+        let repeats = score?.performance?.hasRepeats ?? false
         let from = Binding(
             get: { section().from },
             set: { value in
                 practice.section = Practice.Section(
-                    from: value, to: max(value, section().to),
+                    from: value, to: repeats ? section().to : max(value, section().to),
                     fromOccurrence: min(section().fromOccurrence, timesPlayed(value)))
             }
         )
         let to = Binding(
             get: { section().to },
             set: { value in
-                let from = min(value, section().from)
+                let from = repeats ? section().from : min(value, section().from)
                 practice.section = Practice.Section(
                     from: from, to: value, fromOccurrence: min(section().fromOccurrence, timesPlayed(from)))
             }
@@ -363,7 +366,8 @@ struct ScoreScreen: View {
 
     private var tempoTitle: String {
         let bpm = score.map { TempoController.markedBpm($0) * Double(tempo.tempoPercent) / 100 }
-        let beat = bpm.map { " · ♩=\(Int($0.rounded()))" } ?? ""
+        // Parsed tempos are bounded (R8); still never convert a non-finite or huge value.
+        let beat = bpm.flatMap { Int(exactly: $0.rounded()) }.map { " · ♩=\($0)" } ?? ""
         return String(localized: "Tempo \(tempo.tempoPercent)%\(beat)")
     }
 
