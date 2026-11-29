@@ -64,6 +64,11 @@ the app and uploads it as the `PianoCoach-win-x64` artifact: unzip and run `Pian
    **Following** (R8.11): in wait mode, tempo mode and the demo the current measure is shaded and the score scrolls
    so the current and next system stay in view; choosing a section jumps to its start. Scrolling the score yourself
    pauses following and shows **跟随 · Follow**; press it to return to the current measure.
+   **Bundled full pieces**: besides the short examples, the score list has three complete public-domain pieces from
+   the shared complex fixtures — Für Elise, Chopin's Nocturne Op. 9 No. 2 and Satie's Gymnopédie No. 1 (from PDMX /
+   MuseScore.com, CC0 1.0 or Public Domain Mark 1.0; see `fixtures/complex/SOURCES.md`). While one is loaded a line
+   under the score names the work, the source and the licence; kid shelf cards show it as a tooltip, and About lists
+   them. The synthetic and rejected test scores are not bundled.
 6. **Import…** adds your own MusicXML (`.musicxml`, `.xml`) or compressed `.mxl` score, up to 20 MB. The app checks
    it strictly (UTF-8 or UTF-16 with a BOM, a `score-partwise`/`score-timewise` root, the `.mxl` rootfile from
    `META-INF/container.xml`, at most 1000 ZIP entries and 20 MB unpacked), test-loads it with Verovio and keeps a copy
@@ -73,11 +78,31 @@ the app and uploads it as the `PianoCoach-win-x64` artifact: unzip and run `Pian
    practice settings wait; if it fails, the previous score stays selected.
 7. **History** (below the report) lists every finished session: date, score and part, Wait or Tempo %, the result
    (goal reached with clean passes, or the timing counts), accuracy, wrong notes and time. It is kept only on this PC
-   in `%LOCALAPPDATA%\PianoCoach\history.json` and never uploaded. **Delete** removes the selected session, **Clear
+   in `%LOCALAPPDATA%\PianoCoach\history-<profile id>.json` (one file per profile) and never uploaded. **Delete** removes the selected session, **Clear
    all…** every one; deleting an imported score also removes its sessions. Saves go to a temporary file that is
    renamed into place. Each change reads the file afresh under a lock for that file, so two windows or app instances
    never undo each other's changes. A file that cannot be read, or holds impossible values, is kept as
-   `history.json.unreadable` with a warning and a new history starts.
+   `….unreadable` with a warning and a new history starts.
+8. **Profiles** (W16; up to 6, only on this PC, no account): each has a nickname, a picture (preset animals/faces) and a
+   mode, plus its own history, stars, practice days and daily goal (kid 10 min, adult 20 min). With one profile the
+   app opens it; with more it starts on **Who's practising?**. The **🔒 Parent** area (add, rename, delete with a
+   second click to confirm, kid/adult mode, show import and piano setup for a kid) opens only after a two-number sum
+   (a wrong answer gets a new question; it stays open for 5 minutes, and switching to a kid profile closes it).
+   Upgrading moves an existing `history.json` into the default profile **🙂 Me** (adult); nothing is lost. The move
+   holds the old file's lock (a save already running is copied too) and retires the old name before the profile list
+   is written, so a later save to it from an old window fails instead of being lost; if any step fails (or the app
+   stops) before the list is written, nothing counts as migrated and the next start copies the old file again.
+   Deleting a profile holds its history's lock and retires its name first (so a save still on its way cannot bring it
+   back), then moves the history aside and writes the list; if any step fails the profile, its history and its name are
+   put back and the error is shown, and a delete cut short by a stop is undone on the next start (also when the profile
+   list itself has to be rebuilt; a finished delete is marked as such and stays deleted).
+   **Stars** for a finished session: accuracy ≥ 60% one, ≥ 80% two, ≥ 95% three; each piece shows the profile's best.
+   **Kid mode**: a home with one big **Continue** card, the piece shelf with stars, this week's stickers, streak and
+   today's goal; practice is wait mode for one clean pass with the hands (🙌 双手, ✋ 右手, 🤚 左手) and demo speed
+   (🐢 50%, 🐇 75%, 🐇🐇 100%) as large buttons on a second toolbar row (every kid target is at least 56 px high); a wrong key is orange with "再试一次 · Try again" (no red, no
+   "wrong"), a right one green, and the end shows the stars (animated unless Windows animations are off).
+   **Adult mode** keeps the layout above and adds stars to the result and the history rows. Colours come from one
+   light/dark/high-contrast palette (`App.xaml`).
 
 ### Roland FP-10
 
@@ -116,11 +141,15 @@ pressed note by note; the metronome only counts its clicks.
 - `tests/ui/FakePianoE2E.ps1` drives the published app with UI Automation (find, practise to the goal, demo-out
   count from the score, lost notice, reconnect, Import… of a bad file and of an `.mxl` through the real file picker,
   Delete, About with the Verovio notices, tempo mode at 80% with one early/late/missed event, history: both sessions
-  listed and saved, delete one and restart, clear all) and saves screenshots; CI runs it after publishing and uploads `ui-screenshots`. The picker is hosted by
+  listed and saved, delete one and restart, clear all; W16: the parent check refuses a wrong answer, add a kid
+  profile, picker, kid home, kid practice and stars on the fake piano, history only in the kid's file, switching back
+  shows none of it, at 1044x780 every kid toolbar target is whole, inside the window and 56 px high,
+  restart on the picker in the dark theme) and saves screenshots (12–18 are the profile/kid
+  screens, each taken after its scene is drawn); CI runs it after publishing and uploads `ui-screenshots`. The picker is hosted by
   `PickerHost.exe`, which UI Automation cannot drive across processes, so the script types into it with window messages;
   it only touches a dialog owned by the app's window (in-process or from a PickerHost started after the click). In test
   mode `PIANOCOACH_SCORES_DIR` redirects imported scores and `PIANOCOACH_HISTORY_DIR` the history, so the script uses
-  a scratch folder and never the user's scores or history.
+  a scratch folder and never the user's scores or history; `PIANOCOACH_THEME=Dark` forces the dark theme.
   The demo is retried once, with a printed note, only when test mode reports it was stopped by a Stop demo click the
   script did not send (seen rarely locally, never in CI); it must then play to its end with the exact message count.
   Locally: `pwsh tests/ui/FakePianoE2E.ps1 -App <publish dir>\PianoCoach.exe -Shots <dir>`.

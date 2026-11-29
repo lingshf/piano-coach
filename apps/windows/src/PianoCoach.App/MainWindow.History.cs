@@ -4,7 +4,7 @@ using PianoCoach.Practice;
 
 namespace PianoCoach.App;
 
-/// <summary>Practice history (R4.4): finished sessions are kept in history.json on this PC only, never uploaded.</summary>
+/// <summary>Practice history (R4.4): finished sessions are kept per profile (history-{id}.json, W16) on this PC only, never uploaded.</summary>
 public sealed partial class MainWindow
 {
     /// <summary>%LOCALAPPDATA%\PianoCoach (the app is unpackaged, so this is its private local folder); in test mode PIANOCOACH_HISTORY_DIR can point it at a scratch folder.</summary>
@@ -13,12 +13,11 @@ public sealed partial class MainWindow
             ? dir
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PianoCoach");
 
-    private readonly HistoryStore _history = new(Path.Combine(HistoryDir, "history.json"));
     private bool _historyLoaded;
     private bool _closed;
 
     /// <summary>What a session was set up with, kept for its history entry.</summary>
-    private sealed record SessionSetup(string ScoreId, string ScoreTitle, string Hands, Section? Section, int Goal, int TempoPercent);
+    private sealed record SessionSetup(HistoryStore? Store, string ScoreId, string ScoreTitle, string Hands, Section? Section, int Goal, int TempoPercent);
 
     private SessionSetup? _setup;
     private bool _historySaved;
@@ -38,7 +37,7 @@ public sealed partial class MainWindow
             var mode = e.Mode == PracticeMode.Tempo ? $"Tempo {e.TempoPercent}%" : "Wait";
             var part = (e.Section is { } s ? $"m{s.From}–{s.To}" : "whole score") + (e.Hands == "Both" ? "" : $", {e.Hands.ToLowerInvariant()} hand");
             return $"{e.FinishedAt.ToLocalTime():yyyy-MM-dd HH:mm} · {e.ScoreTitle} ({part}) · {mode} · {result} · " +
-                $"{e.Accuracy:P0}, {e.WrongNotes} wrong, {(int)time.TotalMinutes}:{time.Seconds:00}";
+                $"{e.Accuracy:P0}, {e.WrongNotes} wrong, {(int)time.TotalMinutes}:{time.Seconds:00} · {Stars.Text(Stars.For(e))}";
         }
     }
 
@@ -46,7 +45,7 @@ public sealed partial class MainWindow
     {
         _historySaved = false;
         _setup = _selection.CurrentKey is ScoreEntry entry
-            ? new SessionSetup(ScoreIdOf(entry), entry.Title, HandsBox.SelectedItem as string ?? "Both", section, goal,
+            ? new SessionSetup(CurrentStore, ScoreIdOf(entry), entry.Title, HandsBox.SelectedItem as string ?? "Both", section, goal,
                 double.IsNaN(TempoBox.Value) ? 100 : (int)Math.Round(TempoBox.Value))
             : null;
     }
@@ -71,32 +70,44 @@ public sealed partial class MainWindow
         }
 
         _historySaved = true;
-        _ = ChangeHistoryAsync(list => PracticeHistory.Add(list, entry), "Could not save this session to the history");
+        if (s.Store == CurrentStore)
+        {
+            ShowStars(entry);
+        }
+
+        _ = ChangeHistoryAsync(s.Store, list => PracticeHistory.Add(list, entry), "Could not save this session to the history");
     }
 
-    private Task LoadHistoryAsync() => ChangeHistoryAsync(null, "Could not read the practice history");
+    private Task LoadHistoryAsync() => ChangeHistoryAsync(CurrentStore, null, "Could not read the practice history");
 
     /// <summary>Applies a change on a worker (the store runs one at a time and always on the saved history), then shows the result.</summary>
-    private async Task ChangeHistoryAsync(Func<IReadOnlyList<HistoryEntry>, IReadOnlyList<HistoryEntry>>? change, string failure)
+    private async Task ChangeHistoryAsync(HistoryStore? store, Func<IReadOnlyList<HistoryEntry>, IReadOnlyList<HistoryEntry>>? change, string failure)
     {
+        if (store is null)
+        {
+            return;
+        }
+
         try
         {
-            var state = await _history.UpdateAsync(change);
-            if (_closed)
+            var state = await store.UpdateAsync(change);
+            if (_closed || store != CurrentStore)
             {
-                return;
+                return; // another profile's history: saved, not shown
             }
 
             _historyLoaded = true;
+            _entries = state.Entries;
             ShowHistory(state.Entries);
+            RefreshKidHome();
             if (state.SetAsideAs is { } aside)
             {
                 Show(InfoBarSeverity.Warning, "The practice history could not be read", $"It was kept as {aside} in {HistoryDir} and a new history was started.");
             }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ObjectDisposedException)
         {
-            if (!_closed)
+            if (!_closed && store == CurrentStore)
             {
                 Show(InfoBarSeverity.Error, failure, ex.Message);
                 if (!_historyLoaded)
@@ -128,7 +139,7 @@ public sealed partial class MainWindow
         }
 
         DeleteHistoryButton.IsEnabled = false;
-        await ChangeHistoryAsync(list => PracticeHistory.Remove(list, row.Entry.Id), "Could not delete the session");
+        await ChangeHistoryAsync(CurrentStore, list => PracticeHistory.Remove(list, row.Entry.Id), "Could not delete the session");
     }
 
     private async void OnClearHistory(object sender, RoutedEventArgs e)
@@ -136,8 +147,9 @@ public sealed partial class MainWindow
         var confirm = new ContentDialog
         {
             XamlRoot = Content.XamlRoot,
+            RequestedTheme = Root.RequestedTheme,
             Title = "Clear the practice history?",
-            Content = "This deletes every saved session from this PC. Your scores are not touched.",
+            Content = $"This deletes every saved session of {_profile?.Name ?? "this profile"} from this PC. Other profiles and your scores are not touched.",
             PrimaryButtonText = "Clear all",
             CloseButtonText = "Cancel",
             DefaultButton = ContentDialogButton.Close,
@@ -147,6 +159,6 @@ public sealed partial class MainWindow
             return;
         }
 
-        await ChangeHistoryAsync(_ => [], "Could not clear the history");
+        await ChangeHistoryAsync(CurrentStore, _ => [], "Could not clear the history");
     }
 }

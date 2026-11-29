@@ -28,24 +28,17 @@ public sealed class HistoryStore(string path) : IDisposable
             {
                 // The whole read-change-write holds the lock for this file across processes, and always starts from the
                 // file as it is now: another window or app instance may have saved or deleted sessions since.
-                using var mutex = new Mutex(false, MutexName);
-                try
-                {
-                    if (!mutex.WaitOne(LockTimeout))
-                    {
-                        throw new IOException("The practice history is in use by another Piano Coach window. Try again.");
-                    }
-                }
-                catch (AbandonedMutexException)
-                {
-                    // An owner ended without releasing it (a crash); its write either moved into place or left a partial file.
-                }
-
-                try
+                return LocalFile.Locked(MutexName(FilePath), "The practice history is in use by another Piano Coach window. Try again.", () =>
                 {
                     var entries = Read(out var setAside);
                     if (change is not null)
                     {
+                        if (File.Exists(RetiredPath(FilePath)))
+                        {
+                            // Its profile was deleted (or its sessions moved into a profile); never bring the file back.
+                            throw new IOException("This history is no longer in use (its profile was deleted), so the session was not saved.");
+                        }
+
                         var changed = change(entries);
                         if (changed.Any(e => !PracticeHistory.IsValid(e)))
                         {
@@ -54,15 +47,11 @@ public sealed class HistoryStore(string path) : IDisposable
                         }
 
                         entries = changed;
-                        Write(entries);
+                        LocalFile.WriteWhole(FilePath, PracticeHistory.Encode(entries));
                     }
 
                     return new HistoryState(entries, setAside);
-                }
-                finally
-                {
-                    mutex.ReleaseMutex();
-                }
+                });
             }).ConfigureAwait(false);
         }
         finally
@@ -73,25 +62,15 @@ public sealed class HistoryStore(string path) : IDisposable
 
     public void Dispose() => _gate.Dispose();
 
-    private static readonly TimeSpan LockTimeout = TimeSpan.FromSeconds(10);
+    /// <summary>The marker that retires a history file: saves to it are refused from then on (W16 profile delete and migration).</summary>
+    internal static string RetiredPath(string historyPath) => historyPath + ".retired";
 
-    /// <summary>One lock name per history file (by full path, case-insensitive like the file system), shared by every process of this user's session.</summary>
-    private string MutexName => @"Local\PianoCoach.History." +
-        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(FilePath.ToUpperInvariant())));
+    internal static string MutexName(string historyPath) => LocalFile.MutexName("History", Path.GetFullPath(historyPath));
 
     private IReadOnlyList<HistoryEntry> Read(out string? setAside)
     {
         setAside = null;
-        var dir = Path.GetDirectoryName(FilePath)!;
-        if (Directory.Exists(dir))
-        {
-            // Partial files of a write that was cut short (crash, power loss); the history file itself is still whole.
-            foreach (var partial in Directory.EnumerateFiles(dir, Path.GetFileName(FilePath) + ".*.partial"))
-            {
-                File.Delete(partial);
-            }
-        }
-
+        LocalFile.DeletePartials(FilePath);
         if (!File.Exists(FilePath))
         {
             return [];
@@ -103,42 +82,8 @@ public sealed class HistoryStore(string path) : IDisposable
         }
         catch (Exception e) when (e is FormatException or System.Text.DecoderFallbackException)
         {
-            var aside = Enumerable.Range(0, int.MaxValue)
-                .Select(i => FilePath + (i == 0 ? ".unreadable" : $".unreadable-{i}"))
-                .First(p => !File.Exists(p));
-            File.Move(FilePath, aside); // throws if it cannot be kept; then nothing is written over it
-            setAside = Path.GetFileName(aside);
+            setAside = LocalFile.SetAside(FilePath); // throws if it cannot be kept; then nothing is written over it
             return [];
-        }
-    }
-
-    private void Write(IReadOnlyList<HistoryEntry> entries)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-        var partial = $"{FilePath}.{Guid.NewGuid():N}.partial";
-        try
-        {
-            using (var stream = new FileStream(partial, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-            using (var writer = new StreamWriter(stream, new System.Text.UTF8Encoding(false)))
-            {
-                writer.Write(PracticeHistory.Encode(entries));
-                writer.Flush();
-                stream.Flush(flushToDisk: true);
-            }
-
-            File.Move(partial, FilePath, overwrite: true);
-        }
-        catch
-        {
-            try
-            {
-                File.Delete(partial);
-            }
-            catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException)
-            {
-            }
-
-            throw;
         }
     }
 }
