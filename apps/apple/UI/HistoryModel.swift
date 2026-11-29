@@ -2,8 +2,8 @@ import Foundation
 import Observation
 import Practice
 
-/// The practice history the app shows (R4.4). Kept only in `Application Support/History/history.json`,
-/// which is excluded from device backups; it is never uploaded or synced. File access runs off the main
+/// One profile's practice history (R4.4, D11). Kept only in `Application Support/History/history-<id>.json`,
+/// whose directory is excluded from device backups; it is never uploaded or synced. File access runs off the main
 /// actor, one operation at a time in order; the rules (what is kept, early removals) are `HistoryBook`'s.
 @MainActor
 @Observable
@@ -17,10 +17,10 @@ final class HistoryModel {
     @ObservationIgnored private let file: HistoryFile
     @ObservationIgnored private var lastIO: Task<Void, Never>?
 
-    init(directory: URL? = nil) {
-        let directory =
-            directory ?? URL.applicationSupportDirectory.appending(path: "History", directoryHint: .isDirectory)
-        file = HistoryFile(url: directory.appending(path: "history.json"), protect: Self.excludeFromBackup)
+    @ObservationIgnored private var retired = false
+
+    init(url: URL) {
+        file = HistoryFile(url: url, protect: Self.excludeFromBackup)
         let file = file
         enqueue { [weak self] in
             let result = await Task.detached(priority: .userInitiated) { () -> Result<[HistoryEntry], Error> in
@@ -28,6 +28,18 @@ final class HistoryModel {
             }.value
             self?.finishLoading(result)
         }
+    }
+
+    /// The app-private directory with the profiles and their histories.
+    static var directory: URL {
+        URL.applicationSupportDirectory.appending(path: "History", directoryHint: .isDirectory)
+    }
+
+    /// Waits for this history's pending reads and writes; nothing is written to its file afterwards,
+    /// so the file can be deleted (with its profile).
+    func retire() async {
+        enqueue { [weak self] in self?.retired = true }
+        await lastIO?.value
     }
 
     func add(_ entry: HistoryEntry) {
@@ -74,7 +86,7 @@ final class HistoryModel {
     /// saved history has been read (or set aside).
     private func save() {
         enqueue { [weak self] in
-            guard let self, self.book.canSave else { return }
+            guard let self, self.book.canSave, !self.retired else { return }
             let file = self.file
             let entries = self.book.entries
             let failure = await Task.detached(priority: .utility) { () -> Error? in
@@ -112,7 +124,7 @@ final class HistoryModel {
 
     /// The history stays on this device: not in iCloud or device backups. Throws unless the exclusion
     /// is in place afterwards.
-    nonisolated private static func excludeFromBackup(_ directory: URL) throws {
+    nonisolated static func excludeFromBackup(_ directory: URL) throws {
         var url = directory
         var values = URLResourceValues()
         values.isExcludedFromBackup = true

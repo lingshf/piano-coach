@@ -64,6 +64,9 @@ public sealed class ZoomPreferences(string path)
     private Dictionary<string, int>? _saved;
     private readonly Dictionary<string, int> _pending = [];
 
+    /// <summary>Why the last <see cref="Remember"/> could not save (null once it saved).</summary>
+    public string? LastError { get; private set; }
+
     /// <summary>The zoom <paramref name="profileId"/> last used, or 100%.</summary>
     public int For(string profileId)
     {
@@ -100,11 +103,13 @@ public sealed class ZoomPreferences(string path)
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            LastError = ex.Message;
             return false;
         }
 
         _saved = next;
         _pending.Clear();
+        LastError = null;
         return true;
     }
 
@@ -133,6 +138,7 @@ public sealed class ZoomPreferences(string path)
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            LastError = ex.Message;
             return false;
         }
     }
