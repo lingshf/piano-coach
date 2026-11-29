@@ -46,11 +46,16 @@ final class ScoreFollowUITests: XCTestCase {
         // The demo turns the page: it moves onto the next engraved page while following, and the
         // current measure there is in view.
         tap(app.buttons["Demo"])
+        // At half speed, so the demo still has measures left after the page turn when the manual scroll
+        // below gets there: a tall iPad page turns late, and at full speed run 46319066189 finished first.
+        let speed = app.sliders["Speed"]
+        XCTAssertTrue(speed.waitForExistence(timeout: 10))
+        speed.adjust(toNormalizedSliderPosition: 0)
         tap(app.buttons["Play"])
-        XCTAssertTrue(waitUntil(timeout: 90) { (self.currentPage ?? 0) >= 2 }, describe())
+        XCTAssertTrue(waitUntil(timeout: 180) { (self.currentPage ?? 0) >= 2 }, describe())
         XCTAssertEqual(measure.value as? String, "Following")
         XCTAssertTrue(waitUntil { self.measureInView }, describe())
-        XCTAssertTrue(waitUntil(timeout: 60) { (self.currentMeasure ?? 0) >= 14 && self.measureInView }, describe())
+        XCTAssertTrue(waitUntil(timeout: 120) { (self.currentMeasure ?? 0) >= 14 && self.measureInView }, describe())
         snapshot("22-demo-page-turned")
 
         // Scrolling by hand stops following: the demo moves on out of view and Follow appears.
