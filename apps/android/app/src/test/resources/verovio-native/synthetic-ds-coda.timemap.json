@@ -1,0 +1,311 @@
+[
+	{
+		"measureOn": "n1gzuhvg",
+		"on": [
+			"a1pfogn4",
+			"h1hwlyfa",
+			"l1lqnom3",
+			"v1vwdyp" 
+		],
+		"qstamp": 0,
+		"tempo": 100,
+		"tstamp": 0 
+	},
+	{
+		"off": [
+			"h1hwlyfa" 
+		],
+		"on": [
+			"ipk7z6m" 
+		],
+		"qstamp": 1,
+		"tstamp": 600 
+	},
+	{
+		"measureOn": "b8j2ung",
+		"off": [
+			"a1pfogn4",
+			"ipk7z6m",
+			"l1lqnom3",
+			"v1vwdyp" 
+		],
+		"on": [
+			"m5odh2d",
+			"y17jmr1w",
+			"d10jcx5a",
+			"h1al30pf" 
+		],
+		"qstamp": 2,
+		"tstamp": 1200 
+	},
+	{
+		"on": [
+			"anr4k48" 
+		],
+		"qstamp": 2.951171875,
+		"tstamp": 1771 
+	},
+	{
+		"off": [
+			"y17jmr1w",
+			"anr4k48" 
+		],
+		"on": [
+			"b1m8zn17" 
+		],
+		"qstamp": 3,
+		"tstamp": 1800 
+	},
+	{
+		"measureOn": "n1gzuhvg-rend2",
+		"off": [
+			"m5odh2d",
+			"b1m8zn17",
+			"d10jcx5a",
+			"h1al30pf" 
+		],
+		"on": [
+			"a1pfogn4-rend2",
+			"h1hwlyfa-rend2",
+			"l1lqnom3-rend2",
+			"v1vwdyp-rend2" 
+		],
+		"qstamp": 4,
+		"tstamp": 2400 
+	},
+	{
+		"off": [
+			"h1hwlyfa-rend2" 
+		],
+		"on": [
+			"ipk7z6m-rend2" 
+		],
+		"qstamp": 5,
+		"tstamp": 3000 
+	},
+	{
+		"measureOn": "n16gprxv",
+		"off": [
+			"a1pfogn4-rend2",
+			"ipk7z6m-rend2",
+			"l1lqnom3-rend2",
+			"v1vwdyp-rend2" 
+		],
+		"on": [
+			"y1waypqj",
+			"q1m10xie",
+			"u1w3vevx",
+			"t195nmvf" 
+		],
+		"qstamp": 6,
+		"tstamp": 3600 
+	},
+	{
+		"off": [
+			"q1m10xie",
+			"u1w3vevx" 
+		],
+		"on": [
+			"s82tfll",
+			"v12wj9cg" 
+		],
+		"qstamp": 7,
+		"tstamp": 4200 
+	},
+	{
+		"measureOn": "zfx25hn",
+		"off": [
+			"y1waypqj",
+			"s82tfll",
+			"v12wj9cg",
+			"t195nmvf" 
+		],
+		"on": [
+			"k1dict13",
+			"i1yz9fdu",
+			"ota496l",
+			"f72br06" 
+		],
+		"qstamp": 8,
+		"tempo": 80,
+		"tstamp": 4800 
+	},
+	{
+		"on": [
+			"l1b9tw60" 
+		],
+		"qstamp": 8.0390625,
+		"tstamp": 4829 
+	},
+	{
+		"on": [
+			"m13k1pa7" 
+		],
+		"qstamp": 8.078125,
+		"tstamp": 4859 
+	},
+	{
+		"off": [
+			"k1dict13",
+			"ota496l" 
+		],
+		"on": [
+			"qjepdrb",
+			"p13e44d5" 
+		],
+		"qstamp": 9,
+		"tstamp": 5550 
+	},
+	{
+		"measureOn": "u4oqxce",
+		"off": [
+			"qjepdrb",
+			"i1yz9fdu",
+			"l1b9tw60",
+			"m13k1pa7",
+			"p13e44d5",
+			"f72br06" 
+		],
+		"on": [
+			"fwigvp2",
+			"c1vlx8nz",
+			"edjxg5p",
+			"r3hjv2u" 
+		],
+		"qstamp": 10,
+		"tstamp": 6300 
+	},
+	{
+		"measureOn": "n1gzuhvg-rend3",
+		"off": [
+			"fwigvp2",
+			"c1vlx8nz",
+			"edjxg5p",
+			"r3hjv2u" 
+		],
+		"on": [
+			"a1pfogn4-rend3",
+			"h1hwlyfa-rend3",
+			"l1lqnom3-rend3",
+			"v1vwdyp-rend3" 
+		],
+		"qstamp": 12,
+		"tempo": 100,
+		"tstamp": 7800 
+	},
+	{
+		"off": [
+			"h1hwlyfa-rend3" 
+		],
+		"on": [
+			"ipk7z6m-rend3" 
+		],
+		"qstamp": 13,
+		"tstamp": 8400 
+	},
+	{
+		"measureOn": "n16gprxv-rend2",
+		"off": [
+			"a1pfogn4-rend3",
+			"ipk7z6m-rend3",
+			"l1lqnom3-rend3",
+			"v1vwdyp-rend3" 
+		],
+		"on": [
+			"y1waypqj-rend2",
+			"q1m10xie-rend2",
+			"u1w3vevx-rend2",
+			"t195nmvf-rend2" 
+		],
+		"qstamp": 14,
+		"tstamp": 9000 
+	},
+	{
+		"off": [
+			"q1m10xie-rend2",
+			"u1w3vevx-rend2" 
+		],
+		"on": [
+			"s82tfll-rend2",
+			"v12wj9cg-rend2" 
+		],
+		"qstamp": 15,
+		"tstamp": 9600 
+	},
+	{
+		"measureOn": "zfx25hn-rend2",
+		"off": [
+			"y1waypqj-rend2",
+			"s82tfll-rend2",
+			"v12wj9cg-rend2",
+			"t195nmvf-rend2" 
+		],
+		"on": [
+			"k1dict13-rend2",
+			"i1yz9fdu-rend2",
+			"ota496l-rend2",
+			"f72br06-rend2" 
+		],
+		"qstamp": 16,
+		"tempo": 80,
+		"tstamp": 10200 
+	},
+	{
+		"on": [
+			"l1b9tw60-rend2" 
+		],
+		"qstamp": 16.0390625,
+		"tstamp": 10229 
+	},
+	{
+		"on": [
+			"m13k1pa7-rend2" 
+		],
+		"qstamp": 16.078125,
+		"tstamp": 10259 
+	},
+	{
+		"off": [
+			"k1dict13-rend2",
+			"ota496l-rend2" 
+		],
+		"on": [
+			"qjepdrb-rend2",
+			"p13e44d5-rend2" 
+		],
+		"qstamp": 17,
+		"tstamp": 10950 
+	},
+	{
+		"measureOn": "jo3qcsy",
+		"off": [
+			"qjepdrb-rend2",
+			"i1yz9fdu-rend2",
+			"l1b9tw60-rend2",
+			"m13k1pa7-rend2",
+			"p13e44d5-rend2",
+			"f72br06-rend2" 
+		],
+		"on": [
+			"w19obtds",
+			"s1tkjxkp",
+			"uh31vrx",
+			"w5xpaue",
+			"d1h9nhab" 
+		],
+		"qstamp": 18,
+		"tempo": 120,
+		"tstamp": 11700 
+	},
+	{
+		"off": [
+			"w19obtds",
+			"s1tkjxkp",
+			"uh31vrx",
+			"w5xpaue",
+			"d1h9nhab" 
+		],
+		"qstamp": 20,
+		"tstamp": 12700 
+	} 
+] 

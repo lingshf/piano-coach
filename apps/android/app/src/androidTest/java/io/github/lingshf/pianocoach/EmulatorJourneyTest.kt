@@ -80,15 +80,38 @@ class EmulatorJourneyTest {
         // Pages are drawn off the main thread; while the demo plays a newer highlight may be on its way.
         val end = SystemClock.uptimeMillis() + 5_000
         while (PageRenderer.pending.get() > 0 && SystemClock.uptimeMillis() < end) SystemClock.sleep(20)
+        // A page's draw starts after it is composed: wait until no page is still without its notes.
+        val drawEnd = SystemClock.uptimeMillis() + 10_000
+        while (pagesDrawing() > 0 && SystemClock.uptimeMillis() < drawEnd) SystemClock.sleep(50)
         SystemClock.sleep(300)
-        val dir =
-            InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")?.let(::File)
-                ?: File(compose.activity.externalMediaDirs.first(), "additional_test_output")
-        val out = File(dir, "emulator-screenshots").apply { mkdirs() }
+        val out = screenshotDir()
         val bitmap = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
         assertNotNull("screenshot $name", bitmap)
         File(out, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
+
+    private fun screenshotDir(): File {
+        val dir =
+            InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")?.let(::File)
+                ?: File(compose.activity.externalMediaDirs.first(), "additional_test_output")
+        return File(dir, "emulator-screenshots").apply { mkdirs() }
+    }
+
+    private fun pagesDrawn(): Int =
+        compose
+            .onAllNodes(
+                androidx.compose.ui.test
+                    .hasStateDescription(io.github.lingshf.pianocoach.ui.PAGE_DRAWN),
+            ).fetchSemanticsNodes()
+            .size
+
+    private fun pagesDrawing(): Int =
+        compose
+            .onAllNodes(
+                androidx.compose.ui.test
+                    .hasStateDescription(io.github.lingshf.pianocoach.ui.PAGE_DRAWING),
+            ).fetchSemanticsNodes()
+            .size
 
     /** Opens the bundled Twinkle score (rendered by Verovio), measures 1–4. */
     private fun openTwinkle() {
@@ -478,8 +501,19 @@ class EmulatorJourneyTest {
             val performance = pianocoach.score.PerformanceScore.parse(xml)!!
             val events = sectionEvents()
             assertEquals("R8 events in played order", performance.events(pianocoach.score.HandSelection.BOTH), events.map { it.copy(noteIds = emptyList()) })
-            assertTrue("every event is linked to its engraved notes", events.all { it.noteIds.isNotEmpty() })
+            val pitchOf = checkNotNull(vm.core.loadedScore).pitches
+            events.forEach { e ->
+                assertEquals(
+                    "event ${e.measure}/${e.beat} is linked to all its engraved notes",
+                    e.pitches,
+                    e.noteIds
+                        .map { pitchOf.getValue(it) }
+                        .distinct()
+                        .sorted(),
+                )
+            }
             connectFakePiano()
+            waitFor("the first page shows its notes") { pagesDrawn() > 0 && pagesDrawing() == 0 }
             shot("emu-an16-1-complex-loaded")
 
             // The demo walks the played measures: 1 2 | 1 3 4 5 | D.S. 1 3 4 | Coda 6.
@@ -546,6 +580,61 @@ class EmulatorJourneyTest {
             shot("emu-an16-4-section-report")
         } finally {
             onUi { vm.deleteScore(imported) }
+        }
+    }
+
+    /**
+     * R8 scores whose piano changes staff count, or is a one-staff part after another, load through
+     * the real path: the engraver gets declared staves, events link to their notes, pages draw.
+     */
+    @Test
+    fun complexScoresWithLateStavesOrALaterPianoLoadAndLink() {
+        val assets = InstrumentationRegistry.getInstrumentation().context.assets
+        waitFor("bundled scores listed") {
+            vm.ui.value.scores
+                .isNotEmpty()
+        }
+        for (name in listOf("synthetic-nested-repeats.musicxml", "synthetic-single-staff.musicxml")) {
+            onUi { vm.core.importScore({ name }) { assets.open("complex/$name") } }
+            waitFor("$name imported and engraved", 90_000) {
+                val s = vm.ui.value
+                (s.selected?.imported == true && s.selected?.title != null && !s.loading && s.pages.isNotEmpty() && vm.core.loadedScore?.info == s.selected) ||
+                    s.error != null ||
+                    s.importError != null
+            }
+            val imported = checkNotNull(vm.ui.value.selected)
+            try {
+                assertEquals(name, null, vm.ui.value.error)
+                val score = checkNotNull(vm.core.loadedScore)
+                for (hands in pianocoach.score.HandSelection.entries) {
+                    score.events(hands).forEach { e ->
+                        assertEquals(
+                            "$name $hands ${e.measure}/${e.beat}",
+                            e.pitches,
+                            e.noteIds
+                                .map { score.pitches.getValue(it) }
+                                .distinct()
+                                .sorted(),
+                        )
+                    }
+                }
+                assertTrue(name, score.events(pianocoach.score.HandSelection.RIGHT).isNotEmpty())
+                waitFor("$name drawn") { pagesDrawn() > 0 && pagesDrawing() == 0 && vm.ui.value.error == null }
+                shot("emu-an16-5-${name.removeSuffix(".musicxml")}")
+                val svg =
+                    vm.ui.value.pages
+                        .first()
+                        .svg
+                File(screenshotDir(), "emu-an16-5-${name.removeSuffix(".musicxml")}.svg").writeText(svg)
+                val noteIds = score.events(pianocoach.score.HandSelection.BOTH).flatMap { it.noteIds }.toSet()
+                assertTrue("$name: the first page engraves the linked notes", noteIds.any { "id=\"$it\"" in svg })
+            } finally {
+                onUi { vm.deleteScore(imported) }
+                waitFor("$name removed") {
+                    vm.ui.value.scores
+                        .none { it == imported }
+                }
+            }
         }
     }
 }

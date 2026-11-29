@@ -39,6 +39,8 @@ class PerformanceScore internal constructor(
     private val byHand: Map<HandSelection, List<ExpectedEvent>>,
     /** True when the written order is the played order (no repeat or jump was taken). */
     val linear: Boolean,
+    /** The MusicXML `id` of the piano part (R8.1), if it has one. */
+    val pianoPartId: String? = null,
 ) {
     fun events(hands: HandSelection): List<ExpectedEvent> = byHand.getValue(hands)
 
@@ -85,7 +87,7 @@ class PerformanceScore internal constructor(
             val piano = choosePiano(root)
             val measures = ArrayList<Measure>()
             for (p in root.kids("part")) readPart(p, measures, p === piano)
-            return build(measures, partStaves(piano) == 2)
+            return build(measures, partStaves(piano) == 2, piano.getAttribute("id").takeIf { it.isNotEmpty() })
         }
 
         private fun DocumentBuilderFactory.trySet(
@@ -322,6 +324,11 @@ private fun readSound(
         return if (v.lowercase() == "no") null else v
     }
     s.getAttribute("tempo").takeIf { it.isNotEmpty() }?.trim()?.toDoubleOrNull()?.let { bpm ->
+        if (bpm > 0 &&
+            !bpm.isFinite()
+        ) {
+            throw ScoreRejectedException("measure ${ms.number}: tempo ${s.getAttribute("tempo").trim().take(12)}… cannot be represented")
+        }
         if (bpm > 0 && ms.tempos.none { it.first == cursor }) ms.tempos += cursor to bpm
     }
     ms.segno = ms.segno.or(mark("segno"))
@@ -572,6 +579,7 @@ private class Placed(
 private fun build(
     ms: List<Measure>,
     twoStaves: Boolean,
+    pianoPartId: String?,
 ): PerformanceScore {
     val order = performanceOrder(ms)
     val seen = HashMap<Int, Int>()
@@ -600,10 +608,13 @@ private fun build(
         }
     }
 
+    // A tiny tempo can still make the score's length unrepresentable in milliseconds.
+    if (!PerformanceScore.timeMs(tempoMap, q.toDouble()).isFinite()) throw ScoreRejectedException("the score's tempo makes its length too long to play")
+
     fun select(hands: HandSelection) =
         events(notes.filter { (if (twoStaves) it.note.staff else 1) in hands.staves }, measures, starts)
     val linear = order.withIndex().all { (k, i) -> k == i }
-    return PerformanceScore(marked, tempoMap, measures, HandSelection.entries.associateWith(::select), linear)
+    return PerformanceScore(marked, tempoMap, measures, HandSelection.entries.associateWith(::select), linear, pianoPartId)
 }
 
 private fun events(

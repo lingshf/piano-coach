@@ -36,6 +36,21 @@ the cursor goes back to the section start; reaching the clean-pass goal ends the
 shows the report (accuracy, mistakes by measure, the wrong notes). **Play demo** plays the
 section with highlighting at the chosen tempo; it never counts as a pass.
 
+Scores are practised and played in performance order (R8): repeats, first/second endings,
+D.C./D.S. al Fine/Coda are expanded, so a repeated measure is played (and graded) each time
+round. A section runs from measure **from** at the chosen **pass** (shown when that measure is
+played more than once; 1 = its first time) to the first **to** after it, so a section can cross a
+repeat. Grace notes and ornaments are never required; an arpeggiated chord is one event whose
+notes may come in any order. The tempo follows every tempo change in the score (a tempo map), and
+the demo plays silent measures and trailing rests to the end of the section.
+
+The expected notes, measures and tempo are read from the MusicXML itself; Verovio only engraves
+the score and supplies the note ids that are highlighted (linked by written measure, beat and
+pitch; an arpeggio's later notes are linked through their chord). The piano part is the first part
+with two staves, else the part named piano, else the first part; a one-staff piano is the right
+hand. A score whose structure or tempo cannot be expanded or represented (for example an
+unmatched jump or an astronomically large tempo) is refused with a visible error.
+
 Where the demo sounds:
 
 - With a piano connected (one that has a MIDI in), the demo plays **on the piano** over MIDI
@@ -75,14 +90,15 @@ your own copy instead.
 **Tempo mode** (next to **Wait mode**) plays the section once against the clock instead of
 waiting for each note (R6):
 
-- **speed %** sets the tempo from 50% to 120% of the score's marked tempo (120 BPM if the score
-  has none); the status line shows the resulting BPM.
+- **speed %** scales the score's tempo map from 50% to 120% (120 BPM if the score has no tempo);
+  the status line shows the resulting BPM at the section start, and later tempo changes keep
+  their ratio.
 - **Start** plays a count-in of one measure of clicks (first click accented; as many clicks as
   quarter notes in the section's first measure, measured on the whole score), then every note is
   due on its beat. **Metronome** keeps clicking after the count-in; turn it off for count-in only.
   Clicks come from the app's synth and are never graded.
 - A note played within ±100 ms of its beat is **on time**, up to ±250 ms **early** or **late**
-  (a chord counts by its last note); a note not played by 250 ms after its beat is **missed**. A
+  (a chord counts by its last note, an arpeggiated chord by its first); a note not played by 250 ms after its beat is **missed**. A
   wrong note is counted for the nearest beat and flashes red.
 - Notes are graded by the time the piano stamped them, not when they reached the app: a note that
   arrives late (slow USB/Bluetooth delivery) is still graded at its own time, even if its beat had
@@ -188,10 +204,10 @@ snapshot, 60 min timeout), runs `connectedDebugAndroidTest` and uploads `emulato
 
 | Context | Code | Android dependency |
 | --- | --- | --- |
-| Score | `core/score` (expected events from Verovio's timemap + MEI, R1); `app/…/score` (Verovio JNI, SVG pages) | core: none |
+| Score | `core/score` (`PerformanceScore`: expected events, played measures and tempo map from the MusicXML in performance order, R8; R1 from Verovio's timemap + MEI for other documents); `app/…/score` (Verovio JNI, SVG pages, note ids linked to R8 events) | core: none |
 | Input | `core/input` (MIDI 1.0 byte stream and UMP decoding, R2); `app/…/input` (`MidiManager`, BLE scan, explicit connect, lost device) | core: none |
 | Practice | `core/practice` (`PracticeSession`: wait mode, sections, passes, streak, report, R3–R5; `TempoSession`: tempo mode grading and timing stats, R6); `app/…/practice` (thread-safe wrappers) | core: none |
-| Playback | `app/…/playback` (demo schedule from the timemap; Oboe synth in `cpp/synth.cpp`) | yes |
+| Playback | `app/…/playback` (demo schedule: Verovio's notes placed in performance order and timed by the tempo map; Oboe synth in `cpp/synth.cpp`) | yes |
 | UI | `app/…/ui` (Compose: score, keyboard, controls, input panel, report) | yes |
 
 MIDI keys and on-screen keys go through the same `PracticeController.onKey` (D1); the UI only

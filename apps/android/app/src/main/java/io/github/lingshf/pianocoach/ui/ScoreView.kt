@@ -30,6 +30,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.caverock.androidsvg.RenderOptions
 import com.caverock.androidsvg.SVG
@@ -129,6 +131,9 @@ fun ScoreView(
  * thread-safe, and a page takes long enough to render that on the main thread it would delay the
  * demo's note commands. [pending] counts renders not yet shown, for tests that wait for the picture.
  */
+const val PAGE_DRAWN = "drawn"
+const val PAGE_DRAWING = "drawing"
+
 object PageRenderer {
     @OptIn(ExperimentalCoroutinesApi::class)
     val dispatcher: CoroutineDispatcher = Dispatchers.Default.limitedParallelism(1)
@@ -179,7 +184,9 @@ private fun SvgPage(
             ?: page.layout.aspect.takeIf { page.layout.systems.isNotEmpty() }
             ?: 1f
     val box = measure?.let { m -> page.layout.systems.firstNotNullOfOrNull { s -> s.measures[m]?.let { it to s.box.height } } }
-    BoxWithConstraints(modifier.fillMaxWidth().aspectRatio(ratio)) {
+    // Says whether the page shows notes yet, for tests and accessibility services.
+    val drawn = picture != null
+    BoxWithConstraints(modifier.fillMaxWidth().aspectRatio(ratio).semantics { stateDescription = if (drawn) PAGE_DRAWN else PAGE_DRAWING }) {
         box?.let { (b, systemHeight) ->
             // Behind the notes: a tint over the measure, a little above and below its staff lines.
             val pad = systemHeight * MEASURE_PAD

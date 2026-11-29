@@ -16,6 +16,7 @@ import pianocoach.score.HandSelection
 import pianocoach.score.PageLayout
 import pianocoach.score.PerformanceScore
 import pianocoach.score.PlayedMeasure
+import pianocoach.score.RendererXml
 import pianocoach.score.ScoreImport
 import pianocoach.score.ScoreRejectedException
 import pianocoach.score.TempoPoint
@@ -89,7 +90,8 @@ object EngravedNotes {
 
     /**
      * Gives each event the ids of the notes Verovio engraved at its beat in its written measure
-     * ([ExpectedEvent.measureIndex]) with its pitches; an event Verovio has no such notes for keeps none.
+     * ([ExpectedEvent.measureIndex]) with its pitches, plus those written together with them (an
+     * arpeggio's later notes, R8.4); an event Verovio has no such notes for keeps none.
      */
     fun link(
         events: List<ExpectedEvent>,
@@ -114,7 +116,12 @@ object EngravedNotes {
         return events.map { ev ->
             val id = mei.measureOrder.getOrNull(ev.measureIndex) ?: return@map ev
             val ids = onsets[id].orEmpty().filter { (q, note) -> abs(q - (ev.beat - 1)) < EPS && pitches[note] in ev.pitches }.map { it.second }
-            ev.copy(noteIds = ids)
+            val with =
+                ids.flatMap { mei.together[it].orEmpty() }.filter { note ->
+                    val n = mei.notes[note]
+                    n != null && n.staff in hands.staves && !n.tieEnd && pitches[note] in ev.pitches
+                }
+            ev.copy(noteIds = (ids + with).distinct())
         }
     }
 }
@@ -262,7 +269,7 @@ class ScoreEngine(private val context: Context) : ScoreBackend {
                 }
             val tk = loadInto(info, xml)
             val timemap = ExpectedEventBuilder.parseTimemap(tk.renderToTimemap(TIMEMAP_OPTIONS))
-            val mei = ExpectedEventBuilder.parseMei(tk.getMei())
+            val mei = ExpectedEventBuilder.parseMei(tk.getMei(), performance?.pianoPartId)
             val pitches =
                 timemap.asSequence().flatMap { it.on }.distinct().associateWith { id ->
                     Json
@@ -284,7 +291,8 @@ class ScoreEngine(private val context: Context) : ScoreBackend {
         val tk = toolkit()
         current = null
         tk.setOptions("""{"xmlIdSeed": 1}""")
-        check(tk.loadData(xml)) { "Verovio could not load ${info.asset}" }
+        // The engraver gets consistent staff counts (R8 reads the original).
+        check(tk.loadData(RendererXml.prepare(xml))) { "Verovio could not load ${info.asset}" }
         return tk
     }
 

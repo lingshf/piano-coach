@@ -123,4 +123,87 @@ class PerformanceOrderTest {
         assertEquals(mapOf("v" to 0, "r" to 1, "l" to 2), mei.notes.mapValues { it.value.staff })
         assertEquals(listOf("m1"), mei.measureOrder)
     }
+
+    /** A complex fixture with Verovio 6.4.1's real output for it (exported once, in test resources). */
+    private fun nativeScore(
+        name: String,
+        partId: Boolean = true,
+    ): LoadedScore {
+        fun res(ext: String) = javaClass.getResource("/verovio-native/$name.$ext")!!.readText()
+        val performance = PerformanceScore.parse(File(fixturesDir, "complex/scores/$name.musicxml").readText())!!
+        return LoadedScore(
+            ScoreInfo("$name.musicxml", name),
+            ExpectedEventBuilder.parseTimemap(res("timemap.json")),
+            ExpectedEventBuilder.parseMei(res("mei"), performance.pianoPartId.takeIf { partId }),
+            ExpectedEventBuilder.parsePitchMap(res("pitches.json")),
+            performance,
+        )
+    }
+
+    private fun LoadedScore.linkedPitches(event: pianocoach.score.ExpectedEvent) =
+        event.noteIds
+            .map { pitches.getValue(it) }
+            .distinct()
+            .sorted()
+
+    @Test
+    fun aSingleStaffPianoAfterAnotherPartIsTheRightHand() {
+        for (partId in listOf(true, false)) {
+            val score = nativeScore("synthetic-single-staff", partId)
+            val events = score.events(HandSelection.RIGHT)
+            assertTrue(events.isNotEmpty())
+            events.forEach { assertEquals("$partId ${it.measure}/${it.beat}", it.pitches, score.linkedPitches(it)) }
+            assertEquals(events.map { it.pitches }, score.events(HandSelection.BOTH).map { it.pitches })
+            assertTrue(score.events(HandSelection.LEFT).isEmpty())
+        }
+    }
+
+    @Test
+    fun everyPitchOfAnArpeggioIsLinkedWithoutTakingOtherEventsNotes() {
+        val score = nativeScore("synthetic-ds-coda")
+        for (hands in HandSelection.entries) {
+            val events = score.events(hands)
+            events.forEach { assertEquals("$hands ${it.measure}/${it.beat}", it.pitches, score.linkedPitches(it)) }
+            if (hands != HandSelection.LEFT) assertTrue(hands.name, events.any { e -> e.arpeggio })
+            // A note is only ever linked to plays of its own written measure.
+            events.flatMap { e -> e.noteIds.map { it to e.measureIndex } }.groupBy({ it.first }, { it.second }).forEach { (id, at) ->
+                assertEquals(id, 1, at.distinct().size)
+            }
+        }
+        assertEquals(listOf(48, 60, 64, 67), score.events(HandSelection.BOTH).first { it.arpeggio }.pitches)
+    }
+
+    @Test
+    fun trailingRestMeasuresAreFollowedAndPlayedToTheirEnd() {
+        val xml =
+            """
+            <score-partwise><part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+            <part id="P1"><measure number="1"><attributes><divisions>1</divisions></attributes><sound tempo="120"/>
+            <note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration></note></measure>
+            <measure number="2"><note><rest/><duration>4</duration></note></measure>
+            <measure number="3"><note><rest/><duration>4</duration></note></measure></part></score-partwise>
+            """.trimIndent()
+        val p = PerformanceScore.parse(xml)!!
+        val mei = MeiIndex(mapOf("n1" to MeiNote(1, "m1", 1, false)), mapOf("m1" to 1, "m2" to 2, "m3" to 3), listOf("m1", "m2", "m3"))
+        val times =
+            listOf(
+                TimemapEntry(0.0, listOf("n1"), "m1", 0.0),
+                TimemapEntry(4.0, emptyList(), "m2", 2000.0, off = listOf("n1")),
+                TimemapEntry(8.0, emptyList(), "m3", 4000.0),
+            )
+        for (factor in listOf(1.0, 0.5)) {
+            val steps = DemoSchedule.build(times, mei, mapOf("n1" to 60), HandSelection.RIGHT, p.measures, p.tempoMap, factor)
+            assertEquals(
+                listOf(0L to "m1", (2000 / factor).toLong() to "m2", (4000 / factor).toLong() to "m3", (6000 / factor).toLong() to "m3"),
+                steps.map {
+                    it.atMs to
+                        it.measure
+                },
+            )
+            assertTrue(steps.last().sounding.isEmpty())
+        }
+        // A section ending before the rests stops at the end of its last measure.
+        val one = DemoSchedule.build(times, mei, mapOf("n1" to 60), HandSelection.RIGHT, p.measures, p.tempoMap, 1.0, Section(1, 1))
+        assertEquals(listOf(0L to "m1", 2000L to "m1"), one.map { it.atMs to it.measure })
+    }
 }

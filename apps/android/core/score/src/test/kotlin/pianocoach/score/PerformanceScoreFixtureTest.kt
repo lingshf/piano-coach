@@ -105,6 +105,81 @@ class PerformanceScoreFixtureTest {
         assertEquals(null, PerformanceScore.parse(xml))
     }
 
+    private fun tempos(
+        first: String,
+        second: String,
+    ) = """
+        <score-partwise><part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+        <part id="P1"><measure number="1"><attributes><divisions>1</divisions></attributes>
+        <sound tempo="$first"/><note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration></note>
+        </measure><measure number="2"><sound tempo="$second"/>
+        <note><pitch><step>D</step><octave>4</octave></pitch><duration>4</duration></note></measure></part></score-partwise>
+        """.trimIndent()
+
+    @Test
+    fun tempoAndTimingThatCannotBeRepresentedRejectTheScore() {
+        for ((first, second) in listOf("9".repeat(400) to "120", "120" to "9".repeat(400), "1e-320" to "120")) {
+            try {
+                PerformanceScore.parse(tempos(first, second))
+                fail("${first.take(8)}/${second.take(8)} was accepted")
+            } catch (e: ScoreRejectedException) {
+                assertTrue(e.message!!, "tempo" in e.message!!)
+            }
+        }
+        assertEquals(listOf(TempoPoint(0.0, 1e300), TempoPoint(4.0, 120.0)), PerformanceScore.parse(tempos("1e300", "120"))!!.tempoMap)
+    }
+
+    @Test
+    fun theEngraverGetsEveryPartsStavesFromItsFirstMeasure() {
+        val nested = File(fixtures, "complex/scores/synthetic-nested-repeats.musicxml").readText()
+        val prepared = RendererXml.prepare(nested)
+        val doc =
+            javax.xml.parsers.DocumentBuilderFactory
+                .newInstance()
+                .newDocumentBuilder()
+                .parse(prepared.byteInputStream())
+        val parts = doc.getElementsByTagName("part")
+        for (k in 0 until parts.length) {
+            val part = parts.item(k) as org.w3c.dom.Element
+            val first = part.getElementsByTagName("measure").item(0) as org.w3c.dom.Element
+            assertEquals(part.getAttribute("id"), "2", first.getElementsByTagName("staves").item(0)?.textContent)
+            val all = part.getElementsByTagName("staves")
+            assertTrue((0 until all.length).all { all.item(it).textContent == "2" })
+            // Schema order: divisions, key, time, staves, clef.
+            val attrs = first.getElementsByTagName("attributes").item(0).childNodes
+            val names = (0 until attrs.length).map { attrs.item(it).nodeName }
+            assertTrue(names.toString(), names.indexOf("staves") > names.indexOf("time") && names.indexOf("staves") < names.indexOf("clef"))
+            // Both staves start with their own clef: the late lower staff keeps its bass clef.
+            val clefs = (first.getElementsByTagName("attributes").item(0) as org.w3c.dom.Element).getElementsByTagName("clef")
+            val signs =
+                (0 until clefs.length).associate {
+                    (clefs.item(it) as org.w3c.dom.Element).let { c ->
+                        c.getAttribute("number").ifEmpty { "1" } to
+                            c.getElementsByTagName("sign").item(0).textContent
+                    }
+                }
+            assertEquals(part.getAttribute("id"), mapOf("1" to "G", "2" to "F"), signs)
+        }
+        // Practice still reads the original; the prepared copy plays the same.
+        val original = PerformanceScore.parse(nested)!!
+        val copy = PerformanceScore.parse(prepared)!!
+        for (h in HandSelection.entries) assertEquals(original.events(h), copy.events(h))
+        // Scores whose staves are already declared up front are passed through untouched.
+        File(fixtures, "complex/scores").listFiles()!!.filter { it.name != "synthetic-nested-repeats.musicxml" }.forEach { f ->
+            val xml = f.readText()
+            assertTrue(f.name, RendererXml.prepare(xml) === xml)
+        }
+        val missing =
+            tempos(
+                "120",
+                "120",
+            ).replace(
+                "<note><pitch><step>D",
+                "<note><pitch><step>D</step><octave>3</octave></pitch><duration>4</duration><staff>2</staff></note><attributes><staves>2</staves></attributes><note><pitch><step>D",
+            )
+        assertTrue(RendererXml.prepare(missing).contains("<divisions>1</divisions><staves>2</staves>"))
+    }
+
     private fun r(v: Double) = (v * 1e6).roundToLong() / 1e6
 
     private fun JsonObject.d(k: String) = r(getValue(k).jsonPrimitive.double)

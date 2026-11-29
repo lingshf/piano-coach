@@ -114,18 +114,20 @@ object DemoSchedule {
         val bounds = ArrayList<Pair<Double, String>>()
         for (pm in played.subList(first, last + 1)) {
             val id = mei.measureOrder.getOrNull(pm.index) ?: continue
-            val shift = pm.quarter - (start[id] ?: continue)
+            // Silent measures are still followed (R8.11).
             bounds += pm.quarter to id
+            val shift = pm.quarter - (start[id] ?: continue)
             for (note in byMeasure[id].orEmpty()) {
                 actions += Action(onAt.getValue(note) + shift, note, true)
                 offAt[note]?.let { actions += Action(it + shift, note, false) }
             }
         }
         val firstOn = actions.filter { it.on }.minOfOrNull { it.q } ?: return emptyList()
-        val end = actions.maxOf { it.q }
+        // The demo runs to the end of its last measure, trailing rests included.
+        val end = maxOf(actions.maxOf { it.q }, played[last].let { it.quarter + it.length })
 
         fun key(q: Double) = Math.round(q * 1e6)
-        val times = (actions.map { key(it.q) } + bounds.map { key(it.first) }).filter { it in key(firstOn)..key(end) }.toSortedSet()
+        val times = (actions.map { key(it.q) } + bounds.map { key(it.first) } + key(end)).filter { it in key(firstOn)..key(end) }.toSortedSet()
         val at = actions.groupBy { key(it.q) }
         val boundAt = bounds.associate { key(it.first) to it.second }
         val t0 = PerformanceScore.timeMs(tempoMap, firstOn)
@@ -136,7 +138,7 @@ object DemoSchedule {
             val here = at[k].orEmpty().sortedBy { if (it.on) onRank[it.id] else offRank[it.id] }
             val onIds = here.filter { it.on }.map { it.id }
             val offIds = here.filter { !it.on }.map { it.id }
-            val boundary = k > key(firstOn) && k in boundAt
+            val boundary = k > key(firstOn) && k < key(end) && k in boundAt
             if (boundary) measure = boundAt.getValue(k)
             sounding.removeAll(offIds.toSet())
             sounding.addAll(onIds)
