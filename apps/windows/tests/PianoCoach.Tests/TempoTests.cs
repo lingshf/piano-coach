@@ -217,6 +217,47 @@ public class TempoTests
         Assert.Equal((3, false), (session.Pass, session.GoalReached));
     }
 
+    // M0 #75 R1: time stops when the input is closed, not when a late drain happens to run.
+    [Fact]
+    public void ALateDrainAfterClosingKeepsTheClosingTime()
+    {
+        long clock = 50;
+        var queue = new InputInbox<int>(() => clock);
+        queue.Add(60);
+        clock = 100;
+        Assert.Equal(100, queue.Close());
+
+        clock = 1000;
+        var arrivals = new List<long>();
+        Assert.Equal(100, queue.Drain((time, _) => arrivals.Add(time)));
+        Assert.Equal([50L], arrivals);
+        Assert.Equal(100, queue.Drain((_, _) => { }));
+    }
+
+    // M0 #75 R2: input accepted while the last drain before closing runs is handed out by the closing drain, so the report
+    // taken after it (as the window does on close: close, drain, then report) has every event played before closing.
+    [Fact]
+    public void TheReportAfterClosingHasTheInputAcceptedDuringTheLastDrain()
+    {
+        long clock = 0;
+        var queue = new InputInbox<int>(() => clock);
+        var session = new PracticeSession([new PracticeEvent(1, 1, [60], 0)], null, 3);
+        queue.Add(60);
+        queue.Drain((time, pitch) =>
+        {
+            session.Play(pitch, time);
+            clock = 50;
+            queue.Add(60);
+        });
+        clock = 100;
+        queue.Close();
+
+        clock = 1000;
+        var through = queue.Drain((time, pitch) => session.Play(pitch, time));
+        Assert.Equal(100, through);
+        Assert.Equal(2, session.Report(through).CompletedEvents);
+    }
+
     [Fact]
     public void ReportWhileHandlingInputDoesNotExpireTheNextQueuedNote()
     {
