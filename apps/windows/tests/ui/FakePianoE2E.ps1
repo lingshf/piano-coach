@@ -564,6 +564,33 @@ try {
     Wait-Until { if ((Get-Content $omrStored -Raw) -eq $scale) { $true } } 30 'the re-import from the Audiveris export' | Out-Null
     Wait-Until { Find-Name "Reloaded `"小星星 · $omrTitle`"" } 30 'the reload after the re-import' | Out-Null
     Check $true 'a new MusicXML export from Audiveris is re-imported and reloaded'
+
+    # Quick fix in the app: pick the first note, raise it a semitone, make it a half note (the measure is flagged), undo
+    # the duration, save. The stored MusicXML gets the sharp and stable note ids.
+    Import-Menu | Out-Null
+    $quick = Wait-Until { Find-Name 'Quick fix in Piano Coach' } 10 'the quick fix menu item'
+    $quick.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Wait-Until { (Text 'QuickFixNote') -like 'Measure 1: C4, quarter*' } 30 'quick fix on the first note' | Out-Null
+    function Tap-Vk([int[]]$Keys) {
+        [void][PcWin]::SetForegroundWindow([IntPtr]$script:Window.Current.NativeWindowHandle)
+        (Find 'ZoomResetButton').SetFocus()
+        Start-Sleep -Milliseconds 300
+        foreach ($k in $Keys) { [PcWin]::Tap([char]$k, 60); Start-Sleep -Milliseconds 300 }
+    }
+    Tap-Vk 0x26 # Up
+    Wait-Until { (Text 'QuickFixNote') -like 'Measure 1: C♯4, quarter*unsaved*' } 15 'the note raised to C#4' | Out-Null
+    Tap-Vk 0x32 # 2: half note
+    Wait-Until { (Text 'QuickFixIssues') -like '*measure 1 has 5 of 4 beats (too long)*' } 15 'the overfull measure flagged' | Out-Null
+    Check $true 'quick fix raises a note with ↑ and flags a measure made too long with 2 (half note)'
+    Shot '6h-quick-fix' 800
+    Click 'QuickFixUndo'
+    Wait-Until { (Text 'QuickFixIssues') -eq '' -and (Text 'QuickFixNote') -like 'Measure 1: C♯4, quarter*' } 15 'the duration undone' | Out-Null
+    Click 'QuickFixSave'
+    $saved = Wait-Until { $x = Get-Content $omrStored -Raw; if ($x -match '<accidental>sharp</accidental>' -and $x -match 'id="pcn') { $x } } 15 'the fixes saved'
+    Check ($saved -match '<step>C</step><alter>1</alter><octave>4</octave>' -or $saved -match '<step>C</step>\s*<alter>1</alter>\s*<octave>4</octave>') 'Save writes the fixed pitch and note ids to the stored MusicXML'
+    Click 'QuickFixDone'
+    Wait-Until { -not (Find 'QuickFixPanel') -or (Find 'QuickFixPanel').Current.IsOffscreen } 10 'quick fix closed' | Out-Null
+    Check $true 'Done leaves quick fix'
     Click 'DeleteScoreButton'
     Click 'PrimaryButton'
     Wait-Until { (Score-Items) -notcontains $omrName } 15 'the recognised score to be removed' | Out-Null

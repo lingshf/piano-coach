@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import pianocoach.input.BleMidiOutCheck
 import pianocoach.input.ConnectionKeyEvent
 import pianocoach.input.ConnectionLifecycle
 import pianocoach.input.KeyEvent
@@ -77,6 +78,7 @@ class MidiInput(
     private val midi = context.getSystemService(MidiManager::class.java)
     private val handlerThread = HandlerThread("midi-input").apply { start() }
     private val handler = Handler(handlerThread.looper)
+    private val ble = BleMidiLink(context, handler)
 
     private val attached = MutableStateFlow<List<MidiSource>>(emptyList())
     private val scanned = MutableStateFlow<List<MidiSource>>(emptyList())
@@ -150,7 +152,11 @@ class MidiInput(
         override val output: PianoOutput
 
         init {
-            val (port, problem) = openMidiIn(piano.midiIn != FakePiano.MidiIn.ABSENT, piano::openMidiIn)
+            val (opened, openProblem) = openMidiIn(piano.midiIn != FakePiano.MidiIn.ABSENT, piano::openMidiIn)
+            // Like a BLE piano: paired, then checked with one acknowledged write (D8, R7).
+            val checkProblem = opened?.let { piano.checkMidiIn() }
+            val port = opened.takeIf { checkProblem == null }
+            val problem = openProblem ?: checkProblem
             val identity = if (piano.identified) "fake:${piano.id}" else null
             output = pianoOutput(name, identity, port?.let { MidiNoteOut { bytes -> link?.let { piano.receive(it, bytes) } } }, problem)
         }
@@ -324,20 +330,41 @@ class MidiInput(
         val m = midi ?: return
         stopBluetoothScan()
         val ticket = lifecycle.request { _state.value = ConnectionState.Connecting(source.name) } ?: return
-        val listener = MidiManager.OnDeviceOpenedListener { opened -> onOpened(ticket, source, opened) }
+        if (source.info == null && !hasBluetoothPermissions()) return fail(ticket, source, "Bluetooth permission is missing")
+        val bluetooth =
+            source.bluetooth
+                ?: source.info
+                    ?.takeIf { it.type == MidiDeviceInfo.TYPE_BLUETOOTH }
+                    ?.properties
+                    ?.getParcelable<BluetoothDevice>(MidiDeviceInfo.PROPERTY_BLUETOOTH_DEVICE)
+
+        fun open(paired: Boolean?) {
+            val listener = MidiManager.OnDeviceOpenedListener { opened -> onOpened(ticket, source, opened, bluetooth, paired) }
+            when {
+                source.info != null -> m.openDevice(source.info, listener, handler)
+                source.bluetooth != null -> m.openBluetoothDevice(source.bluetooth, listener, handler)
+            }
+        }
+        // A BLE piano is paired before MIDI is written to it: an unpaired FP-10 drops every write (D8, R7).
         when {
-            source.info != null -> m.openDevice(source.info, listener, handler)
-            source.bluetooth != null ->
-                if (hasBluetoothPermissions()) {
-                    m.openBluetoothDevice(source.bluetooth, listener, handler)
-                } else {
-                    fail(ticket, source, "Bluetooth permission is missing")
-                }
+            bluetooth == null -> open(null)
+            hasBluetoothPermissions() -> handler.post { ble.pair(bluetooth) { paired -> open(paired) } }
+            else -> open(null)
         }
     }
 
-    /** Runs on [handler]. */
-    private fun onOpened(ticket: Int, source: MidiSource, opened: MidiDevice?) {
+    /**
+     * Runs on [handler]. For a BLE piano ([bluetooth]), its MIDI in counts only once one
+     * acknowledged write got through, or the piano says it takes none ([BleMidiOutCheck]);
+     * [paired] is null when the check cannot run (no Bluetooth permission).
+     */
+    private fun onOpened(
+        ticket: Int,
+        source: MidiSource,
+        opened: MidiDevice?,
+        bluetooth: BluetoothDevice?,
+        paired: Boolean?,
+    ) {
         if (opened == null) return fail(ticket, source, "the device could not be opened")
         val info = opened.info
         val portIndex = info.ports.firstOrNull { it.type == MidiDeviceInfo.PortInfo.TYPE_OUTPUT }?.portNumber ?: 0
@@ -349,6 +376,27 @@ class MidiInput(
         // The piano's MIDI in, for the demo (AN14); without one the demo plays on this device.
         val inPort = info.ports.firstOrNull { it.type == MidiDeviceInfo.PortInfo.TYPE_INPUT }
         val (input, inputProblem) = openMidiIn(inPort != null) { opened.openInputPort(inPort!!.portNumber) }
+
+        fun commit(problem: String?) {
+            if (problem != null) runCatching { input?.close() }
+            committed(ticket, source, opened, out, input.takeIf { problem == null }, inputProblem ?: problem)
+        }
+        when {
+            bluetooth == null || input == null -> commit(null)
+            paired == null -> commit("its MIDI in could not be checked (Bluetooth permission is missing)")
+            else -> ble.check(bluetooth) { outcome -> commit(BleMidiOutCheck.problem(outcome, paired)) }
+        }
+    }
+
+    private fun committed(
+        ticket: Int,
+        source: MidiSource,
+        opened: MidiDevice,
+        out: MidiOutputPort,
+        input: MidiInputPort?,
+        inputProblem: String?,
+    ) {
+        val info = opened.info
         val props = info.properties
         val identity =
             deviceIdentity(

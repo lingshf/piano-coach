@@ -92,6 +92,37 @@ class PracticeHistoryTest {
     }
 
     @Test
+    fun aFinishedTempoRunIsRecordedWithItsStarsAndTiming() {
+        fun report(finished: Boolean) =
+            TempoReport(
+                totalEvents = 10,
+                completedEvents = 9,
+                firstTryEvents = 8,
+                accuracy = 0.8,
+                wrongNoteCount = 2,
+                elapsedMs = 4000.4,
+                finished = finished,
+                grades = emptyList(),
+                timing = TimingStats(5, 2, 1, 2, 0.0, 0.0),
+                wrongNotes = emptyList(),
+                measureErrors = emptyList(),
+            )
+        assertNull(PracticeHistory.tempoEntry("t", "bundled:a", "A", HandSelection.BOTH, null, 80, report(false), 0))
+        val e = PracticeHistory.tempoEntry("t", "bundled:a", "A", HandSelection.LEFT, Section(2, 3), 80, report(true), 7)!!
+        assertEquals("8 of 10 first try is two stars (R9)", 2, e.stars)
+        assertEquals(80, e.tempoPercent)
+        assertEquals(TimingCounts(5, 2, 1, 2), e.timing)
+        assertEquals(1, e.passes)
+        assertEquals("wrong notes make the run not clean", 0, e.cleanPasses)
+        assertEquals(4000, e.durationMs)
+        assertTrue(e.tempo)
+        assertEquals(2, PracticeHistory.bestStars(listOf(e), "bundled:a"))
+        val both = listOf(e, entry("w", 1, 0.5))
+        assertEquals(both, PracticeHistory.decode(PracticeHistory.encode(both)))
+        assertNull(PracticeHistory.decode(PracticeHistory.encode(both))[1].timing)
+    }
+
+    @Test
     fun theFileRoundTripsAndRejectsOtherContent() {
         val all = listOf(entry("a", 1, 0.25, Section(2, 5), HandSelection.LEFT), entry("b", 2, 1.0), entry("c", 3, 0.5, Section(1, 4, fromOccurrence = 2)))
         assertEquals(all, PracticeHistory.decode(PracticeHistory.encode(all)))

@@ -17,9 +17,7 @@ final class ScoreFollowUITests: XCTestCase {
         app.launchArguments = ["-fakePiano", "NO", "-scorePageHeight", "1500"]
         app.launch()
 
-        let row = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Für Elise'")).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 30))
-        row.tap()
+        openFurElise()
         tap(app.buttons["Hide keyboard"])
         XCTAssertTrue(score.waitForExistence(timeout: 30))
 
@@ -82,9 +80,7 @@ final class ScoreFollowUITests: XCTestCase {
         app.launchArguments = ["-fakePiano", "NO", "-uiTestFreshData", "YES"]
         app.launch()
 
-        let row = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Für Elise'")).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 30))
-        row.tap()
+        openFurElise()
         tap(app.buttons["Hide keyboard"])
         XCTAssertTrue(score.waitForExistence(timeout: 30))
         tap(app.buttons["Whole piece"])
@@ -165,6 +161,17 @@ final class ScoreFollowUITests: XCTestCase {
                 !self.app.steppers.matching(NSPredicate(format: "label BEGINSWITH 'From measure'")).firstMatch.exists
             },
             "the section popover stayed open")
+    }
+
+    /// The library is long: search for the simplified piece (level 2) rather than scroll to it.
+    private func openFurElise() {
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 30))
+        search.tap()
+        search.typeText("Elise")
+        let row = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Für Elise (easy)'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.tap()
     }
 
     private func tap(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
