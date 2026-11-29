@@ -13,6 +13,8 @@ import kotlinx.serialization.json.jsonPrimitive
 import pianocoach.score.ExpectedEvent
 import pianocoach.score.ExpectedEventBuilder
 import pianocoach.score.HandSelection
+import pianocoach.score.LibraryCatalog
+import pianocoach.score.LibraryPiece
 import pianocoach.score.PageLayout
 import pianocoach.score.PerformanceScore
 import pianocoach.score.PlayedMeasure
@@ -29,13 +31,15 @@ import kotlin.math.abs
 
 /**
  * A bundled score ([asset] in the APK) or one the user imported ([asset] in app storage).
- * [attribution] is the credit line shown with a bundled third-party piece (AN17).
+ * [attribution] is the credit line shown with a bundled third-party piece (AN17); [piece] is its
+ * library record (D12), null for an imported score or a bundled one outside the catalog ("Unrated").
  */
 data class ScoreInfo(
     val asset: String,
     val title: String,
     val imported: Boolean = false,
     val attribution: String? = null,
+    val piece: LibraryPiece? = null,
 )
 
 /**
@@ -155,6 +159,9 @@ data class ScorePage(val svg: String, val layout: PageLayout = PageLayout.EMPTY)
 interface ScoreBackend {
     suspend fun listScores(): List<ScoreInfo>
 
+    /** The bundled library catalog (D12), or null without one. */
+    suspend fun catalog(): LibraryCatalog? = null
+
     suspend fun load(info: ScoreInfo): LoadedScore
 
     /**
@@ -198,17 +205,33 @@ class ScoreEngine(private val context: Context) : ScoreBackend {
     private val importDir = File(context.filesDir, IMPORT_DIR)
     private val importLock = Mutex()
 
+    private var loadedCatalog: LibraryCatalog? = null
+
+    override suspend fun catalog(): LibraryCatalog? =
+        withContext(Dispatchers.IO) {
+            loadedCatalog ?: LibraryAssets.read(context.assets)?.also { loadedCatalog = it }
+        }
+
     override suspend fun listScores(): List<ScoreInfo> =
         withContext(Dispatchers.IO) {
+            val pieces = catalog()?.let(LibraryAssets::byAsset).orEmpty()
+            val order = pieces.keys.withIndex().associate { (i, name) -> name to i }
             val bundled =
                 context.assets
                     .list(SCORES_DIR)
                     .orEmpty()
                     .filter { it.endsWith(".musicxml") }
-                    .sorted()
+                    // Library order (by level, then catalog order); pieces outside the catalog after them.
+                    .sortedWith(compareBy({ pieces[it]?.level ?: Int.MAX_VALUE }, { order[it] ?: Int.MAX_VALUE }, { it }))
                     .map { name ->
-                        val piece = BundledScores.byAsset(name)
-                        ScoreInfo(name, piece?.title ?: titleOf(readBundled(name)) ?: name.removeSuffix(".musicxml"), attribution = piece?.attribution)
+                        val piece = pieces[name]
+                        val pdmx = BundledScores.byAsset(name)
+                        ScoreInfo(
+                            name,
+                            piece?.title?.inLanguage(LibraryAssets.chinese) ?: pdmx?.title ?: titleOf(readBundled(name)) ?: name.removeSuffix(".musicxml"),
+                            attribution = pdmx?.attribution ?: piece?.takeIf { LibraryAssets.isThirdParty(it) }?.attribution,
+                            piece = piece,
+                        )
                     }
             val imported =
                 importLock.withLock {

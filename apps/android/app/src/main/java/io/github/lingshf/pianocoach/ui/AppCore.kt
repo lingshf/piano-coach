@@ -48,6 +48,8 @@ import pianocoach.profile.ProfileMode
 import pianocoach.profile.Profiles
 import pianocoach.score.ExpectedEvent
 import pianocoach.score.HandSelection
+import pianocoach.score.LibraryCatalog
+import pianocoach.score.LibraryFilter
 import pianocoach.score.PerformanceScore
 import java.io.InputStream
 import java.util.UUID
@@ -59,6 +61,9 @@ enum class PracticeMode { WAIT, TEMPO }
 
 data class AppUiState(
     val scores: List<ScoreInfo> = emptyList(),
+    /** The library catalog (D12) and what the adult library shows (docs/ux.md "Library"). */
+    val library: LibraryCatalog? = null,
+    val libraryFilter: LibraryFilter = LibraryFilter(),
     val selected: ScoreInfo? = null,
     val loading: Boolean = true,
     val error: String? = null,
@@ -335,7 +340,8 @@ class AppCore(
         scope.launch {
             try {
                 val list = backend.listScores()
-                _ui.update { it.copy(scores = list) }
+                val catalog = backend.catalog()
+                _ui.update { it.copy(scores = list, library = catalog) }
                 list.firstOrNull()?.let(::selectScore) ?: _ui.update { it.copy(loading = false, error = "No scores bundled") }
             } catch (e: CancellationException) {
                 throw e
@@ -455,6 +461,8 @@ class AppCore(
             }
         }
     }
+
+    fun setLibraryFilter(filter: LibraryFilter) = _ui.update { it.copy(libraryFilter = filter) }
 
     fun dismissImportError() {
         _ui.update { it.copy(importError = null) }

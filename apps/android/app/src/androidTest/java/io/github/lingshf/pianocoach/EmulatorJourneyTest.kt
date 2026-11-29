@@ -811,4 +811,45 @@ class EmulatorJourneyTest {
             }
         }
     }
+
+    /**
+     * Cross-staff notes (a hand's notes engraved on the other staff) are highlighted: in these library
+     * pieces every expected pitch, for each hand choice, links to an engraved note.
+     */
+    @Test
+    fun crossStaffNotesInLibraryPiecesLinkToTheirEngravedNotes() {
+        waitFor("bundled scores listed") {
+            vm.ui.value.scores
+                .isNotEmpty()
+        }
+        val pieces =
+            listOf(
+                "mozart-sonata-k545-1",
+                "beethoven-moonlight-3",
+                "debussy-clair-de-lune",
+                "debussy-arabesque-1",
+                "liszt-liebestraum-3",
+                "chopin-nocturne-c-sharp-minor",
+            )
+        val problems = mutableListOf<String>()
+        for (id in pieces) {
+            val info = checkNotNull(vm.ui.value.scores.firstOrNull { it.piece?.id == id }) { "$id is not bundled" }
+            onUi { vm.selectScore(info) }
+            waitFor("$id loaded", 180_000) {
+                val s = vm.ui.value
+                (s.selected == info && !s.loading && vm.core.loadedScore?.info == info) || s.error != null
+            }
+            assertEquals(id, null, vm.ui.value.error)
+            val score = checkNotNull(vm.core.loadedScore)
+            for (hands in pianocoach.score.HandSelection.entries) {
+                val events = score.events(hands)
+                assertTrue("$id $hands has events", events.isNotEmpty())
+                val unlinked = events.filter { e -> e.noteIds.mapNotNull { score.pitches[it] }.toSet() != e.pitches.toSet() }
+                if (unlinked.isNotEmpty()) {
+                    problems += "$id $hands: ${unlinked.size}/${events.size} events miss notes, first m${unlinked.first().measure} beat ${unlinked.first().beat}"
+                }
+            }
+        }
+        assertEquals(emptyList<String>(), problems)
+    }
 }
