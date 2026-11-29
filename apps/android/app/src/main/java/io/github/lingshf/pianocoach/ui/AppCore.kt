@@ -224,7 +224,11 @@ class AppCore(
     /** Every saved session of the active profile (AN10, D11), newest first; empty while none is active. */
     val history: StateFlow<List<HistoryEntry>> = _history.asStateFlow()
 
-    /** One profile's history while it is active: only this slot reads or writes that profile's file. */
+    /**
+     * One profile's history, kept from its first selection until the profile is deleted, so
+     * switching away and back never reads the file again over a save still on its way. Only this
+     * slot reads or writes that profile's file (removing a deleted score's sessions also edits it).
+     */
     private inner class Slot(
         val profileId: String,
         val store: HistoryStore,
@@ -245,6 +249,7 @@ class AppCore(
     }
 
     private var slot: Slot? = null
+    private val slots = mutableMapOf<String, Slot>()
 
     /** Every history and profile list write, in order, so a deleted profile's file is never written after it went. */
     private val historyWrites = Mutex()
@@ -437,7 +442,12 @@ class AppCore(
                 _ui.update { it.copy(scores = list, importError = null) }
                 if (_ui.value.selected == info) list.firstOrNull()?.let(::selectScore)
                 clearHistory(historyId(info))
-                clearInOtherProfiles(historyId(info))
+                val failed = clearInOtherProfiles(historyId(info))
+                if (failed != null) {
+                    _ui.update {
+                        it.copy(importError = "${info.title} was deleted, but its sessions could not be removed from every profile: $failed")
+                    }
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -886,7 +896,13 @@ class AppCore(
 
     /** Removes every saved session of one score. */
     fun clearHistory(scoreId: String) {
-        val slot = slot ?: return
+        clearIn(slot ?: return, scoreId)
+    }
+
+    private fun clearIn(
+        slot: Slot,
+        scoreId: String,
+    ) {
         if (!slot.loaded.isCompleted) slot.removedScores += scoreId
         if (slot.entries.none { it.scoreId == scoreId }) return
         slot.entries = slot.entries.filter { it.scoreId != scoreId }
@@ -894,27 +910,36 @@ class AppCore(
         saveHistory(slot)
     }
 
-    /** An imported score is shared by every profile, so its sessions go from the other profiles' files too. */
-    private suspend fun clearInOtherProfiles(scoreId: String) {
+    /**
+     * An imported score is shared by every profile, so its sessions go from the other profiles'
+     * files too, and from their kept slots (a history still being read drops them when it arrives).
+     * Returns why a readable history could not be cleaned, or null.
+     */
+    private suspend fun clearInOtherProfiles(scoreId: String): String? {
         val ids =
             _profiles.value.list
                 ?.profiles
                 ?.map { it.id }
                 .orEmpty()
+        val failures = mutableListOf<String>()
         historyWrites.withLock {
             for (id in ids) {
                 if (id == slot?.profileId) continue
+                slots[id]?.let { clearIn(it, scoreId) }
                 try {
                     val store = profileStore.history(id)
                     val entries = store.load()
                     if (entries.any { it.scoreId == scoreId }) store.save(entries.filter { it.scoreId != scoreId })
                 } catch (e: CancellationException) {
                     throw e
+                } catch (e: UnreadableHistoryException) {
+                    // Left as it is; that profile reports it when it is opened.
                 } catch (e: Exception) {
-                    // An unreadable history is left as it is; that profile reports it when it is opened.
+                    failures += e.message ?: e::class.java.simpleName
                 }
             }
         }
+        return failures.distinct().joinToString("; ").ifEmpty { null }
     }
 
     fun dismissHistoryError() {
@@ -940,6 +965,8 @@ class AppCore(
                     if (this@AppCore.slot === slot) _ui.update { it.copy(historyError = e.message ?: "The practice history could not be read") }
                     e is UnreadableHistoryException && e.setAside
                 }
+            // A history that could not be read is read again the next time its profile is chosen.
+            if (!writable) slots.remove(slot.profileId, slot)
             slot.loaded.complete(writable)
             if (writable && (dropped || slot.entries.isNotEmpty())) saveHistory(slot)
         }
@@ -971,9 +998,10 @@ class AppCore(
         val list = _profiles.value.list ?: return
         val profile = list.profiles.firstOrNull { it.id == id } ?: return
         stopDemo()
-        val next = Slot(id, profileStore.history(id))
+        val kept = slots[id]
+        val next = kept ?: Slot(id, profileStore.history(id)).also { slots[id] = it }
         slot = next
-        _history.value = emptyList()
+        _history.value = next.entries
         _profiles.update { it.copy(list = Profiles.select(list, id), parentOpen = false, gate = null) }
         val kid = profile.mode == ProfileMode.KID
         _ui.update {
@@ -989,7 +1017,7 @@ class AppCore(
                 demoTempo = 1.0,
             )
         }
-        loadHistory(next)
+        if (kept == null) loadHistory(next)
         restartPractice()
     }
 
@@ -1032,6 +1060,7 @@ class AppCore(
     /** Runs a parent-area change on the list and saves it; refused unless the parent area is open. */
     private fun changeProfiles(
         change: (ProfileList) -> ProfileList,
+        before: suspend () -> Unit = {},
         after: suspend (ProfileList) -> Unit = {},
     ): Boolean {
         val state = _profiles.value
@@ -1051,6 +1080,7 @@ class AppCore(
         scope.launch {
             historyWrites.withLock {
                 try {
+                    before()
                     profileStore.save(next.copy(activeId = null))
                     after(next)
                 } catch (e: CancellationException) {
@@ -1090,14 +1120,20 @@ class AppCore(
      * before the file goes, so a crash leaves at most an unlisted file, removed on the next start.
      */
     fun deleteProfile(id: String): Boolean {
-        val doomed = slot?.takeIf { it.profileId == id }
+        val doomed = slots[id]
+        // The history goes before the list without the profile is saved, so no file is left unlisted.
         val ok =
-            changeProfiles({ Profiles.remove(it, id) }) {
-                doomed?.retired = true
-                profileStore.deleteHistory(id)
-            }
-        if (ok && doomed != null) {
-            doomed.retired = true
+            changeProfiles(
+                change = { Profiles.remove(it, id) },
+                before = {
+                    doomed?.retired = true
+                    profileStore.deleteHistory(id)
+                },
+            )
+        if (!ok) return false
+        doomed?.retired = true
+        slots.remove(id, doomed)
+        if (doomed != null && slot === doomed) {
             showProfilePicker()
             _profiles.update { it.copy(parentOpen = true) }
         }
