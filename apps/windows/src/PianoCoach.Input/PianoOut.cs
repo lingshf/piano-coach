@@ -125,6 +125,26 @@ public abstract class PianoOut : IDisposable
     /// <summary>Reports a transport failure that happened after a message was accepted.</summary>
     protected void OnFaulted(Exception error) => Faulted?.Invoke(error);
 
+    /// <summary>
+    /// The notice for a lost piano. A closed output whose release was not confirmed is always mentioned, whether or not
+    /// a demo was playing when the piano was lost; <paramref name="demoStopped"/> only adds that the demo stopped.
+    /// </summary>
+    public static string LossNotice(string device, bool demoStopped, PianoOut? closed)
+    {
+        var text = $"{device} is no longer connected.";
+        if (demoStopped)
+        {
+            text += " The demo on it stopped.";
+        }
+
+        if (closed?.CloseError is { } error)
+        {
+            text += $" Releasing its notes could not be confirmed ({error.Message}); if a note keeps sounding, switch the piano off and on.";
+        }
+
+        return text + " Pick a device and press Connect to continue. The on-screen keyboard still works.";
+    }
+
     internal static bool IsTransportError(Exception e) => e is IOException or InvalidOperationException or ObjectDisposedException
         or COMException or UnauthorizedAccessException or TimeoutException;
 

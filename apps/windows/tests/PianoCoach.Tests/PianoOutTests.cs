@@ -46,6 +46,39 @@ public class PianoOutTests
     }
 
     [Fact]
+    public void LossAfterAFailedReleaseKeepsTheWarningWithoutADemo()
+    {
+        var output = new FailingOutput();
+        output.Send([0x90, 60, 90]);
+        output.FailOff60 = true;
+        output.FailCc123 = true;
+        Assert.IsType<IOException>(Record.Exception(output.ReleaseAll)); // the demo already settled with a failed release
+
+        output.Dispose(); // the link closes its output when the piano is lost
+
+        var notice = PianoOut.LossNotice("FP-10", demoStopped: false, output);
+        Assert.Contains("could not be confirmed", notice);
+        Assert.Contains("switch the piano off and on", notice);
+        Assert.DoesNotContain("demo on it stopped", notice);
+    }
+
+    [Fact]
+    public void LossNoticeReportsAnIdleCloseFailureButNotAHealthyLoss()
+    {
+        var failing = new FailingOutput { FailCc123 = true };
+        failing.Dispose();
+        Assert.Contains("could not be confirmed", PianoOut.LossNotice("FP-10", false, failing));
+
+        var healthy = new FailingOutput();
+        healthy.Send([0x90, 60, 90]);
+        healthy.Dispose();
+        Assert.Null(healthy.CloseError);
+        Assert.DoesNotContain("could not be confirmed", PianoOut.LossNotice("FP-10", false, healthy));
+        Assert.Contains("demo on it stopped", PianoOut.LossNotice("FP-10", true, healthy));
+        Assert.DoesNotContain("could not be confirmed", PianoOut.LossNotice("FP-10", false, null));
+    }
+
+    [Fact]
     public void QueuedOutSendsInOrderAndClosesCleanly()
     {
         var sent = new List<byte[]>();
@@ -153,6 +186,7 @@ public class PianoOutTests
     {
         public List<byte[]> Attempts { get; } = [];
         public bool FailOff60 { get; set; }
+        public bool FailCc123 { get; set; }
 
         protected override void Write(byte[] message)
         {
@@ -160,6 +194,11 @@ public class PianoOutTests
             if (FailOff60 && message is [0x80, 60, 0])
             {
                 throw new IOException("the first note-off could not be sent");
+            }
+
+            if (FailCc123 && message is [0xB0, 123, 0])
+            {
+                throw new IOException("All Notes Off could not be sent");
             }
         }
     }

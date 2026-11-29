@@ -1105,12 +1105,10 @@ public sealed partial class MainWindow : Window
         DisconnectButton.IsEnabled = false;
         MidiActivity.Text = _connectedFake?.Received is [.., [0xB0, 123, 0]] ? "Lost: the fake piano's last message was All Notes Off." : "";
         DeviceStatus.Text = $"Lost connection to {device}.";
-        var unconfirmed = _connectedOut?.CloseError is not null && demoStopped;
+        // The link closed its output before this runs; its release error is reported whether or not a demo was playing.
+        var closed = _connectedOut;
         _connectedOut = null;
-        Show(InfoBarSeverity.Warning, "Piano disconnected",
-            $"{device} is no longer connected.{(demoStopped ? " The demo on it stopped." : "")}" +
-            $"{(unconfirmed ? " Releasing its notes could not be confirmed; if a note keeps sounding, switch the piano off and on." : "")}" +
-            " Pick a device and press Connect to continue. The on-screen keyboard still works.");
+        Show(InfoBarSeverity.Warning, "Piano disconnected", PianoOut.LossNotice(device.ToString(), demoStopped, closed));
     }
 
     /// <summary>The piano stopped accepting MIDI out (e.g. a refused Bluetooth write): stop a demo on it and say so.</summary>
