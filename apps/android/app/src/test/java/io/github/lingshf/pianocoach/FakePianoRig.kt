@@ -71,17 +71,25 @@ class ReadyBackend(private val score: LoadedScore, private val svg: String? = nu
     override suspend fun pageOf(score: LoadedScore, noteId: String) = 0
 }
 
-/** Stands in for the Oboe synth; the fake piano records what reaches it. */
+/** Stands in for the Oboe synth (this device's sound) and records what it was asked to play. */
 class SilentSynth : Synth {
+    /** Note-ons, in order. */
+    val played = mutableListOf<Int>()
+    var allOffs = 0
+
     override fun start(): String? = null
 
     override fun stop() {}
 
-    override fun noteOn(pitch: Int, velocity: Int) {}
+    override fun noteOn(pitch: Int, velocity: Int) {
+        played += pitch
+    }
 
     override fun noteOff(pitch: Int) {}
 
-    override fun allNotesOff() {}
+    override fun allNotesOff() {
+        allOffs++
+    }
 }
 
 /**
@@ -99,7 +107,18 @@ class FakePianoRig(
     val piano = FakePiano()
     val midi = MidiInput(ApplicationProvider.getApplicationContext(), listOf(piano))
     private var rootView: View? = null
-    val core = AppCore(scope, backend, piano.recording(SilentSynth()), midi.keys, PracticeController { now }, clockMs = { now }, historyStore = historyStore)
+    val synth = SilentSynth()
+    val core =
+        AppCore(
+            scope,
+            backend,
+            synth,
+            midi.keys,
+            PracticeController { now },
+            clockMs = { now },
+            historyStore = historyStore,
+            pianoOut = midi.pianoOut,
+        )
 
     init {
         compose.setContent {

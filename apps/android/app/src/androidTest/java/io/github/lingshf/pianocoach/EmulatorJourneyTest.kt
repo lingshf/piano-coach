@@ -20,6 +20,7 @@ import androidx.test.filters.LargeTest
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.lingshf.pianocoach.input.ConnectionState
 import io.github.lingshf.pianocoach.input.FakePiano
+import io.github.lingshf.pianocoach.input.OutMessage
 import io.github.lingshf.pianocoach.ui.AppViewModel
 import io.github.lingshf.pianocoach.ui.PracticeMode
 import org.junit.Assert.assertEquals
@@ -215,6 +216,29 @@ class EmulatorJourneyTest {
             .onNodeWithTag("timingCounts")
             .assertTextContains("On time ${events.size - 3} · early 1 · late 1 · missed 1")
         shot("emu-tempo-3-report")
+    }
+
+    /** AN14: the demo plays on the connected piano; disconnecting it mid-demo falls back to this device. */
+    @Test
+    fun demoPlaysOnTheConnectedPianoAndFallsBackWhenItIsDisconnected() {
+        openTwinkle()
+        connectFakePiano()
+        compose.onNodeWithTag("demo").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        waitFor("demo notes received by the piano") { piano.received.value.count { it.type == OutMessage.Type.ON } >= 3 }
+        assertTrue(vm.ui.value.demoOnPiano)
+        compose.onNodeWithTag("feedback").assertTextEquals("Demo playing on the piano")
+        shot("emu-demo-1-on-piano")
+
+        onUi { vm.disconnect() }
+        waitFor("demo carries on locally") { vm.ui.value.demoPlaying && !vm.ui.value.demoOnPiano }
+        val received = piano.received.value
+        assertEquals(OutMessage(OutMessage.Type.ALL_OFF), received.last())
+        compose.onNodeWithTag("feedback").assertTextEquals("Demo playing")
+        shot("emu-demo-2-fell-back-to-device")
+
+        compose.onNodeWithTag("demo").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        waitFor("demo stopped") { !vm.ui.value.demoPlaying }
+        assertEquals("the piano hears nothing after the disconnect", received, piano.received.value)
     }
 
     @Test

@@ -210,7 +210,7 @@ private fun Stepper(label: String, value: Int, range: IntRange, step: Int = 1, o
 }
 
 @Composable
-fun PracticeStatus(view: PracticeView?, demoPlaying: Boolean, modifier: Modifier = Modifier) {
+fun PracticeStatus(view: PracticeView?, demoPlaying: Boolean, modifier: Modifier = Modifier, demoOnPiano: Boolean = false) {
     Row(modifier.testTag("status"), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
         if (view == null) {
             Text("Loading…")
@@ -222,7 +222,7 @@ fun PracticeStatus(view: PracticeView?, demoPlaying: Boolean, modifier: Modifier
         Text("Note ${view.cursor + 1}/${view.totalEvents} · m.${e.measure} b.${beatText(e.beat)}")
         val (text, color) =
             when {
-                demoPlaying -> "Demo playing" to Color(0xFFE07A10)
+                demoPlaying -> (if (demoOnPiano) "Demo playing on the piano" else "Demo playing") to Color(0xFFE07A10)
                 view.goalReached -> "Goal reached!" to Color(0xFF2E7D32)
                 view.finished -> "Finished" to Color.Gray
                 view.paused -> "Paused" to Color.Gray
@@ -235,7 +235,7 @@ fun PracticeStatus(view: PracticeView?, demoPlaying: Boolean, modifier: Modifier
 }
 
 @Composable
-fun TempoStatus(view: TempoView?, demoPlaying: Boolean, modifier: Modifier = Modifier) {
+fun TempoStatus(view: TempoView?, demoPlaying: Boolean, modifier: Modifier = Modifier, demoOnPiano: Boolean = false) {
     Row(modifier.testTag("status"), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
         if (view == null) {
             Text("Loading…")
@@ -246,7 +246,7 @@ fun TempoStatus(view: TempoView?, demoPlaying: Boolean, modifier: Modifier = Mod
         if (e != null) Text("Note ${view.next!! + 1}/${view.totalEvents} · m.${e.measure} b.${beatText(e.beat)}")
         val (text, color) =
             when {
-                demoPlaying -> "Demo playing" to Color(0xFFE07A10)
+                demoPlaying -> (if (demoOnPiano) "Demo playing on the piano" else "Demo playing") to Color(0xFFE07A10)
                 view.finished -> "Finished" to Color.Gray
                 !view.started -> "Press Start: ${view.countInBeats} count-in clicks, then play along" to Color(0xFF1E63D6)
                 view.paused -> "Paused" to Color.Gray

@@ -1,7 +1,6 @@
 package io.github.lingshf.pianocoach.input
 
 import android.media.midi.MidiReceiver
-import io.github.lingshf.pianocoach.playback.Synth
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -18,7 +17,7 @@ data class FakeStep(val atMs: Long, val type: Type, val pitch: Int = 0, val velo
     enum class Type { ON, OFF, PAUSE, RESUME }
 }
 
-/** Something the app sent towards the piano (the demo and on-screen keys), recorded by [FakePiano]. */
+/** A MIDI message the app sent to the piano (the demo, AN14), recorded by [FakePiano]; CC123 is [Type.ALL_OFF]. */
 data class OutMessage(val type: Type, val pitch: Int = 0, val velocity: Int = 0) {
     enum class Type { ON, OFF, ALL_OFF }
 }
@@ -28,7 +27,8 @@ data class OutMessage(val type: Type, val pitch: Int = 0, val velocity: Int = 0)
  * [MidiInput] lists it like any other source while it is plugged in and opens it only when the
  * user picks it (D5). Its notes are MIDI 1.0 bytes that go through the same receiver, decoder
  * and connection gate as a real device, so R2.3 applies unchanged. It can be unplugged and
- * plugged in again, and it records what the app plays while it is connected ([received]).
+ * plugged in again, and it records the MIDI the app sends to it while it is connected and plugged
+ * in ([received]); an unplugged piano hears nothing.
  */
 class FakePiano(val name: String = "Fake piano (debug)", val kind: SourceKind = SourceKind.OTHER) {
     /**
@@ -62,7 +62,7 @@ class FakePiano(val name: String = "Fake piano (debug)", val kind: SourceKind = 
     private val _connected = MutableStateFlow(false)
     private val _received = MutableStateFlow<List<OutMessage>>(emptyList())
 
-    /** Everything the app played while this piano was connected, oldest first. */
+    /** Every MIDI message the app sent to this piano on its open connection, oldest first. */
     val received: StateFlow<List<OutMessage>> = _received.asStateFlow()
 
     /** Every link the app opened, oldest first (connection 1 is `links[0]` for a single piano). */
@@ -144,28 +144,23 @@ class FakePiano(val name: String = "Fake piano (debug)", val kind: SourceKind = 
         _received.value = emptyList()
     }
 
-    private fun record(m: OutMessage) {
-        if (_connected.value) _received.update { it + m }
-    }
-
-    /** Wraps the app's sound output so that, while connected, what it plays is also recorded here. */
-    fun recording(synth: Synth): Synth =
-        object : Synth by synth {
-            override fun noteOn(pitch: Int, velocity: Int) {
-                record(OutMessage(OutMessage.Type.ON, pitch, velocity))
-                synth.noteOn(pitch, velocity)
+    /** MIDI 1.0 bytes the app sent on [link]; kept only while that link is open and the cable is in. */
+    internal fun receive(link: Link, bytes: ByteArray) {
+        if (bytes.size < 3) return
+        val status = bytes[0].toInt() and 0xF0
+        val data1 = bytes[1].toInt()
+        val data2 = bytes[2].toInt()
+        val m =
+            when {
+                status == 0x90 && data2 != 0 -> OutMessage(OutMessage.Type.ON, data1, data2)
+                status == 0x90 || status == 0x80 -> OutMessage(OutMessage.Type.OFF, data1)
+                status == 0xB0 && data1 == 123 -> OutMessage(OutMessage.Type.ALL_OFF)
+                else -> return
             }
-
-            override fun noteOff(pitch: Int) {
-                record(OutMessage(OutMessage.Type.OFF, pitch))
-                synth.noteOff(pitch)
-            }
-
-            override fun allNotesOff() {
-                record(OutMessage(OutMessage.Type.ALL_OFF))
-                synth.allNotesOff()
-            }
+        synchronized(lock) {
+            if (active.value === link && _plugged.value) _received.update { it + m }
         }
+    }
 
     internal companion object {
         fun nowMs() = System.nanoTime() / 1_000_000

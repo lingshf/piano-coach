@@ -95,7 +95,7 @@ class FakePianoJourneyTest {
         compose.onNodeWithText("Goal reached").assertIsDisplayed()
         rig.shot("journey-3-goal-report")
 
-        // Demo-out: everything the demo plays reaches the connected piano, and no key is graded.
+        // Demo-out (AN14): the demo plays on the connected piano with no local sound, and no key is graded.
         compose.onNodeWithText("Close").performClick()
         rig.settle()
         rig.piano.clearReceived()
@@ -120,6 +120,7 @@ class FakePianoJourneyTest {
         assertEquals(schedule.flatMap { it.on }, received.filter { it.type == OutMessage.Type.ON }.map { it.pitch })
         assertEquals(schedule.flatMap { it.off }, received.filter { it.type == OutMessage.Type.OFF }.map { it.pitch })
         assertEquals(OutMessage(OutMessage.Type.ALL_OFF), received.last())
+        assertEquals("no local sound while a piano plays the demo", emptyList<Int>(), rig.synth.played)
         rig.close()
     }
 

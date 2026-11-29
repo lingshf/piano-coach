@@ -61,6 +61,8 @@ data class AppUiState(
     val goal: Int = PracticeSession.DEFAULT_GOAL,
     val currentPage: Int = 0,
     val demoPlaying: Boolean = false,
+    /** The demo plays on the connected piano rather than on this device (AN14). */
+    val demoOnPiano: Boolean = false,
     val demoTempo: Double = 1.0,
     val demoHighlight: Set<String> = emptySet(),
     val report: PracticeReport? = null,
@@ -79,6 +81,10 @@ data class AppUiState(
  * - Results of a load or render apply only while their score selection (and viewport) is current.
  * - While the demo plays, no key is graded, and every action that rebuilds practice stops the demo
  *   first (demo playback is never a pass).
+ * - The demo plays on the connected piano over MIDI with no local sound, or on this device when no
+ *   piano that accepts MIDI is open ([pianoOut], AN14). If that piano goes away mid-demo, its notes
+ *   are released (all notes off) and the demo carries on locally. Stopping the demo, going to the
+ *   background or closing releases every note (CC123).
  */
 class AppCore(
     private val scope: CoroutineScope,
@@ -90,6 +96,7 @@ class AppCore(
     private val historyStore: HistoryStore = MemoryHistoryStore(),
     private val wallClockMs: () -> Long = System::currentTimeMillis,
     val tempo: TempoController = TempoController(clockMs),
+    private val pianoOut: StateFlow<Synth?> = MutableStateFlow(null),
 ) {
     companion object {
         /** How often a tempo run checks the clock for clicks and missed notes. */
@@ -103,7 +110,25 @@ class AppCore(
         fun historyId(info: ScoreInfo) = (if (info.imported) "imported:" else "bundled:") + info.asset
     }
 
-    private val demo = DemoPlayer(synth)
+    /** Where the demo plays now: the piano it started on, or [synth]. */
+    private var demoOut: Synth = synth
+    private val demo =
+        DemoPlayer(
+            object : Synth {
+                override fun start() = demoOut.start()
+
+                override fun stop() = demoOut.stop()
+
+                override fun noteOn(
+                    pitch: Int,
+                    velocity: Int,
+                ) = demoOut.noteOn(pitch, velocity)
+
+                override fun noteOff(pitch: Int) = demoOut.noteOff(pitch)
+
+                override fun allNotesOff() = demoOut.allNotesOff()
+            },
+        )
     private val _ui = MutableStateFlow(AppUiState())
     val ui: StateFlow<AppUiState> = _ui.asStateFlow()
 
@@ -131,6 +156,7 @@ class AppCore(
 
     init {
         _ui.update { it.copy(audioError = synth.start()) }
+        scope.launch { pianoOut.collect { out -> if (_ui.value.demoPlaying && demoOut !== synth && demoOut !== out) demoToDevice() } }
         scope.launch {
             // Sessions finished before the file is read are merged in, and nothing is written
             // until it has been read (or set aside), so an old history is never overwritten.
@@ -501,10 +527,13 @@ class AppCore(
             return
         }
         val score = loaded ?: return
+        val piano = pianoOut.value
         // Retry the audio output each time, and never show a silent demo as playing.
-        synth.start()?.let { error ->
-            _ui.update { it.copy(audioError = error) }
-            return
+        if (piano == null) {
+            synth.start()?.let { error ->
+                _ui.update { it.copy(audioError = error) }
+                return
+            }
         }
         val s = _ui.value
         val steps = DemoSchedule.build(score.timemap, score.mei, score.pitches, s.hands, s.demoTempo, s.section?.from, s.section?.to)
@@ -517,7 +546,8 @@ class AppCore(
         val token = ++demoToken
         demoWasPaused = practice.view.value?.paused == true
         practice.pause()
-        _ui.update { it.copy(audioError = null, demoPlaying = true) }
+        demoOut = piano ?: synth
+        _ui.update { it.copy(audioError = null, demoPlaying = true, demoOnPiano = piano != null) }
         demoJob =
             scope.launch {
                 try {
@@ -532,14 +562,30 @@ class AppCore(
         demoJob?.cancel()
         demoJob = null
         if (_ui.value.demoPlaying) {
-            synth.allNotesOff()
+            demoOut.allNotesOff()
             endDemo()
         }
     }
 
+    /** The piano the demo played on went away: release its notes and carry on with local sound. */
+    private fun demoToDevice() {
+        demoOut.allNotesOff()
+        synth.start()?.let { error ->
+            stopDemo()
+            _ui.update { it.copy(audioError = error) }
+            return
+        }
+        demoOut = synth
+        _ui.update { it.copy(demoOnPiano = false) }
+    }
+
+    /** The app left the screen: a demo stops and releases its notes (AN14). */
+    fun onBackground() = stopDemo()
+
     private fun endDemo() {
         demoToken++
-        _ui.update { it.copy(demoPlaying = false, demoHighlight = emptySet()) }
+        demoOut = synth
+        _ui.update { it.copy(demoPlaying = false, demoOnPiano = false, demoHighlight = emptySet()) }
         if (!demoWasPaused) practice.resume()
     }
 

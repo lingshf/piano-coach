@@ -12,6 +12,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.media.midi.MidiDevice
 import android.media.midi.MidiDeviceInfo
+import android.media.midi.MidiInputPort
 import android.media.midi.MidiManager
 import android.media.midi.MidiOutputPort
 import android.media.midi.MidiReceiver
@@ -20,6 +21,8 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.ParcelUuid
 import androidx.core.content.ContextCompat
+import io.github.lingshf.pianocoach.playback.MidiNoteOut
+import io.github.lingshf.pianocoach.playback.Synth
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -63,7 +66,8 @@ sealed interface ConnectionState {
 /**
  * Input context on Android: discovers MIDI sources (USB, already-paired MIDI services and
  * BLE-MIDI peripherals found by our own scan), opens only the one the user picks, and turns
- * its bytes into [KeyEvent]s. It never grades notes. [fakes] are simulated pianos (debug builds and
+ * its bytes into [KeyEvent]s. It never grades notes. When the open piano accepts MIDI, [pianoOut]
+ * plays on it (AN14). [fakes] are simulated pianos (debug builds and
  * tests) that are listed and opened through the same path.
  */
 class MidiInput(
@@ -97,21 +101,52 @@ class MidiInput(
 
     val available: Boolean get() = midi != null || fakes.isNotEmpty()
 
-    /** The open connection; closing it ends the connection. */
-    private sealed class OpenConnection(val name: String) : AutoCloseable
+    private val _pianoOut = MutableStateFlow<Synth?>(null)
 
-    /** A real device and port. */
-    private class DeviceConnection(val device: MidiDevice, val port: MidiOutputPort, val infoId: Int, name: String) : OpenConnection(name) {
-        override fun close() {
+    /**
+     * Notes to the open piano (AN14), or null when no piano is open or it has no MIDI in. It turns
+     * null (or another output) as soon as the connection ends; by then all its notes were released.
+     */
+    val pianoOut: StateFlow<Synth?> = _pianoOut.asStateFlow()
+
+    /** The open connection; closing it releases the notes played on it and ends the connection. */
+    private abstract inner class OpenConnection(val name: String) : AutoCloseable {
+        abstract val out: MidiNoteOut?
+
+        protected abstract fun release()
+
+        final override fun close() {
+            out?.let {
+                _pianoOut.compareAndSet(it, null)
+                it.allNotesOff()
+            }
+            release()
+        }
+    }
+
+    /** A real device, the port its keys come from and, when it has one, the port to play on. */
+    private inner class DeviceConnection(
+        val device: MidiDevice,
+        val port: MidiOutputPort,
+        val input: MidiInputPort?,
+        ump: Boolean,
+        val infoId: Int,
+        name: String,
+    ) : OpenConnection(name) {
+        override val out = input?.let { p -> MidiNoteOut(ump) { p.send(it, 0, it.size) } }
+
+        override fun release() {
+            runCatching { input?.close() }
             runCatching { port.close() }
             runCatching { device.close() }
         }
     }
 
-    private class FakeConnection(val piano: FakePiano, name: String) : OpenConnection(name) {
+    private inner class FakeConnection(val piano: FakePiano, name: String) : OpenConnection(name) {
         var link: FakePiano.Link? = null
+        override val out = MidiNoteOut { bytes -> link?.let { piano.receive(it, bytes) } }
 
-        override fun close() {
+        override fun release() {
             link?.let(piano::detach)
         }
     }
@@ -302,8 +337,15 @@ class MidiInput(
             opened.close()
             return fail(ticket, source, "the device is busy")
         }
-        lifecycle.opened(ticket, DeviceConnection(opened, out, info.id, source.name)) { connection ->
+        // The piano's MIDI in, for the demo (AN14); without one the demo plays on this device.
+        val input =
+            info.ports
+                .firstOrNull { it.type == MidiDeviceInfo.PortInfo.TYPE_INPUT }
+                ?.let { runCatching { opened.openInputPort(it.portNumber) }.getOrNull() }
+        val open = DeviceConnection(opened, out, input, source.ump, info.id, source.name)
+        lifecycle.opened(ticket, open) { connection ->
             runCatching { out.connect(receiverFor(source.ump, connection)) }
+            _pianoOut.value = open.out
             _state.value = ConnectionState.Connected(source.name)
         }
     }
@@ -316,6 +358,7 @@ class MidiInput(
         val open = FakeConnection(piano, source.name)
         lifecycle.opened(ticket, open) { connection ->
             open.link = piano.attach(receiverFor(false, connection))
+            _pianoOut.value = open.out
             _state.value = ConnectionState.Connected(source.name)
         }
     }

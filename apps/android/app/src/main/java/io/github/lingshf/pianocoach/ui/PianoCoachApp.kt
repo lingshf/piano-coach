@@ -213,9 +213,9 @@ fun PianoCoachScreen(
                     state.audioError?.let { Text(it, color = Color(0xFFC62828), modifier = Modifier.padding(horizontal = 12.dp)) }
                     state.error?.let { Text(it, color = Color(0xFFC62828), modifier = Modifier.padding(horizontal = 12.dp)) }
                     if (tempoMode) {
-                        TempoStatus(tempoView, state.demoPlaying, Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                        TempoStatus(tempoView, state.demoPlaying, Modifier.padding(horizontal = 12.dp, vertical = 6.dp), state.demoOnPiano)
                     } else {
-                        PracticeStatus(view, state.demoPlaying, Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                        PracticeStatus(view, state.demoPlaying, Modifier.padding(horizontal = 12.dp, vertical = 6.dp), state.demoOnPiano)
                     }
                     PianoKeyboard(
                         range = keyboardRange,
