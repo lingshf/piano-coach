@@ -893,7 +893,7 @@ public sealed partial class MainWindow : Window
             return;
         }
         var speed = SpeedBox.SelectedIndex switch { 0 => 0.5, 1 => 0.75, _ => 1.0 };
-        var plan = new DemoPlan(_score.Timeline.PerformancePlaybackNotes(), speed, SelectedHands);
+        var plan = new DemoPlan(_score.Timeline.PerformancePlaybackNotes(), speed, SelectedHands, _score.Timeline.PerformanceMeasureMarks());
         _demoStoppedBy = "end";
         _demoPlayed = 0;
         _demoLengthMs = (int)Math.Round(plan.DurationMs);
@@ -928,7 +928,7 @@ public sealed partial class MainWindow : Window
 
     private void OnDemoAction(DemoAction a)
     {
-        if (a.Kind != DemoActionKind.End)
+        if (a.Kind is DemoActionKind.NoteOn or DemoActionKind.NoteOff)
         {
             _demoPlayed++;
         }
@@ -937,11 +937,10 @@ public sealed partial class MainWindow : Window
             case DemoActionKind.NoteOn:
                 _demoNotes.UnionWith(a.NoteIds);
                 _demoPitches.Add(a.Pitch);
-                if (a.NoteIds.Count > 0)
-                {
-                    _demoFollowId = a.NoteIds[0];
-                }
-
+                break;
+            case DemoActionKind.Measure:
+                // Following goes by played measure, so a measure of rests is followed too (R8.11).
+                _demoFollowId = a.NoteIds[0];
                 break;
             case DemoActionKind.NoteOff:
                 _demoNotes.ExceptWith(a.NoteIds);

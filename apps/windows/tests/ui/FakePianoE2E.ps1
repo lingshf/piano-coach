@@ -348,8 +348,9 @@ try {
     $section.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
     Wait-Until { (Text 'ProgressText') -like '*measure 0, beat 1*' } 15 'the whole piece to start at the pickup' | Out-Null
     Click 'DemoButton'
-    $page = Wait-Until { $v = Scroll-Percent; if ($v -gt 5) { $v } } 120 'the demo to turn the page'
-    Check ([bool]$page) "the demo follows the playing measure onto later systems ($page%)"
+    # ScoreView reports the followed measure's page and whether it and the next system are in view.
+    $page = Wait-Until { $h = (Find 'ScoreScroller').Current.HelpText; if ($h -match 'on page ([2-9]) of \d+; current and next system visible') { $h } } 240 'the demo to follow onto the next page'
+    Check ([bool]$page -and (Scroll-Percent) -gt 5) "the demo follows the playing measure onto a later page with its next system in view: $page ($(Scroll-Percent)%)"
     Shot '7-follow-demo'
     Click 'DemoButton'
     Wait-Until { (Text 'DemoButton') -notmatch 'Stop|Cancel' } 15 'the follow demo to stop' | Out-Null

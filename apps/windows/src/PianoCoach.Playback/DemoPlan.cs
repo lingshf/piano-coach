@@ -2,7 +2,8 @@ using PianoCoach.Score;
 
 namespace PianoCoach.Playback;
 
-public enum DemoActionKind { NoteOn, NoteOff, End }
+/// <summary><see cref="Measure"/> marks the start of a played measure (its drawn id in NoteIds); it sounds nothing.</summary>
+public enum DemoActionKind { NoteOn, NoteOff, End, Measure }
 
 public readonly record struct DemoAction(double AtMs, DemoActionKind Kind, int Pitch, IReadOnlyList<string> NoteIds);
 
@@ -16,7 +17,8 @@ public sealed class DemoPlan
     private int _next;
 
     /// <param name="speed">1 = score tempo, 0.5 = half speed.</param>
-    public DemoPlan(IEnumerable<PlaybackNote> notes, double speed = 1.0, Hands hands = Hands.Both)
+    /// <param name="measures">Played measure starts for following, rests included (R8.11).</param>
+    public DemoPlan(IEnumerable<PlaybackNote> notes, double speed = 1.0, Hands hands = Hands.Both, IEnumerable<MeasureMark>? measures = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(speed);
 
@@ -27,12 +29,20 @@ public sealed class DemoPlan
             _actions.Add(new(n.OffMs / speed, DemoActionKind.NoteOff, n.Pitch, n.NoteIds));
         }
         var end = _actions.Count == 0 ? 0 : _actions.Max(a => a.AtMs);
+        foreach (var m in measures ?? [])
+        {
+            if (m.OnMs / speed <= end)
+            {
+                _actions.Add(new(m.OnMs / speed, DemoActionKind.Measure, 0, [m.MeasureId]));
+            }
+        }
+
         _actions.Add(new(end, DemoActionKind.End, 0, []));
-        // At equal times: offs before ons so a repeated pitch is struck again; End last.
+        // At equal times: measure marks first, offs before ons so a repeated pitch is struck again; End last.
         _actions.Sort((a, b) => a.AtMs != b.AtMs ? a.AtMs.CompareTo(b.AtMs) : Rank(a.Kind).CompareTo(Rank(b.Kind)));
     }
 
-    private static int Rank(DemoActionKind k) => k switch { DemoActionKind.NoteOff => 0, DemoActionKind.NoteOn => 1, _ => 2 };
+    private static int Rank(DemoActionKind k) => k switch { DemoActionKind.Measure => -1, DemoActionKind.NoteOff => 0, DemoActionKind.NoteOn => 1, _ => 2 };
 
     public double DurationMs => _actions[^1].AtMs;
     public bool Done => _next >= _actions.Count;

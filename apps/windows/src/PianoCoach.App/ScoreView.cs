@@ -61,6 +61,11 @@ public sealed partial class ScoreView : UserControl
             {
                 _measureOf[note] = (i, boxes[m]);
             }
+
+            foreach (var box in boxes)
+            {
+                _measureOf[box.Id] = (i, box);
+            }
         }
         _current = null;
         Relayout();
@@ -118,11 +123,42 @@ public sealed partial class ScoreView : UserControl
 
     private void ScrollToCurrent(bool force = false)
     {
-        if (!Following || _current is not { } c || _scroller.ViewportHeight <= 0)
+        if (!Following || _current is null || _scroller.ViewportHeight <= 0)
         {
+            ShowFollowState();
             return;
         }
 
+        var (top, bottom) = CurrentSpan();
+        var margin = 0.02 * Width0;
+        if (!InView(top, bottom) || force)
+        {
+            ScrollTo(Math.Max(0, top - margin), disableAnimation: false);
+        }
+
+        ShowFollowState();
+    }
+
+    private bool InView(double top, double bottom)
+    {
+        var margin = 0.02 * Width0;
+        var view = _scroller.VerticalOffset;
+        return top - margin >= view - 1 && bottom + margin <= view + _scroller.ViewportHeight + 1;
+    }
+
+    // Tells UI tests where following is: the page of the current measure and whether it and the next system are in view.
+    private void ShowFollowState()
+    {
+        var state = _current is { } c
+            ? $"Following measure {c.Box.Id} on page {c.Page + 1} of {_pages.Count}; current and next system {(_scroller.ViewportHeight > 0 && InView(CurrentSpan().Top, CurrentSpan().Bottom) ? "visible" : "not visible")}"
+            : "No current measure";
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(_scroller, state);
+    }
+
+    // Vertical span of the current measure's system and the system after it (which may start the next page).
+    private (double Top, double Bottom) CurrentSpan()
+    {
+        var c = _current!.Value;
         var boxes = _pages[c.Page].Measures!;
         var sys = boxes.Where(b => b.System == c.Box.System).ToList();
         var top = PageTop(c.Page) + (sys.Min(b => b.Top) * PageHeight(c.Page));
@@ -138,13 +174,7 @@ public sealed partial class ScoreView : UserControl
             bottom = PageTop(c.Page + 1) + (nextPage.Where(b => b.System == first).Max(b => b.Bottom) * PageHeight(c.Page + 1));
         }
 
-        var margin = 0.02 * Width0;
-        var view = _scroller.VerticalOffset;
-        var visible = top - margin >= view && bottom + margin <= view + _scroller.ViewportHeight;
-        if (!visible || force)
-        {
-            ScrollTo(Math.Max(0, top - margin), disableAnimation: false);
-        }
+        return (top, bottom);
     }
 
     private void ScrollTo(double offset, bool disableAnimation)
@@ -162,6 +192,7 @@ public sealed partial class ScoreView : UserControl
         }
 
         var offset = _scroller.VerticalOffset;
+        ShowFollowState();
         if (_target is { } t && Math.Abs(offset - t) <= 2)
         {
             _target = null;

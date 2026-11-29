@@ -22,6 +22,9 @@ public sealed record ExpectedEvent(
 public sealed record PlaybackNote(double OnMs, double OffMs, int Pitch, int Staff, IReadOnlyList<string> NoteIds);
 
 /// <summary>Verovio's view of a score: timemap + MEI + note pitches, from which R1 events are derived.</summary>
+/// <summary>A played measure starting at <paramref name="OnMs"/> (score tempo); <paramref name="MeasureId"/> is its drawn id.</summary>
+public sealed record MeasureMark(double OnMs, string MeasureId);
+
 public sealed class ScoreTimeline
 {
     private readonly List<TimemapEntry> _entries;
@@ -367,8 +370,16 @@ public sealed class ScoreTimeline
 
             foreach (var id in e.Off ?? [])
             {
-                offQ[id] = e.Qstamp;
+                offQ.TryAdd(id, e.Qstamp);
             }
+        }
+
+        // The timemap is already in performance order, so each note is measured within its first pass and a chain's
+        // end is counted in written measures from its start (R8.5 lengths).
+        var lengthOf = new Dictionary<int, double>();
+        foreach (var m in p.Measures)
+        {
+            lengthOf.TryAdd(m.Index, m.Length);
         }
 
         var lastQ = ordered.Count == 0 ? 0 : ordered[^1].Qstamp;
@@ -386,8 +397,8 @@ public sealed class ScoreTimeline
             return position >= 0 && position < p.PartStaves[p.PianoPart] ? position + 1 : 0;
         }
 
-        // Written notes by measure: offset from the measure start and length, both in quarters.
-        var byMeasure = new Dictionary<int, List<(double Offset, double Length, int Pitch, int Staff, List<string> Ids)>>();
+        // Written notes by measure: onset and end (of the whole tie chain) in quarters from the measure start.
+        var byMeasure = new Dictionary<int, List<(double Offset, double End, int Pitch, int Staff, List<string> Ids)>>();
         foreach (var (id, (q, measure)) in onQ)
         {
             var staff = LocalStaff(id);
@@ -404,26 +415,61 @@ public sealed class ScoreTimeline
                 last = next;
             }
 
-            var off = offQ.TryGetValue(last, out var o) ? o : lastQ;
+            var from = measureStart.GetValueOrDefault(measure, q);
+            var end = (offQ.TryGetValue(last, out var o) ? o : lastQ) - from;
+            if (last != id && onQ.TryGetValue(last, out var tail) && tail.Measure > measure && measureStart.TryGetValue(tail.Measure, out var tailFrom))
+            {
+                end = offQ.GetValueOrDefault(last, tailFrom) - tailFrom;
+                for (var i = measure; i < tail.Measure; i++)
+                {
+                    end += lengthOf.GetValueOrDefault(i);
+                }
+            }
+
             if (!byMeasure.TryGetValue(measure, out var list))
             {
                 byMeasure[measure] = list = [];
             }
 
-            list.Add((q - measureStart.GetValueOrDefault(measure, q), Math.Max(0, off - q), _pitchOf(id), staff, chain));
+            list.Add((q - from, Math.Max(q - from, end), _pitchOf(id), staff, chain));
         }
 
+        // Each played measure sounds its notes once. A tie into the next written measure holds only while that measure
+        // is also played next; after a repeat or jump it ends with its own measure, so every occurrence is struck again.
         var notes = new List<PlaybackNote>();
-        foreach (var m in p.Measures)
+        for (var k = 0; k < p.Measures.Count; k++)
         {
+            var m = p.Measures[k];
             foreach (var n in byMeasure.GetValueOrDefault(m.Index) ?? [])
             {
+                var covered = m.Length;
+                for (var j = k; n.End > covered + 1e-9 && j + 1 < p.Measures.Count && p.Measures[j + 1].Index == p.Measures[j].Index + 1; j++)
+                {
+                    covered += p.Measures[j + 1].Length;
+                }
+
                 var on = m.Quarter + n.Offset;
-                notes.Add(new PlaybackNote(QuarterToMs(p.TempoMap, on), QuarterToMs(p.TempoMap, on + n.Length), n.Pitch, n.Staff, n.Ids));
+                var off = m.Quarter + Math.Min(n.End, covered);
+                notes.Add(new PlaybackNote(QuarterToMs(p.TempoMap, on), QuarterToMs(p.TempoMap, off), n.Pitch, n.Staff, n.Ids));
             }
         }
 
         return [.. notes.OrderBy(n => n.OnMs).ThenBy(n => n.Pitch)];
+    }
+
+    /// <summary>
+    /// Start of each played measure for the demo to follow (R8.5, R8.11), rests included: performance order with the
+    /// tempo map, or the drawn order without MusicXML. <see cref="MeasureMark.MeasureId"/> is the drawn measure id.
+    /// </summary>
+    public IReadOnlyList<MeasureMark> PerformanceMeasureMarks()
+    {
+        if (Performance is { } p)
+        {
+            return [.. p.Measures.Where(m => m.Index < MeasureIds.Count)
+                .Select(m => new MeasureMark(QuarterToMs(p.TempoMap, m.Quarter), MeasureIds[m.Index]))];
+        }
+
+        return [.. _entries.Where(e => e.MeasureOn is not null).OrderBy(e => e.Qstamp).Select(e => new MeasureMark(e.Tstamp, e.MeasureOn!))];
     }
 
     /// <summary>Milliseconds from the start to <paramref name="quarter"/> under a tempo map (quarter-note beats).</summary>
