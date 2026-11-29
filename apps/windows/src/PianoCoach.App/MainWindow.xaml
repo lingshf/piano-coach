@@ -72,6 +72,8 @@
                 <ToggleButton x:Name="KidMedium" AutomationProperties.Name="Medium demo 75%" Content="🐇 中" ToolTipService.ToolTip="中 · Medium (75%)" Style="{StaticResource PcKidToggle}" Click="OnKidSpeed" />
                 <ToggleButton x:Name="KidFast" AutomationProperties.Name="Full speed demo 100%" Content="🐇🐇 快" ToolTipService.ToolTip="快 · Full speed (100%)" Style="{StaticResource PcKidToggle}" Click="OnKidSpeed" />
             </StackPanel>
+            <!-- W17: with the computer keyboard as the piano, which letters play which keys (also drawn on the keys below). -->
+            <TextBlock x:Name="KidKeyMap" AutomationProperties.AutomationId="KidKeyMap" Visibility="Collapsed" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
         </StackPanel>
         </Grid>
 
@@ -111,6 +113,7 @@
                 </StackPanel>
                 <TextBlock x:Name="DeviceStatus" TextWrapping="Wrap" Text="Not connected. The on-screen keyboard works without a device." />
                 <TextBlock x:Name="MidiActivity" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <TextBlock x:Name="KeyMapText" AutomationProperties.AutomationId="KeyMapText" TextWrapping="Wrap" Visibility="Collapsed" />
                 </StackPanel>
 
                 <TextBlock x:Name="PracticeHeading" Style="{ThemeResource SubtitleTextBlockStyle}" Text="Practice" Margin="0,12,0,0" />

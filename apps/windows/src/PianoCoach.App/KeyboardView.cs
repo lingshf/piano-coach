@@ -17,6 +17,7 @@ public sealed partial class KeyboardView : UserControl
     private readonly CanvasControl _canvas = new();
     private readonly Dictionary<int, Color> _colors = [];
     private readonly HashSet<int> _down = [];
+    private readonly Dictionary<int, char> _labels = [];
     private int? _pointerPitch;
 
     public KeyboardView()
@@ -28,6 +29,19 @@ public sealed partial class KeyboardView : UserControl
         _canvas.PointerCanceled += OnReleased;
         _canvas.PointerExited += OnReleased;
         Unloaded += (_, _) => _canvas.RemoveFromVisualTree();
+        IsTabStop = true;
+    }
+
+    /// <summary>Letters of the computer keys that play these pitches (W17), drawn on the keys; empty to remove them.</summary>
+    public void SetLabels(IReadOnlyDictionary<int, char> labels)
+    {
+        _labels.Clear();
+        foreach (var (p, c) in labels)
+        {
+            _labels[p] = c;
+        }
+
+        _canvas.Invalidate();
     }
 
     /// <summary>A key was pressed on screen: a played note with velocity 64.</summary>
@@ -149,6 +163,18 @@ public sealed partial class KeyboardView : UserControl
 
                 ds.FillRectangle(r, fill);
                 ds.DrawRectangle(r, Colors.DimGray);
+                if (_labels.TryGetValue(pitch, out var letter))
+                {
+                    var format = new Microsoft.Graphics.Canvas.Text.CanvasTextFormat
+                    {
+                        FontSize = 14,
+                        FontWeight = Microsoft.UI.Text.FontWeights.Bold,
+                        HorizontalAlignment = Microsoft.Graphics.Canvas.Text.CanvasHorizontalAlignment.Center,
+                    };
+                    var y = black ? r.Bottom - 22 : r.Bottom - 42;
+                    ds.DrawText(letter.ToString(), new Rect(r.X, y, r.Width, 20), black ? Colors.White : Colors.RoyalBlue, format);
+                }
+
                 if (!black && pitch % 12 == 0)
                 {
                     ds.DrawText($"C{pitch / 12 - 1}", (float)r.X + 3, (float)(r.Bottom - 20), Colors.DimGray,

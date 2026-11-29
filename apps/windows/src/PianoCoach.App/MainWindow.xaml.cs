@@ -88,6 +88,16 @@ public sealed partial class MainWindow : Window
             Advance();
         };
         _input.FakeScript = FakeScript;
+        DeviceBox.ItemsSource = new[] { MidiInputService.ComputerKeyboardDevice };
+        Root.PreviewKeyDown += (_, e) => OnKey(e, down: true);
+        Root.PreviewKeyUp += (_, e) => OnKey(e, down: false);
+        Activated += (_, a) =>
+        {
+            if (a.WindowActivationState == WindowActivationState.Deactivated)
+            {
+                _input.ConnectedKeyboard?.ReleaseAll(); // its key-up events go to another window now
+            }
+        };
         Closed += (_, _) =>
         {
             _closed = true;
@@ -1079,8 +1089,8 @@ public sealed partial class MainWindow : Window
         RefreshButton.IsEnabled = false;
         if (MidiInputService.FakePianoEnabled)
         {
-            DeviceBox.ItemsSource = MidiInputService.FakeDevices();
-            DeviceStatus.Text = "Test mode: fake pianos only (no USB/Bluetooth scan; the demo is silent). Pick one and press Connect.";
+            DeviceBox.ItemsSource = new[] { MidiInputService.ComputerKeyboardDevice }.Concat(MidiInputService.FakeDevices()).ToList();
+            DeviceStatus.Text = "Test mode: fake pianos and the computer keyboard only (no USB/Bluetooth scan; the demo is silent). Pick one and press Connect.";
             RefreshButton.IsEnabled = true;
             return;
         }
@@ -1089,20 +1099,21 @@ public sealed partial class MainWindow : Window
         {
             var usb = MidiInputService.FindUsbAsync();
             var ble = MidiInputService.ScanBluetoothAsync(TimeSpan.FromSeconds(5));
-            var found = new List<MidiDeviceEntry>(await usb);
+            var found = new List<MidiDeviceEntry> { MidiInputService.ComputerKeyboardDevice };
+            found.AddRange(await usb);
             try { found.AddRange(await ble); }
             catch (Exception ex) when (ex is InvalidOperationException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
             {
                 DeviceStatus.Text = "Bluetooth scan failed: " + ex.Message;
             }
             DeviceBox.ItemsSource = found;
-            if (found.Count == 0)
+            if (found.Count == 1)
             {
-                DeviceStatus.Text = "No MIDI devices found. Check the cable or turn on Bluetooth on the piano.";
+                DeviceStatus.Text = "No MIDI devices found. Check the cable or turn on Bluetooth on the piano, or play with the computer keyboard.";
             }
             else if (_input.Connected is null)
             {
-                DeviceStatus.Text = $"{found.Count} device(s) found. Pick one and press Connect.";
+                DeviceStatus.Text = $"{found.Count - 1} MIDI device(s) found. Pick one and press Connect.";
             }
         }
         finally
@@ -1126,6 +1137,7 @@ public sealed partial class MainWindow : Window
         {
             var connected = await _input.ConnectAsync(device);
             ForgetClosedOut(previousOut);
+            UpdateKeyMap();
             if (!connected)
             {
                 return; // replaced by a later connect, a disconnect or closing the window
@@ -1133,14 +1145,20 @@ public sealed partial class MainWindow : Window
             _connectedOut = _input.ConnectedOut;
             DeviceStatus.Text = $"Connected: {device}. " + (_connectedOut is not null ? "The demo plays on the piano."
                 : _input.ConnectedOutProblem is { } problem ? $"The demo is off: {problem}."
+                : device.Kind == MidiDeviceKind.ComputerKeyboard ? "Play with the letter keys; the demo plays on this PC."
                 : "It has no MIDI in, so the demo plays on this PC.");
+            if (_input.ConnectedKeyboard is { } keys)
+            {
+                keys.OctaveChanged += () => DispatcherQueue.TryEnqueue(UpdateKeyMap);
+                Keyboard.Focus(FocusState.Programmatic);
+            }
             if (_connectedOut is { } pianoOut)
             {
                 pianoOut.Faulted += ex => DispatcherQueue.TryEnqueue(() => OnPianoOutFaulted(device, pianoOut, ex));
             }
             _connectedFake = _input.ConnectedFakePiano;
             _receivedNotes = 0;
-            MidiActivity.Text = "Waiting for notes… play a key on the piano.";
+            MidiActivity.Text = device.Kind == MidiDeviceKind.ComputerKeyboard ? "Waiting for notes… press a letter key." : "Waiting for notes… play a key on the piano.";
             DisconnectButton.IsEnabled = true;
             Notice.IsOpen = false;
         }
@@ -1161,6 +1179,7 @@ public sealed partial class MainWindow : Window
         var before = fake?.Received.Count ?? 0;
         StopDemoOnPiano("disconnect");
         _input.Disconnect();
+        UpdateKeyMap();
         ReportUnconfirmedRelease(_connectedOut);
         _connectedOut = null;
         DisconnectButton.IsEnabled = false;
@@ -1168,8 +1187,51 @@ public sealed partial class MainWindow : Window
         DeviceStatus.Text = "Not connected. The on-screen keyboard works without a device; the demo plays on this PC.";
     }
 
+    /// <summary>
+    /// W17: with the computer keyboard connected, letter keys play notes through the same input path as a piano, unless
+    /// a text box has the focus, Ctrl or Alt is held, or the profile picker is open. Key-ups always release.
+    /// </summary>
+    private void OnKey(Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e, bool down)
+    {
+        if (_input.ConnectedKeyboard is not { } keys || e.Key is < Windows.System.VirtualKey.A or > Windows.System.VirtualKey.Z)
+        {
+            return;
+        }
+
+        var key = (char)e.Key;
+        if (!down)
+        {
+            e.Handled = keys.KeyUp(key);
+            return;
+        }
+
+        static bool Held(Windows.System.VirtualKey k) =>
+            Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(k).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+        var focused = Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(Root.XamlRoot);
+        if (focused is TextBox or PasswordBox or RichEditBox || PickerPanel.Visibility == Visibility.Visible
+            || Held(Windows.System.VirtualKey.Control) || Held(Windows.System.VirtualKey.Menu))
+        {
+            return;
+        }
+
+        e.Handled = keys.KeyDown(key);
+    }
+
+    /// <summary>Shows which letters play which keys while the computer keyboard is connected (on the keys, and as text).</summary>
+    private void UpdateKeyMap()
+    {
+        var keys = _input.ConnectedKeyboard;
+        Keyboard.SetLabels(keys?.Labels ?? new Dictionary<int, char>());
+        var map = keys is null ? "" : $"Keys: {keys.Describe()}";
+        KeyMapText.Text = map;
+        KidKeyMap.Text = keys is null ? "" : $"⌨️ {keys.Describe()}";
+        KeyMapText.Visibility = KidKeyMap.Visibility = keys is null ? Visibility.Collapsed : Visibility.Visible;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(KidKeyMap, KidKeyMap.Text);
+    }
+
     private void OnDeviceLost(MidiDeviceEntry device)
     {
+        UpdateKeyMap();
         var demoStopped = _demo.Active && _demoPiano is not null;
         StopDemoOnPiano("piano lost");
         DisconnectButton.IsEnabled = false;

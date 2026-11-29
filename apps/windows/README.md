@@ -8,7 +8,7 @@ It passes the shared [fixtures](../../fixtures/README.md) for the [matching rule
 | Project | Context | Depends on |
 | --- | --- | --- |
 | `src/PianoCoach.Score` | R8 expected events read from the original MusicXML (`PerformanceScore`: performance order, piano part, graces, ornaments, arpeggios, tempo map); Verovio (P/Invoke to `verovio.dll`) only draws and supplies note ids; tie-merged playback notes; SVG and measure boxes for Direct2D | — |
-| `src/PianoCoach.Input` | MIDI 1.0 / UMP decoding to played notes (R2), BLE-MIDI packet decoder, `ConnectionGate` (R2.3: notes from an old, switched or lost connection are dropped) | — |
+| `src/PianoCoach.Input` | MIDI 1.0 / UMP decoding to played notes (R2), BLE-MIDI packet decoder, `ConnectionGate` (R2.3: notes from an old, switched or lost connection are dropped), `ComputerKeyboard` (QWERTY keys to MIDI bytes, W17) | — |
 | `src/PianoCoach.Practice` | Wait mode, sections, passes, goal, report (R3–R5); tempo mode (`TempoSession`, R6/D7). The only judge (D1); plain .NET, no WinUI/WinRT | — |
 | `src/PianoCoach.Playback` | Demo schedule (`DemoPlan`) and `DemoPlayer` (lifetime: a pending start can be cancelled, a new run starts only after the old one released its notes) behind `IDemoOutput` | Score |
 | `src/PianoCoach.App` | WinUI 3 UI, device connection (`MidiInputService`), demo audio (`SynthOutput`, Windows GS synth), score and keyboard views | all |
@@ -42,6 +42,11 @@ the app and uploads it as the `PianoCoach-win-x64` artifact: unzip and run `Pian
 2. **Piano:** press **Find devices** (lists USB/OS MIDI inputs and scans 5 s for Bluetooth LE MIDI), pick one, press
    **Connect**. Nothing is opened automatically. If the piano disconnects, the app says so and waits for you to pick
    and connect again; it never switches device by itself (D5). The on-screen keyboard always works.
+   **No MIDI piano?** Pick **Computer keyboard (QWERTY)** (always in the list) and Connect: A W S E D F T G Y H U J K
+   play C to the next C with the sharps on the top row, Z/X shift the octave (C1–C8), velocity is fixed at 80. The
+   keys send MIDI through the same input path as a piano, so practice rules are unchanged. The letters are drawn on
+   the on-screen keys, and the map is shown under Piano (and on the kid toolbar). Keys are ignored while typing in a
+   box or holding Ctrl/Alt; held keys are released when the window loses focus.
 3. Play. The current event is blue in the score and on the keyboard; matched keys turn green, a wrong note red.
    The score waits until the whole event is played. The report (accuracy, passes, errors by measure, last wrong
    notes) updates as you play. **Pause**/**Resume** stops the clock; **Restart** starts the section again.
@@ -60,7 +65,8 @@ the app and uploads it as the `PianoCoach-win-x64` artifact: unzip and run `Pian
    not continue on the PC; R7 lets each platform choose). If the piano's MIDI out cannot be opened, or Bluetooth
    writes start failing, the app says so and the demo does not play on the PC instead; reconnect, or Disconnect to
    play it on the PC. If releasing the notes cannot be confirmed, a warning says so. There is no demo pause on Windows.
-   The demo plays in performance order (repeats and jumps expanded).
+   The demo plays in performance order (repeats and jumps expanded). A tie whose start was skipped by a repeat or
+   jump sounds its tied note at its own onset.
    **Following** (R8.11): in wait mode, tempo mode and the demo the current measure is shaded and the score scrolls
    so the current and next system stay in view; choosing a section jumps to its start. Scrolling the score yourself
    pauses following and shows **跟随 · Follow**; press it to return to the current measure.

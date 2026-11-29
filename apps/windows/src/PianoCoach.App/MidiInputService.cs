@@ -10,11 +10,11 @@ using Windows.Foundation;
 
 namespace PianoCoach.App;
 
-public enum MidiDeviceKind { Usb, Bluetooth, Fake }
+public enum MidiDeviceKind { Usb, Bluetooth, Fake, ComputerKeyboard }
 
 public sealed record MidiDeviceEntry(MidiDeviceKind Kind, string Id, string Name, ulong BluetoothAddress = 0)
 {
-    public override string ToString() => $"{Name} ({Kind switch { MidiDeviceKind.Usb => "USB", MidiDeviceKind.Bluetooth => "Bluetooth", _ => "test" }})";
+    public override string ToString() => $"{Name} ({Kind switch { MidiDeviceKind.Usb => "USB", MidiDeviceKind.Bluetooth => "Bluetooth", MidiDeviceKind.ComputerKeyboard => "QWERTY", _ => "test" }})";
 }
 
 /// <summary>
@@ -108,6 +108,7 @@ public sealed class MidiInputService : IDisposable
         link => device.Kind switch
         {
             MidiDeviceKind.Fake => OpenFake(link),
+            MidiDeviceKind.ComputerKeyboard => OpenKeys(link),
             MidiDeviceKind.Usb => OpenUsbAsync(link),
             _ => OpenBluetoothAsync(link),
         },
@@ -122,6 +123,12 @@ public sealed class MidiInputService : IDisposable
         new(MidiDeviceKind.Fake, FakeId, "Fake piano"),
         new(MidiDeviceKind.Fake, FakeDropsId, "Fake piano, drops after playing"),
     ];
+
+    /// <summary>The computer keyboard as a piano (W17); always offered, next to the MIDI devices.</summary>
+    public static MidiDeviceEntry ComputerKeyboardDevice { get; } = new(MidiDeviceKind.ComputerKeyboard, "keys", "Computer keyboard");
+
+    /// <summary>The connected computer keyboard, if the current device is it; the window feeds it its key presses.</summary>
+    public ComputerKeyboard? ConnectedKeyboard => _core.ConnectedLink?.Keys;
 
     private const string FakeId = "fake";
     private const string FakeDropsId = "fake-drops";
@@ -144,6 +151,12 @@ public sealed class MidiInputService : IDisposable
     private Task OpenFake(Link link)
     {
         link.Fake = new FakePianoLink(new FakePiano(FakeScript?.Invoke(link.Device.Id == FakeDropsId) ?? new FakePianoScript([])), link.Attempt);
+        return Task.CompletedTask;
+    }
+
+    private static Task OpenKeys(Link link)
+    {
+        link.Keys = new ComputerKeyboard(link.Attempt.Emit);
         return Task.CompletedTask;
     }
 
@@ -287,6 +300,7 @@ public sealed class MidiInputService : IDisposable
         public GattCharacteristic? BleCharacteristic { get; set; }
         public TypedEventHandler<GattCharacteristic, GattValueChangedEventArgs>? BleValueChanged { get; set; }
         public FakePianoLink? Fake { get; set; }
+        public ComputerKeyboard? Keys { get; set; }
         public PianoOut? UsbOut { get; set; }
         public PianoOut? BleOut { get; set; }
         public string? OutProblem { get; set; }
@@ -304,6 +318,7 @@ public sealed class MidiInputService : IDisposable
             UsbOut?.Dispose();
             BleOut?.Dispose();
             Fake?.Dispose();
+            Keys?.ReleaseAll();
             if (UsbWatcher is not null)
             {
                 if (UsbAdded is not null)
