@@ -1284,7 +1284,7 @@ public sealed partial class MainWindow : Window
         _connectedOut = null;
         _connectedOutFault = $"it stopped accepting MIDI ({error.Message})";
         Show(InfoBarSeverity.Error, "Piano MIDI out failed",
-            $"{device} stopped accepting MIDI: {error.Message}. The demo plays on this PC until you reconnect it.");
+            $"{device} stopped accepting MIDI: {error.Message}. The demo stopped; press Demo again to play it on this PC. Reconnect the piano to play the demo on it again.");
     }
 
     /// <summary>After a connect closed the previous link: report its release and stop treating it as the current out.</summary>

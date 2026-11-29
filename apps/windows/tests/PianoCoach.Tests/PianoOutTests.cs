@@ -21,6 +21,15 @@ public class PianoOutTests
         Assert.Null(BleMidiOutCheck.Problem(success: false, reachable: true, protocolError: 0x06, paired: false));
     }
 
+    // Any other failed check write is a real failure, not an unsupported write: the demo plays on the PC.
+    [Theory]
+    [InlineData((byte)0x08, "it rejected a test MIDI write (ATT error 0x08)")]
+    [InlineData((byte)0x0D, "it rejected a test MIDI write (ATT error 0x0D)")]
+    [InlineData((byte)0x0E, "it rejected a test MIDI write (ATT error 0x0E)")]
+    [InlineData(null, "a test MIDI write failed (AccessDenied)")]
+    public void OtherFailedCheckWritesKeepTheirReason(byte? protocolError, string problem) =>
+        Assert.Equal(problem, BleMidiOutCheck.Problem(success: false, reachable: true, protocolError, paired: true, "AccessDenied"));
+
     [Fact]
     public void ReleaseAllAttemptsEveryHeldNoteAndCc123BeforeReportingFailure()
     {
