@@ -256,15 +256,13 @@ final class FakePianoUITests: XCTestCase {
 
     private func tap(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(element.waitForExistence(timeout: 15), "missing \(element)", file: file, line: line)
-        if element.isHittable {
-            element.tap()
-        } else {
-            // SwiftUI Menu labels can refuse the scroll-to-visible step of tap(); they are already on screen.
-            let frame = element.frame
-            XCTAssertTrue(
-                app.windows.firstMatch.frame.contains(CGPoint(x: frame.midX, y: frame.midY)),
-                "off screen: \(element)", file: file, line: line)
+        // Tap on-screen elements at their centre without asking `isHittable`: for SwiftUI menu items that
+        // query can itself fail ("Activation point invalid") while the menu animates in.
+        let frame = element.frame
+        if !frame.isEmpty, app.windows.firstMatch.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) {
             element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        } else {
+            element.tap()
         }
     }
 
