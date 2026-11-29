@@ -25,6 +25,7 @@ struct ScoreView: View {
     var followRequest = 0
     @State private var interacting = false
     @State private var pinch = 1.0
+    @State private var offsetRequest: OffsetRequest?
 
     private var target: ScoreFollowTarget? {
         let resting = restingMeasure.map { number in
@@ -41,7 +42,7 @@ struct ScoreView: View {
             let height = geometry.size.height
             ScrollViewReader { proxy in
                 ScrollView(.vertical) {
-                    VStack(spacing: 12) {
+                    VStack(spacing: Self.pageSpacing) {
                         ForEach(Array(score.pages.enumerated()), id: \.offset) { index, page in
                             let follow = target?.page == index ? target?.follow : nil
                             ZStack(alignment: .topLeading) {
@@ -66,6 +67,7 @@ struct ScoreView: View {
                         }
                     }
                 }
+                .modifier(OffsetScroller(request: offsetRequest))
                 .scaleEffect(pinch, anchor: .top)
                 .accessibilityIdentifier("scoreScroll")
                 .onManualScroll { isInteracting in
@@ -80,27 +82,27 @@ struct ScoreView: View {
                             onPinch(value.magnification)
                         }
                 )
-                .onAppear { if following, target != nil { scrollToFollow(proxy) } }
+                .onAppear { if following, target != nil { scrollToFollow(proxy, width: width, height: height) } }
                 // The page, the view size and the layout are part of the key: the same rectangle on
                 // another page, or after a rotation, resize or zoom, is somewhere else.
                 .onChange(of: FollowKey(target: target, width: width, height: height)) { _, key in
                     guard following, key.target != nil else { return }
-                    scrollToFollow(proxy)
+                    scrollToFollow(proxy, width: width, height: height)
                 }
                 // A new layout (zoom, rotation) keeps the current measure in view even while not
                 // following, unless the player is scrolling right now.
                 .onChange(of: score.layoutWidth) { _, _ in
                     guard target != nil, !interacting else { return }
-                    scrollToFollow(proxy, always: true)
+                    scrollToFollow(proxy, width: width, height: height, always: true)
                 }
                 .onChange(of: followRequest) { _, _ in
                     guard target != nil else { return }
                     following = true
-                    scrollToFollow(proxy)
+                    scrollToFollow(proxy, width: width, height: height)
                 }
                 .onChange(of: following) { _, isFollowing in
                     guard isFollowing, target != nil else { return }
-                    scrollToFollow(proxy)
+                    scrollToFollow(proxy, width: width, height: height)
                 }
                 .overlay(alignment: .bottomTrailing) {
                     if !following, target != nil {
@@ -122,16 +124,87 @@ struct ScoreView: View {
     /// scrolled away (or, for `always`, is scrolling) in the meantime.
     /// Scrolls again once the animation has ended, in case the first scroll ran before the moved
     /// anchor was laid out.
-    private func scrollToFollow(_ proxy: ScrollViewProxy, always: Bool = false) {
+    /// Where possible (iOS 18, macOS 15) this scrolls to the computed content offset rather than to
+    /// the anchor, which did not move a tall single page reliably.
+    private func scrollToFollow(_ proxy: ScrollViewProxy, width: Double, height: Double, always: Bool = false) {
         Task { @MainActor in
             guard always ? !interacting : following else { return }
-            withAnimation(.easeInOut(duration: 0.3)) {
-                proxy.scrollTo(FollowAnchor.id, anchor: .top)
-            }
+            scroll(proxy, width: width, height: height, animated: true)
             try? await Task.sleep(for: .milliseconds(400))
             guard always ? !interacting : following else { return }
+            scroll(proxy, width: width, height: height, animated: false)
+        }
+    }
+
+    private func scroll(_ proxy: ScrollViewProxy, width: Double, height: Double, animated: Bool) {
+        if #available(iOS 18.0, macOS 15.0, *), let y = followOffset(width: width, height: height) {
+            offsetRequest = OffsetRequest(sequence: (offsetRequest?.sequence ?? 0) + 1, y: y, animated: animated)
+        } else if animated {
+            withAnimation(.easeInOut(duration: 0.3)) { proxy.scrollTo(FollowAnchor.id, anchor: .top) }
+        } else {
             proxy.scrollTo(FollowAnchor.id, anchor: .top)
         }
+    }
+
+    /// The content offset that puts the current system at the top of the view: the pages above it
+    /// (with the stack spacing) plus its place on its page.
+    private func followOffset(width: Double, height: Double) -> Double? {
+        guard let target, score.pages.indices.contains(target.page) else { return nil }
+        var y = 0.0
+        for page in score.pages[..<target.page] {
+            y += pageHeight(page, width: width) + Self.pageSpacing
+        }
+        let page = score.pages[target.page]
+        let scale = page.viewBox.width > 0 ? width / page.viewBox.width : 1
+        let top = FollowViewport.top(
+            for: target.follow, scale: scale, pageHeight: pageHeight(page, width: width), visibleHeight: height)
+        let offset = y + top
+        return offset.isFinite ? offset : nil
+    }
+
+    private func pageHeight(_ page: ScorePage, width: Double) -> Double {
+        page.viewBox.width > 0 ? page.viewBox.height * width / page.viewBox.width : page.viewBox.height
+    }
+
+    static let pageSpacing = 12.0
+}
+
+private struct OffsetRequest: Equatable {
+    /// A new request scrolls even to the same offset.
+    let sequence: Int
+    let y: Double
+    let animated: Bool
+}
+
+/// Scrolls to `request` (a content offset), keeping the scroll position for the player otherwise.
+private struct OffsetScroller: ViewModifier {
+    let request: OffsetRequest?
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, macOS 15.0, *) {
+            content.modifier(PositionScroller(request: request))
+        } else {
+            content
+        }
+    }
+}
+
+@available(iOS 18.0, macOS 15.0, *)
+private struct PositionScroller: ViewModifier {
+    let request: OffsetRequest?
+    @State private var position = ScrollPosition(edge: .top)
+
+    func body(content: Content) -> some View {
+        content
+            .scrollPosition($position)
+            .onChange(of: request) { _, request in
+                guard let request else { return }
+                if request.animated {
+                    withAnimation(.easeInOut(duration: 0.3)) { position.scrollTo(y: request.y) }
+                } else {
+                    position.scrollTo(y: request.y)
+                }
+            }
     }
 }
 
