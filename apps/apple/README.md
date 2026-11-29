@@ -36,11 +36,11 @@ same folders as frameworks plus the app. The `.xcodeproj` is generated, not comm
 ## Fake piano (testing without hardware)
 
 Devices ▸ Testing ▸ **Fake piano** (or launch with `-fakePiano YES`) adds a simulated piano: CoreMIDI
-virtual endpoints "Fake Piano" (input) and "Fake Piano (demo out)" (output), connected through the same
+virtual endpoints, both named "Fake Piano" (input and output, like a real piano), connected through the same
 path as a real device. A yellow bar on the score screen plays the current piece (optionally with one wrong
 note), or the raw MIDI input of a bundled `fixtures/practice` case into the open score (not a fixture
-replay: the score's own notes are expected), unplugs and plugs it back in, and records the notes the demo
-sends to it. A script stops when its score screen closes, the input connection changes or the app goes to
+replay: the score's own notes are expected), unplugs and plugs it back in, and records what the demo
+sends to it (`+60` note-on, `-60` note-off, `cc123` all notes off). A script stops when its score screen closes, the input connection changes or the app goes to
 the background. iOS allows virtual MIDI endpoints only for apps with the `audio` background mode, so the
 app declares it; it is not used to play in the background: on backgrounding the app pauses the demo and
 practice, releases all notes and stops audio. `UITests/FakePianoUITests.swift` drives practice,
@@ -118,7 +118,11 @@ The app never connects by itself; you choose the device.
   Camera Adapter), then tap the piano in *Play from*.
 - If the piano disconnects, practice pauses with a notice; reconnect it in the same screen and tap
   *Resume*.
-- *Demo plays through* chooses the device speaker or the piano itself.
+- **Demo output follows the piano:** while a piano is connected, the demo plays on the piano itself
+  (MIDI out to the same device, no sound from the phone, iPad or Mac); with no piano connected it
+  plays on this device. If the piano disconnects mid-demo, or one is connected, the demo pauses;
+  *Play* continues where it now plays. Pause, stop, the end of the piece, leaving the score and going
+  to the background release the demo's notes and send the piano all notes off (CC123).
 
 ## Practise
 

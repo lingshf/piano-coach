@@ -10,6 +10,10 @@ protocol NoteOutput: AnyObject {
     func noteOn(pitch: UInt8, velocity: UInt8)
     func noteOff(pitch: UInt8)
     func allNotesOff()
+    /// Called after the demo released its own notes (pause, stop, end, switching output): a piano is
+    /// also sent all notes off (CC123) in case a note-off was lost. The speaker has nothing more to do,
+    /// so on-screen keyboard notes keep sounding.
+    func endDemo()
 }
 
 /// AVAudioEngine + AVAudioUnitSampler playing `PianoSound/Piano.sf2`, the CC0 FreePats
@@ -98,6 +102,8 @@ final class SamplerOutput: NoteOutput {
         }
         sounding.removeAll()
     }
+
+    func endDemo() {}
 }
 
 /// Sends notes to a MIDI destination, so the FP-10 itself plays the demo.
@@ -125,5 +131,9 @@ final class MIDIDeviceOutput: NoteOutput {
 
     func allNotesOff() {
         midi.send([MIDIEncoder.allNotesOff()], to: destination.id)
+    }
+
+    func endDemo() {
+        allNotesOff()
     }
 }

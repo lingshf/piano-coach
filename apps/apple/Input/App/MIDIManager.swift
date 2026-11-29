@@ -2,6 +2,7 @@ import CoreMIDI
 import Foundation
 import InputCore
 import Observation
+import PlaybackCore
 
 /// A MIDI source or destination as the system reports it.
 struct MIDIEndpointInfo: Identifiable, Hashable, Sendable {
@@ -9,6 +10,8 @@ struct MIDIEndpointInfo: Identifiable, Hashable, Sendable {
     let id: MIDIUniqueID
     let name: String
     let isOffline: Bool
+    /// Unique ID of the device (entity) the endpoint belongs to; `nil` for virtual endpoints.
+    var device: MIDIUniqueID? = nil
 }
 
 /// CoreMIDI client (UMP / `MIDIEventList` APIs). Inputs are only opened when the player picks a
@@ -130,6 +133,16 @@ final class MIDIManager {
         connection = .none
     }
 
+    /// The connected piano's own output, where the demo plays; `nil` plays it on this device.
+    var demoDestination: MIDIEndpointInfo? {
+        guard case .connected(let input) = connection else { return nil }
+        guard
+            case .piano(let id) = DemoRoute(
+                connected: input.demoEndpoint, destinations: destinations.map(\.demoEndpoint))
+        else { return nil }
+        return destinations.first { $0.id == id }
+    }
+
     /// Sends MIDI 1.0 UMP words to a destination, e.g. demo notes to the piano.
     func send(_ words: [UInt32], to destination: MIDIUniqueID) {
         guard !words.isEmpty else { return }
@@ -180,15 +193,18 @@ final class MIDIManager {
     }
 
     nonisolated static func decode(_ list: UnsafePointer<MIDIEventList>) -> [NoteMessage] {
-        var messages: [NoteMessage] = []
+        MIDIDecoder.decode(words: words(list))
+    }
+
+    nonisolated static func words(_ list: UnsafePointer<MIDIEventList>) -> [UInt32] {
+        var words: [UInt32] = []
         for packet in list.unsafeSequence() {
             let count = Int(packet.pointee.wordCount)
-            let words = withUnsafeBytes(of: packet.pointee.words) { raw in
+            words += withUnsafeBytes(of: packet.pointee.words) { raw in
                 Array(raw.bindMemory(to: UInt32.self).prefix(count))
             }
-            messages += MIDIDecoder.decode(words: words)
         }
-        return messages
+        return words
     }
 
     private static func info(_ endpoint: MIDIEndpointRef) -> MIDIEndpointInfo {
@@ -199,7 +215,15 @@ final class MIDIManager {
         var name: Unmanaged<CFString>?
         MIDIObjectGetStringProperty(endpoint, kMIDIPropertyDisplayName, &name)
         let display = name.map { $0.takeRetainedValue() as String } ?? "MIDI device"
-        return MIDIEndpointInfo(id: uniqueID, name: display, isOffline: offline != 0)
+        var entity = MIDIEntityRef()
+        var device: MIDIUniqueID?
+        if MIDIEndpointGetEntity(endpoint, &entity) == noErr, entity != 0 {
+            var entityID: MIDIUniqueID = 0
+            if MIDIObjectGetIntegerProperty(entity, kMIDIPropertyUniqueID, &entityID) == noErr {
+                device = entityID
+            }
+        }
+        return MIDIEndpointInfo(id: uniqueID, name: display, isOffline: offline != 0, device: device)
     }
 
     private static func endpoint(_ uniqueID: MIDIUniqueID, sources: Bool) -> MIDIEndpointRef? {
@@ -212,6 +236,10 @@ final class MIDIManager {
         }
         return nil
     }
+}
+
+extension MIDIEndpointInfo {
+    var demoEndpoint: DemoEndpoint { DemoEndpoint(id: id, name: name, device: device, isOffline: isOffline) }
 }
 
 /// Milliseconds on a monotonic clock, for Practice timestamps.

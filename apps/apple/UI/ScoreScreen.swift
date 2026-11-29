@@ -116,14 +116,23 @@ struct ScoreScreen: View {
             }
         }
         .onChange(of: midi.outputError) { _, error in
-            if error != nil, settings.demoDestination != nil {
+            if error != nil, midi.demoDestination != nil {
                 demo.pause()
             }
         }
         .onChange(of: sampler.lastError) { _, error in
-            if error != nil, settings.demoDestination == nil {
+            if error != nil, midi.demoDestination == nil {
                 demo.pause()
             }
+        }
+        .onChange(of: midi.demoDestination) { _, piano in
+            // The demo plays where the piano is: a change mid-demo pauses it (releasing its notes,
+            // CC123 on a piano) rather than moving the sound somewhere the player didn't expect.
+            guard demo.state == .playing else { return }
+            demo.pause()
+            demoError =
+                piano.map { String(localized: "Demo paused. Play continues on \($0.name).") }
+                ?? String(localized: "The piano disconnected. Demo paused; Play continues on this device.")
         }
         .onChange(of: tempo.session?.isFinished) { _, finished in
             if finished == true {
@@ -432,12 +441,26 @@ struct ScoreScreen: View {
     }
 
     @ViewBuilder private var demoStatus: some View {
-        if let error = demoError ?? sampler.lastError ?? midi.outputError {
+        let piano = midi.demoDestination
+        // Where the demo plays follows the piano connection, so this opens it.
+        Button {
+            showDevices = true
+        } label: {
+            Label(
+                piano.map { String(localized: "Plays on \($0.name)") } ?? String(localized: "Plays on this device"),
+                systemImage: piano == nil ? "speaker.wave.2" : "pianokeys"
+            )
+            .labelStyle(.titleAndIcon)
+            .font(.callout)
+        }
+        .buttonStyle(.borderless)
+        .accessibilityIdentifier("demoRoute")
+        if let error = demoError ?? (piano == nil ? sampler.lastError : midi.outputError) {
             Label(error, systemImage: "speaker.slash")
                 .labelStyle(.titleAndIcon)
                 .foregroundStyle(.red)
                 .font(.callout)
-        } else if settings.demoDestination == nil, let warning = sampler.soundWarning {
+        } else if piano == nil, let warning = sampler.soundWarning {
             Label(warning, systemImage: "exclamationmark.triangle")
                 .labelStyle(.titleAndIcon)
                 .foregroundStyle(.orange)
@@ -557,28 +580,16 @@ struct ScoreScreen: View {
         sampler.suspend()
     }
 
-    private var demoRoute: DemoRoute {
-        DemoRoute(selected: settings.demoDestination, available: midi.destinations.map(\.id))
-    }
-
-    private var demoOutput: NoteOutput? {
-        switch demoRoute {
-        case .speaker:
-            return sampler
-        case .device(let id):
-            return midi.destinations.first { $0.id == id }.map { MIDIDeviceOutput(midi: midi, destination: $0) }
-        case .unavailable:
-            return nil
-        }
-    }
-
+    /// A connected piano plays the demo itself (no sound here); with no piano it plays on this device.
     private func playDemo() {
-        guard let output = demoOutput, output.prepare() else {
+        let piano = midi.demoDestination
+        let output: NoteOutput = piano.map { MIDIDeviceOutput(midi: midi, destination: $0) } ?? sampler
+        guard output.prepare() else {
             demo.pause()
             demoError =
-                demoRoute == .speaker
+                piano == nil
                 ? (sampler.lastError ?? String(localized: "Sound is unavailable."))
-                : String(localized: "The piano is not connected for output. Choose another output in Piano connection.")
+                : String(localized: "The piano's MIDI output is unavailable.")
             return
         }
         demoError = nil

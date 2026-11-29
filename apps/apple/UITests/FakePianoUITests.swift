@@ -37,11 +37,11 @@ final class FakePianoUITests: XCTestCase {
         XCTAssertTrue(banner.waitForExistence(timeout: 10))
         snapshot("2-disconnected")
 
-        // Plug back in, reconnect by hand (never automatic), choose it for the demo too, and resume.
+        // Plug back in, reconnect by hand (never automatic); the demo now plays on it too. Resume.
         playFromMenu("Plug in")
         tap(app.buttons["Reconnect"])
         tap(app.buttons["source.Fake Piano"])
-        tap(app.descendants(matching: .any)["Fake Piano (demo out)"].firstMatch)
+        XCTAssertTrue(routeLabel("Plays on Fake Piano").waitForExistence(timeout: 5))
         snapshot("3a-devices-fake-piano-selected")
         tap(app.buttons["Done"])
         tap(app.buttons["Resume"])
@@ -51,15 +51,15 @@ final class FakePianoUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Pass 3 · Clean in a row 1/3"].waitForExistence(timeout: 30))
         snapshot("3-practice-clean-pass")
 
-        // The whole demo reaches the fake piano: exactly the right-hand notes, each released.
+        // The whole demo reaches the fake piano: exactly the right-hand notes, each released, then CC123.
         tap(app.buttons["Demo"])
         playFromMenu("Clear demo-out log")
         tap(app.buttons["Play"])
         XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 40), "the demo did not finish")
-        let fullDemo = waitForLog(timeout: 5) { $0 == Self.scaleDemoLog }
+        let fullDemo = waitForLog(timeout: 5) { $0 == Self.scaleDemoLog + " cc123" }
         snapshot("4-demo-through-fake-piano")
-        XCTAssertEqual(fullDemo, Self.scaleDemoLog)
+        XCTAssertEqual(fullDemo, Self.scaleDemoLog + " cc123")
 
         // Playing the fake piano during the demo does not count as practice.
         playFromMenu("Play this piece")
@@ -150,6 +150,87 @@ final class FakePianoUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Play the highlighted notes"].exists, "old script notes reached the new score")
     }
 
+    /// The demo plays on the connected piano and nowhere else; with no piano it plays on this device.
+    /// Pause and a disconnect mid-demo release its notes and send CC123 (rule from the product owner).
+    func testDemoFollowsTheConnectedPiano() {
+        continueAfterFailure = false
+        app = XCUIApplication()
+        app.launchArguments = ["-fakePiano", "YES"]
+        app.launch()
+        openScore("C Major Scale")
+        tap(app.buttons["Demo"])
+
+        // No piano connected: the demo plays on this device; the (unconnected) fake piano gets nothing.
+        XCTAssertTrue(routeLabel("Plays on this device").waitForExistence(timeout: 5))
+        playFromMenu("Clear demo-out log")
+        tap(app.buttons["Play"])
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
+        sleep(2)
+        tap(app.buttons["Stop"])
+        sleep(1)
+        XCTAssertFalse(demoLog.contains("+"), "an unconnected piano received the demo: \(demoLog)")
+
+        // Connect the fake piano (from the route button): the demo plays on it.
+        tap(routeLabel("Plays on this device"))
+        tap(app.buttons["source.Fake Piano"])
+        XCTAssertTrue(routeLabel("Plays on Fake Piano").waitForExistence(timeout: 5))
+        tap(app.buttons["Done"])
+        XCTAssertTrue(routeLabel("Plays on Fake Piano").waitForExistence(timeout: 5))
+        tap(app.buttons["Play"])
+        sleep(2)
+        tap(app.buttons["Pause"])
+        let paused = waitForLog(timeout: 5, Self.isBalanced)
+        XCTAssertTrue(Self.isBalanced(paused), "Pause did not release everything with CC123: \(paused)")
+        XCTAssertTrue(paused.hasPrefix("+60 "), paused)
+        snapshot("11-demo-on-piano-paused")
+
+        // Disconnect the piano mid-demo: the demo pauses, its notes are released with CC123, and
+        // nothing more reaches the piano.
+        playFromMenu("Clear demo-out log")
+        tap(app.buttons["Play"])
+        sleep(2)
+        tap(routeLabel("Plays on Fake Piano"))
+        tap(app.buttons["source.Fake Piano"])
+        XCTAssertTrue(routeLabel("Plays on this device").waitForExistence(timeout: 5))
+        tap(app.buttons["Done"])
+        XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 5), "the demo kept playing")
+        XCTAssertTrue(textContaining("The piano disconnected. Demo paused").exists)
+        let released = waitForLog(timeout: 5, Self.isBalanced)
+        XCTAssertTrue(Self.isBalanced(released), "notes left sounding on the piano: \(released)")
+        snapshot("12-demo-paused-on-disconnect")
+
+        // Play continues on this device, and the disconnected piano gets nothing more.
+        tap(app.buttons["Play"])
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
+        sleep(2)
+        XCTAssertEqual(demoLog, released, "the demo still went to the disconnected piano")
+        tap(app.buttons["Stop"])
+
+        // Pulling the cable mid-demo pauses it as well.
+        tap(routeLabel("Plays on this device"))
+        tap(app.buttons["source.Fake Piano"])
+        tap(app.buttons["Done"])
+        tap(app.buttons["Play"])
+        sleep(2)
+        playFromMenu("Unplug")
+        XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 5), "the demo kept playing after unplugging")
+        XCTAssertTrue(textContaining("The piano disconnected. Demo paused").exists)
+        XCTAssertTrue(routeLabel("Plays on this device").exists)
+        snapshot("13-demo-paused-on-unplug")
+    }
+
+    private var demoLog: String {
+        app.descendants(matching: .any)["fakePianoLog"].firstMatch.label
+    }
+
+    private func routeLabel(_ text: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", text)).firstMatch
+    }
+
+    private func textContaining(_ text: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+    }
+
     private func statusContains(_ text: String, timeout: TimeInterval = 5) -> Bool {
         let status = app.staticTexts["fakePianoStatus"]
         let predicate = NSPredicate(format: "label CONTAINS %@", text)
@@ -161,14 +242,15 @@ final class FakePianoUITests: XCTestCase {
     static let scaleDemoLog = [60, 62, 64, 65, 67, 69, 71, 72, 72, 71, 69, 67, 65, 64, 62, 60]
         .map { "+\($0) -\($0)" }.joined(separator: " ")
 
-    /// Every note-on received has its note-off, and something was received.
+    /// Every note-on received has its note-off, followed by all notes off (CC123) at the end.
     static func isBalanced(_ log: String) -> Bool {
         let entries = log.split(separator: " ")
         var sounding: [Substring: Int] = [:]
-        for entry in entries {
+        for entry in entries where !entry.hasPrefix("cc") {
             sounding[entry.dropFirst(), default: 0] += entry.hasPrefix("+") ? 1 : -1
         }
-        return !entries.isEmpty && sounding.values.allSatisfy { $0 == 0 } && entries.last?.hasPrefix("-") == true
+        return entries.count > 1 && sounding.values.allSatisfy { $0 == 0 } && entries.last == "cc123"
+            && entries.dropLast().last?.hasPrefix("-") == true
     }
 
     private func openScore(_ title: String) {

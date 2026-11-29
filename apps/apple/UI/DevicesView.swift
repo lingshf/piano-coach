@@ -1,7 +1,6 @@
-import CoreMIDI
 import SwiftUI
 
-/// Pick the MIDI input (FP-10 over Bluetooth or USB) and where the demo plays.
+/// Pick the MIDI input (FP-10 over Bluetooth or USB); the demo follows it (see `DemoRoute`).
 struct DevicesView: View {
     @Environment(MIDIManager.self) private var midi
     @Environment(AppSettings.self) private var settings
@@ -63,15 +62,18 @@ struct DevicesView: View {
                     }
                 #endif
 
-                SwiftUI.Section("Demo plays through") {
-                    Picker("Output", selection: $settings.demoDestination) {
-                        Text("This device's speaker").tag(MIDIUniqueID?.none)
-                        ForEach(midi.destinations) { destination in
-                            Text(destination.name).tag(Optional(destination.id))
-                        }
+                SwiftUI.Section {
+                    if let piano = midi.demoDestination {
+                        Label("Plays on \(piano.name)", systemImage: "pianokeys")
+                            .accessibilityIdentifier("demoRoute")
+                    } else {
+                        Label("Plays on this device", systemImage: "speaker.wave.2")
+                            .accessibilityIdentifier("demoRoute")
                     }
-                    .pickerStyle(.inline)
-                    .labelsHidden()
+                } header: {
+                    Text("Demo")
+                } footer: {
+                    Text("A connected piano plays the demo itself. With no piano connected, it plays on this device.")
                 }
 
                 SwiftUI.Section {

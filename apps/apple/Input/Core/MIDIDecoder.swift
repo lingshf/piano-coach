@@ -33,6 +33,28 @@ public enum MIDIDecoder {
         return messages
     }
 
+    /// What a piano was sent, for the fake piano's demo-out log: `+60` note-on, `-60` note-off and
+    /// `cc123` for a control change (123 = all notes off). Other messages are left out.
+    public static func describe(words: [UInt32]) -> [String] {
+        var entries: [String] = []
+        var index = 0
+        while index < words.count {
+            let count = packetWordCount(words[index])
+            let packet = Array(words[index..<min(index + count, words.count)])
+            let type = packet[0] >> 28
+            if type == 0x2 || type == 0x4, (packet[0] >> 20) & 0xF == 0xB {
+                entries.append("cc\((packet[0] >> 8) & 0x7F)")
+            } else if let message = decode(packet: packet) {
+                switch message {
+                case .on(let pitch, _): entries.append("+\(pitch)")
+                case .off(let pitch): entries.append("-\(pitch)")
+                }
+            }
+            index += count
+        }
+        return entries
+    }
+
     /// Decodes one UMP: MIDI 1.0 channel voice (type 0x2) or MIDI 2.0 channel voice (type 0x4).
     public static func decode(packet: [UInt32]) -> NoteMessage? {
         guard let first = packet.first else { return nil }

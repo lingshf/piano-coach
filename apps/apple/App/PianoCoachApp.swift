@@ -29,16 +29,6 @@ struct PianoCoachApp: App {
 @MainActor
 @Observable
 final class AppSettings {
-    /// `nil` plays the demo through the device speaker.
-    var demoDestination: MIDIUniqueID? {
-        didSet {
-            if let demoDestination {
-                UserDefaults.standard.set(Int(demoDestination), forKey: "demo.destination")
-            } else {
-                UserDefaults.standard.removeObject(forKey: "demo.destination")
-            }
-        }
-    }
 
     /// Shows the simulated test piano (`FakePiano`); also set by the launch argument `-fakePiano YES`.
     var fakePianoEnabled: Bool {
@@ -47,7 +37,8 @@ final class AppSettings {
 
     init() {
         fakePianoEnabled = UserDefaults.standard.bool(forKey: FakePiano.enabledKey)
-        demoDestination = (UserDefaults.standard.object(forKey: "demo.destination") as? Int).map { MIDIUniqueID($0) }
+        // The demo output is no longer chosen by hand; it follows the connected piano.
+        UserDefaults.standard.removeObject(forKey: "demo.destination")
     }
 }
 

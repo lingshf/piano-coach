@@ -139,10 +139,33 @@ struct DemoCursorTests {
 
 @Suite("Demo route")
 struct DemoRouteTests {
-    @Test func speakerOnlyWhenChosen() {
-        #expect(DemoRoute(selected: nil, available: [7]) == .speaker)
-        #expect(DemoRoute(selected: 7, available: [3, 7]) == .device(7))
-        #expect(DemoRoute(selected: 7, available: []) == .unavailable(7))
-        #expect(DemoRoute(selected: 7, available: [3]) == .unavailable(7))
+    private let fp10In = DemoEndpoint(id: 1, name: "FP-10", device: 100)
+    private let fp10Out = DemoEndpoint(id: 2, name: "FP-10", device: 100)
+    private let otherOut = DemoEndpoint(id: 3, name: "Synth", device: 200)
+
+    @Test func noPianoPlaysOnThisDevice() {
+        #expect(DemoRoute(connected: nil, destinations: [fp10Out, otherOut]) == .speaker)
+    }
+
+    @Test func connectedPianoPlaysTheDemoItself() {
+        #expect(DemoRoute(connected: fp10In, destinations: [otherOut, fp10Out]) == .piano(2))
+    }
+
+    @Test func outputIsTheSameDeviceEvenWhenNamesDiffer() {
+        let port2 = DemoEndpoint(id: 4, name: "FP-10 Port 2", device: 100)
+        let sameName = DemoEndpoint(id: 5, name: "FP-10", device: 300)
+        #expect(DemoRoute(connected: fp10In, destinations: [sameName, port2]) == .piano(4))
+    }
+
+    @Test func virtualEndpointsPairByName() {
+        let fakeIn = DemoEndpoint(id: 10, name: "Fake Piano", device: nil)
+        let fakeOut = DemoEndpoint(id: 11, name: "Fake Piano", device: nil)
+        #expect(DemoRoute(connected: fakeIn, destinations: [otherOut, fakeOut]) == .piano(11))
+    }
+
+    @Test func pianoWithoutAnOutputFallsBackToThisDevice() {
+        let offline = DemoEndpoint(id: 2, name: "FP-10", device: 100, isOffline: true)
+        #expect(DemoRoute(connected: fp10In, destinations: [otherOut]) == .speaker)
+        #expect(DemoRoute(connected: fp10In, destinations: [offline, otherOut]) == .speaker)
     }
 }
