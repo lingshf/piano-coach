@@ -118,7 +118,9 @@ the app and uploads it as the `PianoCoach-win-x64` artifact: unzip and run `Pian
    back), then moves the history aside and writes the list; if any step fails the profile, its history and its name are
    put back and the error is shown, and a delete cut short by a stop is undone on the next start (also when the profile
    list itself has to be rebuilt; a finished delete is marked as such and stays deleted).
-   **Stars** for a finished session: accuracy ≥ 60% one, ≥ 80% two, ≥ 95% three; each piece shows the profile's best.
+   **Stars** for a finished session (R9): first-try events ≥ 60% one, ≥ 80% two, ≥ 95% three, compared in whole numbers.
+   Wait mode counts the completed events of all passes; tempo mode counts every event, so a missed one counts against
+   you. Each piece shows the profile's best.
    **Kid mode**: a home with one big **Continue** card, the piece shelf with stars, this week's stickers, streak and
    today's goal; practice is wait mode for one clean pass with the hands (🙌 双手, ✋ 右手, 🤚 左手) and demo speed
    (🐢 50%, 🐇 75%, 🐇🐇 100%) as large buttons on a second toolbar row (every kid target is at least 56 px high); a wrong key is orange with "再试一次 · Try again" (no red, no
