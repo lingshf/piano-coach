@@ -473,6 +473,32 @@ public sealed partial class MainWindow
         public override string ToString() => $"{Profile.Avatar} {Profile.Name} ({(Profile.Mode == ProfileMode.Kid ? "kid" : "adult")})";
     }
 
+    /// <summary>The parent's view of one profile's practice (W18): totals, today, streak, best stars per song and the latest sessions.</summary>
+    private static string ParentProgressText(Profile p, IReadOnlyList<HistoryEntry> entries)
+    {
+        var s = ProfileProgress.Summarize(entries, DateOnly.FromDateTime(DateTime.Now), TimeZoneInfo.Local);
+        if (s.Sessions == 0)
+        {
+            return $"{p.Avatar} {p.Name} has no finished sessions yet.";
+        }
+
+        static string Plural(int n, string what) => $"{n} {what}{(n == 1 ? "" : "s")}";
+        var total = s.Total;
+        var lines = new List<string>
+        {
+            $"{p.Avatar} {p.Name}: {Plural(s.Sessions, "session")}, {(int)total.TotalHours}:{total.Minutes:00} h practised · " +
+                $"today {Math.Floor(s.Today.TotalMinutes):0} of {p.DailyGoalMinutes} min · {Plural(s.DaysThisWeek, "day")} this week · " +
+                $"{s.Streak}-day streak · ★ {s.Stars} in total",
+            "",
+            "Songs (best stars)",
+        };
+        lines.AddRange(s.Scores.Select(x => $"  {x.Title}  {Stars.Text(x.BestStars)} · {Plural(x.Sessions, "session")} · last {x.LastPlayed.ToLocalTime():yyyy-MM-dd}"));
+        lines.Add("");
+        lines.Add($"Latest {Plural(s.Recent.Count, "session")}");
+        lines.AddRange(s.Recent.Select(e => $"  {new HistoryRow(e)}"));
+        return string.Join("\n", lines);
+    }
+
     private async Task ShowParentAreaAsync()
     {
         var list = new ComboBox { Header = "Profile", HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -485,10 +511,12 @@ public sealed partial class MainWindow
         var status = new TextBlock { TextWrapping = TextWrapping.Wrap };
         var tools = new CheckBox { Content = "Show piano setup and score import in kid mode", IsChecked = _parentTools };
         var lockNow = new Button { Content = "Lock the parent area" };
+        var progress = new TextBlock { TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
         foreach (var (element, id) in new (FrameworkElement, string)[]
         {
             (list, "ParentProfiles"), (name, "ParentName"), (avatar, "ParentAvatar"), (mode, "ParentMode"), (add, "ParentAdd"),
             (save, "ParentSave"), (delete, "ParentDelete"), (status, "ParentStatus"), (tools, "ParentTools"), (lockNow, "ParentLock"),
+            (progress, "ParentProgress"),
         })
         {
             AutomationProperties.SetAutomationId(element, id);
@@ -498,6 +526,29 @@ public sealed partial class MainWindow
         AutomationProperties.SetName(avatar, "Picture");
         AutomationProperties.SetName(mode, "Mode");
         var confirmDelete = false;
+        var progressFor = 0;
+
+        async Task ShowProgress(Profile p)
+        {
+            var asked = ++progressFor;
+            progress.Text = $"Reading {p.Name}'s practice…";
+            string text;
+            try
+            {
+                var entries = (await Store(p).LoadAsync()).Entries;
+                text = ParentProgressText(p, entries);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                text = $"{p.Name}'s practice history could not be read: {ex.Message}";
+            }
+
+            if (asked == progressFor && !_closed)
+            {
+                progress.Text = text;
+                AutomationProperties.SetName(progress, text);
+            }
+        }
 
         void Fill(string? selectId)
         {
@@ -516,6 +567,7 @@ public sealed partial class MainWindow
                 avatar.SelectedItem = p.Avatar;
                 mode.SelectedIndex = p.Mode == ProfileMode.Kid ? 0 : 1;
                 delete.IsEnabled = _profileList.Count > 1;
+                _ = ShowProgress(p);
             }
         };
 
@@ -600,7 +652,10 @@ public sealed partial class MainWindow
                         new TextBlock { Text = $"Up to {Profiles.MaxProfiles} players. Only a nickname and a picture; everything stays on this PC.", TextWrapping = TextWrapping.Wrap },
                         list, name, avatar, mode,
                         new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { save, add, delete } },
-                        status, tools, lockNow,
+                        status,
+                        new TextBlock { Text = "📈 练习记录 · Progress", Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"] },
+                        progress,
+                        tools, lockNow,
                     },
                 },
             },

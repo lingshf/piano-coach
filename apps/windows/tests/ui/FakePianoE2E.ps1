@@ -677,6 +677,19 @@ try {
     Check ((History-Items).Count -eq 0 -and (Saved-History).Count -eq 0) "switching to the adult profile shows none of the kid's sessions"
     Check ([bool](Find 'ImportButton') -and [bool](Find 'ReportText')) 'the adult profile has the full layout back'
 
+    # W18: behind the parent check, a parent sees each profile's practice: Mia's session and stars, none for Me.
+    Click 'ParentButton'
+    $first = Wait-Until { if (Find 'ParentProfiles') { 'open' } elseif (Find 'GateQuestion') { 'gate' } } 15 'the parent check or area'
+    if ($first -eq 'gate') { Answer-Gate }
+    Select-Item 'ParentProfiles' '🐰 Mia (kid)'
+    $progress = Wait-Until { $t = Text 'ParentProgress'; if ($t -like '🐰 Mia: 1 session*') { $t } } 15 "Mia's progress"
+    Check ($progress -match '★ [1-3] in total' -and $progress -like '*Songs (best stars)*★*' -and $progress -like '*Latest 1 session*') "the parent area shows Mia's sessions and stars: $progress"
+    Shot '15c-parent-progress'
+    Select-Item 'ParentProfiles' '🙂 Me (adult)'
+    Wait-Until { (Text 'ParentProgress') -eq '🙂 Me has no finished sessions yet.' } 15 "Me's empty progress" | Out-Null
+    Check $true "the parent area shows each profile's own practice (Me: none)"
+    Click 'CloseButton'
+
     # Dark theme (test-only override): with two profiles the app starts on the picker; the kid home and practice follow.
     Stop-Process -Id $proc.Id
     $proc.WaitForExit()

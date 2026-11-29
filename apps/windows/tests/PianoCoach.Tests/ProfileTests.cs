@@ -22,6 +22,46 @@ public sealed class ProfileTests : IDisposable
     }
 
     [Fact]
+    public void TheParentProgressSummarisesOneProfilesHistory()
+    {
+        var today = DateOnly.FromDateTime(T0.UtcDateTime);
+        var b = "bundled:b.musicxml";
+        var history = new[]
+        {
+            Entry("a1", 0.81, days: -3, ms: 120_000),
+            Entry("a2", 0.96, days: -1, ms: 60_000),
+            Entry("a3", 0.5, days: 0, ms: 30_000),
+            Entry("b1", 0.7, score: b, days: 0, ms: 90_000) with { ScoreTitle = "B", FinishedAt = T0.AddMinutes(5) },
+            Entry("b0", 1, score: b, days: -2, passes: 0),
+        };
+
+        var s = ProfileProgress.Summarize(history, today, TimeZoneInfo.Utc);
+
+        Assert.Equal(5, s.Sessions);
+        Assert.Equal(TimeSpan.FromSeconds(360), s.Total);
+        Assert.Equal(TimeSpan.FromSeconds(120), s.Today);
+        Assert.Equal((3, 4), (s.DaysThisWeek, s.Streak)); // streak Sunday the 22nd to Wednesday; the week starts on Monday
+        Assert.Equal("B 1 2, A 3 3", string.Join(", ", s.Scores.Select(x => $"{x.Title} {x.BestStars} {x.Sessions}")));
+        Assert.Equal(4, s.Stars); // a session without a finished pass earns none
+        Assert.Equal("b1 a3 a2 b0 a1", string.Join(' ', s.Recent.Select(e => e.Id)));
+    }
+
+    [Fact]
+    public void TheParentProgressOfANewProfileIsEmptyAndRecentIsCapped()
+    {
+        var today = DateOnly.FromDateTime(T0.UtcDateTime);
+        var empty = ProfileProgress.Summarize([], today, TimeZoneInfo.Utc);
+        Assert.Equal((0, 0, 0, 0), (empty.Sessions, empty.Stars, empty.Streak, empty.Scores.Count));
+        Assert.Empty(empty.Recent);
+
+        var many = Enumerable.Range(0, 15).Select(i => Entry($"e{i:00}", days: -i)).ToList();
+        var s = ProfileProgress.Summarize(many, today, TimeZoneInfo.Utc);
+        Assert.Equal(ProfileProgress.RecentCount, s.Recent.Count);
+        Assert.Equal("e00", s.Recent[0].Id);
+        Assert.Equal(15, s.Streak);
+    }
+
+    [Fact]
     public async Task TheOldHistoryMovesIntoTheDefaultProfile()
     {
         using (var old = new HistoryStore(Path.Combine(_dir, "history.json")))

@@ -103,6 +103,9 @@ the app and uploads it as the `PianoCoach-win-x64` artifact: unzip and run `Pian
    app opens it; with more it starts on **Who's practising?**. The **🔒 Parent** area (add, rename, delete with a
    second click to confirm, kid/adult mode, show import and piano setup for a kid) opens only after a two-number sum
    (a wrong answer gets a new question; it stays open for 5 minutes, and switching to a kid profile closes it).
+   Choosing a profile there also shows its **Progress**: sessions, time practised, today against the daily goal, days
+   this week, streak, total stars, each song's best stars with its session count and last date, and the latest 10
+   sessions. It reads that profile's own history file only.
    Upgrading moves an existing `history.json` into the default profile **🙂 Me** (adult); nothing is lost. The move
    holds the old file's lock (a save already running is copied too) and retires the old name before the profile list
    is written, so a later save to it from an old window fails instead of being lost; if any step fails (or the app
@@ -159,10 +162,12 @@ pressed note by note; the metronome only counts its clicks.
   other's saves and deletes, waiting for the lock and leaving the other's partial file alone.
 - `tests/ui/FakePianoE2E.ps1` drives the published app with UI Automation (find, practise to the goal, demo-out
   count from the score, lost notice, reconnect, Import… of a bad file and of an `.mxl` through the real file picker,
-  Delete, About with the Verovio notices, tempo mode at 80% with one early/late/missed event, history: both sessions
+  Delete, About with the Verovio notices, tempo mode at 80% with one early/late/missed event, history: the three sessions
   listed and saved, delete one and restart, clear all; W16: the parent check refuses a wrong answer, add a kid
   profile, picker, kid home, kid practice and stars on the fake piano, history only in the kid's file, switching back
-  shows none of it, at 1044x780 every kid toolbar target is whole, inside the window and 56 px high,
+  shows none of it, at 1044x780 every kid toolbar target is whole, inside the window and 56 px high and the computer
+  keyboard's key map is drawn to its end, the parent area's progress shows the kid's session and stars and none for Me;
+  5b: the right hand of the scale played with real key presses on the computer keyboard only,
   restart on the picker in the dark theme) and saves screenshots (12–18 are the profile/kid
   screens, each taken after its scene is drawn); CI runs it after publishing and uploads `ui-screenshots`. The picker is hosted by
   `PickerHost.exe`, which UI Automation cannot drive across processes, so the script types into it with window messages;
