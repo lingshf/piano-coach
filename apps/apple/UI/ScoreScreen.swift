@@ -18,6 +18,7 @@ struct ScoreScreen: View {
     @Environment(MIDIManager.self) private var midi
     @Environment(AppSettings.self) private var settings
     @Environment(FakePiano.self) private var fakePiano
+    @Environment(HistoryModel.self) private var history
     @Environment(\.scenePhase) private var scenePhase
 
     @State private var score: LoadedScore?
@@ -34,6 +35,8 @@ struct ScoreScreen: View {
     @State private var layoutWidth = 0
     @State private var demoError: String?
     @State private var fakeScripts: [FakePianoScript] = []
+    /// What the running session practises, for its history entry.
+    @State private var started: (context: PracticeHistory.Context, goal: Int, tempoPercent: Int)?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -108,6 +111,7 @@ struct ScoreScreen: View {
         }
         .onChange(of: practice.lastResult) { _, result in
             if result == .goalReached || result == .passLimitReached {
+                saveWaitHistory()
                 showReport = true
             }
         }
@@ -122,7 +126,10 @@ struct ScoreScreen: View {
             }
         }
         .onChange(of: tempo.session?.isFinished) { _, finished in
-            if finished == true { showTempoReport = true }
+            if finished == true {
+                saveTempoHistory()
+                showTempoReport = true
+            }
         }
         .onChange(of: midi.connection) { _, _ in
             // A script belongs to the input it was started on.
@@ -526,10 +533,8 @@ struct ScoreScreen: View {
     private func handleFakeControl(_ action: FakePianoScript.Action) {
         switch action {
         case .start:
-            if tempo.enabled {
+            if tempo.enabled || practice.session == nil {
                 startPractice()
-            } else if practice.session == nil, let score {
-                practice.start(score: score)
             }
         case .pause:
             tempo.pause()
@@ -582,6 +587,11 @@ struct ScoreScreen: View {
 
     private func startPractice() {
         guard let score else { return }
+        started = (
+            PracticeHistory.Context(
+                scoreId: file.id, scoreTitle: score.title, hands: practice.hands, section: practice.section),
+            practice.goal, tempo.tempoPercent
+        )
         if tempo.enabled {
             practice.stop()
             tempo.clickOutput = sampler
@@ -594,12 +604,32 @@ struct ScoreScreen: View {
     private func practiseAgain() {
         if tempo.enabled {
             if tempo.isActive { tempo.restart() } else { startPractice() }
-        } else if practice.session == nil, let score {
-            practice.start(score: score)
+        } else if practice.session == nil {
+            startPractice()
         } else {
             practice.restart()
         }
     }
+
+    private func saveWaitHistory() {
+        guard let started, let report = practice.report,
+            let entry = PracticeHistory.entry(
+                id: UUID().uuidString, context: started.context, goal: started.goal, report: report,
+                finishedAtMs: Self.nowMs())
+        else { return }
+        history.add(entry)
+    }
+
+    private func saveTempoHistory() {
+        guard let started, let report = tempo.liveReport,
+            let entry = PracticeHistory.entry(
+                id: UUID().uuidString, context: started.context, tempoPercent: started.tempoPercent, report: report,
+                finishedAtMs: Self.nowMs())
+        else { return }
+        history.add(entry)
+    }
+
+    private static func nowMs() -> Int64 { Int64((Date().timeIntervalSince1970 * 1000).rounded()) }
 
     private func keyboardPressed(_ pitch: UInt8) {
         sampler.noteOn(pitch: pitch, velocity: 90)

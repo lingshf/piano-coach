@@ -1,0 +1,119 @@
+import Practice
+import SwiftUI
+
+/// Finished practice sessions, newest first (R4.4): delete one by swiping, or clear all.
+struct HistoryView: View {
+    @Environment(HistoryModel.self) private var history
+    @State private var confirmClear = false
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(history.entries) { entry in
+                    HistoryRow(entry: entry)
+                }
+                .onDelete { offsets in
+                    for id in offsets.map({ history.entries[$0].id }) {
+                        history.delete(id: id)
+                    }
+                }
+            } footer: {
+                if !history.entries.isEmpty {
+                    Text("Kept on this device only. Never uploaded, synced or backed up.")
+                }
+            }
+        }
+        .overlay {
+            if history.entries.isEmpty {
+                ContentUnavailableView(
+                    "No sessions yet", systemImage: "clock",
+                    description: Text("Finished practice sessions appear here. They stay on this device."))
+            }
+        }
+        .navigationTitle("History")
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button("Clear All", role: .destructive) { confirmClear = true }
+                    .disabled(history.entries.isEmpty)
+            }
+        }
+        .confirmationDialog("Delete all practice history?", isPresented: $confirmClear, titleVisibility: .visible) {
+            Button("Delete All", role: .destructive, action: history.clearAll)
+        }
+        .alert(
+            "Practice history",
+            isPresented: Binding(get: { history.error != nil }, set: { if !$0 { history.error = nil } })
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(history.error ?? "")
+        }
+    }
+}
+
+private struct HistoryRow: View {
+    let entry: HistoryEntry
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(entry.scoreTitle).font(.headline)
+                Spacer()
+                Text(Date(timeIntervalSince1970: Double(entry.finishedAtMs) / 1000), format: .dateTime)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Text("\(mode) · \(hands) · \(section) · \(duration)")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            Text(results).font(.subheadline)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("historyEntry")
+    }
+
+    private var mode: String {
+        switch entry.mode {
+        case .wait: String(localized: "Wait mode")
+        case .tempo: String(localized: "In tempo \(entry.tempoPercent ?? 100)%")
+        }
+    }
+
+    private var hands: String {
+        switch entry.hands {
+        case .both: String(localized: "Both hands")
+        case .right: String(localized: "Right hand")
+        case .left: String(localized: "Left hand")
+        }
+    }
+
+    private var section: String {
+        guard let section = entry.section else { return String(localized: "Whole piece") }
+        return String(localized: "Measures \(section.from)–\(section.to)")
+    }
+
+    private var duration: String {
+        Duration.milliseconds(entry.durationMs).formatted(.time(pattern: .minuteSecond))
+    }
+
+    private var results: String {
+        let accuracy = entry.accuracy.formatted(.percent.precision(.fractionLength(0)))
+        let wrong = String(localized: "\(entry.wrongNotes) wrong")
+        switch entry.mode {
+        case .wait:
+            let outcome =
+                entry.goalReached == true
+                ? String(localized: "Goal reached") : String(localized: "Pass limit reached")
+            let passes = String(localized: "\(entry.cleanPasses ?? 0) of \(entry.passes ?? 0) passes clean")
+            return [outcome, passes, String(localized: "\(accuracy) right first time"), wrong].joined(separator: " · ")
+        case .tempo:
+            let t = entry.timing
+            let played = String(localized: "\(entry.completedEvents) of \(entry.totalEvents) played")
+            let timing = String(
+                localized:
+                    "On time \(t?.onTime ?? 0) · Early \(t?.early ?? 0) · Late \(t?.late ?? 0) · Missed \(t?.missed ?? 0)"
+            )
+            return [played, timing, wrong].joined(separator: " · ")
+        }
+    }
+}
