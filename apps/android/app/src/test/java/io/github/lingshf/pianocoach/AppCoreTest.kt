@@ -79,11 +79,6 @@ class AppCoreTest {
             scale: Int,
         ): List<ScorePage> = CompletableDeferred<List<ScorePage>>().also { renders += widthDp to it }.await()
 
-        override suspend fun pageOf(
-            score: LoadedScore,
-            noteId: String,
-        ) = 0
-
         fun pending(asset: String) = loads.last { it.first == asset }.second
 
         fun finishLoad(score: LoadedScore) = pending(score.info.asset).complete(score)
@@ -515,5 +510,61 @@ class AppCoreTest {
             h.core.setMode(PracticeMode.WAIT)
             assertNull(h.core.tempo.view.value)
             assertNotNull(h.core.practice.view.value)
+        }
+
+    /** AN15: the measure the score view follows, and when following resumes. */
+    @Test
+    fun theFollowedMeasureTracksPracticeTheDemoAndTempoAndSectionsResumeFollowing() =
+        runTest(UnconfinedTestDispatcher()) {
+            fun measure(n: Int) =
+                twinkle.mei.notes.values
+                    .first { it.measureNumber == n }
+                    .measureId
+            val h = harness(twinkle)
+            h.backend.finishLoad(twinkle)
+            runCurrent()
+            assertEquals(measure(1), h.core.ui.value.followMeasure)
+            assertTrue(h.core.ui.value.following)
+
+            while (h.core.practice.view.value!!
+                    .current.measure == 1
+            ) {
+                h.expected().forEach { h.play(it) }
+            }
+            assertEquals(measure(2), h.core.ui.value.followMeasure)
+
+            h.core.pauseFollow()
+            h.expected().forEach { h.play(it) }
+            assertFalse("scrolling by hand stays paused while playing", h.core.ui.value.following)
+            h.core.resumeFollow()
+            assertTrue(h.core.ui.value.following)
+
+            h.core.pauseFollow()
+            h.core.setSection(Section(9, 12))
+            assertTrue("a new section follows again", h.core.ui.value.following)
+            assertEquals("and jumps to its start", measure(9), h.core.ui.value.followMeasure)
+
+            h.core.pauseFollow()
+            h.core.toggleDemo()
+            assertTrue("the demo follows", h.core.ui.value.following)
+            // The player paces itself on the wall clock, so step virtual time until the demo moves on.
+            repeat(200) {
+                if (h.core.ui.value.followMeasure == measure(9)) advanceTimeBy(100)
+            }
+            runCurrent()
+            assertEquals("the demo moves on to the next measure", measure(10), h.core.ui.value.followMeasure)
+            assertTrue(h.core.ui.value.demoPlaying)
+            h.core.toggleDemo()
+            assertEquals("back to the practice cursor", measure(9), h.core.ui.value.followMeasure)
+
+            while (h.core.practice.view.value!!
+                    .current.measure == 9
+            ) {
+                h.expected().forEach { h.play(it) }
+            }
+            h.core.pauseFollow()
+            h.core.setMode(PracticeMode.TEMPO)
+            assertTrue(h.core.ui.value.following)
+            assertEquals("a tempo run starts at the section start", measure(9), h.core.ui.value.followMeasure)
         }
 }

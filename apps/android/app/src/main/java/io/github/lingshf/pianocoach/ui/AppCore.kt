@@ -61,7 +61,10 @@ data class AppUiState(
     val hands: HandSelection = HandSelection.BOTH,
     val section: Section? = null,
     val goal: Int = PracticeSession.DEFAULT_GOAL,
-    val currentPage: Int = 0,
+    /** The measure the screen follows (AN15): the current notes', or the demo's while it plays. */
+    val followMeasure: String? = null,
+    /** The score view keeps [followMeasure] and the next system in view; scrolling by hand pauses it. */
+    val following: Boolean = true,
     val demoPlaying: Boolean = false,
     /** The demo plays on the connected piano rather than on this device (AN14). */
     val demoOnPiano: Boolean = false,
@@ -224,10 +227,15 @@ class AppCore(
         scope.launch { keys.collect(::onKey) }
         scope.launch {
             practice.view
-                .map { it?.current?.noteIds?.firstOrNull() }
+                .map { it?.current?.noteIds }
                 .distinctUntilChanged()
-                .filterNotNull()
-                .collect(::followPage)
+                .collect { if (_ui.value.mode == PracticeMode.WAIT) follow(it) }
+        }
+        scope.launch {
+            tempo.view
+                .map { it?.nextEvent?.noteIds }
+                .distinctUntilChanged()
+                .collect { if (_ui.value.mode == PracticeMode.TEMPO) follow(it) }
         }
         // Observed on its own: the last note of a one-event section changes neither cursor nor pass.
         scope.launch {
@@ -283,7 +291,8 @@ class AppCore(
                 pitches = emptyMap(),
                 measures = null,
                 section = null,
-                currentPage = 0,
+                followMeasure = null,
+                following = true,
                 report = null,
                 tempoReport = null,
             )
@@ -390,20 +399,44 @@ class AppCore(
                     }
                 if (!current()) return@launch
                 _ui.update { it.copy(pages = pages) }
-                practice.view.value
-                    ?.current
-                    ?.noteIds
-                    ?.firstOrNull()
-                    ?.let { followPage(it) }
             }
     }
 
-    private suspend fun followPage(noteId: String) {
-        val score = loaded ?: return
-        val sel = selection
-        val page = backend.pageOf(score, noteId)
-        if (page >= 0 && sel == selection) _ui.update { it.copy(currentPage = page) }
+    /** Follows the measure of [noteIds]; nothing changes while the demo leads or without notes. */
+    private fun follow(noteIds: List<String>?) {
+        if (_ui.value.demoPlaying) return
+        measureOf(noteIds)?.let { m -> _ui.update { it.copy(followMeasure = m) } }
     }
+
+    private fun measureOf(noteIds: Collection<String>?): String? =
+        noteIds?.firstNotNullOfOrNull {
+            loaded
+                ?.mei
+                ?.notes
+                ?.get(it)
+                ?.measureId
+        }
+
+    /** The user scrolled the score by hand: it stays where they put it until [resumeFollow]. */
+    fun pauseFollow() {
+        _ui.update { it.copy(following = false) }
+    }
+
+    fun resumeFollow() {
+        _ui.update { it.copy(following = true) }
+    }
+
+    /** The measure practice is at now: the wait cursor or the next tempo event. */
+    private fun practiceNoteIds(): List<String>? =
+        if (_ui.value.mode == PracticeMode.TEMPO) {
+            tempo.view.value
+                ?.nextEvent
+                ?.noteIds
+        } else {
+            practice.view.value
+                ?.current
+                ?.noteIds
+        }
 
     fun setHands(hands: HandSelection) {
         _ui.update { it.copy(hands = hands) }
@@ -434,7 +467,8 @@ class AppCore(
         val s = _ui.value
         val events = score.events(s.hands)
         val inSection = sectionEvents()
-        _ui.update { it.copy(report = null, tempoReport = null) }
+        // A new run starts at the section's start, so the view follows again.
+        _ui.update { it.copy(report = null, tempoReport = null, following = true) }
         stopTempo()
         if (inSection.isEmpty()) {
             practice.stop()
@@ -449,6 +483,7 @@ class AppCore(
         } else {
             practice.start(events, s.section, s.goal)
         }
+        follow(practiceNoteIds())
     }
 
     fun setMode(mode: PracticeMode) {
@@ -601,11 +636,16 @@ class AppCore(
         practice.pause()
         demoPiano = piano
         demoOut = piano?.notes ?: synth
-        _ui.update { it.copy(audioError = null, demoPlaying = true, demoOnPiano = piano != null) }
+        _ui.update { it.copy(audioError = null, demoPlaying = true, demoOnPiano = piano != null, following = true) }
         demoJob =
             scope.launch {
                 try {
-                    demo.play(steps) { ids -> if (token == demoToken) _ui.update { it.copy(demoHighlight = ids) } }
+                    demo.play(steps) { ids ->
+                        if (token == demoToken) {
+                            val m = measureOf(ids)
+                            _ui.update { it.copy(demoHighlight = ids, followMeasure = m ?: it.followMeasure) }
+                        }
+                    }
                 } finally {
                     if (token == demoToken) {
                         // The player's final release has been sent: its outcome is read before the run retires.
@@ -714,6 +754,7 @@ class AppCore(
         demoPiano = null
         _ui.update { it.copy(demoPlaying = false, demoOnPiano = false, demoHighlight = emptySet()) }
         if (!demoWasPaused) practice.resume()
+        follow(practiceNoteIds())
     }
 
     private fun record(report: PracticeReport) {

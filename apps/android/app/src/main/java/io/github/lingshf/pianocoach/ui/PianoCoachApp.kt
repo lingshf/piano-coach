@@ -176,7 +176,10 @@ fun PianoCoachScreen(
                         ScoreView(
                             state.pages,
                             css,
-                            state.currentPage,
+                            state.followMeasure,
+                            state.following,
+                            onUserScroll = core::pauseFollow,
+                            onFollow = core::resumeFollow,
                             onViewport = { w, h -> core.setViewport(w, h, verovioScaleFor(widthDp)) },
                             modifier = Modifier.fillMaxSize(),
                         )

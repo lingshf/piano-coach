@@ -68,8 +68,6 @@ class ReadyBackend(private val score: LoadedScore, private val svg: String? = nu
     override suspend fun deleteScore(info: ScoreInfo) = error("not in this test")
 
     override suspend fun render(score: LoadedScore, widthDp: Int, heightDp: Int, scale: Int) = listOfNotNull(svg?.let(::ScorePage))
-
-    override suspend fun pageOf(score: LoadedScore, noteId: String) = 0
 }
 
 /** Stands in for the Oboe synth (this device's sound) and records what it was asked to play. */

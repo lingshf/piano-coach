@@ -13,6 +13,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import pianocoach.score.ExpectedEvent
 import pianocoach.score.ExpectedEventBuilder
 import pianocoach.score.HandSelection
+import pianocoach.score.PageLayout
 import pianocoach.score.ScoreImport
 import java.io.File
 import java.io.IOException
@@ -40,8 +41,8 @@ open class LoadedScore(
     val measureQuarters: Map<Int, Double> by lazy { ExpectedEventBuilder.measureQuarters(timemap, mei) }
 }
 
-/** One engraved page; [svg] comes straight from Verovio. */
-data class ScorePage(val svg: String)
+/** One engraved page; [svg] comes straight from Verovio, [layout] says where its systems and measures are. */
+data class ScorePage(val svg: String, val layout: PageLayout = PageLayout.parse(svg))
 
 /** What the app needs from the Score context; [ScoreEngine] is the Verovio implementation. */
 interface ScoreBackend {
@@ -73,12 +74,6 @@ interface ScoreBackend {
         heightDp: Int,
         scale: Int,
     ): List<ScorePage>
-
-    /** 0-based page index of a note of [score] in its last layout, or -1. */
-    suspend fun pageOf(
-        score: LoadedScore,
-        noteId: String,
-    ): Int
 }
 
 /**
@@ -206,11 +201,6 @@ class ScoreEngine(private val context: Context) : ScoreBackend {
             tk.redoLayout("{}")
             (1..tk.pageCount).map { ScorePage(tk.renderToSvg(it)) }
         }
-
-    override suspend fun pageOf(
-        score: LoadedScore,
-        noteId: String,
-    ): Int = withContext(thread) { if (current === score) toolkit().pageWithElement(noteId) - 1 else -1 }
 
     private fun toolkit(): VerovioToolkit = toolkit ?: VerovioToolkit(unpackResources().absolutePath).also { toolkit = it }
 

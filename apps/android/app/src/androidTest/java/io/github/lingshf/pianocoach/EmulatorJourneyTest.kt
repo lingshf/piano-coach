@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -14,6 +15,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.LargeTest
@@ -293,5 +296,102 @@ class EmulatorJourneyTest {
                 .cursor == 2
         }
         shot("emu-plug-2-reconnected")
+    }
+
+    private fun assertMeasureInView(what: String) {
+        compose.waitForIdle()
+        compose.onNodeWithTag("score-measure").assertExists()
+        val view = compose.onNodeWithTag("score").getBoundsInRoot()
+        val measure = compose.onNodeWithTag("score-measure").getBoundsInRoot()
+        assertTrue("$what: measure $measure inside the score view $view", measure.top >= view.top && measure.bottom <= view.bottom)
+    }
+
+    private fun scrolledBy(): Float =
+        compose
+            .onNodeWithTag("score")
+            .getBoundsInRoot()
+            .top.value -
+            compose
+                .onNodeWithTag("score-page-0")
+                .getBoundsInRoot()
+                .top.value
+
+    private fun playUntilMeasure(measure: Int) {
+        while (vm.practice.view.value!!
+                .current.measure < measure
+        ) {
+            val cursor =
+                vm.practice.view.value!!
+                    .cursor
+            val pitches =
+                vm.practice.view.value!!
+                    .current.pitches
+            pitches.forEach { assertTrue(piano.noteOn(it)) }
+            waitFor("event $cursor matched") {
+                vm.practice.view.value!!
+                    .cursor > cursor
+            }
+            pitches.forEach { piano.noteOff(it) }
+        }
+    }
+
+    /** AN15: on a long score the view follows the measure, turns pages, pauses for a hand scroll and jumps to a section. */
+    @Test
+    fun aLongScoreFollowsTheMeasureAcrossPagesAndSections() {
+        waitFor("bundled scores listed") {
+            vm.ui.value.scores
+                .isNotEmpty()
+        }
+        val prelude =
+            vm.ui.value.scores
+                .first { it.asset.contains("prelude") }
+        onUi { vm.selectScore(prelude) }
+        waitFor("Prelude loaded and rendered", 90_000) {
+            val s = vm.ui.value
+            s.selected == prelude && !s.loading && s.error == null && s.pages.size > 1 && vm.practice.view.value != null
+        }
+        connectFakePiano()
+        assertMeasureInView("start")
+        assertEquals(0f, scrolledBy(), 1f)
+        shot("emu-follow-1-start")
+
+        playUntilMeasure(12)
+        assertTrue(vm.ui.value.following)
+        assertMeasureInView("measure 12")
+        assertTrue("the view turned past the start", scrolledBy() > 0f)
+        shot("emu-follow-2-measure-12")
+
+        compose.onNodeWithTag("score-scroll").performTouchInput { swipeDown() }
+        waitFor("following paused by the hand scroll") { !vm.ui.value.following }
+        compose.onNodeWithTag("score-follow").assertIsDisplayed()
+        val handScroll = scrolledBy()
+        playUntilMeasure(13)
+        compose.waitForIdle()
+        assertEquals("a hand scroll is kept while playing", handScroll, scrolledBy(), 1f)
+        shot("emu-follow-3-hand-scroll")
+
+        compose.onNodeWithTag("score-follow").performClick()
+        waitFor("following again") { vm.ui.value.following }
+        compose.onNodeWithTag("score-follow").assertDoesNotExist()
+        assertMeasureInView("after Follow")
+        shot("emu-follow-4-follow-again")
+
+        onUi { vm.setSection(Section(28, 31)) }
+        waitFor("section 28–31 set") {
+            vm.ui.value.section == Section(28, 31) &&
+                vm.practice.view.value!!
+                    .current.measure == 28
+        }
+        assertMeasureInView("section start")
+        val sectionStart = vm.ui.value.followMeasure
+        shot("emu-follow-5-section-28")
+
+        compose.onNodeWithTag("demo").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        waitFor("the demo moves to the next measure", 30_000) { vm.ui.value.followMeasure != sectionStart }
+        assertTrue(vm.ui.value.demoPlaying)
+        assertMeasureInView("demo")
+        shot("emu-follow-6-demo")
+        compose.onNodeWithTag("demo").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        waitFor("demo stopped, back at the section start") { !vm.ui.value.demoPlaying && vm.ui.value.followMeasure == sectionStart }
     }
 }
