@@ -38,6 +38,48 @@ class PageLayoutTest {
         assertEquals(-1, layout.systemOf("nope"))
     }
 
+    /** AN18 (R8.11): a system's extent is everything it draws, up to the neighbours' staves. */
+    @Test
+    fun aSystemSpansWhatItDrawsButNotItsNeighboursStaves() {
+        val svg =
+            """
+            <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 100 100">
+              <svg class="definition-scale" viewBox="0 0 1000 1000">
+                <g class="page-margin" transform="translate(0, 0)">
+                  <g class="system">
+                    <g id="m1" class="measure">
+                      <g class="staff"><path d="M0 200 L1000 200"/><path d="M0 300 L1000 300"/></g>
+                      <g class="slur"><path d="M100,150 C200,40 300,40 400,150"/></g>
+                      <g class="pedal"><polyline points="100,420 200,450"/></g>
+                      <g class="trill"><path d="m10 10 l5 900"/></g>
+                    </g>
+                    <g class="section placeholder systemMilestone"><ellipse cx="0" cy="550" rx="10" ry="10"/></g>
+                  </g>
+                  <g class="system">
+                    <g id="m2" class="measure">
+                      <g class="staff"><path d="M0 600 L1000 600"/><path d="M0 700 L1000 700"/></g>
+                      <g class="clef"><use xlink:href="#E050" transform="translate(100, 800) scale(0.72, 0.72)"/></g>
+                    </g>
+                  </g>
+                </g>
+              </svg>
+            </svg>
+            """.trimIndent()
+        val (first, second) = PageLayout.parse(svg).systems
+        assertEquals("a slur's curve above the staves", 0.04f, first.drawnTop, 1e-4f)
+        assertEquals("a pedal mark below; relative paths and placeholders are not measured", 0.45f, first.drawnBottom, 1e-4f)
+        assertEquals(0.2f, first.box.top, 1e-4f)
+        assertEquals("a glyph reaching up stops at the previous system's staves", 0.3f, second.drawnTop, 1e-4f)
+        assertEquals("and down at the page's end", 1f, second.drawnBottom, 1e-4f)
+    }
+
+    @Test
+    fun theSharedPageSystemsReachBeyondTheirStavesWithoutOverlapping() {
+        val layout = PageLayout.parse(File(fixtures, "verovio/twinkle.page1.svg").readText())
+        for (s in layout.systems) assertTrue("$s draws more than its staves", s.drawnTop < s.box.top && s.drawnBottom >= s.box.bottom)
+        layout.systems.zipWithNext { a, b -> assertTrue("$a then $b", a.drawnBottom <= b.box.top && b.drawnTop >= a.box.bottom) }
+    }
+
     @Test
     fun anythingButAVerovioPageSaysWhyItCannotBeFollowed() {
         fun reason(svg: String) = assertThrows(IllegalArgumentException::class.java) { PageLayout.parse(svg) }.message!!
