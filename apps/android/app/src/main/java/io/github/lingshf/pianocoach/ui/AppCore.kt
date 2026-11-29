@@ -60,6 +60,8 @@ data class AppUiState(
     val importing: Boolean = false,
     val importError: String? = null,
     val pages: List<ScorePage> = emptyList(),
+    /** Counts published engravings: the view redraws (and re-reports) every page of a new one, even one equal to the last. */
+    val engraving: Int = 0,
     val pitches: Map<String, Int> = emptyMap(),
     val measures: IntRange? = null,
     val hands: HandSelection = HandSelection.BOTH,
@@ -431,7 +433,7 @@ class AppCore(
                         return@launch
                     }
                 if (!current()) return@launch
-                _ui.update { it.copy(pages = pages) }
+                _ui.update { it.copy(pages = pages, engraving = it.engraving + 1) }
             }
     }
 

@@ -175,6 +175,7 @@ fun PianoCoachScreen(
                     Box(m) {
                         ScoreView(
                             state.pages,
+                            state.engraving,
                             highlight,
                             state.followMeasure,
                             state.following,

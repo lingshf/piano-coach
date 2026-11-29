@@ -84,6 +84,7 @@ data class Highlight(
 @Composable
 fun ScoreView(
     pages: List<ScorePage>,
+    engraving: Int,
     highlight: Highlight,
     measure: String?,
     following: Boolean,
@@ -112,7 +113,7 @@ fun ScoreView(
         Column(Modifier.fillMaxSize().verticalScroll(scroll).testTag("score-scroll")) {
             pages.forEachIndexed { i, page ->
                 val css = remember(page, highlight) { highlight.cssFor(page.layout.noteIds) }
-                SvgPage(page, css, measure, onPageError, Modifier.testTag("score-page-$i"))
+                SvgPage(page, engraving, css, measure, onPageError, Modifier.testTag("score-page-$i"))
             }
         }
         if (!following) {
@@ -137,6 +138,7 @@ object PageRenderer {
 @Composable
 private fun SvgPage(
     page: ScorePage,
+    engraving: Int,
     css: String,
     measure: String?,
     onPageError: (page: ScorePage, reason: String) -> Unit,
@@ -144,9 +146,9 @@ private fun SvgPage(
 ) {
     val pageError by rememberUpdatedState(onPageError)
     // Until a page is parsed, its layout gives the shape; the last picture stays until the next is ready.
-    var svg by remember(page.svg) { mutableStateOf<SVG?>(null) }
-    var picture by remember(page.svg) { mutableStateOf<Picture?>(null) }
-    LaunchedEffect(page.svg) {
+    var svg by remember(page.svg, engraving) { mutableStateOf<SVG?>(null) }
+    var picture by remember(page.svg, engraving) { mutableStateOf<Picture?>(null) }
+    LaunchedEffect(page.svg, engraving) {
         PageRenderer.pending.incrementAndGet()
         try {
             svg = withContext(PageRenderer.dispatcher) { SVG.getFromString(page.svg) }

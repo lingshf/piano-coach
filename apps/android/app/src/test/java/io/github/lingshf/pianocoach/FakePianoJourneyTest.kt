@@ -81,6 +81,20 @@ class FakePianoJourneyTest {
                 .isNotEmpty(),
         )
         compose.onNodeWithText("Could not draw page 1 of the score: the page is not drawable SVG", substring = true).assertIsDisplayed()
+
+        // Picking the same score again re-engraves the same bytes: the page is drawn again and fails again.
+        val before =
+            rig.core.ui.value.pages
+                .single()
+        rig.core.selectScore(twinkle.info)
+        rig.settle()
+        rig.shot("an15-page-not-drawable-reselected")
+        assertTrue(
+            "a new engraving was published",
+            rig.core.ui.value.pages
+                .single() !== before,
+        )
+        compose.onNodeWithText("Could not draw page 1 of the score: the page is not drawable SVG", substring = true).assertIsDisplayed()
     }
 
     @Test
