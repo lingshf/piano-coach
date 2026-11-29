@@ -7,25 +7,20 @@ namespace PianoCoach.Score;
 public sealed class ScrollOwnership
 {
     private const double Tolerance = 2;
-    private readonly List<double> _expected = [];
-    private int _unpredictable;
+
+    // The view's own requests in the order it made them: an offset, or null for a move it cannot predict. A settled
+    // offset that matches one of them also settles every request made before it (a later move supersedes them).
+    private readonly List<double?> _requests = [];
     private double? _last;
 
     /// <summary>True once the user has moved the view since <see cref="LayoutStarted"/>.</summary>
     public bool UserMoved { get; private set; }
 
     /// <summary>The view asked to settle at <paramref name="offset"/>.</summary>
-    public void Ours(double offset)
-    {
-        _expected.Add(offset);
-        if (_expected.Count > 16)
-        {
-            _expected.RemoveAt(0); // asked for but never reported (the view was already there)
-        }
-    }
+    public void Ours(double offset) => Request(offset);
 
     /// <summary>The view made one move whose offset it cannot predict (resetting a pinch's zoom factor).</summary>
-    public void OursAnywhere() => _unpredictable++;
+    public void OursAnywhere() => Request(null);
 
     /// <summary>A zoom, resize or new score: positions from before it no longer say anything about the user.</summary>
     public void LayoutStarted() => UserMoved = false;
@@ -35,16 +30,15 @@ public sealed class ScrollOwnership
     {
         var last = _last;
         _last = offset;
-        var i = _expected.FindIndex(e => Math.Abs(e - offset) <= Tolerance);
-        if (i >= 0)
+        var i = _requests.FindIndex(e => e is { } o && Math.Abs(o - offset) <= Tolerance);
+        if (i < 0)
         {
-            _expected.RemoveRange(0, i + 1);
-            return false;
+            i = _requests.IndexOf(null);
         }
 
-        if (_unpredictable > 0)
+        if (i >= 0)
         {
-            _unpredictable--;
+            _requests.RemoveRange(0, i + 1);
             return false;
         }
 
@@ -53,9 +47,18 @@ public sealed class ScrollOwnership
             return false; // the view did not move (a re-measure or a zoom factor reset)
         }
 
-        _expected.Clear();
+        _requests.Clear();
         UserMoved = true;
         return true;
+    }
+
+    private void Request(double? offset)
+    {
+        _requests.Add(offset);
+        if (_requests.Count > 16)
+        {
+            _requests.RemoveAt(0); // asked for but never reported (the view was already there)
+        }
     }
 }
 

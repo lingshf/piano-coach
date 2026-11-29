@@ -46,8 +46,7 @@ public sealed partial class MainWindow
 
         // A few bytes, written in order on the UI thread so the last zoom is the one kept. If the file cannot be read
         // or written now, the zoom still applies and is kept in memory until it can be saved.
-        var hadError = _zoomPreferences.LastError is not null;
-        if (!_zoomPreferences.Remember(p.Id, Score.ZoomPercent) && !hadError)
+        if (!_zoomPreferences.Remember(p.Id, Score.ZoomPercent) && _zoomPreferences.NewSaveFailure)
         {
             // Once per run of failures; the zoom applies now and is saved when the file can be written again.
             Show(InfoBarSeverity.Warning, "Zoom not saved", $"{Score.ZoomPercent}% applies now but could not be remembered: {_zoomPreferences.LastError}");
