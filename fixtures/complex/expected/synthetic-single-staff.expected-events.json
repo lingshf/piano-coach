@@ -1,0 +1,63 @@
+{
+ "tempo": 120,
+ "tempoMap": [
+  {"quarter": 0.0, "bpm": 120}
+ ],
+ "measures": [
+  {"measure": 0, "occurrence": 1, "quarter": 0.0, "length": 1.0},
+  {"measure": 1, "occurrence": 1, "quarter": 1.0, "length": 3.0},
+  {"measure": 2, "occurrence": 1, "quarter": 4.0, "length": 3.0},
+  {"measure": 3, "occurrence": 1, "quarter": 7.0, "length": 3.0},
+  {"measure": 3, "occurrence": 2, "quarter": 10.0, "length": 3.0},
+  {"measure": 3, "occurrence": 3, "quarter": 13.0, "length": 3.0},
+  {"measure": 4, "occurrence": 1, "quarter": 16.0, "length": 3.0},
+  {"measure": 0, "occurrence": 2, "quarter": 19.0, "length": 1.0},
+  {"measure": 1, "occurrence": 2, "quarter": 20.0, "length": 3.0},
+  {"measure": 2, "occurrence": 2, "quarter": 23.0, "length": 3.0}
+ ],
+ "both": [
+  {"quarter": 0.0, "measure": 0, "occurrence": 1, "beat": 1.0, "pitches": [62]},
+  {"quarter": 1.0, "measure": 1, "occurrence": 1, "beat": 1.0, "pitches": [60]},
+  {"quarter": 2.0, "measure": 1, "occurrence": 1, "beat": 2.0, "pitches": [64]},
+  {"quarter": 3.0, "measure": 1, "occurrence": 1, "beat": 3.0, "pitches": [67]},
+  {"quarter": 4.0, "measure": 2, "occurrence": 1, "beat": 1.0, "pitches": [65]},
+  {"quarter": 7.0, "measure": 3, "occurrence": 1, "beat": 1.0, "pitches": [69], "ornaments": [69]},
+  {"quarter": 8.0, "measure": 3, "occurrence": 1, "beat": 2.0, "pitches": [71]},
+  {"quarter": 9.0, "measure": 3, "occurrence": 1, "beat": 3.0, "pitches": [72]},
+  {"quarter": 10.0, "measure": 3, "occurrence": 2, "beat": 1.0, "pitches": [69], "ornaments": [69]},
+  {"quarter": 11.0, "measure": 3, "occurrence": 2, "beat": 2.0, "pitches": [71]},
+  {"quarter": 12.0, "measure": 3, "occurrence": 2, "beat": 3.0, "pitches": [72]},
+  {"quarter": 13.0, "measure": 3, "occurrence": 3, "beat": 1.0, "pitches": [69], "ornaments": [69]},
+  {"quarter": 14.0, "measure": 3, "occurrence": 3, "beat": 2.0, "pitches": [71]},
+  {"quarter": 15.0, "measure": 3, "occurrence": 3, "beat": 3.0, "pitches": [72]},
+  {"quarter": 16.0, "measure": 4, "occurrence": 1, "beat": 1.0, "pitches": [67]},
+  {"quarter": 19.0, "measure": 0, "occurrence": 2, "beat": 1.0, "pitches": [62]},
+  {"quarter": 20.0, "measure": 1, "occurrence": 2, "beat": 1.0, "pitches": [60]},
+  {"quarter": 21.0, "measure": 1, "occurrence": 2, "beat": 2.0, "pitches": [64]},
+  {"quarter": 22.0, "measure": 1, "occurrence": 2, "beat": 3.0, "pitches": [67]},
+  {"quarter": 23.0, "measure": 2, "occurrence": 2, "beat": 1.0, "pitches": [65]}
+ ],
+ "right": [
+  {"quarter": 0.0, "measure": 0, "occurrence": 1, "beat": 1.0, "pitches": [62]},
+  {"quarter": 1.0, "measure": 1, "occurrence": 1, "beat": 1.0, "pitches": [60]},
+  {"quarter": 2.0, "measure": 1, "occurrence": 1, "beat": 2.0, "pitches": [64]},
+  {"quarter": 3.0, "measure": 1, "occurrence": 1, "beat": 3.0, "pitches": [67]},
+  {"quarter": 4.0, "measure": 2, "occurrence": 1, "beat": 1.0, "pitches": [65]},
+  {"quarter": 7.0, "measure": 3, "occurrence": 1, "beat": 1.0, "pitches": [69], "ornaments": [69]},
+  {"quarter": 8.0, "measure": 3, "occurrence": 1, "beat": 2.0, "pitches": [71]},
+  {"quarter": 9.0, "measure": 3, "occurrence": 1, "beat": 3.0, "pitches": [72]},
+  {"quarter": 10.0, "measure": 3, "occurrence": 2, "beat": 1.0, "pitches": [69], "ornaments": [69]},
+  {"quarter": 11.0, "measure": 3, "occurrence": 2, "beat": 2.0, "pitches": [71]},
+  {"quarter": 12.0, "measure": 3, "occurrence": 2, "beat": 3.0, "pitches": [72]},
+  {"quarter": 13.0, "measure": 3, "occurrence": 3, "beat": 1.0, "pitches": [69], "ornaments": [69]},
+  {"quarter": 14.0, "measure": 3, "occurrence": 3, "beat": 2.0, "pitches": [71]},
+  {"quarter": 15.0, "measure": 3, "occurrence": 3, "beat": 3.0, "pitches": [72]},
+  {"quarter": 16.0, "measure": 4, "occurrence": 1, "beat": 1.0, "pitches": [67]},
+  {"quarter": 19.0, "measure": 0, "occurrence": 2, "beat": 1.0, "pitches": [62]},
+  {"quarter": 20.0, "measure": 1, "occurrence": 2, "beat": 1.0, "pitches": [60]},
+  {"quarter": 21.0, "measure": 1, "occurrence": 2, "beat": 2.0, "pitches": [64]},
+  {"quarter": 22.0, "measure": 1, "occurrence": 2, "beat": 3.0, "pitches": [67]},
+  {"quarter": 23.0, "measure": 2, "occurrence": 2, "beat": 1.0, "pitches": [65]}
+ ],
+ "left": []
+}

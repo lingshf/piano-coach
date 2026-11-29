@@ -22,11 +22,16 @@ This document defines what the app's words mean and which rules every platform m
 | Count-in | Metronome clicks before the first expected event in tempo mode. | |
 | Metronome | Clicks on every quarter note at the chosen tempo. It is Playback and never grades. | |
 | Timing grade | How a tempo-mode event was played: `onTime`, `early`, `late` or `missed`. | "score" |
-| Section | A continuous range of measures chosen for practice. | |
+| Section | A continuous range of measures chosen for practice, in performance order (D9). | |
 | Pass | One play-through of a section from its first to its last expected event. A pass ends when the last event is completed, and the cursor then returns to the section's start automatically. | |
 | Clean pass | A pass with zero wrong notes. | |
 | Demo playback | The app plays the score itself and highlights along: on the connected piano over MIDI out, or on the device's own audio when no piano is connected (D8). Demo playback never counts as a pass. | |
 | Input source | The selected MIDI device (USB or Bluetooth) or the on-screen keyboard. | |
+| Performance order | The order in which measures are played after expanding repeats, voltas, D.C., D.S., Fine and Coda (D9). Expected events, sections and tempo mode use it. | "written order" for this |
+| Occurrence | Which time a written measure is played in performance order, from 1. The UI shows it as "m5 (2nd time)". | "pass" (a pass is a play-through of a section) |
+| Grace note | A small ornamental note without its own time value. It is optional: playing it is neither a match nor a wrong note. | |
+| Ornament | A trill, mordent or turn on a note. Only its written main note is required; neighbouring notes within 2 semitones are ignored. | |
+| Current measure | The measure (and occurrence) of the current expected event, or of the demo's position. The UI highlights it and keeps it and the next system visible (D10). | |
 
 ## Contexts
 
@@ -52,6 +57,10 @@ Data flows one way only: Score and Input feed Practice, and Practice feeds the U
 7. **Tempo mode grades timing.** In tempo mode the score advances at the chosen tempo whether or not the player keeps up. Each expected event gets one timing grade from the time of its latest matched note (a chord is graded by its last note): within ±100 ms is `onTime`, up to 250 ms early or late is `early` or `late`, and an event not completed within 250 ms after its time is `missed`. Wrong notes are still recorded (D3). The report adds timing counts and offsets. Wait mode (D2) is unchanged.
 
 8. **Demo plays on the piano when one is connected.** With a piano connected the demo is sent to it as MIDI out (USB or BLE) and nothing sounds locally; with none it plays on the device's own audio. Routing is automatic. When the demo stops, pauses, or the piano is switched, disconnected or lost, or the app exits, every held note is released and All Notes Off (CC 123) is sent; a piano lost mid-demo gets All Notes Off first, then the demo either stops or falls back to local audio, as the platform chooses (R7).
+
+9. **Complex scores are practised in performance order.** Repeats, voltas, D.C., D.S., Fine and Coda are expanded into the order they are played; each expected event keeps its written measure number plus its occurrence. Grace notes are optional. For a trill, mordent or turn only the written main note is required, and extra notes within 2 semitones of it are ignored. An arpeggiated chord may be played in any order and in tempo mode is graded by its earliest note. Tempo mode follows the score's tempo changes, scaled by the tempo percent; the count-in uses the tempo at the start point. The piano is the first part with two staves (staff 1 right hand, staff 2 left hand); a one-staff piano part is the right hand; other parts are ignored. Pedal is never graded (R8).
+
+10. **The score follows the player.** In wait mode, tempo mode and the demo, the UI highlights the current notes and the current measure and keeps the current measure and the next system visible, scrolling or turning the page by itself. When the user scrolls by hand, following pauses until they tap "跟随" (Follow). Starting section practice jumps to the section start. This is UI behaviour with no fixtures (R8.11).
 
 ## Where it lives in code
 
