@@ -8,6 +8,7 @@ struct PianoCoachApp: App {
     @State private var midi = MIDIManager()
     @State private var settings = AppSettings()
     @State private var fakePiano = FakePiano()
+    @State private var history = HistoryModel()
 
     var body: some Scene {
         WindowGroup {
@@ -15,6 +16,7 @@ struct PianoCoachApp: App {
                 .environment(midi)
                 .environment(settings)
                 .environment(fakePiano)
+                .environment(history)
                 .task(id: settings.fakePianoEnabled) {
                     fakePiano.onTopologyChange = midi.refresh
                     if settings.fakePianoEnabled { fakePiano.plugIn() } else { fakePiano.unplug() }
@@ -52,6 +54,7 @@ final class AppSettings {
 /// Score list beside the score on iPad; a navigation stack on iPhone.
 struct RootView: View {
     @Environment(MIDIManager.self) private var midi
+    @Environment(HistoryModel.self) private var history
     @State private var library = ScoreLibrary()
     @State private var selection: ScoreFile?
     @State private var showDevices = false
@@ -107,6 +110,13 @@ struct RootView: View {
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     connectionButton
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    NavigationLink {
+                        HistoryView()
+                    } label: {
+                        Label("History", systemImage: "clock.arrow.circlepath")
+                    }
                 }
                 ToolbarItem(placement: .secondaryAction) {
                     NavigationLink {
@@ -172,6 +182,7 @@ struct RootView: View {
             for file in files {
                 do {
                     try await library.delete(file)
+                    history.clear(scoreId: file.id)
                 } catch {
                     importError = error.localizedDescription
                 }
