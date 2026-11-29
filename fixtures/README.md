@@ -16,6 +16,8 @@ Every platform's unit tests read these files directly.
 | `complex/practice/*.json` | Wait-mode cases on a complex score (`score`, `hands`, optional `section` with `fromOccurrence`), R8.8 and R8.10 | `tools/gen_complex.py`, hand-written cases checked against a reference grader |
 | `stars/stars.json` | Star cases for rule R9: report counts, passes or finished, and the expected 0–3 stars, including the 60/80/95 % edges | Written by hand, checked against a reference implementation of R9 |
 | `complex/tempo/*.json` | Tempo-mode cases with `tempoMap`, arpeggios, graces and ornaments, R8.9 | `tools/gen_complex.py`, hand-written cases checked against a reference grader |
+| `library/catalog.json`, `catalog.schema.json` | The song library (D12): 6 levels, the tag vocabulary and every piece with both titles, pinyin, level, tags, key, metre, tempo, measures, duration, source, file and licence | Written by hand; validated by `tools/validate_library.py` |
+| `library/scores/*.musicxml` | Library pieces: CC0 engravings of public-domain melodies and PDMX CC0/PDM files; sources and licences in `library/SOURCES.md` | `tools/gen_library.py` / downloaded |
 
 ## Score provenance
 
@@ -42,6 +44,18 @@ licences are in [`complex/SOURCES.md`](complex/SOURCES.md). The synthetic and re
 test-only.
 Pieces still under copyright (for example Castle in the Sky or Mariage d'Amour) are never bundled; users
 import their own MusicXML instead, and imported files stay on the device.
+
+The song library in `library/` references these pieces too and adds more; its sources and licences are in
+[`library/SOURCES.md`](library/SOURCES.md).
+
+Regenerate the library engravings, then validate the catalog (schema, licences and each file's measures, tempo,
+metre, key and duration, plus a Verovio render) after changing `library/`:
+
+```powershell
+python fixtures/tools/gen_library.py
+pip install jsonschema verovio==6.4.1
+python fixtures/tools/validate_library.py
+```
 
 Regenerate after changing a score:
 
