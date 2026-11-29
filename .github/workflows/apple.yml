@@ -265,7 +265,8 @@ jobs:
           xcodebuild -project PianoCoach.xcodeproj -scheme PianoCoach -configuration Debug \
             -destination "id=$UDID" -derivedDataPath DerivedData -resultBundlePath TestResults.xcresult \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            test | tail -n 200
+            test > test.log 2>&1 || { grep -E 'error:|with failure' test.log | head -n 50; tail -n 100 test.log; exit 1; }
+          grep -E 'Executed|TEST SUCCEEDED' test.log | tail -n 5
       - name: Export screenshots
         if: always()
         working-directory: apps/apple
