@@ -151,7 +151,7 @@
                                 Content="+" Click="OnZoomIn" ToolTipService.ToolTip="Zoom in (Ctrl +)" />
                     </StackPanel>
                 </Grid>
-                <Button x:Name="FollowButton" AutomationProperties.AutomationId="FollowButton" Content="跟随 · Follow"
+                <Button x:Name="FollowButton" Grid.Row="1" AutomationProperties.AutomationId="FollowButton" Content="跟随 · Follow"
                         Visibility="Collapsed" Click="OnFollow" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="8"
                         Style="{StaticResource AccentButtonStyle}" ToolTipService.ToolTip="Following paused because you scrolled. Jump back to the current measure." />
             </Grid>
