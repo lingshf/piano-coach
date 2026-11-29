@@ -3,6 +3,7 @@ package io.github.lingshf.pianocoach
 import android.graphics.Bitmap
 import android.os.SystemClock
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
@@ -15,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.lifecycle.ViewModelProvider
@@ -31,12 +33,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import pianocoach.practice.Section
 import pianocoach.practice.TempoGrade
 import pianocoach.practice.TempoSession
+import pianocoach.profile.ProfileMode
 import pianocoach.score.ExpectedEvent
 import java.io.File
 
@@ -85,9 +89,15 @@ class EmulatorJourneyTest {
         while (pagesDrawing() > 0 && SystemClock.uptimeMillis() < drawEnd) SystemClock.sleep(50)
         SystemClock.sleep(300)
         val out = screenshotDir()
-        val bitmap = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+        // The emulator now and then returns no screenshot; try again before failing.
+        var bitmap: Bitmap? = null
+        for (attempt in 0 until 3) {
+            bitmap = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+            if (bitmap != null) break
+            SystemClock.sleep(500)
+        }
         assertNotNull("screenshot $name", bitmap)
-        File(out, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        File(out, "$name.png").outputStream().use { bitmap!!.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
     private fun screenshotDir(): File {
@@ -144,6 +154,51 @@ class EmulatorJourneyTest {
         compose.onNodeWithTag("inputStatus").assertTextEquals("Connected: ${piano.name}")
     }
 
+    /** Opens the parent area through the core, answering its gate. */
+    private fun openParentArea() {
+        onUi { vm.core.askParentGate() }
+        val gate = checkNotNull(vm.core.profiles.value.gate)
+        onUi { vm.core.answerParentGate("${gate.a + gate.b}") }
+        waitFor("parent area open") { vm.core.profiles.value.parentOpen }
+    }
+
+    /**
+     * Profiles are kept on the device: start every journey on the single adult profile, removing any
+     * profile an earlier (failed) run left behind, so the app opens straight into practice.
+     */
+    @Before
+    fun startAsTheOnlyAdultProfile() {
+        waitFor("profiles read") { vm.core.profiles.value.list != null }
+        val extra =
+            vm.core.profiles.value.list!!
+                .profiles
+                .drop(1)
+        if (extra.isNotEmpty()) {
+            openParentArea()
+            extra.forEach { p -> onUi { assertTrue(vm.core.deleteProfile(p.id)) } }
+            onUi { vm.core.closeParentArea() }
+        }
+        val first =
+            vm.core.profiles.value.list!!
+                .profiles
+                .single()
+        if (first.mode != ProfileMode.ADULT) {
+            openParentArea()
+            onUi { assertTrue(vm.core.updateProfile(first.id, first.nickname, first.picture, ProfileMode.ADULT)) }
+            onUi { vm.core.closeParentArea() }
+        }
+        if (vm.core.profiles.value.list!!
+                .activeId != first.id
+        ) {
+            onUi { vm.core.selectProfile(first.id) }
+        }
+        waitFor("adult profile active") {
+            vm.core.profiles.value.list
+                ?.active
+                ?.id == first.id
+        }
+    }
+
     private fun sectionEvents(): List<ExpectedEvent> {
         var events = emptyList<ExpectedEvent>()
         onUi { events = vm.core.sectionEvents() }
@@ -174,6 +229,125 @@ class EmulatorJourneyTest {
         compose.onNodeWithTag("report").assertIsDisplayed()
         compose.onAllNodesWithText("Goal reached", substring = true).assertCountEquals(2) // status bar + report
         shot("emu-wait-2-goal-report")
+    }
+
+    @Test
+    fun aParentAddsAKidWhosePracticeAndStarsStayInTheirOwnProfile() {
+        val adult =
+            vm.core.profiles.value.list!!
+                .active!!
+        openTwinkle()
+        // The history file is read in the background; give it time before taking the adult's entries.
+        SystemClock.sleep(1_000)
+        compose.waitForIdle()
+        val adultHistory = vm.core.history.value
+        connectFakePiano()
+
+        // The parent gate guards adding a profile.
+        compose.onNodeWithTag("openParentArea").performClick()
+        compose.onNodeWithTag("parentGate").assertIsDisplayed()
+        compose.onNodeWithTag("gateAnswer").performTextInput("0")
+        compose.onNodeWithTag("gateOk").performClick()
+        compose.onNodeWithTag("gateQuestion").assertIsDisplayed()
+        assertFalse(vm.core.profiles.value.parentOpen)
+        val gate = checkNotNull(vm.core.profiles.value.gate)
+        compose.onNodeWithTag("gateAnswer").performTextInput("${gate.a + gate.b}")
+        compose.onNodeWithTag("gateOk").performClick()
+        compose.onNodeWithTag("parentArea").assertIsDisplayed()
+        compose.onNodeWithTag("addProfile").performClick()
+        compose.onNodeWithTag("nickname").performTextInput("Mia")
+        compose.onNodeWithTag("picture-cat").performClick()
+        compose.onNodeWithTag("modeKid").performClick()
+        compose.onNodeWithTag("saveProfile").performClick()
+        waitFor("kid profile added") {
+            vm.core.profiles.value.list!!
+                .profiles.size == 2
+        }
+        compose.onNodeWithTag("closeParentArea").performClick()
+
+        try {
+            compose.onNodeWithTag("switchProfile").performClick()
+            compose.onNodeWithTag("profilePicker").assertIsDisplayed()
+            shot("emu-an17-1-picker")
+            compose.onNodeWithTag("pickProfile-Mia").performClick()
+            waitFor("kid profile active with its own history") {
+                val p = vm.core.profiles.value.list!!
+                p.active?.nickname == "Mia"
+            }
+            assertEquals(
+                ProfileMode.KID,
+                vm.core.profiles.value.list!!
+                    .active!!
+                    .mode,
+            )
+            assertTrue(
+                "a new kid starts with no history",
+                vm.core.history.value
+                    .isEmpty(),
+            )
+            compose.onNodeWithTag("kidHome").assertIsDisplayed()
+            compose.onNodeWithTag("weekStickers").assertIsDisplayed()
+            compose.onNodeWithTag("dailyGoal").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithTag("inputStatus").assertDoesNotExist()
+            shot("emu-an17-2-kid-home")
+
+            val twinkle =
+                vm.ui.value.scores
+                    .first { it.asset.contains("twinkle") }
+            compose.onNodeWithTag("shelf-${twinkle.asset}").performScrollTo().performClick()
+            waitFor("kid practice ready", 60_000) {
+                val s = vm.ui.value
+                s.selected == twinkle && !s.loading && s.pages.isNotEmpty() && vm.practice.view.value != null
+            }
+            assertEquals("a kid always practises toward one clean pass", 1, vm.ui.value.goal)
+            compose.onNodeWithTag("kidHands-BOTH").assertIsDisplayed()
+            compose.onNodeWithTag("kidSpeed-0.5").assertIsDisplayed()
+            assertTrue("the piano stays connected across profiles", piano.connected.value)
+            shot("emu-an17-3-kid-practice")
+
+            compose.onNodeWithTag("fakePianoPlay").performScrollTo().performClick()
+            waitFor("kid result after a clean pass", 60_000, panelClock = true) { vm.ui.value.report != null }
+            compose.onNodeWithTag("report").assertIsDisplayed()
+            compose.onNodeWithTag("stars-3").assertIsDisplayed()
+            compose.onNodeWithTag("newBest").assertIsDisplayed()
+            shot("emu-an17-4-kid-result")
+            waitFor("the kid's session saved") { vm.core.history.value.size == 1 }
+            assertEquals(
+                3,
+                vm.core.history.value
+                    .single()
+                    .stars,
+            )
+            compose.onNodeWithTag("resultHome").performClick()
+            compose.onNodeWithTag("kidHome").assertIsDisplayed()
+            // The shelf card merges its stars into one node: its description carries the best stars.
+            compose
+                .onNodeWithTag("shelf-${twinkle.asset}")
+                .performScrollTo()
+                .assert(
+                    androidx.compose.ui.test
+                        .hasContentDescription("3 of 3 stars"),
+                ).assertIsDisplayed()
+
+            // Back to the adult: none of the kid's practice or stars show there.
+            compose.onNodeWithTag("switchProfile").performClick()
+            compose.onNodeWithTag("pickProfile-${adult.nickname}").performClick()
+            waitFor("adult profile back") {
+                vm.core.profiles.value.list!!
+                    .active
+                    ?.id == adult.id &&
+                    vm.core.history.value == adultHistory
+            }
+            compose.onNodeWithTag("kidHome").assertDoesNotExist()
+            compose.onNodeWithTag("score").assertIsDisplayed()
+        } finally {
+            openParentArea()
+            vm.core.profiles.value.list!!
+                .profiles
+                .filter { it.nickname == "Mia" }
+                .forEach { p -> onUi { vm.core.deleteProfile(p.id) } }
+            onUi { vm.core.closeParentArea() }
+        }
     }
 
     @Test

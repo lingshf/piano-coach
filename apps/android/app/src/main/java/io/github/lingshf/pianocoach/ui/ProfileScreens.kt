@@ -196,7 +196,7 @@ fun ParentGateDialog(
         title = { Text("For grown-ups") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("What is ${gate.question}?", modifier = Modifier.testTag("gateQuestion"))
+                Text("What is ${gate.a} + ${gate.b}?", modifier = Modifier.testTag("gateQuestion"))
                 OutlinedTextField(
                     answer,
                     { answer = it.filter(Char::isDigit).take(3) },
