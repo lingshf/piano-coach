@@ -27,6 +27,8 @@ public struct MEIIndex: Sendable {
     public private(set) var measureOfNote: [String: Int] = [:]
     public private(set) var measureNumberByID: [String: Int] = [:]
     public private(set) var tieEnds: Set<String> = []
+    /// Notes drawn as grace notes (`@grace` on the note or its chord); never a principal's note.
+    public private(set) var graceNotes: Set<String> = []
     /// Tie start note id -> tie end note id.
     public private(set) var tieTargets: [String: String] = [:]
     /// Written meter length in quarter notes of each measure number, from the meter in force.
@@ -53,6 +55,7 @@ public struct MEIIndex: Sendable {
         private var staff: Int?
         /// `@staff` of the enclosing chord, for a chord drawn on another staff.
         private var chordStaff: Int?
+        private var chordGrace = false
         private var measure: Int?
         private var meterQuarters: Double?
         private var scoreDefs = 0
@@ -90,10 +93,12 @@ public struct MEIIndex: Sendable {
                 staff = attributes["n"].flatMap(Int.init)
             case "chord":
                 chordStaff = attributes["staff"].flatMap(Int.init)
+                chordGrace = attributes["grace"] != nil
             case "note":
                 if let id {
                     index.staffOfNote[id] = attributes["staff"].flatMap(Int.init) ?? chordStaff ?? staff
                     index.measureOfNote[id] = measure
+                    if chordGrace || attributes["grace"] != nil { index.graceNotes.insert(id) }
                 }
             case "tie":
                 if let start = attributes["startid"].map(Self.reference),
@@ -122,6 +127,7 @@ public struct MEIIndex: Sendable {
                 staff = nil
             } else if name == "chord" {
                 chordStaff = nil
+                chordGrace = false
             } else if name == "scoreDef" {
                 inFirstScoreDef = false
             }
@@ -220,7 +226,9 @@ public enum PerformanceNoteIDs {
                 index = measureIndex[id] ?? -1
                 start = entry.qstamp
             }
-            for id in entry.on ?? [] where !mei.tieEnds.contains(id) {
+            // R8 events carry their grace notes as a pitch set, so a principal never links to a grace glyph,
+            // even one of the same pitch at the principal's written offset.
+            for id in entry.on ?? [] where !mei.tieEnds.contains(id) && !mei.graceNotes.contains(id) {
                 guard let pitch = pitches[id] else { continue }
                 drawn[Key(measure: index, offset: offsetKey(entry.qstamp - start), pitch: pitch), default: []]
                     .append(Drawn(staff: mei.staffOfNote[id] ?? 0, id: id, seq: seq))
