@@ -20,6 +20,9 @@ dataset recommends). Each `.mxl` was unzipped to its root MusicXML file without 
 | `chopin-nocturne-op9-no2.musicxml` | Chopin, Nocturne in E-flat major Op. 9 No. 2 | `mxl/3/4/Qmd5ipEVB79GcLu47C1xmjg69dBwXjffA4YPFCe3oHLKyc.mxl` | Public Domain Mark 1.0 <https://creativecommons.org/publicdomain/mark/1.0/> |
 | `satie-gymnopedie-1.musicxml` | Satie, Gymnopédie No. 1 (1888) | `mxl/9/12/QmRBLhDuMdEtFet2nSQ5vKRny8wQG42VMBsitwhwL65Eet.mxl` | CC0 1.0 <https://creativecommons.org/publicdomain/zero/1.0/> |
 
+The in-app attribution line is the table's Work, then `from PDMX / MuseScore.com`, then the licence name, joined by
+` · ` — for example `Satie, Gymnopédie No. 1 (1888) · from PDMX / MuseScore.com · CC0 1.0`.
+
 What each one exercises: `fur-elise` has two repeats with first and second endings (106 written, 127 played
 measures; the longest score, used for follow/page-turn tests), grace notes and tuplets; `chopin-nocturne-op9-no2` has
 trills, grace runs, tuplets and 24 tempo marks; `satie-gymnopedie-1` has a wide left hand, ties and no tempo mark.

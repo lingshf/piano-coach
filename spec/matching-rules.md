@@ -1,7 +1,7 @@
 # Matching rules
 
 Detailed rules behind the invariants in [`docs/domain.md`](../docs/domain.md) (cited as
-**D1**–**D10**). Every platform implements them independently and must produce exactly the
+**D1**–**D11**). Every platform implements them independently and must produce exactly the
 expected JSON in [`fixtures/`](../fixtures/README.md) (D6). A rule change edits domain.md and
 this file first, then the fixtures, then each platform.
 
@@ -264,3 +264,23 @@ with no forward mark, a grace chord, a piano part that changes from one staff to
 and public-domain scores; `rejected/` (R8.3 step 4: each score must be rejected; `rejected.json` lists the
 reference reason, wording not compared); `practice/` (R8.8, R8.10) and `tempo/` (R8.9). Each practice and tempo file names its `score` and `hands`; `expected` is the full event list for that
 selection and the optional `section` selects from it.
+
+## R9. Stars (D11)
+
+Stars rate one saved practice (R4.4) of the whole score or a section. They never change grading, and demo playback
+never earns them.
+
+1. **When.** A wait-mode practice earns stars when at least one pass was completed (R4.2), whether it ended by
+   goal, pass limit or the player stopping. A tempo-mode practice earns stars only when it finished (R6.7). Any other
+   saved practice has 0 stars.
+2. **Accuracy.** Wait mode uses the R5 report: `firstTryEvents / completedEvents`, summed over the passes.
+   Tempo mode uses `firstTryEvents / totalEvents` from the R6.8 report, so a `missed` event counts against the
+   player (the R6.8 `accuracy` leaves missed events out and is not used here).
+3. **Stars.** With `f` the first-try events and `n` the denominator above, compared in whole numbers with no
+   rounding: `100·f ≥ 95·n` is 3 stars, else `100·f ≥ 80·n` is 2, else `100·f ≥ 60·n` is 1, else 0.
+   So 59.9 % is 0 stars and 94.999 % is 2.
+4. **Best.** A profile's best stars for a score is the highest of its saved practices on that score, with any hands,
+   section or mode; 0 when it has none. It belongs to that profile only (D11).
+
+Fixture: `fixtures/stars/stars.json`. Each case gives `mode`, the report counts (`totalEvents`, `completedEvents`,
+`firstTryEvents`), `passes` (wait) or `finished` (tempo), and the expected `stars`.
