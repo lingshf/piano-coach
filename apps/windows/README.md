@@ -67,8 +67,7 @@ the app and uploads it as the `PianoCoach-win-x64` artifact: unzip and run `Pian
    not continue on the PC; R7 lets each platform choose). The demo is never silent: if the piano's MIDI out cannot be
    opened or the piano refuses MIDI from this PC when you connect, the app says so and the demo plays on the PC. If
    writes start failing while a demo plays on the piano, that demo stops with a notice and the next **Demo** plays on
-   the PC; it does not continue by itself. Either way the PC plays the demo until you reconnect the piano. (This
-   Windows routing while the input stays connected awaits a canonical D8/R7 update.) If releasing the notes cannot be confirmed, a warning says so. There is no demo pause on Windows.
+   the PC; it does not continue by itself. Either way the PC plays the demo until you reconnect the piano (D8, R7.1). If releasing the notes cannot be confirmed, a warning says so. There is no demo pause on Windows.
    The demo plays in performance order (repeats and jumps expanded). A tie whose start was skipped by a repeat or
    jump sounds its tied note at its own onset.
    **Following** (R8.11): in wait mode, tempo mode and the demo the current measure is shaded and the score scrolls
