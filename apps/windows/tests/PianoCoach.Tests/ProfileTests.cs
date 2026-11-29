@@ -216,6 +216,43 @@ public sealed class ProfileTests : IDisposable
         Assert.False(File.Exists(path + ".deleting"));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WithAnUnreadableListAnUnfinishedDeleteIsUndoneButACommittedOneStaysDeleted(bool committed)
+    {
+        Profile kid;
+        string path;
+        using (var profiles = new ProfileStore(_dir))
+        {
+            await profiles.LoadAsync();
+            kid = (await profiles.CreateAsync(OpenGate(), "Mia", "🐱", ProfileMode.Kid)).Profiles[^1];
+            path = profiles.HistoryPath(kid);
+            using var history = new HistoryStore(path);
+            await history.UpdateAsync(list => PracticeHistory.Add(list, Entry("kept")));
+            File.WriteAllBytes(path + ".retired", []);
+            File.Move(path, path + ".deleting");
+            if (committed)
+            {
+                File.WriteAllBytes(path + ".deleted", []); // the list was written; only removing the copy failed
+            }
+
+            File.WriteAllText(profiles.FilePath, "{ not json");
+        }
+
+        using var reopened = new ProfileStore(_dir);
+        var state = await reopened.LoadAsync();
+        Assert.NotNull(state.SetAsideAs);
+        Assert.Equal(!committed, state.Profiles.Any(p => p.Id == kid.Id));
+        Assert.Equal(!committed, File.Exists(path));
+        Assert.Equal(committed, File.Exists(path + ".retired"));
+        if (!committed)
+        {
+            using var history = new HistoryStore(path);
+            Assert.Equal("kept", Assert.Single((await history.LoadAsync()).Entries).Id);
+        }
+    }
+
     [Fact]
     public async Task AMigrationWhoseRetirementFailsIsNotDoneAndRunsAgainWithLaterSessions()
     {

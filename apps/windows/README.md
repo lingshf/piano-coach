@@ -94,7 +94,8 @@ the app and uploads it as the `PianoCoach-win-x64` artifact: unzip and run `Pian
    stops) before the list is written, nothing counts as migrated and the next start copies the old file again.
    Deleting a profile holds its history's lock and retires its name first (so a save still on its way cannot bring it
    back), then moves the history aside and writes the list; if any step fails the profile, its history and its name are
-   put back and the error is shown, and a delete cut short by a stop is undone on the next start.
+   put back and the error is shown, and a delete cut short by a stop is undone on the next start (also when the profile
+   list itself has to be rebuilt; a finished delete is marked as such and stays deleted).
    **Stars** for a finished session: accuracy ≥ 60% one, ≥ 80% two, ≥ 95% three; each piece shows the profile's best.
    **Kid mode**: a home with one big **Continue** card, the piece shelf with stars, this week's stickers, streak and
    today's goal; practice is wait mode for one clean pass with the hands (🙌 双手, ✋ 右手, 🤚 左手) and demo speed

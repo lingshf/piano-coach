@@ -81,7 +81,9 @@ public sealed class ProfileStore(string dir) : IDisposable
     /// Holding the history's own lock (so a save already running finishes first): retires the file name so no later save
     /// can bring the history back, moves the history out of the way, then saves the list without the profile. If any step
     /// fails, the history and its file name are put back before the error is reported; if the app stops part-way, the next
-    /// load finds the profile still listed with its file name retired and puts them back (<see cref="Repair"/>).
+    /// load finds the profile still listed with its file name retired and puts them back (<see cref="Repair"/>). Once the
+    /// list is written the delete is committed: a <c>.deleted</c> marker records that before the moved copy is removed, so
+    /// a copy left behind is never taken for an unfinished delete if the list later has to be rebuilt (<see cref="Recover"/>).
     /// </summary>
     private void Delete(string id, IReadOnlyList<Profile> list)
     {
@@ -108,11 +110,17 @@ public sealed class ProfileStore(string dir) : IDisposable
 
             try
             {
-                File.Delete(moved);
+                if (File.Exists(moved))
+                {
+                    File.WriteAllBytes(DeletedPath(path), []);
+                    File.Delete(moved);
+                    File.Delete(DeletedPath(path));
+                }
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
-                // The profile is gone and its file name retired; the leftover copy is never read.
+                // The profile is gone and its file name retired; a leftover copy is only read back if the commit marker
+                // could not be written either, and then keeping the sessions is the safe side.
             }
 
             return true;
@@ -136,6 +144,8 @@ public sealed class ProfileStore(string dir) : IDisposable
 
         return list;
     }
+
+    private static string DeletedPath(string path) => path + ".deleted";
 
     private static void Restore(string path)
     {
@@ -222,13 +232,21 @@ public sealed class ProfileStore(string dir) : IDisposable
         });
     }
 
-    /// <summary>Profiles for the history files that are still here, so an unreadable list does not hide anyone's sessions.</summary>
+    /// <summary>
+    /// Profiles for the history files that are still here, so an unreadable list does not hide anyone's sessions; this
+    /// includes a history moved aside by a delete that was never committed (no <c>.deleted</c> marker), which
+    /// <see cref="Repair"/> then puts back.
+    /// </summary>
     private IReadOnlyList<Profile> Recover()
     {
-        var ids = Directory.EnumerateFiles(Dir, "history-*.json")
+        var pending = Directory.EnumerateFiles(Dir, "history-*.json.deleting")
+            .Select(f => f[..^".deleting".Length])
+            .Where(f => !File.Exists(DeletedPath(f)));
+        var ids = Directory.EnumerateFiles(Dir, "history-*.json").Where(f => f.EndsWith(".json", StringComparison.Ordinal)).Concat(pending)
             .Select(f => Path.GetFileNameWithoutExtension(f)["history-".Length..])
+            .Distinct(StringComparer.Ordinal)
             .Where(id => Profiles.IsValid(new Profile(id, "x", "🙂", ProfileMode.Adult, 1)))
-            .OrderBy(id => id == Profiles.DefaultId ? 0 : 1).ThenBy(id => File.GetLastWriteTimeUtc(HistoryPath(id))).ThenBy(id => id, StringComparer.Ordinal)
+            .OrderBy(id => id == Profiles.DefaultId ? 0 : 1).ThenBy(id => File.GetLastWriteTimeUtc(File.Exists(HistoryPath(id)) ? HistoryPath(id) : HistoryPath(id) + ".deleting")).ThenBy(id => id, StringComparer.Ordinal)
             .Take(Profiles.MaxProfiles)
             .ToList();
         if (ids.Count == 0)
