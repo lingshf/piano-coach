@@ -196,11 +196,49 @@ public class UnitTests
         Assert.Equal((110, 90, 200, 50), (ScoreZoom.In(100), ScoreZoom.Out(100), ScoreZoom.In(200), ScoreZoom.Out(50)));
         Assert.Equal((125, 110), (ScoreZoom.In(112), ScoreZoom.Out(112)));
         Assert.Equal((50, 200, 100, 133), (ScoreZoom.Clamp(10), ScoreZoom.Clamp(999), ScoreZoom.Clamp(double.NaN), ScoreZoom.Clamp(133.4)));
-        var map = ScoreZoom.Parse(ScoreZoom.Serialize(new Dictionary<string, int> { ["kid"] = 150, ["parent"] = 75 }));
+        Assert.True(ScoreZoom.TryParse(ScoreZoom.Serialize(new Dictionary<string, int> { ["kid"] = 150, ["parent"] = 75 }), out var map));
         Assert.Equal(new Dictionary<string, int> { ["kid"] = 150, ["parent"] = 75 }, map);
-        Assert.Equal(new Dictionary<string, int> { ["a"] = 200, ["b"] = 50 }, ScoreZoom.Parse("{\"a\": 400, \"b\": 1}"));
-        Assert.Empty(ScoreZoom.Parse("not json"));
-        Assert.Empty(ScoreZoom.Parse(null));
+        Assert.True(ScoreZoom.TryParse("{\"a\": 400, \"b\": 1}", out map));
+        Assert.Equal(new Dictionary<string, int> { ["a"] = 200, ["b"] = 50 }, map);
+        Assert.False(ScoreZoom.TryParse("not json", out _));
+        Assert.True(ScoreZoom.TryParse(null, out map) && map.Count == 0);
+    }
+
+    // M0 #43: a zoom file that cannot be read when the app starts must not be replaced by a map of only the new zoom.
+    [Fact]
+    public void ZoomPreferencesNeverOverwriteAFileTheyCouldNotRead()
+    {
+        var dir = Directory.CreateTempSubdirectory("pc-zoom-").FullName;
+        try
+        {
+            var path = Path.Combine(dir, "zoom.json");
+            File.WriteAllText(path, "{\"default\":150,\"kid\":75}");
+            var prefs = new ZoomPreferences(path);
+            using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                Assert.Equal(100, prefs.For("default"));
+                Assert.False(prefs.Remember("default", 110));
+                Assert.Equal(110, prefs.For("default"));
+            }
+
+            Assert.Equal("{\"default\":150,\"kid\":75}", File.ReadAllText(path));
+            Assert.True(prefs.Remember("default", 125));
+            Assert.True(ScoreZoom.TryParse(File.ReadAllText(path), out var saved));
+            Assert.Equal(new Dictionary<string, int> { ["default"] = 125, ["kid"] = 75 }, saved);
+            Assert.Equal((125, 75), (new ZoomPreferences(path).For("default"), new ZoomPreferences(path).For("kid")));
+
+            // Not a zoom map: set aside, not silently lost.
+            File.WriteAllText(path, "garbage");
+            var fresh = new ZoomPreferences(path);
+            Assert.Equal(100, fresh.For("kid"));
+            Assert.True(fresh.Remember("kid", 90));
+            Assert.Equal("garbage", File.ReadAllText(path + ".unreadable"));
+            Assert.Equal(90, new ZoomPreferences(path).For("kid"));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
     }
 
     [Fact]
