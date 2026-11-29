@@ -1,3 +1,4 @@
+using System.Xml.Linq;
 using PianoCoach.Score;
 
 namespace PianoCoach.Tests;
@@ -58,10 +59,35 @@ public class VerovioTests
         var want = PerformanceScore.TryParse(xml)!.Events(Hands.Both);
         var got = live.ExpectedEvents(Hands.Both);
         Assert.Equal(want.Select(e => (e.Measure, e.Occurrence, string.Join(",", e.Pitches))), got.Select(e => (e.Measure, e.Occurrence, string.Join(",", e.Pitches))));
-        // Every written note links to a drawn one, including cross-staff notes, principals after grace notes and
-        // cadenza runs whose written durations do not add up.
-        var undrawn = got.SelectMany(e => e.Pitches.Except(e.NoteIds.Select(tk.GetMidiPitch)).Select(pitch => (e, pitch))).ToList();
+        // Every written note links to a drawn principal note of its pitch (never a grace note), including cross-staff
+        // notes, principals after grace notes and cadenza runs whose written durations do not add up.
+        var graces = GraceIds(tk);
+        var undrawn = got.SelectMany(e => e.Pitches.Except(e.NoteIds.Where(n => !graces.Contains(n)).Select(tk.GetMidiPitch)).Select(pitch => (e, pitch))).ToList();
         Assert.True(undrawn.Count == 0, $"{undrawn.Count} notes without drawn notes, e.g. {string.Join("; ", undrawn.Take(4).Select(u => $"q{u.e.Quarter} m{u.e.Measure} b{u.e.Beat} {u.pitch}"))}");
+        var linkedGraces = got.SelectMany(e => e.NoteIds.Where(graces.Contains).Select(n => (e, n))).ToList();
+        Assert.True(linkedGraces.Count == 0, $"{linkedGraces.Count} principal notes link a grace note, e.g. {string.Join("; ", linkedGraces.Take(4).Select(u => $"q{u.e.Quarter} m{u.e.Measure} b{u.e.Beat} {u.n}"))}");
+    }
+
+    private static HashSet<string> GraceIds(VerovioToolkit tk) =>
+        [.. XDocument.Parse(tk.GetMei()).Descendants().Where(e => e.Name.LocalName == "note" && ScoreTimeline.IsMeiGrace(e))
+            .Select(e => (string)e.Attribute(XNamespace.Xml + "id")!)];
+
+    // M0 #74 with Verovio itself: the principal after a same-pitch grace note links to its own glyph.
+    [Fact]
+    public void RealVerovioLinksThePrincipalAfterASamePitchGraceNote()
+    {
+        if (!Init.Value)
+        {
+            return;
+        }
+
+        using var tk = new VerovioToolkit(Path.Combine(Dir!, "data"));
+        var first = tk.LoadTimeline(ComplexFixtureTests.SamePitchGraceXml).ExpectedEvents(Hands.Both)[0];
+        var graces = GraceIds(tk);
+        var principal = Assert.Single(XDocument.Parse(tk.GetMei()).Descendants().Where(e => e.Name.LocalName == "note"),
+            e => !ScoreTimeline.IsMeiGrace(e) && tk.GetMidiPitch((string)e.Attribute(XNamespace.Xml + "id")!) == 60);
+        Assert.NotEmpty(graces);
+        Assert.Equal([(string)principal.Attribute(XNamespace.Xml + "id")!], first.NoteIds);
     }
 
     [Fact]

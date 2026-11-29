@@ -87,6 +87,11 @@ public sealed class ScoreTimeline
             {
                 _staffOf[id] = s;
             }
+
+            if (id is not null && IsMeiGrace(note))
+            {
+                _graceIds.Add(id);
+            }
         }
         foreach (var tie in mei.Descendants(Mei + "tie"))
         {
@@ -107,6 +112,11 @@ public sealed class ScoreTimeline
     }
 
     private readonly Dictionary<string, int> _measureIndex;
+    private readonly HashSet<string> _graceIds = [];
+
+    /// <summary>A grace note in Verovio's MEI: its own @grace, or that of its chord or grace group.</summary>
+    public static bool IsMeiGrace(XElement note) =>
+        note.AncestorsAndSelf().Any(e => e.Name.LocalName == "graceGrp" || e.Attribute("grace") is not null);
     private readonly List<int> _staffOrder;
 
     /// <summary>The R8 reading of the MusicXML, or null when the score is not <c>score-partwise</c> (then R1 applies).</summary>
@@ -171,7 +181,9 @@ public sealed class ScoreTimeline
 
             foreach (var id in entry.On ?? [])
             {
-                if (_tieEnds.Contains(id))
+                // Written events are principal notes (their grace notes are listed with them), so a drawn grace note
+                // never stands for one, even of the same pitch.
+                if (_tieEnds.Contains(id) || _graceIds.Contains(id))
                 {
                     continue;
                 }
