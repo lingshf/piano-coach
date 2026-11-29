@@ -509,15 +509,21 @@ class EmulatorJourneyTest {
         assertTrue("$what: measure $measure inside the score view $view", measure.top >= view.top && measure.bottom <= view.bottom)
     }
 
-    private fun scrolledBy(): Float =
-        compose
-            .onNodeWithTag("score")
-            .getBoundsInRoot()
-            .top.value -
+    /** How far the score is scrolled, in dp; page 0's unclipped position (its bounds are clipped once it scrolls away). */
+    private fun scrolledBy(): Float {
+        val density = compose.activity.resources.displayMetrics.density
+        val view =
+            compose
+                .onNodeWithTag("score")
+                .fetchSemanticsNode()
+                .positionInRoot.y
+        val page =
             compose
                 .onNodeWithTag("score-page-0")
-                .getBoundsInRoot()
-                .top.value
+                .fetchSemanticsNode()
+                .positionInRoot.y
+        return (view - page) / density
+    }
 
     private fun playUntilMeasure(measure: Int) {
         while (vm.practice.view.value!!
@@ -615,11 +621,9 @@ class EmulatorJourneyTest {
         val (current, next) = ScoreFollow.spans(layouts, vm.ui.value.followMeasure!!, widthPx)!!
         val top = current.top - scrollPx
         val bottom = current.bottom - scrollPx
-        val page0 = compose.onNodeWithTag("score-page-0").getBoundsInRoot()
         val measure = compose.onNodeWithTag("score-measure").getBoundsInRoot()
         val state =
-            "scroll $scrollPx px, page 0 drawn ${(page0.bottom - page0.top).value * density} px vs " +
-                "${widthPx / layouts[0].aspect} px, measure ${vm.ui.value.followMeasure} at " +
+            "scroll $scrollPx px, measure ${vm.ui.value.followMeasure} at " +
                 "${(measure.top - view.top).value * density}..${(measure.bottom - view.top).value * density} px, " +
                 "system $current, following ${vm.ui.value.following}"
         assertTrue("$what: the system's top ($top px) is in view; $state", top >= -2f)
