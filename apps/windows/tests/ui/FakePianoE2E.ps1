@@ -808,10 +808,12 @@ try {
         (Find 'GoalBox').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern).SetValue(3)
         Select-Device 'Fake piano (test)'
         Click 'ConnectButton'
+        $started = Get-Date
         Wait-Until { (Text 'ProgressText') -like '*Pass 2*' } 180 "a completed pass ($What)" | Out-Null
         Click 'DisconnectButton'
+        return (Get-Date) - $started
     }
-    Stop-After-One-Pass 'before a profile switch'
+    Stop-After-One-Pass 'before a profile switch' | Out-Null
     Remove-Item $meFile -ErrorAction SilentlyContinue
     New-Item -ItemType Directory $meFile | Out-Null
     Click 'ProfileButton'
@@ -823,17 +825,22 @@ try {
     Wait-Until { [bool](Find 'ImportButton') } 15 'the adult layout' | Out-Null
     # M0 #66: the practice is left by Restart (its save fails in the background) and the new one has no pass to save;
     # closing must still wait for the earlier saves (this one and the one from the switch) and ask.
-    Stop-After-One-Pass 'before a restart'
+    $onePass = @(Stop-After-One-Pass 'before a restart')[-1]
     Click 'RestartButton'
     Wait-Until { (Text 'ProgressText') -like 'Pass 1*' } 15 'the restarted practice' | Out-Null
+    # M0 #71: the fake piano keeps playing the new practice while the window waits to close; closing ended that practice
+    # (no pass yet), so the pass the piano completes meanwhile is not practice to save.
+    Select-Device 'Fake piano (test)'
+    Click 'ConnectButton'
     $script:Window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close()
     Wait-Until { Find-Name 'Practice not saved' } 15 'the Practice not saved dialog on close' | Out-Null
     Check (-not $proc.HasExited -and [bool](Find-Name 'Close anyway')) 'closing with a practice left unsaved by a restart keeps the window and offers Retry or Close anyway'
+    Start-Sleep -Seconds ([int]$onePass.TotalSeconds + 5) # the fake piano would complete a pass by now
     Remove-Item $meFile
     Click 'PrimaryButton'
     Check ($proc.WaitForExit(15000)) 'after Retry succeeds the window closes'
     $kept = Saved-History
-    Check ($kept.Count -eq 2 -and -not ($kept | Where-Object goalReached)) "Retry saved both left practices (switch and restart) to Me's history ($($kept.Count) entries)"
+    Check ($kept.Count -eq 2 -and -not ($kept | Where-Object goalReached)) "Retry saved both left practices (switch and restart) and nothing played after closing ($($kept.Count) entries)"
 
     # Dark theme (test-only override): with two profiles the app starts on the picker; the kid home and practice follow.
     if (-not $proc.HasExited) { Stop-Process -Id $proc.Id }

@@ -58,6 +58,7 @@ public sealed partial class MainWindow : Window
     private readonly PendingSaves _pendingSaves = new();
     private bool _closeSaving;
     private bool _closeAnyway;
+    private bool _closeRequested;
     private ScoreDocument? _score;
     private PracticeSession? _session;
     private TempoSession? _tempo;
@@ -112,6 +113,16 @@ public sealed partial class MainWindow : Window
         };
         Closed += (_, e) =>
         {
+            if (!_closeRequested)
+            {
+                // Closing ends the practice: input played so far counts, nothing after it (so the saves waited for below are
+                // everything there is to save).
+                _closeRequested = true;
+                Advance();
+                _played.Close();
+                _tempoTimer.Stop();
+            }
+
             if (StoppedSave() is { } stopped)
             {
                 _pendingSaves.Add(stopped);
@@ -243,6 +254,7 @@ public sealed partial class MainWindow : Window
                 Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(dialog, "PracticeNotSaved");
                 if (await dialog.ShowAsync() != ContentDialogResult.Primary)
                 {
+                    _closeAnyway = true; // the only way to close without these saves
                     break;
                 }
             }
@@ -252,8 +264,7 @@ public sealed partial class MainWindow : Window
             _closeSaving = false;
         }
 
-        _closeAnyway = true;
-        Close();
+        Close(); // closes now unless something new is waiting to be saved
     }
 
     /// <summary>A score in the picker: bundled with the app, or imported by the user into <see cref="ImportedScoresDir"/>.</summary>
