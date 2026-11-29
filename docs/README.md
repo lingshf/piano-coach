@@ -4,8 +4,9 @@ The single entry point for how the apps are designed, built and used.
 
 ## Design
 
-- [Domain](domain.md): glossary, contexts (Score, Input, Practice, Playback, UI) and invariants D1–D6.
-- [Matching rules](../spec/matching-rules.md): detailed slice-1 rules R1–R5.
+- [Domain](domain.md): glossary, contexts (Score, Input, Practice, Playback, UI, Profile) and invariants D1–D11.
+- [Matching rules](../spec/matching-rules.md): detailed rules R1–R9.
+- [UX](ux.md): profiles, kid and adult modes, feedback wording and the shared visual style.
 - [Fixtures](../fixtures/README.md): the cross-platform contract every platform's tests must pass.
 - Architecture: three native apps with no shared code (Apple, Windows, Android). Each splits code
   into the five domain contexts; data flows Score/Input → Practice → UI.

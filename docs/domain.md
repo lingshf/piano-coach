@@ -31,6 +31,10 @@ This document defines what the app's words mean and which rules every platform m
 | Occurrence | Which time a written measure is played in performance order, from 1. The UI shows it as "m5 (2nd time)". | "pass" (a pass is a play-through of a section) |
 | Grace note | A small ornamental note without its own time value. It is optional: playing it is neither a match nor a wrong note. | |
 | Ornament | A trill, mordent or turn on a note. Only its written main note is required; neighbouring notes within 2 semitones are ignored. | |
+| Profile | One player on this device: a nickname, a preset picture and a mode (kid or adult). Each profile has its own history, stars, practice days and daily goal (D11). | "account", "user" for this |
+| Kid mode / adult mode | A profile's mode. Kid mode has larger controls, fewer choices and no wording that scolds; adult mode keeps the full practice screen. Matching rules are the same in both. | |
+| Parent gate | A check (such as a two-number sum) that a child cannot pass by tapping, required before changing or deleting profiles or settings. | "password" |
+| Stars | 0–3 for one finished practice, from its accuracy (R9). A profile's best stars for a score is the highest it has earned on that score. | "score" for this |
 | Current measure | The measure (and occurrence) of the current expected event, or of the demo's position. The UI highlights it and keeps it and the next system visible (D10). | |
 
 ## Contexts
@@ -39,7 +43,8 @@ This document defines what the app's words mean and which rules every platform m
 | --- | --- | --- |
 | Score | Loading MusicXML, the Verovio layout, the ordered list of expected events, and the link from an event to its drawn element. | Know about MIDI devices. |
 | Input | Device discovery, explicit connection and reconnection, and turning raw MIDI or UMP into played notes with timestamps. | Judge right or wrong. |
-| Practice | Matching, wait mode, sections, passes and the error report. It is the only place that decides right or wrong. | Talk to devices or draw. |
+| Practice | Matching, wait mode, sections, passes, the error report and its stars (R9). It is the only place that decides right or wrong. | Talk to devices or draw. |
+| Profile | The local profiles, the active profile, and keeping each profile's saved history, stars and practice days apart. | Grade notes, upload or sync anything, or ask for personal data. |
 | Playback | Demo audio and the metronome. | Change practice state. |
 | UI | Showing state and sending user commands. | Hold its own copy of a matching rule. |
 
@@ -61,6 +66,8 @@ Data flows one way only: Score and Input feed Practice, and Practice feeds the U
 9. **Complex scores are practised in performance order.** Repeats, voltas, D.C., D.S., Fine and Coda are expanded into the order they are played; each expected event keeps its written measure number plus its occurrence. Grace notes are optional. For a trill, mordent or turn only the written main note is required, and extra notes within 2 semitones of it are ignored. An arpeggiated chord may be played in any order and in tempo mode is graded by its earliest note. Tempo mode follows the score's tempo changes, scaled by the tempo percent; the count-in uses the tempo at the start point. The piano is the first part with two staves (staff 1 right hand, staff 2 left hand); a one-staff piano part is the right hand; other parts are ignored. Pedal is never graded. A score whose repeats or jumps cannot be expanded unambiguously is rejected at import with a clear error, never practised in a guessed order (R8).
 
 10. **The score follows the player.** In wait mode, tempo mode and the demo, the UI highlights the current notes and the current measure and keeps the current measure and the next system visible, scrolling or turning the page by itself. When the user scrolls by hand, following pauses until they tap "跟随" (Follow). Starting section practice jumps to the section start. This is UI behaviour with no fixtures (R8.11).
+
+11. **Profiles are local and separate; stars come from accuracy.** A device holds 1–6 profiles, stored only in app-private storage and never uploaded or synced. A profile has a nickname, a preset picture and a mode (kid or adult), and nothing else about the person (no real name, birthday or e-mail). Saved practice history, stars, practice days and the daily goal (default 10 minutes for kid, 20 for adult) belong to one profile, and one profile never sees another's. With one profile the app opens it directly; with more it shows a picker. Creating, renaming and deleting profiles and changing settings sit behind a parent gate, and deleting asks again first; the last profile cannot be deleted. When profiles arrive on a device that already has saved history, that history moves into a default profile and none is lost. A finished practice earns 0–3 stars from its accuracy: at least 60 % is 1, 80 % is 2 and 95 % is 3, with no rounding; each score keeps the profile's best (R9). UI layout and wording are in `docs/ux.md`.
 
 ## Where it lives in code
 

@@ -14,6 +14,7 @@ Every platform's unit tests read these files directly.
 | `complex/expected/*.expected-events.json` | Performance-order expected events (`occurrence`, `graces`, `ornaments`, `arpeggio`), `measures` and `tempoMap` per hand selection (R8.1–R8.7) | `tools/gen_complex.py`, from the MusicXML, independently of Verovio |
 | `complex/rejected/*.musicxml`, `rejected.json` | Hand-written CC0 scores whose structure R8.3 step 4 rejects; `rejected.json` maps each to the reference reason (wording not compared) | Written by hand; `rejected.json` from `tools/gen_complex.py` |
 | `complex/practice/*.json` | Wait-mode cases on a complex score (`score`, `hands`, optional `section` with `fromOccurrence`), R8.8 and R8.10 | `tools/gen_complex.py`, hand-written cases checked against a reference grader |
+| `stars/stars.json` | Star cases for rule R9: report counts, passes or finished, and the expected 0–3 stars, including the 60/80/95 % edges | Written by hand, checked against a reference implementation of R9 |
 | `complex/tempo/*.json` | Tempo-mode cases with `tempoMap`, arpeggios, graces and ornaments, R8.9 | `tools/gen_complex.py`, hand-written cases checked against a reference grader |
 
 ## Score provenance

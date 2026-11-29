@@ -1,0 +1,168 @@
+{
+  "rule": "R9",
+  "description": "Stars for one saved practice (spec/matching-rules.md R9). Hand-written; each case checked against a reference implementation of R9.",
+  "cases": [
+    {
+      "name": "perfect single pass",
+      "mode": "wait",
+      "totalEvents": 8,
+      "completedEvents": 8,
+      "firstTryEvents": 8,
+      "passes": 1,
+      "stars": 3
+    },
+    {
+      "name": "no first-try event",
+      "mode": "wait",
+      "totalEvents": 4,
+      "completedEvents": 4,
+      "firstTryEvents": 0,
+      "passes": 1,
+      "stars": 0
+    },
+    {
+      "name": "59.9% is below one star",
+      "mode": "wait",
+      "totalEvents": 1000,
+      "completedEvents": 1000,
+      "firstTryEvents": 599,
+      "passes": 1,
+      "stars": 0
+    },
+    {
+      "name": "59.999% is below one star",
+      "mode": "wait",
+      "totalEvents": 100000,
+      "completedEvents": 100000,
+      "firstTryEvents": 59999,
+      "passes": 1,
+      "stars": 0
+    },
+    {
+      "name": "exactly 60% is one star",
+      "mode": "wait",
+      "totalEvents": 5,
+      "completedEvents": 5,
+      "firstTryEvents": 3,
+      "passes": 1,
+      "stars": 1
+    },
+    {
+      "name": "79.999% stays one star",
+      "mode": "wait",
+      "totalEvents": 100000,
+      "completedEvents": 100000,
+      "firstTryEvents": 79999,
+      "passes": 1,
+      "stars": 1
+    },
+    {
+      "name": "exactly 80% is two stars",
+      "mode": "wait",
+      "totalEvents": 5,
+      "completedEvents": 5,
+      "firstTryEvents": 4,
+      "passes": 1,
+      "stars": 2
+    },
+    {
+      "name": "94.9% stays two stars",
+      "mode": "wait",
+      "totalEvents": 1000,
+      "completedEvents": 1000,
+      "firstTryEvents": 949,
+      "passes": 1,
+      "stars": 2
+    },
+    {
+      "name": "94.999% stays two stars",
+      "mode": "wait",
+      "totalEvents": 100000,
+      "completedEvents": 100000,
+      "firstTryEvents": 94999,
+      "passes": 1,
+      "stars": 2
+    },
+    {
+      "name": "exactly 95% is three stars",
+      "mode": "wait",
+      "totalEvents": 20,
+      "completedEvents": 20,
+      "firstTryEvents": 19,
+      "passes": 1,
+      "stars": 3
+    },
+    {
+      "name": "summed over three passes",
+      "mode": "wait",
+      "totalEvents": 10,
+      "completedEvents": 30,
+      "firstTryEvents": 24,
+      "passes": 3,
+      "stars": 2
+    },
+    {
+      "name": "stopped mid-pass after one pass counts the partial pass too",
+      "mode": "wait",
+      "totalEvents": 10,
+      "completedEvents": 14,
+      "firstTryEvents": 13,
+      "passes": 1,
+      "stars": 2
+    },
+    {
+      "name": "no completed pass earns nothing",
+      "mode": "wait",
+      "totalEvents": 10,
+      "completedEvents": 6,
+      "firstTryEvents": 6,
+      "passes": 0,
+      "stars": 0
+    },
+    {
+      "name": "finished on time",
+      "mode": "tempo",
+      "totalEvents": 10,
+      "completedEvents": 10,
+      "firstTryEvents": 10,
+      "finished": true,
+      "stars": 3
+    },
+    {
+      "name": "missed events count against the player",
+      "mode": "tempo",
+      "totalEvents": 10,
+      "completedEvents": 2,
+      "firstTryEvents": 2,
+      "finished": true,
+      "stars": 0
+    },
+    {
+      "name": "exactly 60% of all events with misses",
+      "mode": "tempo",
+      "totalEvents": 5,
+      "completedEvents": 4,
+      "firstTryEvents": 3,
+      "finished": true,
+      "stars": 1
+    },
+    {
+      "name": "94.999% of all events",
+      "mode": "tempo",
+      "totalEvents": 100000,
+      "completedEvents": 100000,
+      "firstTryEvents": 94999,
+      "finished": true,
+      "stars": 2
+    },
+    {
+      "name": "unfinished tempo run earns nothing",
+      "mode": "tempo",
+      "totalEvents": 10,
+      "completedEvents": 5,
+      "firstTryEvents": 5,
+      "finished": false,
+      "stars": 0
+    }
+  ]
+}
