@@ -52,7 +52,7 @@ class MemoryProfileStore(
  *   history files on disk, so every profile's history stays reachable. A missing list with
  *   history files on disk (a rebuild whose write failed) is rebuilt the same way.
  * - A history file is never removed because its profile is not listed; a deleted profile's file
- *   goes before the list without it is saved.
+ *   goes after the list without it is saved, so a failed save never loses a listed history.
  */
 class FileProfileStore(
     private val dir: File,
