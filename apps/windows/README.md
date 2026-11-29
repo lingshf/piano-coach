@@ -84,7 +84,7 @@ the app and uploads it as the `PianoCoach-win-x64` artifact: unzip and run `Pian
    by time) and you keep your place; press it to return to the current measure. If Verovio cannot lay the score out for a
    new width or zoom, an error says so and the previous layout stays.
    **Song library** (D12, `fixtures/library/catalog.json`): the score list holds the catalog's pieces in level order,
-   each shown as "English · 中文". **📚 Library…** browses them by level (or all levels), with tag and length chips
+   each shown as "English · 中文". The **📚** (Library) button next to the score list browses them by level (or all levels), with tag and length chips
    (OR within a group, AND across groups), a search that matches Chinese, English, pinyin or pinyin initials
    (`mlh` → 茉莉花) and sorting by level, title or last practised; **Open** loads the piece. In kid mode the home
    screen has one shelf per level (big Chinese title, small English title, best stars) plus "未分级 Unrated" for

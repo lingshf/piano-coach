@@ -440,6 +440,7 @@ public sealed partial class MainWindow : Window
     {
         var entry = ScoreBox.SelectedItem as ScoreEntry;
         DeleteScoreButton.IsEnabled = EditMuseScoreItem.IsEnabled = FixAudiverisItem.IsEnabled = SaveScoreAsItem.IsEnabled = entry?.Imported == true;
+        ToolTipService.SetToolTip(ScoreBox, entry?.ToString()); // the picker is narrower than long titles
         if (_loader is not { } loader || entry is null)
         {
             return;
