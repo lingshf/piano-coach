@@ -9,7 +9,10 @@ The single entry point for how the apps are designed, built and used.
 - [UX](ux.md): profiles, kid and adult modes, feedback wording and the shared visual style.
 - [Fixtures](../fixtures/README.md): the cross-platform contract every platform's tests must pass.
 - Architecture: three native apps with no shared code (Apple, Windows, Android). Each splits code
-  into the five domain contexts; data flows Score/Input → Practice → UI.
+  into the domain contexts; data flows Score/Input → Practice → UI. The domain model has six logical
+  contexts (Profile was added with D11); the current implementation modules still follow the original
+  five (Score, Input, Practice, Playback, UI); where an app implements profiles, their rules sit in its
+  Practice module (Windows `PianoCoach.Practice`, Android `core/practice`).
 
 ## Implementation
 

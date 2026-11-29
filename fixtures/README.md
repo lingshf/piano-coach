@@ -19,7 +19,7 @@ Every platform's unit tests read these files directly.
 
 ## Score provenance
 
-Every built-in score is an original, simplified arrangement written for this project, note by note, as
+Every built-in score in `scores/` is an original, simplified arrangement written for this project, note by note, as
 data in `tools/gen_scores.py`. None is copied, transcribed or derived from a modern edition, engraving,
 recording or MusicXML file.
 
@@ -32,7 +32,14 @@ recording or MusicXML file.
 | Für Elise | L. van Beethoven (d. 1827) | Public domain; project arrangement: note values doubled in 3/4, repeats written out, an opening rest bar for the upbeat |
 | Canon in D | J. Pachelbel (d. 1706) | Public domain; project arrangement: the ground bass in half notes under four variations of the upper voice |
 
-The arrangements belong to this repository and ship under its terms; no third-party licence applies.
+The arrangements in `scores/` belong to this repository and ship under its terms; no third-party licence applies
+to them.
+
+The apps also bundle three pieces from `complex/scores/` (Für Elise, Chopin's Nocturne Op. 9 No. 2 and
+Satie's Gymnopédie No. 1). They are not project arrangements: they come from PDMX / MuseScore.com under
+CC0 1.0 or the Public Domain Mark 1.0, and each is shown with its attribution line. Their sources and
+licences are in [`complex/SOURCES.md`](complex/SOURCES.md). The synthetic and rejected complex scores stay
+test-only.
 Pieces still under copyright (for example Castle in the Sky or Mariage d'Amour) are never bundled; users
 import their own MusicXML instead, and imported files stay on the device.
 
