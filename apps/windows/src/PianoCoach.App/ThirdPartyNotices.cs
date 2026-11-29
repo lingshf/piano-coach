@@ -2,6 +2,15 @@ namespace PianoCoach.App;
 
 /// <summary>A component the app uses, for the About / open-source licenses screen.</summary>
 /// <param name="Package">The NuGet package id when it comes from a PackageReference, so tests can check the version.</param>
+/// <summary>
+/// A full piece bundled from fixtures/complex/scores (Team Leader decision for W16), shipped as <paramref name="File"/>
+/// in the app's Scores folder, with the attribution the app shows next to it.
+/// </summary>
+public sealed record BundledScore(string File, string Fixture, string Title, string Work, string License, string LicenseUrl)
+{
+    public string Attribution => $"{Work} · from PDMX / MuseScore.com · {License}";
+}
+
 public sealed record ThirdPartyComponent(string Name, string Version, string License, string Use, string SourceUrl, string? LicenseUrl = null, string? Package = null);
 
 /// <summary>
@@ -37,6 +46,17 @@ public static class ThirdPartyNotices
         ("Music and text font data (data)", "SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007"),
     ];
 
+    /// <summary>The licences are those in fixtures/complex/SOURCES.md (from PDMX.csv); the synthetic and rejected scores stay test-only.</summary>
+    public static readonly BundledScore[] BundledScores =
+    [
+        new("fur-elise-woo59.musicxml", "fur-elise.musicxml", "Für Elise (Beethoven)",
+            "Beethoven, Bagatelle in A minor WoO 59 \"Für Elise\"", "CC0 1.0", "https://creativecommons.org/publicdomain/zero/1.0/"),
+        new("chopin-nocturne-op9-no2.musicxml", "chopin-nocturne-op9-no2.musicxml", "Nocturne Op. 9 No. 2 (Chopin)",
+            "Chopin, Nocturne in E-flat major Op. 9 No. 2", "Public Domain Mark 1.0", "https://creativecommons.org/publicdomain/mark/1.0/"),
+        new("satie-gymnopedie-1.musicxml", "satie-gymnopedie-1.musicxml", "Gymnopédie No. 1 (Satie)",
+            "Satie, Gymnopédie No. 1 (1888)", "CC0 1.0", "https://creativecommons.org/publicdomain/zero/1.0/"),
+    ];
+
     public static readonly ThirdPartyComponent[] Components =
     [
         new("Verovio", "6.4.1", "GNU LGPL-3.0-or-later",
@@ -68,5 +88,8 @@ public static class ThirdPartyNotices
         new("Bundled example scores", "", "Public domain",
             "Public-domain melodies in simple arrangements made for Piano Coach.",
             "https://github.com/lingshf/piano-coach/tree/main/fixtures/scores"),
+        .. BundledScores.Select(s => new ThirdPartyComponent(s.Title, "", s.License,
+            s.Work + ", from PDMX (public-domain MusicXML from MuseScore.com), unedited.",
+            "https://github.com/lingshf/piano-coach/blob/main/fixtures/complex/SOURCES.md", s.LicenseUrl)),
     ];
 }

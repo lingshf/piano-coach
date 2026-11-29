@@ -44,6 +44,159 @@ public class VerovioTests
     }
 
     [Theory]
+    [MemberData(nameof(ComplexFixtureTests.Scores), MemberType = typeof(ComplexFixtureTests))]
+    public void DemoAndFollowingUsePerformanceOrder(string name)
+    {
+        if (!Init.Value)
+        {
+            return;
+        }
+
+        using var tk = new VerovioToolkit(Path.Combine(Dir!, "data"));
+        var doc = ScoreDocument.Load(tk, File.ReadAllText(Path.Combine(FixtureTests.FixturesDir, "complex", "scores", name + ".musicxml")));
+        var timeline = doc.Timeline;
+        var map = timeline.TempoMap;
+        var demo = timeline.PerformancePlaybackNotes();
+        foreach (var hands in Enum.GetValues<Hands>())
+        {
+            // Every expected event sounds in the demo at its performance time (R8.7), in the hand it belongs to. Verovio
+            // rolls arpeggios and plays on-beat graces first, so such notes may start up to half a quarter later (as ScoreTimeline maps them).
+            var notes = demo.Where(n => hands switch { Hands.Right => n.Staff == 1, Hands.Left => n.Staff == 2, _ => true }).ToList();
+            var missing = timeline.ExpectedEvents(hands)
+                .SelectMany(e => e.Pitches.Select(pitch => (e, pitch)))
+                .Where(x => !notes.Any(n => n.Pitch == x.pitch && n.OnMs > ScoreTimeline.QuarterToMs(map, x.e.Quarter) - 1 && n.OnMs < ScoreTimeline.QuarterToMs(map, x.e.Quarter + 0.5) + 1))
+                .ToList();
+            Assert.True(missing.Count == 0, $"{hands}: {missing.Count} expected notes not in the demo, e.g. {string.Join("; ", missing.Take(4).Select(x => $"m{x.e.Measure}/{x.e.Occurrence} b{x.e.Beat} {x.pitch} want {ScoreTimeline.QuarterToMs(map, x.e.Quarter):0} got {string.Join(",", notes.Where(n => n.Pitch == x.pitch).Select(n => n.OnMs).OrderBy(o => Math.Abs(o - ScoreTimeline.QuarterToMs(map, x.e.Quarter))).Take(2).Select(o => o.ToString("0", System.Globalization.CultureInfo.InvariantCulture)))}"))}");
+        }
+
+        // Every drawn event can be followed: its first note lies in a located measure on its page (R8.11).
+        foreach (var e in timeline.ExpectedEvents(Hands.Both))
+        {
+            var page = doc.Pages[doc.PageOf(e.NoteIds[0])];
+            Assert.True(page.MeasureOfNote!.TryGetValue(e.NoteIds[0], out var m), $"m{e.Measure} note {e.NoteIds[0]} has no measure box");
+            var box = page.Measures![m];
+            Assert.True(box.Left >= 0 && box.Right <= 1 && box.Top >= 0 && box.Bottom <= 1 && box.Left < box.Right && box.Top < box.Bottom, $"m{e.Measure}: {box}");
+        }
+
+        // The demo follows every played measure in performance order, rests included, and each one is drawn (R8.11).
+        var marks = timeline.PerformanceMeasureMarks();
+        Assert.Equal(timeline.Performance!.Measures.Count, marks.Count);
+        Assert.True(marks.Zip(marks.Skip(1)).All(x => x.First.OnMs < x.Second.OnMs));
+        var drawn = doc.Pages.SelectMany(page => page.Measures!).Select(box => box.Id).ToHashSet();
+        Assert.All(marks, mark => Assert.Contains(mark.MeasureId, drawn));
+    }
+
+    [Fact]
+    public void DemoFollowsAMeasureOfRests()
+    {
+        if (!Init.Value)
+        {
+            return;
+        }
+
+        using var tk = new VerovioToolkit(Path.Combine(Dir!, "data"));
+        var doc = ScoreDocument.Load(tk, OneStaffScore(
+            Measure(1, Whole("C", "")),
+            Measure(2, """<note><rest measure="yes"/><duration>4</duration><type>whole</type><staff>1</staff></note>"""),
+            Measure(3, Whole("D", ""))));
+        var timeline = doc.Timeline;
+        var plan = new Playback.DemoPlan(timeline.PerformancePlaybackNotes(), hands: Hands.Right, measures: timeline.PerformanceMeasureMarks());
+
+        var follow = plan.Due(2000).Last(a => a.Kind == Playback.DemoActionKind.Measure).NoteIds[0];
+        Assert.Equal(timeline.MeasureIds[1], follow);
+        Assert.Contains(doc.Pages.SelectMany(page => page.Measures!), box => box.Id == follow);
+    }
+
+    [Fact]
+    public void DemoKeepsTrailingRestMeasures()
+    {
+        if (!Init.Value)
+        {
+            return;
+        }
+
+        const string Rest = """<note><rest measure="yes"/><duration>4</duration><type>whole</type><staff>1</staff></note>""";
+        using var tk = new VerovioToolkit(Path.Combine(Dir!, "data"));
+        var timeline = ScoreDocument.Load(tk, OneStaffScore(Measure(1, Whole("C", "")), Measure(2, Rest), Measure(3, Rest))).Timeline;
+        var plan = new Playback.DemoPlan(timeline.PerformancePlaybackNotes(), speed: 0.5, hands: Hands.Right, measures: timeline.PerformanceMeasureMarks());
+
+        var actions = plan.Due(double.MaxValue);
+        Assert.Equal(12000, plan.DurationMs);
+        Assert.Equal(timeline.MeasureIds.Take(3), actions.Where(a => a.Kind == Playback.DemoActionKind.Measure).Select(a => a.NoteIds[0]));
+        Assert.Equal([0d, 4000, 8000], actions.Where(a => a.Kind == Playback.DemoActionKind.Measure).Select(a => a.AtMs));
+        Assert.Equal(Playback.DemoActionKind.End, actions[^1].Kind);
+    }
+
+    [Fact]
+    public async Task RepeatedTiesStrikeEachOccurrenceAndKeepALaterTie()
+    {
+        if (!Init.Value)
+        {
+            return;
+        }
+
+        // m1 (tied into m2) is repeated: 1, 1, 2, 3, 4. Only the second m1 continues into m2; m3 ties into m4 on its own.
+        const string start = """<tie type="start"/><notations><tied type="start"/></notations>""";
+        const string stop = """<tie type="stop"/><notations><tied type="stop"/></notations>""";
+        using var tk = new VerovioToolkit(Path.Combine(Dir!, "data"));
+        var doc = ScoreDocument.Load(tk, OneStaffScore(
+            Measure(1, Whole("C", start) + """<barline><repeat direction="backward" times="2"/></barline>"""),
+            Measure(2, Whole("C", stop)),
+            Measure(3, Whole("C", start)),
+            Measure(4, Whole("C", stop))));
+        Assert.Equal([1, 1, 2, 3, 4], doc.Timeline.Performance!.Measures.Select(m => m.Measure));
+
+        var notes = doc.Timeline.PerformancePlaybackNotes();
+        Assert.Equal([(0.0, 2000.0), (2000.0, 6000.0), (6000.0, 10000.0)], notes.Select(n => (n.OnMs, n.OffMs)));
+
+        var output = new Recorder();
+        using var player = new Playback.DemoPlayer(() => Task.FromResult<Playback.IDemoOutput>(output), a => a());
+        Assert.True(await player.StartAsync(new Playback.DemoPlan(notes, speed: 100, hands: Hands.Right)));
+        await player.Idle.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(["on60", "off60", "on60", "off60", "on60", "off60"], output.Commands);
+    }
+
+    private static string Whole(string step, string tie) =>
+        $"<note><pitch><step>{step}</step><octave>4</octave></pitch><duration>4</duration>{tie[..Math.Max(0, tie.IndexOf("<notations>", StringComparison.Ordinal))]}<type>whole</type><staff>1</staff>{(tie.Contains("<notations>", StringComparison.Ordinal) ? tie[tie.IndexOf("<notations>", StringComparison.Ordinal)..] : "")}</note>";
+
+    private static string Measure(int number, string body) =>
+        number == 1
+            ? $"<measure number=\"1\"><attributes><divisions>1</divisions><staves>1</staves><time><beats>4</beats><beat-type>4</beat-type></time></attributes>{body}</measure>"
+            : $"<measure number=\"{number}\">{body}</measure>";
+
+    private static string OneStaffScore(params string[] measures) =>
+        "<score-partwise version=\"4.0\"><part-list><score-part id=\"P1\"><part-name>Piano</part-name></score-part></part-list><part id=\"P1\">"
+        + string.Concat(measures) + "</part></score-partwise>";
+
+    private sealed class Recorder : Playback.IDemoOutput
+    {
+        private readonly List<string> _commands = [];
+
+        public string[] Commands
+        {
+            get
+            {
+                lock (_commands)
+                {
+                    return [.. _commands];
+                }
+            }
+        }
+
+        public void NoteOn(int pitch) => Add($"on{pitch}");
+
+        public void NoteOff(int pitch) => Add($"off{pitch}");
+
+        private void Add(string command)
+        {
+            lock (_commands)
+            {
+                _commands.Add(command);
+            }
+        }
+    }
+
+    [Theory]
     [MemberData(nameof(FixtureTests.Scores), MemberType = typeof(FixtureTests))]
     public void RealVerovioMatchesExpectedEvents(string name)
     {

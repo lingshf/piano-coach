@@ -1,6 +1,11 @@
 # Complex-score sources and licences
 
-Test fixtures only; not bundled in the apps. The public-domain files come from PDMX, a public-domain MusicXML dataset
+Built-in songs: `fur-elise.musicxml` (Für Elise), `chopin-nocturne-op9-no2.musicxml` (Nocturne Op. 9 No. 2) and
+`satie-gymnopedie-1.musicxml` (Gymnopédie No. 1) are bundled in the apps as built-in songs, credited in the app as the
+work, "from PDMX / MuseScore.com" and the licence below. Every other file here — every synthetic score and every
+rejected score — is a test fixture only and is never bundled.
+
+The public-domain files come from PDMX, a public-domain MusicXML dataset
 (Zenodo record <https://zenodo.org/records/15571083>, file `mxl.tar.gz`, indexed by `PDMX.csv`). The licence column
 copies `PDMX.csv`'s `license`/`license_url` for the file, and every file is `license_conflict=False` (the subset the
 dataset recommends). Each `.mxl` was unzipped to its root MusicXML file without edits.

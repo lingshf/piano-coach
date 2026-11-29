@@ -46,6 +46,31 @@ public partial class NoticesTests
         Assert.Contains(ThirdPartyNotices.VerovioTag, File.ReadAllText(Path.Combine(dir, "verovio-source.txt")), StringComparison.Ordinal);
     }
 
+    /// <summary>The full pieces the app bundles are the PDMX fixtures, shipped under their names, with SOURCES.md's licence.</summary>
+    [Fact]
+    public void BundledFullPiecesMatchTheirSourcesAndTheAppProject()
+    {
+        var sources = File.ReadAllText(Path.Combine(FixtureTests.FixturesDir, "complex", "SOURCES.md"));
+        var links = XDocument.Load(Path.Combine(WindowsDir, "src", "PianoCoach.App", "PianoCoach.App.csproj"))
+            .Descendants("Content")
+            .Where(c => ((string?)c.Attribute("Link"))?.StartsWith(@"Scores\", StringComparison.Ordinal) == true)
+            .ToDictionary(c => (string)c.Attribute("Link")!, c => (string)c.Attribute("Include")!);
+
+        Assert.Equal(3, ThirdPartyNotices.BundledScores.Length);
+        Assert.All(ThirdPartyNotices.BundledScores, s =>
+        {
+            Assert.Equal(@"..\..\..\..\fixtures\complex\scores\" + s.Fixture, links[@"Scores\" + s.File]);
+            Assert.True(File.Exists(Path.Combine(FixtureTests.FixturesDir, "complex", "scores", s.Fixture)), s.Fixture);
+            Assert.False(File.Exists(Path.Combine(FixtureTests.FixturesDir, "scores", s.File)), $"{s.File} would replace a bundled example");
+            var row = Assert.Single(sources.Split('\n'), l => l.StartsWith($"| `{s.Fixture}` |", StringComparison.Ordinal));
+            Assert.Contains($"| {s.Work} |", row, StringComparison.Ordinal);
+            Assert.Contains($"| {s.License} <{s.LicenseUrl}> |", row, StringComparison.Ordinal);
+            Assert.Equal($"{s.Work} · from PDMX / MuseScore.com · {s.License}", s.Attribution);
+            Assert.Contains(ThirdPartyNotices.Components, c => c.Name == s.Title && c.License == s.License);
+        });
+        Assert.DoesNotContain(links.Values, v => v.Contains("synthetic", StringComparison.Ordinal) || v.Contains("rejected", StringComparison.Ordinal));
+    }
+
     [GeneratedRegex(@"\[string\]\$Tag\s*=\s*""([^""]+)""")]
     private static partial Regex TagDefault();
 

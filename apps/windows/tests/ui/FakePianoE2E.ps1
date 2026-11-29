@@ -16,6 +16,10 @@
     8. History: the finished wait and tempo sessions are listed and saved (PIANOCOACH_HISTORY_DIR, a scratch folder of
        this run, test mode only); Delete removes one, which stays removed after restarting the app; Clear all empties
        the list and the file.
+    9. Profiles and kid mode (W16): the parent area opens only after the parent check (a wrong answer is refused); a kid
+       profile is added; the picker switches to it; the kid home shows; the kid practises on the fake piano and gets
+       the star result (no report, no red); the history is saved to the kid's file only; switching back to the adult
+       profile shows none of the kid's sessions; after a restart (in the dark theme) the app starts on the picker.
   Saves a screenshot after each step to -Shots. Exits non-zero on the first failed check.
 .EXAMPLE
   pwsh apps/windows/tests/ui/FakePianoE2E.ps1 -App out/PianoCoach/PianoCoach.exe -Shots out/ui-shots
@@ -32,6 +36,8 @@ public static class PcWin {
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
   public struct RECT { public int L, T, R, B; }
+  [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int cx, uint flags);
   delegate bool EnumProc(IntPtr h, IntPtr l);
   [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc p, IntPtr l);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
@@ -121,7 +127,10 @@ function Select-Item([string]$Id, [string]$Name) {
     Start-Sleep -Milliseconds 800
 }
 function Select-Device([string]$Name) { Select-Item 'DeviceBox' $Name }
-function Shot([string]$Name) {
+# -Settle waits for the scene to be drawn: UIA sees a panel before its first frame reaches the window, and PrintWindow
+# would otherwise capture the previous scene (or black, just after a start).
+function Shot([string]$Name, [int]$Settle = 0) {
+    if ($Settle) { Start-Sleep -Milliseconds $Settle }
     $h = [IntPtr]$script:Window.Current.NativeWindowHandle
     $r = New-Object PcWin+RECT
     [void][PcWin]::GetWindowRect($h, [ref]$r)
@@ -157,8 +166,21 @@ function History-Items {
         ForEach-Object { $_.Current.Name })
 }
 function Saved-History {
-    $file = Join-Path $historyDir 'history.json'
+    param([string]$Id = 'default')
+    $file = Join-Path $historyDir "history-$Id.json"
     , @(if (Test-Path $file) { (Get-Content $file -Raw | ConvertFrom-Json).entries })
+}
+function Set-Text([string]$Id, [string]$Value) {
+    (Wait-Until { Find $Id } 15 "text box $Id").GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($Value)
+}
+# Answers the parent check (W16) from its question, or wrongly with -Wrong.
+function Answer-Gate([switch]$Wrong) {
+    $q = Wait-Until { $t = Text 'GateQuestion'; if ($t -match '^(\d+) \+ (\d+)') { $t } } 15 'the parent check'
+    $null = $q -match '^(\d+) \+ (\d+)'
+    $sum = [int]$Matches[1] + [int]$Matches[2] + $(if ($Wrong) { 1 } else { 0 })
+    Set-Text 'GateAnswer' "$sum"
+    Click 'PrimaryButton'
+    Start-Sleep -Milliseconds 800
 }
 # Scrolls the right-hand panel down to the history list (for the screenshots).
 function Show-History {
@@ -317,24 +339,46 @@ try {
     Click 'PrimaryButton'
     Wait-Until { (Score-Items) -notcontains "e2e-nested-$tag (imported)" } 15 'the nested-repeats score to be removed' | Out-Null
 
-    # A multi-page score colours notes on later pages: each page's SVG lacks the other pages' ids, which must not blank or crash the score.
-    $long = Join-Path $work "e2e-long-$tag.musicxml"
+    # R8.11 (W15): a long score follows the current measure, pauses following on a manual scroll and resumes on 跟随.
+    $long = Join-Path $work "e2e-follow-$tag.musicxml"
     Copy-Item (Join-Path $fixtures 'scores\fur-elise.musicxml') $long
     Import-File $long
-    Wait-Until { @($script:Window.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }) -like "*e2e-long-$tag.musicxml*is now in the score list*" } 90 'the long-score import' | Out-Null
+    Wait-Until { @($script:Window.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }) -like "*e2e-follow-$tag.musicxml*is now in the score list*" } 90 'the long-score import' | Out-Null
     Wait-Until { ((Text 'ProgressText') -like 'Pass 1*') -and (Find 'ImportButton').Current.IsEnabled } 30 'the long score to load' | Out-Null
+    $scroll = (Find 'ScoreScroller').GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern)
+    function Scroll-Percent { $scroll.Current.VerticalScrollPercent }
+    # A collapsed button leaves the automation tree.
+    function Follow-Hidden { $b = Find 'FollowButton'; -not $b -or $b.Current.IsOffscreen }
+    Check ((Scroll-Percent) -le 1) "the long score starts at the top ($(Scroll-Percent)%)"
     $section.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
     foreach ($b in @(@('ToBox', 80), @('FromBox', 70))) {
         (Find $b[0]).GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern).SetValue($b[1])
     }
-    $later = Wait-Until { $t = Text 'ProgressText'; if ($t -like '*measure 70*') { $t } } 15 'the section to start at measure 70'
-    Start-Sleep -Milliseconds 800
-    Check ([bool]$later -and -not $proc.HasExited) "a three-page score is imported and its later-page notes are coloured without a crash ($later)"
-    Shot '6-long-score'
+    Wait-Until { (Text 'ProgressText') -like '*measure 70*' } 15 'the section to start at measure 70' | Out-Null
+    $down = Wait-Until { $v = Scroll-Percent; if ($v -gt 20) { $v } } 15 'the score to follow to measure 70'
+    Check ([bool]$down) "section practice jumps the score to the section start and highlights its measure ($down%)"
+    Check (Follow-Hidden) 'the Follow button is hidden while following'
+    Shot '7-follow-section'
+    $scroll.SetScrollPercent(-1, 0)
+    $paused = Wait-Until { $b = Find 'FollowButton'; if ($b -and -not $b.Current.IsOffscreen) { $b } } 15 'following to pause after a manual scroll'
+    Start-Sleep -Milliseconds 500
+    Check ($paused -and (Scroll-Percent) -le 1) "a manual scroll pauses following and shows 跟随 ($(Scroll-Percent)%)"
+    Shot '7-follow-paused'
+    Click 'FollowButton'
+    $back = Wait-Until { $v = Scroll-Percent; if ($v -gt 20) { $v } } 15 'the score to return to the current measure'
+    Check ([bool]$back -and (Follow-Hidden)) "跟随 resumes following at the current measure ($back%)"
     $section.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    Wait-Until { (Text 'ProgressText') -like '*measure 0, beat 1*' } 15 'the whole piece to start at the pickup' | Out-Null
+    Click 'DemoButton'
+    # ScoreView reports the followed measure's page and whether it and the next system are in view.
+    $page = Wait-Until { $h = (Find 'ScoreScroller').Current.HelpText; if ($h -match 'on page ([2-9]) of \d+; current and next system visible') { $h } } 240 'the demo to follow onto the next page'
+    Check ([bool]$page -and (Scroll-Percent) -gt 5) "the demo follows the playing measure onto a later page with its next system in view: $page ($(Scroll-Percent)%)"
+    Shot '7-follow-demo'
+    Click 'DemoButton'
+    Wait-Until { (Text 'DemoButton') -notmatch 'Stop|Cancel' } 15 'the follow demo to stop' | Out-Null
     Click 'DeleteScoreButton'
     Click 'PrimaryButton'
-    Wait-Until { (Score-Items) -notcontains "e2e-long-$tag (imported)" } 15 'the long score to be removed' | Out-Null
+    Wait-Until { (Score-Items) -notcontains "e2e-follow-$tag (imported)" } 15 'the long score to be removed' | Out-Null
 
     $mxl = Join-Path $work "e2e-import-$tag.mxl"
     New-Mxl $mxl (Get-Content (Join-Path (Split-Path $App) 'Scores\twinkle.musicxml') -Raw)
@@ -370,6 +414,19 @@ try {
     Check (-not $missing) "About shows the shipped notices of every component compiled into Verovio (missing: $missing)"
     Shot '7-about'
     Click 'CloseButton'
+
+    # The three bundled full pieces (PDMX, CC0/PDM) are on the shelf and show their attribution while loaded.
+    $items = Score-Items
+    $pieces = 'Für Elise (Beethoven)', 'Nocturne Op. 9 No. 2 (Chopin)', 'Gymnopédie No. 1 (Satie)'
+    Check (-not ($pieces | Where-Object { $items -notcontains $_ })) "the bundled full pieces are listed: $($items -join ', ')"
+    $current = (Find 'ScoreBox').GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection()[0].Current.Name
+    Select-Item 'ScoreBox' 'Gymnopédie No. 1 (Satie)'
+    $credit = Wait-Until { $t = Text 'ScoreAttribution'; if ($t) { $t } } 60 'the Gymnopédie attribution'
+    Check ($credit -eq 'Satie, Gymnopédie No. 1 (1888) · from PDMX / MuseScore.com · CC0 1.0') "a bundled piece shows its attribution: $credit"
+    Shot '7b-bundled-piece' 1000
+    Select-Item 'ScoreBox' $current
+    Wait-Until { -not (Text 'ScoreAttribution') } 60 'the attribution to go with the piece' | Out-Null
+    Wait-Until { (Text 'ProgressText') -like 'Pass 1*' } 30 "'$current' to load again" | Out-Null
 
     # 7. Tempo mode at 80%: the fake piano plays in time with one early, one late and one missed event and one wrong note.
     Select-Item 'ModeBox' 'Tempo'
@@ -418,6 +475,95 @@ try {
     Check (-not (Get-ChildItem $historyDir -Filter *.partial)) 'no partial history file is left'
     Show-History
     Shot '11-history-cleared'
+
+    # 9. Profiles and kid mode (W16).
+    Click 'ParentButton'
+    Answer-Gate -Wrong
+    Check ([bool](Find 'GateHint')) 'a wrong answer to the parent check is refused and a new question is asked'
+    Answer-Gate
+    Set-Text 'ParentName' 'Mia'
+    Select-Item 'ParentAvatar' '🐰'
+    Select-Item 'ParentMode' 'Kid · 儿童'
+    Click 'ParentAdd'
+    Wait-Until { (Text 'ParentStatus') -eq 'Added Mia.' } 15 'the kid profile to be added' | Out-Null
+    $saved = (Get-Content (Join-Path $historyDir 'profiles.json') -Raw | ConvertFrom-Json).profiles
+    $mia = $saved | Where-Object name -eq 'Mia'
+    Check ($saved.Count -eq 2 -and $mia.mode -eq 'Kid' -and $mia.dailyGoalMinutes -eq 10) 'the parent area adds a kid profile (saved, 10-minute goal)'
+    Click 'CloseButton'
+    Click 'ProfileButton'
+    $pick = Wait-Until { Find-Name '🐰 Mia' } 15 'Mia in the profile picker'
+    Wait-Until { Find 'PickerTitle' } 15 'the picker title' | Out-Null
+    Shot '12-picker' 1500
+    $pick.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Wait-Until { (Text 'KidGreeting') -like '*Mia*' } 15 'the kid home' | Out-Null
+    Check ((Text 'ContinueButton') -like 'Continue: *☆*' -and (Text 'WeekStickers') -like 'This week: 0 days*') "a new kid starts on the kid home with no stars: $(Text 'ContinueButton')"
+    Shot '13-kid-home' 1500
+    Click 'KidParentButton'
+    Wait-Until { Find 'GateQuestion' } 15 'the parent check for a kid' | Out-Null
+    Click 'CloseButton'
+    Start-Sleep -Milliseconds 800
+    Check (-not (Find 'ParentName') -and -not (Find 'ImportButton')) 'in kid mode the parent area, import and piano setup stay closed without the parent check'
+    Click 'KidParentButton'
+    Answer-Gate
+    (Wait-Until { Find 'ParentTools' } 15 'piano setup switch').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    Click 'CloseButton'
+    Click 'ContinueButton'
+    Wait-Until { (Text 'ProgressText') -like '*Pass 1*' } 30 'the kid practice' | Out-Null
+    Check (-not (Find 'ReportText') -and -not (Find 'ModeBox') -and -not (Find 'SectionCheck')) 'kid practice hides the report, tempo mode and section settings'
+    Click 'RefreshButton'
+    Wait-Until { (Text 'DeviceStatus') -like 'Test mode*' } 15 'test-mode device list' | Out-Null
+    Select-Device 'Fake piano (test)'
+    Click 'ConnectButton'
+    Wait-Until { (Text 'MidiActivity') -like 'Receiving:*' } 15 'notes arriving' | Out-Null
+    # The kid toolbar at the CI window size (1044x780 at 100%): every target is whole, inside the window, at least 56
+    # logical pixels high, and the left row ends before the profile buttons.
+    $h = [IntPtr]$script:Window.Current.NativeWindowHandle
+    $scale = [PcWin]::GetDpiForWindow($h) / 96.0
+    [void][PcWin]::SetWindowPos($h, [IntPtr]::Zero, 0, 0, [int](1044 * $scale), [int](780 * $scale), 0x0016) # NOMOVE|NOZORDER|NOACTIVATE
+    Start-Sleep -Milliseconds 1500
+    $win = $script:Window.Current.BoundingRectangle
+    $profileLeft = (Find 'ProfileButton').Current.BoundingRectangle.Left
+    $kidTargets = 'HomeButton', 'RestartButton', 'DemoButton', 'ProfileButton', 'ParentButton', 'KidBoth', 'KidRight', 'KidLeft', 'KidSlow', 'KidMedium', 'KidFast'
+    foreach ($id in $kidTargets + 'ImportButton', 'DeleteScoreButton') {
+        $e = Find $id
+        Check ([bool]$e) "kid toolbar: $id is shown"
+        $b = $e.Current.BoundingRectangle
+        $inside = -not $e.Current.IsOffscreen -and $b.Left -ge $win.Left -and $b.Right -le $win.Right -and $b.Top -ge $win.Top -and $b.Bottom -le $win.Bottom
+        $clear = $id -in 'ProfileButton', 'ParentButton' -or $id -like 'Kid*' -or $b.Right -le $profileLeft
+        $tall = $id -notin $kidTargets -or $b.Height -ge 56 * $scale - 1
+        Check ($inside -and $clear -and $tall) "kid toolbar at 1044x780: $id is whole and in the window$(if ($id -in $kidTargets) { ', 56 px high' }) ($([int]($b.Width / $scale))x$([int]($b.Height / $scale)) at $([int](($b.Left - $win.Left) / $scale)),$([int](($b.Top - $win.Top) / $scale)))"
+    }
+    Shot '14-kid-practice'
+    $stars = Wait-Until { $t = Text 'ResultStars'; if ($t -like '* of 3 stars') { $t } } 180 'the star result'
+    $kidSaved = Saved-History $mia.id
+    Check ($kidSaved.Count -eq 1 -and $kidSaved[0].goal -eq 1 -and $kidSaved[0].wrongNotes -eq 1) "after one clean pass the kid gets $stars; the session (goal 1, one wrong note) is in Mia's history"
+    Check ((Text 'LastResultText') -notmatch 'Wrong') "kid feedback never says wrong: $(Text 'LastResultText')"
+    Shot '15-kid-result'
+    Click 'ResultHome'
+    Wait-Until { (Text 'ContinueButton') -like 'Continue: *★*' } 15 'the stars on the kid home' | Out-Null
+    Check ((Text 'WeekStickers') -like 'This week: 1 day*' -and (Text 'StreakText') -like '*1-day streak*') "the kid home shows today's sticker and streak: $(Text 'ContinueButton')"
+    Click 'KidSwitchButton'
+    (Wait-Until { Find-Name '🙂 Me' } 15 'Me in the picker').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Wait-Until { (Text 'HistoryStatus') -like 'No finished sessions*' } 15 'the adult history' | Out-Null
+    Check ((History-Items).Count -eq 0 -and (Saved-History).Count -eq 0) "switching to the adult profile shows none of the kid's sessions"
+    Check ([bool](Find 'ImportButton') -and [bool](Find 'ReportText')) 'the adult profile has the full layout back'
+
+    # Dark theme (test-only override): with two profiles the app starts on the picker; the kid home and practice follow.
+    Stop-Process -Id $proc.Id
+    $proc.WaitForExit()
+    $env:PIANOCOACH_THEME = 'Dark'
+    $proc = Start-Process -FilePath $App -PassThru
+    $script:Window = Wait-Until { App-Window } 60 'the dark app window'
+    $pick = Wait-Until { Find-Name '🐰 Mia' } 30 'the picker on start with two profiles'
+    Wait-Until { Find 'PickerTitle' } 15 'the picker title' | Out-Null
+    Check $true 'with more than one profile the app starts on the profile picker'
+    Shot '16-dark-picker' 2500
+    $pick.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Wait-Until { (Text 'ContinueButton') -like 'Continue: *★*' } 15 "Mia's kid home after a restart" | Out-Null
+    Shot '17-dark-kid-home' 1500
+    Click 'ContinueButton'
+    Wait-Until { (Text 'ProgressText') -like '*Pass 1*' -and -not (Find 'KidGreeting') -and (Find 'KidBoth') } 30 'the dark kid practice' | Out-Null
+    Shot '18-dark-kid-practice' 1500
     Write-Host 'Fake piano end-to-end: all checks passed.'
 }
 catch {
@@ -425,6 +571,7 @@ catch {
     throw
 }
 finally {
+    Remove-Item Env:PIANOCOACH_THEME -ErrorAction SilentlyContinue
     if (-not $proc.HasExited) { Stop-Process -Id $proc.Id }
     Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
 }
