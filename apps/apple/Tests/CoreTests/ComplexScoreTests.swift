@@ -163,6 +163,50 @@ struct ComplexScoreTests {
         #expect(events.map(\.pitches) == [[67]])
     }
 
+    @Test func numbersAreReadExactlyOrRefusedNeverGuessed() throws {
+        // Any number of decimal places is timed exactly (A17 3e81275 review: 7 places used to read as 0).
+        let decimals = Self.tiny([
+            "<attributes><divisions>1.0000000000</divisions></attributes>" + Self.note("C", "1.1234567")
+                + Self.note("G")
+        ])
+        let events = try #require(try PerformanceScore.parse(decimals)).events(.both).map(\.event)
+        #expect(events.map(\.pitches) == [[60], [67]])
+        #expect(events.map(\.quarter) == [0, 1.1234567])
+
+        let divided = Self.tiny([
+            "<attributes><divisions>1.1234567</divisions></attributes>" + Self.note("C", "1.1234567")
+                + Self.note("G")
+        ])
+        let quarters = try #require(try PerformanceScore.parse(divided)).events(.both).map(\.event.quarter)
+        #expect(quarters == [0, 1])
+
+        for bad in [
+            "<attributes><divisions>x</divisions></attributes>" + Self.note("C"),
+            "<attributes><divisions>0</divisions></attributes>" + Self.note("C"),
+            "<attributes><divisions>1</divisions></attributes>" + Self.note("C", "x") + Self.note("G"),
+            "<attributes><divisions>1</divisions></attributes>"
+                + Self.note("C", "1." + String(repeating: "1", count: 30)),
+        ] {
+            let error = #expect(throws: UnsupportedScore.self, "\(bad)") {
+                try PerformanceScore.parse(Self.tiny([bad]))
+            }
+            #expect(error?.message == "measure 1: durations cannot be timed exactly", "\(bad)")
+        }
+
+        let huge = String(repeating: "9", count: 400)
+        let unreadable = Self.tiny([
+            "<attributes><divisions>1</divisions></attributes>"
+                + "<note><pitch><step>C</step><octave>\(huge)</octave></pitch><duration>1</duration></note>"
+                + "<note><pitch><step>C</step></pitch><duration>1</duration></note>"
+                + "<note><pitch><step>H</step><octave>4</octave></pitch><duration>1</duration></note>"
+                + "<note><pitch><step>C</step><alter>x</alter><octave>4</octave></pitch><duration>1</duration></note>"
+                + Self.note("G")
+        ])
+        let kept = try #require(try PerformanceScore.parse(unreadable)).events(.both).map(\.event)
+        #expect(kept.map(\.pitches) == [[67]])
+        #expect(kept.map(\.quarter) == [4])
+    }
+
     @Test func sectionDecodesWithoutOccurrenceAndRejectsZero() throws {
         let old = try JSONDecoder().decode(Section.self, from: Data(#"{"from":5,"to":2}"#.utf8))
         #expect(old == Section(from: 2, to: 5))

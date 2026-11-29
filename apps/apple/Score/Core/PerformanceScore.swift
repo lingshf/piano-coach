@@ -250,7 +250,11 @@ public struct PerformanceScore: Sendable {
         for c in m.children {
             switch c.name {
             case "attributes":
-                if let text = c.child("divisions")?.text, let d = try Fraction(text), d != .zero { divisions = d }
+                // A divisions value that cannot be read must not silently keep the previous one.
+                if let text = c.child("divisions")?.text {
+                    guard let d = try Fraction(text), d > .zero else { throw Fraction.Overflow() }
+                    divisions = d
+                }
             case "backup":
                 cursor = try cursor - duration(c) / divisions
             case "forward":
@@ -278,14 +282,18 @@ public struct PerformanceScore: Sendable {
 
     private static func duration(_ e: XMLNode) throws(Fraction.Overflow) -> Fraction {
         guard let text = e.child("duration")?.text else { return .zero }
-        return try Fraction(text) ?? .zero
+        guard let value = try Fraction(text) else { throw Fraction.Overflow() }
+        return value
     }
 
     private static func readNote(_ c: XMLNode, _ onset: Fraction, _ grace: Bool) -> Note? {
         guard let pitch = c.child("pitch"), c.child("cue") == nil else { return nil }
-        let step = steps[pitch.child("step")?.text ?? "C"] ?? 0
-        let alterValue = (Double(pitch.child("alter")?.text ?? "0") ?? 0).rounded(.toNearestOrEven)
-        let octave = Int(pitch.child("octave")?.text ?? "4") ?? 4
+        // A pitch that cannot be read is skipped rather than guessed.
+        guard let step = pitch.child("step").flatMap({ steps[$0.text.trimmingCharacters(in: .whitespaces)] }),
+            let alter = Double(pitch.child("alter")?.text.trimmingCharacters(in: .whitespaces) ?? "0"),
+            let octave = pitch.child("octave").flatMap({ Int($0.text.trimmingCharacters(in: .whitespaces)) })
+        else { return nil }
+        let alterValue = alter.rounded(.toNearestOrEven)
         // Anything this far out is not a MIDI pitch; checked before converting so nothing overflows.
         guard alterValue.isFinite, abs(alterValue) <= 1000, (-1000...1000).contains(octave) else { return nil }
         let midi = (octave + 1) * 12 + step + Int(alterValue)
@@ -642,10 +650,10 @@ struct Fraction: Sendable, Hashable, Comparable {
             parts.allSatisfy({ $0.allSatisfy(\.isASCII) && $0.allSatisfy(\.isNumber) }),
             !(parts.count == 1 && parts[0].isEmpty), parts.contains(where: { !$0.isEmpty })
         else { return nil }
-        let fraction = parts.count == 2 ? String(parts[1]) : ""
-        guard fraction.count <= 6 else { return nil }
+        // Trailing zeros add no value; every remaining decimal place is kept exactly or overflows.
+        let fraction = parts.count == 2 ? String(parts[1].reversed().drop { $0 == "0" }.reversed()) : ""
         var den = 1
-        for _ in 0..<fraction.count { den *= 10 }
+        for _ in 0..<fraction.count { den = try Self.multiply(den, 10) }
         guard let whole = Int(parts[0].isEmpty ? "0" : String(parts[0])),
             let frac = Int(fraction.isEmpty ? "0" : fraction)
         else { throw Overflow() }
