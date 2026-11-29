@@ -85,6 +85,58 @@ public class LibraryBrowseTests
         Assert.Equal(("b", "b", (int?)null), (bare.Title.Zh, bare.Title.En, bare.Level));
     }
 
+    /// <summary>M0 #69 R1: 16 whole notes in 4/4 at 60 BPM play 64 s, so the import is medium, not short; its composer is searchable.</summary>
+    [Fact]
+    public void AnImportedScoreTakesItsLengthAndComposerFromTheFile()
+    {
+        var notes = string.Concat(Enumerable.Range(1, 16).Select(m =>
+            $"<measure number=\"{m}\">{(m == 1 ? "<attributes><divisions>1</divisions><key><fifths>-1</fifths><mode>minor</mode></key><time><beats>4</beats><beat-type>4</beat-type></time></attributes><sound tempo=\"60\"/>" : "")}" +
+            "<note><pitch><step>D</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note></measure>"));
+        var xml = "<score-partwise version=\"4.0\"><work><work-title>Slow Song</work-title></work>" +
+            "<identification><creator type=\"lyricist\">Nobody</creator><creator type=\"composer\">Anna Example</creator></identification>" +
+            "<part-list><score-part id=\"P1\"><part-name>Piano</part-name></score-part></part-list><part id=\"P1\">" + notes + "</part></score-partwise>";
+
+        var facts = PianoCoach.Score.ScoreFacts.Read(xml);
+        Assert.Equal(("Slow Song", "Anna Example", "D minor", "4/4", 60.0, 16, 64),
+            (facts.Title, facts.Composer, facts.Key, facts.Metre, facts.Tempo, facts.Measures, facts.DurationSeconds));
+
+        var piece = Piece.Imported("imported:slow.musicxml", "slow", "slow.musicxml", en: "Slow Song",
+            details: new ImportedDetails("", facts.Composer, facts.Key, facts.Metre, facts.Tempo, facts.Measures, facts.DurationSeconds));
+        Assert.Equal(PieceLength.Medium, piece.Length);
+        var all = Catalog.Pieces.Append(piece).ToList();
+        Assert.Contains(piece, LibraryBrowse.Apply(Catalog, all, new LibraryFilter(Lengths: [PieceLength.Medium])));
+        Assert.DoesNotContain(piece, LibraryBrowse.Apply(Catalog, all, new LibraryFilter(Lengths: [PieceLength.Short])));
+        Assert.Contains(piece, LibraryBrowse.Apply(Catalog, all, new LibraryFilter(Query: "anna example")));
+        Assert.Equal(("Anna Example", "Anna Example"), (piece.Composer.Zh, piece.Composer.En));
+    }
+
+    /// <summary>The facts read on import agree with the catalog for every library piece, as validate_library.py checks.</summary>
+    [Fact]
+    public void ScoreFactsMatchTheCatalogForEveryLibraryPiece()
+    {
+        foreach (var p in Catalog.Pieces)
+        {
+            var f = PianoCoach.Score.ScoreFacts.Read(File.ReadAllText(Path.Combine(FixtureTests.FixturesDir, p.File)));
+            Assert.True((f.Tempo, f.Measures, f.Metre) == (p.Tempo, p.Measures, p.Metre), $"{p.Id}: {f} vs {p.Tempo} {p.Measures} {p.Metre}");
+            Assert.True(Fifths(f.Key) == Fifths(p.Key), $"{p.Id}: key {f.Key} vs {p.Key}");
+            Assert.True(Math.Abs(f.DurationSeconds - p.DurationSeconds) <= Math.Max(5, 0.1 * f.DurationSeconds), $"{p.Id}: {f.DurationSeconds} s vs {p.DurationSeconds} s");
+        }
+    }
+
+    /// <summary>Circle-of-fifths position of "F# minor" (relative keys share one), as in validate_library.py.</summary>
+    private static int Fifths(string key)
+    {
+        var (tonic, mode) = (key.Split(' ')[0], key.Split(' ')[1]);
+        var pc = ("C D EF G A B".IndexOf(tonic[0], StringComparison.Ordinal) + (tonic.EndsWith('#') ? 1 : tonic.EndsWith('b') ? -1 : 0) + 12) % 12;
+        if (mode == "minor")
+        {
+            pc = (pc + 3) % 12;
+        }
+
+        var f = pc * 7 % 12;
+        return f > 6 ? f - 12 : f;
+    }
+
     [Fact]
     public void SortsByLevelTitleOrRecentPractice()
     {
