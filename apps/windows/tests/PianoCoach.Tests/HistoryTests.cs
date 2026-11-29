@@ -93,6 +93,104 @@ public sealed class HistoryTests : IDisposable
     public void DecodeRejectsWhatIsNotAHistoryFile(string text) =>
         Assert.Throws<FormatException>(() => PracticeHistory.Decode(text));
 
+    public static TheoryData<string> UnsafeEntries => new()
+    {
+        "durationMs too long", "negative duration", "accuracy above 1", "unknown hands", "empty title",
+        "more clean passes than passes", "negative wrong notes", "reversed section", "wait without goal",
+        "tempo without timing", "tempo percent out of range", "finished at year 1",
+    };
+
+    private static HistoryEntry Unsafe(string what)
+    {
+        var w = Entry("x", 0);
+        var tempo = new HistoryEntry("t", "s", "S", PracticeMode.Tempo, "Both", null, null, 100, 1, 1, false, 1, 0, new TimingCounts(1, 0, 0, 0), 1000, T0);
+        return what switch
+        {
+            "durationMs too long" => w with { DurationMs = long.MaxValue },
+            "negative duration" => w with { DurationMs = -1 },
+            "accuracy above 1" => w with { Accuracy = 1.5 },
+            "unknown hands" => w with { Hands = "Feet" },
+            "empty title" => w with { ScoreTitle = " " },
+            "more clean passes than passes" => w with { CleanPasses = 4 },
+            "negative wrong notes" => w with { WrongNotes = -1 },
+            "reversed section" => w with { Section = new Section(5, 2) },
+            "wait without goal" => w with { Goal = null },
+            "tempo without timing" => tempo with { Timing = null },
+            "tempo percent out of range" => tempo with { TempoPercent = 500 },
+            _ => w with { FinishedAt = DateTimeOffset.MinValue },
+        };
+    }
+
+    [Theory]
+    [MemberData(nameof(UnsafeEntries))]
+    public void DecodeRejectsAValueTheAppNeverWritesOrCannotShow(string what) =>
+        Assert.Throws<FormatException>(() => PracticeHistory.Decode(PracticeHistory.Encode([Entry("ok", 1), Unsafe(what)])));
+
+    [Fact]
+    public async Task AnUnsafeValueSetsTheFileAsideLikeAnyUnreadableFile()
+    {
+        var text = PracticeHistory.Encode([Entry("x", 0) with { DurationMs = long.MaxValue }]);
+        File.WriteAllText(HistoryPath, text);
+        using var store = new HistoryStore(HistoryPath);
+        var state = await store.LoadAsync();
+        Assert.Empty(state.Entries);
+        Assert.Equal("history.json.unreadable", state.SetAsideAs);
+        Assert.Equal(text, File.ReadAllText(HistoryPath + ".unreadable"));
+    }
+
+    [Fact]
+    public async Task AnotherOwnerCannotResurrectADeletedSession()
+    {
+        File.WriteAllText(HistoryPath, PracticeHistory.Encode([Entry("deleted", 1)]));
+        using var first = new HistoryStore(HistoryPath);
+        using var second = new HistoryStore(HistoryPath);
+        await first.LoadAsync();
+        await second.LoadAsync();
+        await first.UpdateAsync(l => PracticeHistory.Remove(l, "deleted"));
+        var after = await second.UpdateAsync(l => PracticeHistory.Add(l, Entry("new", 2)));
+        Assert.Equal(["new"], after.Entries.Select(e => e.Id));
+        Assert.Equal(["new"], PracticeHistory.Decode(File.ReadAllText(HistoryPath)).Select(e => e.Id));
+    }
+
+    [Fact]
+    public async Task TwoOwnersKeepEachOthersSavedSessions()
+    {
+        using var first = new HistoryStore(HistoryPath);
+        using var second = new HistoryStore(HistoryPath);
+        await first.LoadAsync();
+        await second.LoadAsync();
+        await first.UpdateAsync(l => PracticeHistory.Add(l, Entry("first", 1)));
+        await second.UpdateAsync(l => PracticeHistory.Add(l, Entry("second", 2)));
+        await Task.WhenAll(Enumerable.Range(0, 20).Select(i => (i % 2 == 0 ? first : second).UpdateAsync(l => PracticeHistory.Add(l, Entry($"e{i}", 10 + i)))));
+        Assert.Equal(22, PracticeHistory.Decode(File.ReadAllText(HistoryPath)).Count);
+    }
+
+    [Fact]
+    public async Task AnOwnerWaitsWhileAnotherHoldsTheFileAndItsPartialIsNotRemoved()
+    {
+        using var first = new HistoryStore(HistoryPath);
+        using var second = new HistoryStore(HistoryPath);
+        await first.UpdateAsync(l => PracticeHistory.Add(l, Entry("a", 1)));
+        using var inside = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var slow = first.UpdateAsync(l =>
+        {
+            File.WriteAllText(HistoryPath + ".other.partial", "another owner's write in progress");
+            inside.Set();
+            release.Wait(TimeSpan.FromSeconds(10));
+            File.Delete(HistoryPath + ".other.partial");
+            return PracticeHistory.Add(l, Entry("b", 2));
+        });
+        Assert.True(inside.Wait(TimeSpan.FromSeconds(10)));
+        var waiting = second.UpdateAsync(l => PracticeHistory.Add(l, Entry("c", 3)));
+        await Task.Delay(300);
+        Assert.False(waiting.IsCompleted);
+        Assert.True(File.Exists(HistoryPath + ".other.partial"));
+        release.Set();
+        await slow;
+        Assert.Equal(["c", "b", "a"], (await waiting).Entries.Select(e => e.Id));
+    }
+
     [Fact]
     public async Task SavedHistoryIsReadBackAndNoPartialFileIsLeft()
     {

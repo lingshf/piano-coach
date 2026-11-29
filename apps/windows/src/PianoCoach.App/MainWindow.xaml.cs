@@ -33,6 +33,7 @@ public sealed partial class MainWindow : Window
     private int _demoPlayed;
     private int _demoLengthMs;
     private long _demoStartedAt;
+    private int _demoOutBefore;
     private readonly HashSet<string> _demoNotes = [];
     private readonly HashSet<int> _demoPitches = [];
     private readonly Dictionary<PracticeEvent, ExpectedEvent> _drawn = new(ReferenceEqualityComparer.Instance);
@@ -868,6 +869,11 @@ public sealed partial class MainWindow : Window
         _demoPlayed = 0;
         _demoLengthMs = (int)Math.Round(plan.DurationMs);
         _demoStartedAt = Environment.TickCount64;
+        if (_input.ConnectedFakePiano is { } piano)
+        {
+            _demoOutBefore = piano.Received.Count;
+            MidiActivity.Text = "Demo-out: playing…";
+        }
         var start = _demo.StartAsync(plan);
         DemoButton.Content = "■ Cancel demo";
         LastResultText.Text = "Starting the demo… Practice waits until it stops.";
@@ -922,7 +928,7 @@ public sealed partial class MainWindow : Window
         Refresh();
         if (_input.ConnectedFakePiano is { } fake)
         {
-            MidiActivity.Text = $"Demo-out: the fake piano received {fake.Received.Count} MIDI messages. " +
+            MidiActivity.Text = $"Demo-out: the fake piano received {fake.Received.Count - _demoOutBefore} MIDI messages. " +
                 $"Stopped by: {_demoStoppedBy}, {_demoPlayed} note-on/off shown, after {Environment.TickCount64 - _demoStartedAt} of {_demoLengthMs} ms.";
         }
     }

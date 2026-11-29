@@ -31,13 +31,14 @@ public sealed partial class MainWindow
         public override string ToString()
         {
             var e = Entry;
+            var time = TimeSpan.FromMilliseconds(e.DurationMs);
             var result = e.Mode == PracticeMode.Tempo && e.Timing is { } t
                 ? $"{t.OnTime} on time, {t.Early} early, {t.Late} late, {t.Missed} missed"
                 : e.GoalReached ? $"goal reached ({e.CleanPasses} of {e.Passes} passes clean)" : $"stopped after {e.Passes} passes, {e.CleanPasses} clean";
             var mode = e.Mode == PracticeMode.Tempo ? $"Tempo {e.TempoPercent}%" : "Wait";
             var part = (e.Section is { } s ? $"m{s.From}–{s.To}" : "whole score") + (e.Hands == "Both" ? "" : $", {e.Hands.ToLowerInvariant()} hand");
             return $"{e.FinishedAt.ToLocalTime():yyyy-MM-dd HH:mm} · {e.ScoreTitle} ({part}) · {mode} · {result} · " +
-                $"{e.Accuracy:P0}, {e.WrongNotes} wrong, {TimeSpan.FromMilliseconds(e.DurationMs):m\\:ss}";
+                $"{e.Accuracy:P0}, {e.WrongNotes} wrong, {(int)time.TotalMinutes}:{time.Seconds:00}";
         }
     }
 

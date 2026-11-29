@@ -5,15 +5,14 @@ public sealed record HistoryState(IReadOnlyList<HistoryEntry> Entries, string? S
 
 /// <summary>
 /// <c>history.json</c> in the app's private local folder (R4.4; never uploaded). Loads, changes and saves run one at a time
-/// off the caller's thread, and every change is applied to the history on disk, so a change made before the first load
-/// finishes is never undone by it. Writes go to a new partial file that is flushed and then moved over the old file, so
-/// a failed write or a crash never leaves half a history; the entries in memory change only after the move succeeded.
+/// off the caller's thread, also across windows and app instances (a lock per file), and every change is applied to the
+/// history as it is on disk at that moment, so no owner undoes another's save or delete. Writes go to a new partial file
+/// that is flushed and then moved over the old file, so a failed write or a crash never leaves half a history.
 /// A file that cannot be read is moved aside to <c>history.json.unreadable</c> (or <c>.unreadable-N</c>), never overwritten.
 /// </summary>
 public sealed class HistoryStore(string path) : IDisposable
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private IReadOnlyList<HistoryEntry>? _entries;
 
     public string FilePath { get; } = Path.GetFullPath(path);
 
@@ -27,16 +26,36 @@ public sealed class HistoryStore(string path) : IDisposable
         {
             return await Task.Run(() =>
             {
-                string? setAside = null;
-                _entries ??= Read(out setAside);
-                if (change is not null)
+                // The whole read-change-write holds the lock for this file across processes, and always starts from the
+                // file as it is now: another window or app instance may have saved or deleted sessions since.
+                using var mutex = new Mutex(false, MutexName);
+                try
                 {
-                    var next = change(_entries);
-                    Write(next);
-                    _entries = next;
+                    if (!mutex.WaitOne(LockTimeout))
+                    {
+                        throw new IOException("The practice history is in use by another Piano Coach window. Try again.");
+                    }
+                }
+                catch (AbandonedMutexException)
+                {
+                    // An owner ended without releasing it (a crash); its write either moved into place or left a partial file.
                 }
 
-                return new HistoryState(_entries, setAside);
+                try
+                {
+                    var entries = Read(out var setAside);
+                    if (change is not null)
+                    {
+                        entries = change(entries);
+                        Write(entries);
+                    }
+
+                    return new HistoryState(entries, setAside);
+                }
+                finally
+                {
+                    mutex.ReleaseMutex();
+                }
             }).ConfigureAwait(false);
         }
         finally
@@ -46,6 +65,12 @@ public sealed class HistoryStore(string path) : IDisposable
     }
 
     public void Dispose() => _gate.Dispose();
+
+    private static readonly TimeSpan LockTimeout = TimeSpan.FromSeconds(10);
+
+    /// <summary>One lock name per history file (by full path, case-insensitive like the file system), shared by every process of this user's session.</summary>
+    private string MutexName => @"Local\PianoCoach.History." +
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(FilePath.ToUpperInvariant())));
 
     private IReadOnlyList<HistoryEntry> Read(out string? setAside)
     {

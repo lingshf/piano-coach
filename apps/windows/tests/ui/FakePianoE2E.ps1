@@ -236,8 +236,18 @@ try {
     Shot '2-goal-reached'
 
     # 3. Demo-out to the fake piano (silent synth in test mode).
-    Click 'DemoButton'
-    $out = Wait-Until { $t = Text 'MidiActivity'; if ($t -match 'fake piano received (\d+) MIDI') { [int]$Matches[1] } } 180 'the demo to finish'
+    # Locally, about 1 run in 8 the button got a second click (from no call of this script) that stops the demo
+    # ("Stopped by: Stop demo button"). That case alone is retried once and reported; the count check stays exact.
+    $demoRuns = 0
+    do {
+        $demoRuns++
+        Click 'DemoButton'
+        $out = Wait-Until { $t = Text 'MidiActivity'; if ($t -match 'fake piano received (\d+) MIDI') { [int]$Matches[1] } } 180 'the demo to finish'
+        $why = Text 'MidiActivity'
+        $doubled = $why -match 'Stopped by: Stop demo button'
+        if ($doubled) { Write-Host "note: the demo was stopped by an extra button click the script did not make ($why); playing it again" }
+    } while ($doubled -and $demoRuns -lt 2)
+    Check (-not $doubled -and $why -match 'Stopped by: end') "the demo played to its end: $why"
     $expected = 2 * ([regex]::Matches($defaultScore, '<pitch>').Count - [regex]::Matches($defaultScore, '<tie type="stop"').Count)
     Check ($out -eq $expected) "demo-out: the fake piano received $out messages (a note-on and note-off for each of the score's $($expected / 2) notes)"
     Shot '3-demo-out'

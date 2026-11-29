@@ -104,13 +104,32 @@ public static class PracticeHistory
             throw new FormatException("Not a practice history file.", e);
         }
 
-        if (doc is null || doc.Version != Version || doc.Entries is null || doc.Entries.Any(e => e is null))
+        if (doc is null || doc.Version != Version || doc.Entries is null || doc.Entries.Any(e => e is null || !IsValid(e)))
         {
             throw new FormatException("Not a practice history file of a known version.");
         }
 
         return [.. NewestFirst(doc.Entries).Take(MaxEntries)];
     }
+
+    /// <summary>Longest session a history entry can record (a guard against damaged files, far beyond any real session).</summary>
+    public static readonly TimeSpan MaxDuration = TimeSpan.FromDays(7);
+
+    private static readonly string[] HandsNames = ["Both", "Right", "Left"];
+
+    /// <summary>Every value of a saved entry is one the app could have written and can show.</summary>
+    private static bool IsValid(HistoryEntry e) =>
+        !string.IsNullOrWhiteSpace(e.Id) && !string.IsNullOrWhiteSpace(e.ScoreId) && !string.IsNullOrWhiteSpace(e.ScoreTitle)
+        && Enum.IsDefined(e.Mode) && HandsNames.Contains(e.Hands)
+        && e.Section is null or { From: >= 1 } && (e.Section is null || e.Section.To >= e.Section.From)
+        && e.Passes >= 0 && e.CleanPasses >= 0 && e.CleanPasses <= e.Passes && e.WrongNotes >= 0
+        && double.IsFinite(e.Accuracy) && e.Accuracy is >= 0 and <= 1
+        && e.DurationMs >= 0 && e.DurationMs <= (long)MaxDuration.TotalMilliseconds
+        && e.FinishedAt.Year is >= 2000 and <= 9000
+        && (e.Mode == PracticeMode.Wait
+            ? e.Goal is >= 1 && e.TempoPercent is null && e.Timing is null
+            : e.Goal is null && e.TempoPercent is >= 50 and <= 120 && !e.GoalReached
+                && e.Timing is { OnTime: >= 0, Early: >= 0, Late: >= 0, Missed: >= 0 });
 
     private sealed record HistoryDocument(int Version, IReadOnlyList<HistoryEntry> Entries);
 }
