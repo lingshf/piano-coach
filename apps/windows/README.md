@@ -7,7 +7,7 @@ It passes the shared [fixtures](../../fixtures/README.md) for the [matching rule
 
 | Project | Context | Depends on |
 | --- | --- | --- |
-| `src/PianoCoach.Score` | R8 expected events read from the original MusicXML (`PerformanceScore`: performance order, piano part, graces, ornaments, arpeggios, tempo map); Verovio (P/Invoke to `verovio.dll`) only draws and supplies note ids; tie-merged playback notes; SVG for Direct2D | — |
+| `src/PianoCoach.Score` | R8 expected events read from the original MusicXML (`PerformanceScore`: performance order, piano part, graces, ornaments, arpeggios, tempo map); Verovio (P/Invoke to `verovio.dll`) only draws and supplies note ids; tie-merged playback notes; SVG and measure boxes for Direct2D | — |
 | `src/PianoCoach.Input` | MIDI 1.0 / UMP decoding to played notes (R2), BLE-MIDI packet decoder, `ConnectionGate` (R2.3: notes from an old, switched or lost connection are dropped) | — |
 | `src/PianoCoach.Practice` | Wait mode, sections, passes, goal, report (R3–R5); tempo mode (`TempoSession`, R6/D7). The only judge (D1); plain .NET, no WinUI/WinRT | — |
 | `src/PianoCoach.Playback` | Demo schedule (`DemoPlan`) and `DemoPlayer` (lifetime: a pending start can be cancelled, a new run starts only after the old one released its notes) behind `IDemoOutput` | Score |
@@ -60,6 +60,10 @@ the app and uploads it as the `PianoCoach-win-x64` artifact: unzip and run `Pian
    not continue on the PC; R7 lets each platform choose). If the piano's MIDI out cannot be opened, or Bluetooth
    writes start failing, the app says so and the demo does not play on the PC instead; reconnect, or Disconnect to
    play it on the PC. If releasing the notes cannot be confirmed, a warning says so. There is no demo pause on Windows.
+   The demo plays in performance order (repeats and jumps expanded).
+   **Following** (R8.11): in wait mode, tempo mode and the demo the current measure is shaded and the score scrolls
+   so the current and next system stay in view; choosing a section jumps to its start. Scrolling the score yourself
+   pauses following and shows **跟随 · Follow**; press it to return to the current measure.
 6. **Import…** adds your own MusicXML (`.musicxml`, `.xml`) or compressed `.mxl` score, up to 20 MB. The app checks
    it strictly (UTF-8 or UTF-16 with a BOM, a `score-partwise`/`score-timewise` root, the `.mxl` rootfile from
    `META-INF/container.xml`, at most 1000 ZIP entries and 20 MB unpacked), test-loads it with Verovio and keeps a copy
