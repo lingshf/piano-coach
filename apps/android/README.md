@@ -36,6 +36,28 @@ the cursor goes back to the section start; reaching the clean-pass goal ends the
 shows the report (accuracy, mistakes by measure, the wrong notes). **Play demo** plays the
 section with highlighting at the chosen tempo; it never counts as a pass.
 
+Where the demo sounds:
+
+- With a piano connected (one that has a MIDI in), the demo plays **on the piano** over MIDI
+  (channel 1) and this device stays silent; the status line says "Demo playing on the piano".
+- With no piano connected, it plays on this device (phone or tablet).
+- If the piano is disconnected or unplugged mid-demo, its notes are released (all notes off) and
+  the demo carries on on this device.
+- **Stop demo**, leaving the app (home, another app) and closing it release every note on the
+  piano: a note-off for each sounding note, then CC123 (All Notes Off). Closing the connection
+  does the same.
+- If the piano's MIDI in cannot be opened (busy, or it fails), its keys still work but the demo is
+  refused with a red message instead of playing silently or on this device. If the piano stops
+  taking messages mid-demo, the demo stops and says so; if only the final all notes off at the
+  end of the demo fails, the error is shown too. A release that does not get through (on stop,
+  at the end, or while disconnecting) leaves a "Notes may still sound on <piano>" warning, one
+  line per piano, which stays after the piano is gone. A piano is recognised by its Bluetooth
+  address or USB serial number, not its name: reconnecting that same piano sends all notes off
+  and clears its line; another device with the same name does not. A piano that reports neither
+  cannot be recognised, so its line says to switch it off and on, and **Dismiss** clears the
+  warning. Reconnect the piano, or disconnect it to hear the demo on this device.
+- The on-screen keyboard and the metronome always sound on this device.
+
 ## Tempo mode
 
 **Tempo mode** (next to **Wait mode**) plays the section once against the clock instead of
@@ -107,15 +129,16 @@ like a real piano; its card at the bottom of the side panel can:
   offered in this menu;
 - **Unplug** / **Plug in**: the app shows the lost device, ignores late notes from the old
   connection (R2.3) and only reconnects when you pick it again;
-- count what the app plays (the demo) while the fake is connected.
+- count the notes the app sends to it over MIDI (the demo) while it is connected and plugged in.
 
 A running performance belongs to the connection it started on: disconnecting, unplugging or
 picking the piano again stops it, so it never plays into a later connection.
 
-Android has no MIDI-out to the piano, so "demo-out" is the synth stream (the same notes a MIDI-out
-would carry). Non-debuggable builds never offer the fake; USB and Bluetooth paths are unchanged.
+The fake records the MIDI it receives (note-on/off, CC123 as "all off") exactly as a real piano's
+MIDI in would get it; tests check this device's sound separately. Non-debuggable builds never
+offer the fake; USB and Bluetooth paths are unchanged.
 
-`FakePianoFixtureTest`, `FakePianoJourneyTest`, `HistoryJourneyTest` and `TempoJourneyTest` drive the real screen, `AppCore` and
+`FakePianoFixtureTest`, `FakePianoJourneyTest`, `DemoOutputJourneyTest`, `HistoryJourneyTest` and `TempoJourneyTest` drive the real screen, `AppCore` and
 `MidiInput` with the fake on Robolectric (native graphics) and write screenshots to
 `app/build/outputs/fake-piano-screenshots/`, which CI uploads as `fake-piano-screenshots`.
 

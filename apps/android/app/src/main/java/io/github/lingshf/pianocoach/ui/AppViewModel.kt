@@ -19,7 +19,7 @@ import pianocoach.practice.Section
 import pianocoach.score.HandSelection
 import java.io.File
 
-/** Binds [AppCore] to the Android adapters: Verovio, the Oboe synth and the MIDI input. */
+/** Binds [AppCore] to the Android adapters: Verovio, the Oboe synth and the MIDI input and output. */
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The simulated piano, only in debuggable builds; release builds keep just the real devices. */
     val fakePiano = if (app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) FakePiano() else null
@@ -28,9 +28,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         AppCore(
             viewModelScope,
             ScoreEngine(app),
-            fakePiano?.recording(NativeSynth) ?: NativeSynth,
+            NativeSynth,
             midi.keys,
             historyStore = FileHistoryStore(File(app.filesDir, "history.json")),
+            pianoOut = midi.pianoOut,
         )
     val practice: PracticeController get() = core.practice
     val ui: StateFlow<AppUiState> get() = core.ui

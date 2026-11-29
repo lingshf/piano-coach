@@ -126,11 +126,13 @@ class TempoJourneyTest {
             .assertTextContains("On time ${events.size - 3} · early 1 · late 1 · missed 1")
         rig.shot("tempo-4-report")
 
-        // The count-in and metronome went to the sound output (recorded by the fake piano): accented first.
-        val clicks =
+        // The count-in and metronome sound on this device, never on the piano: accented first.
+        assertTrue(
             rig.piano.received.value
-                .filter { it.type == OutMessage.Type.ON && it.pitch in setOf(AppCore.CLICK, AppCore.CLICK_ACCENT) }
-        assertEquals(AppCore.CLICK_ACCENT, clicks.first().pitch)
+                .none { it.type == OutMessage.Type.ON },
+        )
+        val clicks = rig.synth.played.filter { it in setOf(AppCore.CLICK, AppCore.CLICK_ACCENT) }
+        assertEquals(AppCore.CLICK_ACCENT, clicks.first())
         assertTrue("a click every beat", clicks.size >= plan.countInBeats + (plan.due.last() - plan.due.first()) / plan.beatMs)
         rig.close()
     }
