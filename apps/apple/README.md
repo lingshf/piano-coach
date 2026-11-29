@@ -71,6 +71,17 @@ the current measure. `UITests/ScoreFollowUITests.swift` checks this on Für Elis
 (`-scorePageHeight`), so the demo turns a real engraved page, and that the whole current system is in
 view at 50 %, 100 % and 200 %, on an iPhone and an iPad simulator.
 
+The library is the D12 song catalog (`fixtures/library/catalog.json`, 43 pieces in levels 1–6, plus the C
+major scale as a level 1 warm-up), bundled as `library/` with its scores; each piece's `attribution` shows
+under the score and in About. Adult mode has a level picker, chips for each tag facet (OR within a facet,
+AND across) and for length, sorting by level, title or recently practised, and one search box for the
+Chinese and English titles, composer and pinyin ("mlh" finds 茉莉花). Rows and cards show both titles. Kid
+mode has a shelf per level, opened at the highest level with a starred piece. Imported scores have no level
+and sit on the "未分级 Unrated" shelf. The earlier built-in scores keep their ids (`twinkle`, `pdmx/fur-elise`,
+…), so their history and stars carry over. The filter logic is `Score/Core/Library.swift`, tested in
+`LibraryCatalogTests`. Not yet: entering titles, level and tags when importing, and hiding levels from a
+kid's shelves in the parent area.
+
 ## Piano sound
 
 The demo plays FreePats "Upright Piano KW" (small SF2, 2019-07-03, about 9 MB), dedicated to the public
