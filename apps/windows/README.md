@@ -74,7 +74,8 @@ a run and the fake piano plays it in time with one early, one late and one misse
 pressed note by note; the metronome only counts its clicks.
 
 - `TempoTests` run every `fixtures/tempo` case through `TempoSession`, plus the tempo clamp, count-in and due times,
-  and the fake piano playing a score in tempo with each kind of grade. InputInbox tests check that input waiting for
+  and the fake piano playing a score in tempo with each kind of grade, also when its worker starts 254 or 900 ms
+  after the tempo start (the fake schedules from the shared `FakeOrigin`, not its own clock). InputInbox tests check that input waiting for
   the UI thread is graded before a timer tick or report closes its window, and that concurrent input is never older
   than a drain's time.
 - `FakePianoTests` (CI) drive the same `InputConnections`/`FakePianoLink` code the app uses: the practice fixtures,

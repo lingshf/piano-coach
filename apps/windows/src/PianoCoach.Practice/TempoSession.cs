@@ -85,6 +85,9 @@ public sealed class TempoSession
     public int CountInBeats { get; }
 
     public bool Started => _started is not null;
+
+    /// <summary>The time passed to <see cref="Start"/>: song time 0, the start of the count-in.</summary>
+    public long? StartedAt => _started;
     public bool Paused => _pausedAt is not null;
     public bool Finished => _finishedAt is not null;
 

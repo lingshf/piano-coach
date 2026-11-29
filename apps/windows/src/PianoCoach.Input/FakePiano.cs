@@ -6,14 +6,28 @@ public enum FakeStepKind { NoteOn, NoteOff, Lose }
 public readonly record struct FakeStep(int DelayMs, FakeStepKind Kind, int Pitch = 0, int Velocity = 0);
 
 /// <summary>
+/// Where a script's time 0 is: <paramref name="At"/> on <paramref name="Clock"/> (milliseconds, monotonic). Sharing it
+/// with the practice (the tempo session's start) keeps the notes on its beat however late the piano's worker starts.
+/// </summary>
+public sealed record FakeOrigin(Func<long> Clock, long At);
+
+/// <summary>A fake piano's script, timed from <paramref name="Origin"/> if given, else from when it starts playing.</summary>
+public sealed record FakePianoScript(IReadOnlyList<FakeStep> Steps, FakeOrigin? Origin = null);
+
+/// <summary>
 /// A simulated piano for tests and demos without hardware. It plays a script as raw MIDI 1.0 bytes (the same bytes a
 /// USB or BLE piano delivers, so they go through <see cref="MidiParser"/>), can drop its connection, and records every
 /// message the app sends to it. Thread-safe.
 /// </summary>
-public sealed class FakePiano(IReadOnlyList<FakeStep> script, Func<int, CancellationToken, Task>? delay = null)
+public sealed class FakePiano(IReadOnlyList<FakeStep> script, Func<int, CancellationToken, Task>? delay = null, FakeOrigin? origin = null)
 {
     private readonly Func<int, CancellationToken, Task> _delay = delay ?? ((ms, token) => Task.Delay(ms, token));
     private readonly bool _injectedDelay = delay is not null;
+
+    public FakePiano(FakePianoScript script, Func<int, CancellationToken, Task>? delay = null)
+        : this((script ?? throw new ArgumentNullException(nameof(script))).Steps, delay, script.Origin)
+    {
+    }
     private readonly List<byte[]> _received = [];
 
     /// <summary>A MIDI message from the piano to the app.</summary>
@@ -35,17 +49,19 @@ public sealed class FakePiano(IReadOnlyList<FakeStep> script, Func<int, Cancella
     }
 
     /// <summary>
-    /// Plays the script until it ends, the piano is lost, or <paramref name="token"/> is cancelled. With the real clock each
-    /// step is scheduled against the start of the script, so timer slack does not add up (tempo mode grades timing).
+    /// Plays the script until it ends, the piano is lost, or <paramref name="token"/> is cancelled. With a real or shared
+    /// clock each step is scheduled against the script's time 0 (the <see cref="FakeOrigin"/> if given), so neither timer
+    /// slack nor a late start of this worker moves the notes (tempo mode grades timing).
     /// </summary>
     public async Task PlayAsync(CancellationToken token)
     {
-        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        long Elapsed() => origin is { } o ? o.Clock() - o.At : stopwatch.ElapsedMilliseconds;
         long at = 0;
         foreach (var step in script)
         {
             at += step.DelayMs;
-            var wait = _injectedDelay ? step.DelayMs : (int)Math.Max(0, at - clock.ElapsedMilliseconds);
+            var wait = _injectedDelay && origin is null ? step.DelayMs : (int)Math.Max(0, at - Elapsed());
             if (wait > 0)
             {
                 await _delay(wait, token).ConfigureAwait(false);

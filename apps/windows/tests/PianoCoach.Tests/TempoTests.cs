@@ -124,8 +124,13 @@ public class TempoTests
         Assert.Throws<ArgumentException>(() => new TempoSession(events, new Section(7, 8), 100, 100, 4));
     }
 
-    [Fact]
-    public async Task FakePianoPlaysAScoreInTempoWithEachKindOfGrade()
+    // workerStartMs: the piano's worker starts that late after the tempo start (Task.Run on a busy machine); the shared
+    // origin keeps its notes on the session's beat (M0 review of 590bd97).
+    [Theory]
+    [InlineData(0)]
+    [InlineData(254)]
+    [InlineData(900)]
+    public async Task FakePianoPlaysAScoreInTempoWithEachKindOfGrade(int workerStartMs)
     {
         var timeline = FixtureTests.LoadTimeline("minuet-in-g");
         var events = timeline.ExpectedEvents(Hands.Both).Select(e => new PracticeEvent(e.Measure, e.Beat, e.Pitches, e.Quarter)).ToList();
@@ -137,7 +142,7 @@ public class TempoTests
             [.. Enumerable.Range(0, n).Select(session.Due)], [.. session.Events.Select(e => e.Pitches)], wrongPitch: 30, loseAtEnd: true);
         long now = 0;
         var lost = false;
-        var piano = new FakePiano(script, (ms, _) =>
+        var piano = new FakePiano(new FakePianoScript(script, new FakeOrigin(() => now, 0)), (ms, _) =>
         {
             now += ms;
             return Task.CompletedTask;
@@ -152,6 +157,7 @@ public class TempoTests
         piano.ConnectionLost += () => lost = true;
 
         session.Start(0);
+        now = workerStartMs;
         await piano.PlayAsync(CancellationToken.None);
 
         var report = session.Report(now);
@@ -247,5 +253,34 @@ public class TempoTests
         await Task.WhenAll(producers);
         Drain();
         Assert.Equal(Producers * Each, handled);
+    }
+
+    [Fact]
+    public async Task FakeWorkerStartDelayDoesNotMoveItsNotesOffThePracticeBeat()
+    {
+        var tempo = new TempoSession([new PracticeEvent(1, 1, [60], 0)], null, 120, 100, 4);
+        tempo.Start(0);
+        long clock = 254; // the worker runs 254 ms after the tempo start, inside the 4-beat count-in
+        var piano = new FakePiano(
+            new FakePianoScript(FakePiano.InTempo([tempo.Due(0)], tempo.Events.Select(e => e.Pitches).ToList(), 61),
+                new FakeOrigin(() => clock, tempo.StartedAt!.Value)),
+            (ms, _) =>
+            {
+                clock += ms;
+                return Task.CompletedTask;
+            });
+        var results = new List<TempoResult>();
+        piano.MessageSent += bytes =>
+        {
+            if (MidiParser.ParseMidi1(bytes) is { IsPlayedNote: true } note)
+            {
+                results.Add(tempo.Play(note.Pitch, clock));
+            }
+        };
+
+        await piano.PlayAsync(CancellationToken.None);
+
+        Assert.Equal([TempoResult.OnTime], results);
+        Assert.Equal(0, tempo.GradeOf(0)!.OffsetMs);
     }
 }

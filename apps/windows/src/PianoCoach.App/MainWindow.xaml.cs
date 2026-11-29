@@ -900,7 +900,7 @@ public sealed partial class MainWindow : Window
     /// to the goal, with one wrong note in the first pass. Tempo mode: it starts a new run and plays it in time with one of
     /// each grade (<see cref="FakePiano.InTempo"/>).
     /// </summary>
-    private IReadOnlyList<FakeStep> FakeScript(bool loseAtEnd)
+    private FakePianoScript FakeScript(bool loseAtEnd)
     {
         if (_tempo is not null && !_demo.Active && !_selection.Loading)
         {
@@ -911,20 +911,23 @@ public sealed partial class MainWindow : Window
                 var pitches = tempo.Events.Select(ev => ev.Pitches).ToList();
                 var wrongTempo = Enumerable.Range(1, 24).Select(d => pitches[Math.Min(1, pitches.Count - 1)].Max() + d)
                     .FirstOrDefault(p => p <= 108 && !pitches.Any(c => c.Contains(p)), 21);
-                return FakePiano.InTempo([.. Enumerable.Range(0, pitches.Count).Select(tempo.Due)], pitches, wrongTempo, loseAtEnd);
+                // Due times count from the tempo start, so the piano times its script from that same instant.
+                return new FakePianoScript(
+                    FakePiano.InTempo([.. Enumerable.Range(0, pitches.Count).Select(tempo.Due)], pitches, wrongTempo, loseAtEnd),
+                    new FakeOrigin(() => Now, tempo.StartedAt!.Value));
             }
         }
 
         if (_session is null || _session.Events.Count == 0)
         {
-            return loseAtEnd ? [new FakeStep(1000, FakeStepKind.Lose)] : [];
+            return new FakePianoScript(loseAtEnd ? [new FakeStep(1000, FakeStepKind.Lose)] : []);
         }
 
         var events = _session.Events.Select(ev => ev.Pitches).ToList();
         var wrongAt = Math.Min(1, events.Count - 1);
         var wrong = Enumerable.Range(1, 12).Select(d => events[wrongAt].Max() + d).First(p => !events[wrongAt].Contains(p));
         // The first pass has a wrong note, so reaching the goal of clean passes in a row takes one more pass.
-        return FakePiano.PlayThrough(events, _session.Goal + 1, wrongAt, wrong, loseAtEnd);
+        return new FakePianoScript(FakePiano.PlayThrough(events, _session.Goal + 1, wrongAt, wrong, loseAtEnd));
     }
 
     // ---- Input devices (D5: explicit choice, lost devices are reported, never swapped) ----
