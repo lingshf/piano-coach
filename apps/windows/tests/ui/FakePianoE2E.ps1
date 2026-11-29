@@ -590,8 +590,12 @@ try {
     $map = Wait-Until { $t = Text 'KidKeyMap'; if ($t -like '*octave down/up') { $t } } 15 'the kid key map'
     Start-Sleep -Milliseconds 800
     $win = $script:Window.Current.BoundingRectangle
-    $range = (Find 'KidKeyMap').GetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern).DocumentRange.FindText('down/up', $false, $false)
-    $rects = if ($range) { @($range.GetBoundingRectangles()) } else { @() }
+    # The text element can be re-created while it is read (a stale element throws): read it again until it answers.
+    $glyphs = Wait-Until {
+        $range = (Find 'KidKeyMap').GetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern).DocumentRange.FindText('down/up', $false, $false)
+        [pscustomobject]@{ Rects = if ($range) { @($range.GetBoundingRectangles()) } else { @() } }
+    } 15 'the kid key map text'
+    $rects = $glyphs.Rects
     $drawn = $rects.Count -gt 0 -and @($rects | Where-Object { $_.Width -le 0 -or $_.Left -lt $win.Left -or $_.Right -gt $win.Right -or $_.Bottom -gt $win.Bottom }).Count -eq 0
     Check $drawn "kid key map at 1044x780 is drawn to its end inside the window: $map ($($rects.Count) glyph boxes for 'down/up')"
     Shot '15b-kid-computer-keyboard'
