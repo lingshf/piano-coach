@@ -397,14 +397,29 @@ public sealed class ScoreTimeline
             return position >= 0 && position < p.PartStaves[p.PianoPart] ? position + 1 : 0;
         }
 
-        // Written notes by measure: onset and end (of the whole tie chain) in quarters from the measure start.
+        // Written notes by measure: onset and end (of the whole tie chain) in quarters from the measure start. A note a
+        // tie carries in from another measure is kept apart with the measure of its tie start: it sounds on its own only
+        // when that measure is not the one played just before (a jump or repeat skipped the start of the tie).
+        var tieStartOf = _tieStartToEnd.ToDictionary(t => t.Value, t => t.Key);
         var byMeasure = new Dictionary<int, List<(double Offset, double End, int Pitch, int Staff, List<string> Ids)>>();
+        var carried = new Dictionary<int, List<(double Offset, double End, int Pitch, int Staff, List<string> Ids, int From)>>();
         foreach (var (id, (q, measure)) in onQ)
         {
             var staff = LocalStaff(id);
-            if (_tieEnds.Contains(id) || measure < 0 || staff == 0)
+            if (measure < 0 || staff == 0)
             {
                 continue;
+            }
+
+            var tieFrom = -1;
+            if (_tieEnds.Contains(id))
+            {
+                if (!tieStartOf.TryGetValue(id, out var tieStart) || !onQ.TryGetValue(tieStart, out var startAt) || startAt.Measure == measure)
+                {
+                    continue;
+                }
+
+                tieFrom = startAt.Measure;
             }
 
             var chain = new List<string> { id };
@@ -426,6 +441,17 @@ public sealed class ScoreTimeline
                 }
             }
 
+            if (tieFrom >= 0)
+            {
+                if (!carried.TryGetValue(measure, out var tails))
+                {
+                    carried[measure] = tails = [];
+                }
+
+                tails.Add((q - from, Math.Max(q - from, end), _pitchOf(id), staff, chain, tieFrom));
+                continue;
+            }
+
             if (!byMeasure.TryGetValue(measure, out var list))
             {
                 byMeasure[measure] = list = [];
@@ -440,7 +466,10 @@ public sealed class ScoreTimeline
         for (var k = 0; k < p.Measures.Count; k++)
         {
             var m = p.Measures[k];
-            foreach (var n in byMeasure.GetValueOrDefault(m.Index) ?? [])
+            var previous = k == 0 ? -1 : p.Measures[k - 1].Index;
+            var sounding = (byMeasure.GetValueOrDefault(m.Index) ?? [])
+                .Concat((carried.GetValueOrDefault(m.Index) ?? []).Where(t => t.From != previous).Select(t => (t.Offset, t.End, t.Pitch, t.Staff, t.Ids)));
+            foreach (var n in sounding)
             {
                 var covered = m.Length;
                 for (var j = k; n.End > covered + 1e-9 && j + 1 < p.Measures.Count && p.Measures[j + 1].Index == p.Measures[j].Index + 1; j++)

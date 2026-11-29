@@ -37,6 +37,14 @@ public static class PcWin {
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
   public struct RECT { public int L, T, R, B; }
   [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+  // A real key press and release (W17), delivered to the foreground window like typing.
+  public static void Tap(char key, int holdMs) {
+    keybd_event((byte)key, 0, 0, UIntPtr.Zero);
+    System.Threading.Thread.Sleep(holdMs);
+    keybd_event((byte)key, 0, 2 /* KEYEVENTF_KEYUP */, UIntPtr.Zero);
+  }
   [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int cx, uint flags);
   delegate bool EnumProc(IntPtr h, IntPtr l);
   [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc p, IntPtr l);
@@ -240,7 +248,7 @@ try {
     # 1. Test mode lists only fake pianos.
     Click 'RefreshButton'
     Wait-Until { (Text 'DeviceStatus') -like 'Test mode*' } 15 'test-mode device list' | Out-Null
-    Check $true 'Find devices lists fake pianos only, without a USB/Bluetooth scan'
+    Check $true 'Find devices lists fake pianos (and the computer keyboard) only, without a USB/Bluetooth scan'
 
     # 2. Practice with a wrong note until the goal is reached.
     Select-Device 'Fake piano (test)'
@@ -298,6 +306,37 @@ try {
     Wait-Until { (Text 'DeviceStatus') -like 'Connected: Fake piano, drops after playing*' } 15 'reconnected' | Out-Null
     Check $true 'reconnect after the loss'
     Shot '5-reconnected'
+
+    # 5b. W17: the computer keyboard as the piano. The right hand of the scale is played with real key presses only
+    # (A S D F G H J K = C4–C5), through the same input path and rules as a piano, until the goal is reached.
+    Select-Device 'Computer keyboard (QWERTY)'
+    Click 'ConnectButton'
+    Wait-Until { (Text 'DeviceStatus') -eq 'Connected: Computer keyboard (QWERTY). Play with the letter keys; the demo plays on this PC.' } 15 'the computer keyboard' | Out-Null
+    $map = Text 'KeyMapText'
+    Check ($map -eq 'Keys: A W S E D F T G Y H U J K = C4–C5 · Z/X octave down/up') "the key map is shown: $map"
+    Select-Item 'HandsBox' 'Right'
+    (Find 'GoalBox').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern).SetValue(1)
+    Click 'RestartButton'
+    Wait-Until { (Text 'ProgressText') -like 'Pass 1*' } 15 'a new right-hand session' | Out-Null
+    function Type-Keys([string]$Keys) {
+        [void][PcWin]::SetForegroundWindow([IntPtr]$script:Window.Current.NativeWindowHandle)
+        (Find 'ConnectButton').SetFocus()
+        Start-Sleep -Milliseconds 300
+        foreach ($k in $Keys.ToCharArray()) { [PcWin]::Tap($k, 60); Start-Sleep -Milliseconds 120 }
+    }
+    Type-Keys 'X'
+    $up = Wait-Until { $t = Text 'KeyMapText'; if ($t -like '*C5–C6*') { $t } } 10 'the octave up'
+    Type-Keys 'Z'
+    Wait-Until { (Text 'KeyMapText') -like '*C4–C5*' } 10 'the octave back down' | Out-Null
+    Check $true "X and Z shift the octave up ($up) and back down"
+    Type-Keys 'ASDFGHJKKJHGFDSA'
+    Wait-Until { (Text 'ProgressText') -like 'Finished*' } 30 'the keyboard-only piece to be finished' | Out-Null
+    $report = Text 'ReportText'
+    Check ($report -match 'goal reached' -and $report -notmatch 'wrong note') "a short piece is completed with the computer keyboard only, no wrong notes`n$report"
+    Check ((Text 'MidiActivity') -match 'velocity 80\)') "keyboard notes have the fixed velocity: $(Text 'MidiActivity')"
+    Shot '5b-computer-keyboard' -Settle 500
+    Select-Item 'HandsBox' 'Both'
+    (Find 'GoalBox').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern).SetValue(3)
 
     # 6. Import through the real file picker: a non-MusicXML file shows an error, a compressed .mxl is added, then deleted.
     $tag = [guid]::NewGuid().ToString('N').Substring(0, 8)
@@ -446,11 +485,11 @@ try {
     Shot '9-tempo-report'
     Click 'DisconnectButton'
 
-    # 8. History (R4.4): both finished sessions are saved in this run's history file; delete one, it stays deleted after a
+    # 8. History (R4.4): the finished sessions (wait, computer keyboard, tempo) are saved in this run's history file; delete one, it stays deleted after a
     #    restart; Clear all empties it.
     $tempoRow = Wait-Until { (History-Items) | Where-Object { $_ -like '* · Tempo 80% · * 1 early, 1 late, 1 missed*' } } 15 'the tempo run in the history'
-    Check ((History-Items).Count -eq 2) "the history lists the wait session and the tempo run: $tempoRow"
-    Check ((Saved-History).Count -eq 2) 'both sessions are saved in history.json'
+    Check ((History-Items).Count -eq 3) "the history lists the wait session, the computer-keyboard session and the tempo run: $tempoRow"
+    Check ((Saved-History).Count -eq 3) 'all three sessions are saved in history.json'
     Show-History
     Shot '10-history'
     $row = Wait-Until {
@@ -459,15 +498,15 @@ try {
     } 15 'the tempo row in the history list'
     $row.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
     Click 'DeleteHistoryButton'
-    Wait-Until { (History-Items).Count -eq 1 } 15 'the deleted session to leave the list' | Out-Null
-    Check (@(Saved-History | Where-Object mode -eq 'Tempo').Count -eq 0 -and (Saved-History).Count -eq 1) 'deleting a session removes it from the list and the file'
+    Wait-Until { (History-Items).Count -eq 2 } 15 'the deleted session to leave the list' | Out-Null
+    Check (@(Saved-History | Where-Object mode -eq 'Tempo').Count -eq 0 -and (Saved-History).Count -eq 2) 'deleting a session removes it from the list and the file'
     Stop-Process -Id $proc.Id
     $proc.WaitForExit()
     $proc = Start-Process -FilePath $App -PassThru
     $script:Window = Wait-Until { App-Window } 60 'the restarted app window'
     Wait-Until { (History-Items).Count } 30 'the history after a restart' | Out-Null
     $kept = History-Items
-    Check ($kept.Count -eq 1 -and $kept[0] -like '* · Wait · *') "after a restart the history still holds the one wait session: $kept"
+    Check ($kept.Count -eq 2 -and @($kept | Where-Object { $_ -like '* · Wait · *' }).Count -eq 2) "after a restart the history still holds the two wait sessions: $kept"
     Click 'ClearHistoryButton'
     Click 'PrimaryButton'
     Wait-Until { (Text 'HistoryStatus') -like 'No finished sessions*' } 15 'the history to be cleared' | Out-Null

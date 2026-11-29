@@ -156,6 +156,36 @@ public class VerovioTests
         Assert.Equal(["on60", "off60", "on60", "off60", "on60", "off60"], output.Commands);
     }
 
+    [Fact]
+    public async Task ATieEndReachedByARepeatSoundsAtItsOwnOnset()
+    {
+        if (!Init.Value)
+        {
+            return;
+        }
+
+        // m1 ties into m2; m2-m3 repeat: 1, 2, 3, 2, 3. The second m2 is reached from m3, so its tied C is struck there.
+        const string start = """<tie type="start"/><notations><tied type="start"/></notations>""";
+        const string stop = """<tie type="stop"/><notations><tied type="stop"/></notations>""";
+        using var tk = new VerovioToolkit(Path.Combine(Dir!, "data"));
+        var doc = ScoreDocument.Load(tk, OneStaffScore(
+            Measure(1, Whole("C", start)),
+            Measure(2, """<barline location="left"><repeat direction="forward"/></barline>""" + Whole("C", stop)),
+            Measure(3, Whole("D", "") + """<barline location="right"><repeat direction="backward"/></barline>""")));
+        Assert.Equal([1, 2, 3, 2, 3], doc.Timeline.Performance!.Measures.Select(m => m.Measure));
+
+        var notes = doc.Timeline.PerformancePlaybackNotes();
+        Assert.Equal([(0.0, 4000.0, 60), (4000.0, 6000.0, 62), (6000.0, 8000.0, 60), (8000.0, 10000.0, 62)], notes.Select(n => (n.OnMs, n.OffMs, n.Pitch)));
+        Assert.Single(notes[2].NoteIds);
+        Assert.Equal(notes[0].NoteIds[1], notes[2].NoteIds[0]);
+
+        var output = new Recorder();
+        using var player = new Playback.DemoPlayer(() => Task.FromResult<Playback.IDemoOutput>(output), a => a());
+        Assert.True(await player.StartAsync(new Playback.DemoPlan(notes, speed: 100, hands: Hands.Right)));
+        await player.Idle.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(["on60", "off60", "on62", "off62", "on60", "off60", "on62", "off62"], output.Commands);
+    }
+
     private static string Whole(string step, string tie) =>
         $"<note><pitch><step>{step}</step><octave>4</octave></pitch><duration>4</duration>{tie[..Math.Max(0, tie.IndexOf("<notations>", StringComparison.Ordinal))]}<type>whole</type><staff>1</staff>{(tie.Contains("<notations>", StringComparison.Ordinal) ? tie[tie.IndexOf("<notations>", StringComparison.Ordinal)..] : "")}</note>";
 
