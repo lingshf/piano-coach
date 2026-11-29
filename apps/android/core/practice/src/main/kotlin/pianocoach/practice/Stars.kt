@@ -18,6 +18,22 @@ object Stars {
         finished: Boolean,
     ): Int = if (!finished) 0 else of(firstTryEvents, totalEvents)
 
+    /**
+     * A wait-mode session saved before stars existed, from its stored R5 accuracy. A ratio equal to
+     * a threshold rounds to the same Double as the threshold, so comparing Doubles adds no rounding.
+     */
+    fun forLegacy(
+        accuracy: Double,
+        passes: Int,
+    ): Int =
+        when {
+            passes < 1 || accuracy.isNaN() -> 0
+            accuracy >= 0.95 -> 3
+            accuracy >= 0.80 -> 2
+            accuracy >= 0.60 -> 1
+            else -> 0
+        }
+
     fun of(report: PracticeReport): Int = forWait(report.completedEvents, report.firstTryEvents, report.passes.size)
 
     fun of(report: TempoReport): Int = forTempo(report.totalEvents, report.firstTryEvents, report.finished)

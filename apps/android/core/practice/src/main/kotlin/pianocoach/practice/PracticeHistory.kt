@@ -31,6 +31,8 @@ data class HistoryEntry(
     val finishedAtMs: Long,
     /** Practice time without pauses, as in the report. */
     val durationMs: Long,
+    /** Stars earned (R9). */
+    val stars: Int = Stars.forLegacy(accuracy, passes),
 )
 
 /** The best accuracy for one section and hand selection of a score. */
@@ -75,6 +77,7 @@ object PracticeHistory {
             wrongNotes = report.wrongNoteCount,
             finishedAtMs = finishedAtMs,
             durationMs = report.elapsedMs,
+            stars = Stars.of(report),
         )
     }
 
@@ -83,6 +86,12 @@ object PracticeHistory {
         entries: List<HistoryEntry>,
         entry: HistoryEntry,
     ): List<HistoryEntry> = newestFirst(entries.filter { it.id != entry.id } + entry).take(MAX_ENTRIES)
+
+    /** The profile's best stars on one score (R9.4): the most any saved session earned, with any hands, section or mode. */
+    fun bestStars(
+        entries: List<HistoryEntry>,
+        scoreId: String,
+    ): Int = entries.filter { it.scoreId == scoreId }.maxOfOrNull { it.stars } ?: 0
 
     /** The sessions of one score, newest first. */
     fun forScore(
@@ -167,12 +176,15 @@ object PracticeHistory {
                 "wrongNotes" to JsonPrimitive(e.wrongNotes),
                 "finishedAtMs" to JsonPrimitive(e.finishedAtMs),
                 "durationMs" to JsonPrimitive(e.durationMs),
+                "stars" to JsonPrimitive(e.stars),
             ),
         )
 
     private fun fromJson(o: JsonObject): HistoryEntry {
         fun p(key: String) = o.getValue(key).jsonPrimitive
         val section = o["section"]?.takeIf { it != JsonNull }?.jsonArray
+        val accuracy = p("accuracy").double
+        val passes = p("passes").int
         return HistoryEntry(
             id = p("id").content,
             scoreId = p("scoreId").content,
@@ -180,13 +192,15 @@ object PracticeHistory {
             hands = HandSelection.valueOf(p("hands").content),
             section = section?.let { Section(it[0].jsonPrimitive.int, it[1].jsonPrimitive.int, it.getOrNull(2)?.jsonPrimitive?.int ?: 1) },
             goal = p("goal").int,
-            passes = p("passes").int,
+            passes = passes,
             cleanPasses = p("cleanPasses").int,
             goalReached = p("goalReached").boolean,
-            accuracy = p("accuracy").double,
+            accuracy = accuracy,
             wrongNotes = p("wrongNotes").int,
             finishedAtMs = p("finishedAtMs").long,
             durationMs = p("durationMs").long,
+            // Sessions saved before stars (AN17) are rated from their accuracy.
+            stars = o["stars"]?.jsonPrimitive?.int?.coerceIn(0, Stars.MAX) ?: Stars.forLegacy(accuracy, passes),
         )
     }
 }

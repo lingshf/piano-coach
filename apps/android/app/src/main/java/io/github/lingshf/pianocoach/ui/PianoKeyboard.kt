@@ -46,6 +46,8 @@ class KeyboardLayout(val range: IntRange, val size: Size) {
  * On-screen keyboard input source. Every press goes through [onKey] to the same Practice path
  * as MIDI (D1). [expected] and [matched] only colour keys; they are read from Practice.
  */
+val WrongKey = Color(0xFFE53935)
+
 @Composable
 fun PianoKeyboard(
     range: IntRange,
@@ -54,6 +56,7 @@ fun PianoKeyboard(
     wrong: Int?,
     onKey: (pitch: Int, down: Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    wrongColor: Color = WrongKey,
 ) {
     val keyHandler = rememberUpdatedState(onKey)
     Canvas(
@@ -89,7 +92,7 @@ fun PianoKeyboard(
 
         fun colorFor(pitch: Int, base: Color) =
             when {
-                pitch == wrong -> Color(0xFFE53935)
+                pitch == wrong -> wrongColor
                 pitch in matched -> Color(0xFF43A047)
                 pitch in expected -> Color(0xFF64B5F6)
                 else -> base
