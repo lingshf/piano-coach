@@ -243,7 +243,9 @@ class DemoOutputJourneyTest {
         val heard = rig.piano.received.value.size
         rig.startDemo()
         assertFalse(rig.core.ui.value.demoOnPiano)
-        compose.onNodeWithTag("piano-error").assertTextContains("The demo plays on this device: a note did not reach the piano (port closed)", substring = true)
+        // The cause is the last send that failed (the release after the stop).
+        compose.onNodeWithTag("piano-error").assertTextContains("The demo plays on this device: ", substring = true)
+        compose.onNodeWithTag("piano-error").assertTextContains("did not reach the piano (port closed)", substring = true)
         rig.finishDemo()
         assertEquals(schedule.flatMap { it.on }, rig.synth.played)
         assertEquals(heard, rig.piano.received.value.size)
