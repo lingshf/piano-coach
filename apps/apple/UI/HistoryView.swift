@@ -107,10 +107,12 @@ private struct HistoryRow: View {
             let passes = String(localized: "\(entry.cleanPasses ?? 0) of \(entry.passes ?? 0) passes clean")
             return [outcome, passes, String(localized: "\(accuracy) right first time"), wrong].joined(separator: " · ")
         case .tempo:
-            let t = entry.timing ?? .init(onTime: 0, early: 0, late: 0, missed: 0, meanOffsetMs: 0)
+            let t = entry.timing
             let played = String(localized: "\(entry.completedEvents) of \(entry.totalEvents) played")
             let timing = String(
-                localized: "On time \(t.onTime) · Early \(t.early) · Late \(t.late) · Missed \(t.missed)")
+                localized:
+                    "On time \(t?.onTime ?? 0) · Early \(t?.early ?? 0) · Late \(t?.late ?? 0) · Missed \(t?.missed ?? 0)"
+            )
             return [played, timing, wrong].joined(separator: " · ")
         }
     }
