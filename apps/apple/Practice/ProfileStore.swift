@@ -4,9 +4,21 @@ import Foundation
 /// never uploaded or synced). Changes need an open `ParentGate`. Every write replaces a whole file atomically.
 ///
 /// The first load with profiles creates the default profile. If there is a history from before profiles
-/// (`history.json`), it is copied into the default profile's file before the profiles list is written and
-/// only then renamed to `history.json.migrated`, so a load cut short copies it again and nothing is lost.
+/// (`history.json`), it is copied whole into the default profile's file (unless that file already exists,
+/// so a newer history is never replaced by the old one) before the profiles list is written, and only then
+/// renamed to `history.json.migrated`, so a load cut short copies it again and nothing is lost.
+///
+/// An unreadable profiles list stays in place until the list rebuilt from the history files has replaced
+/// it, so recovery cut short is repeated. A deleted profile's history is renamed `deleted-<id>.json`
+/// before the list is written, so recovery never brings it back, and removed afterwards (or at the next load).
 public struct ProfileStore: Sendable {
+    /// The new list after `delete`, and why the deleted history file is still on disk, if it is
+    /// (it is removed at the next load and never comes back as a profile).
+    public struct Deletion: Sendable, Equatable {
+        public var profiles: [Profile]
+        public var historyKept: String?
+    }
+
     public struct State: Sendable, Equatable {
         public var profiles: [Profile]
         /// The name an unreadable profiles list was kept as; the list was rebuilt from the history files.
@@ -17,10 +29,19 @@ public struct ProfileStore: Sendable {
 
     public let directory: URL
     private let protect: @Sendable (URL) throws -> Void
+    private let remove: @Sendable (URL) throws -> Void
 
     public init(directory: URL, protect: @escaping @Sendable (URL) throws -> Void = { _ in }) {
+        self.init(directory: directory, protect: protect, remove: { try FileManager.default.removeItem(at: $0) })
+    }
+
+    init(
+        directory: URL, protect: @escaping @Sendable (URL) throws -> Void,
+        remove: @escaping @Sendable (URL) throws -> Void
+    ) {
         self.directory = directory
         self.protect = protect
+        self.remove = remove
     }
 
     public var profilesURL: URL { directory.appending(path: "profiles.json") }
@@ -30,27 +51,36 @@ public struct ProfileStore: Sendable {
         directory.appending(path: "history-\(id).json")
     }
 
+    func deletedHistoryURL(for id: String) -> URL {
+        directory.appending(path: "deleted-\(id).json")
+    }
+
     public func load() throws -> State {
         try prepare()
         let fm = FileManager.default
+        sweepDeleted()
         if fm.fileExists(atPath: profilesURL.path) {
-            do {
-                return State(
-                    profiles: try Profiles.decode(Data(contentsOf: profilesURL)), setAsideAs: nil, migrated: false)
-            } catch {
-                let existing = Set((try? fm.contentsOfDirectory(atPath: directory.path)) ?? [])
-                let aside = HistoryFile.asideName(for: profilesURL.lastPathComponent, existing: existing)
-                try fm.moveItem(at: profilesURL, to: directory.appending(path: aside))
-                let recovered = recover()
-                try write(recovered)
-                return State(profiles: recovered, setAsideAs: aside, migrated: false)
+            // A file that cannot be read now (not one that is not a profiles list) is an error, not a reason to rebuild.
+            let data = try Data(contentsOf: profilesURL)
+            if let profiles = try? Profiles.decode(data) {
+                return State(profiles: profiles, setAsideAs: nil, migrated: false)
             }
+            let recovered = try recover()
+            let existing = Set(try fm.contentsOfDirectory(atPath: directory.path))
+            let aside = directory.appending(
+                path: HistoryFile.asideName(for: profilesURL.lastPathComponent, existing: existing))
+            try fm.copyItem(at: profilesURL, to: aside)
+            do {
+                try write(recovered)
+            } catch {
+                try? fm.removeItem(at: aside)
+                throw error
+            }
+            return State(profiles: recovered, setAsideAs: aside.lastPathComponent, migrated: false)
         }
         let migrated = fm.fileExists(atPath: legacyHistoryURL.path)
         if migrated {
-            let target = historyURL(for: Profiles.defaultId)
-            try? fm.removeItem(at: target)
-            try fm.copyItem(at: legacyHistoryURL, to: target)
+            try copyLegacyHistory()
         }
         let list = [
             Profile(
@@ -65,6 +95,32 @@ public struct ProfileStore: Sendable {
             try? fm.moveItem(at: legacyHistoryURL, to: backup)
         }
         return State(profiles: list, setAsideAs: nil, migrated: migrated)
+    }
+
+    /// Copies the history from before profiles into the default profile's file, whole or not at all
+    /// (through a temporary file), and only if that file does not exist yet: an existing one is either an
+    /// earlier copy or newer than the old history.
+    private func copyLegacyHistory() throws {
+        let fm = FileManager.default
+        let target = historyURL(for: Profiles.defaultId)
+        guard !fm.fileExists(atPath: target.path) else { return }
+        let temporary = directory.appending(path: "history.json.copying")
+        try? fm.removeItem(at: temporary)
+        try fm.copyItem(at: legacyHistoryURL, to: temporary)
+        do {
+            try fm.moveItem(at: temporary, to: target)
+        } catch {
+            try? fm.removeItem(at: temporary)
+            throw error
+        }
+    }
+
+    /// Removes histories of deleted profiles left behind when their removal failed.
+    private func sweepDeleted() {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+        for name in names where name.hasPrefix("deleted-") && name.hasSuffix(".json") {
+            try? remove(directory.appending(path: name))
+        }
     }
 
     /// Adds a profile and returns the new list and the profile.
@@ -87,14 +143,33 @@ public struct ProfileStore: Sendable {
         return list
     }
 
-    /// Deletes a profile and its practice history. The list is written first, so a failure part-way
-    /// leaves at most an unlisted history file, never a listed profile without its history.
-    public func delete(id: String, gate: ParentGate, atMs now: Int64) throws -> [Profile] {
+    /// Deletes a profile and its practice history. The history is renamed `deleted-<id>.json` first, so once
+    /// the list is written the profile cannot come back, even if the file then cannot be removed. If the
+    /// history cannot be renamed or the list cannot be written, nothing is deleted.
+    public func delete(id: String, gate: ParentGate, atMs now: Int64) throws -> Deletion {
         try requireOpen(gate, now)
         let list = try Profiles.removing(current(), id: id)
-        try write(list)
-        try? FileManager.default.removeItem(at: historyURL(for: id))
-        return list
+        let fm = FileManager.default
+        let history = historyURL(for: id)
+        let deleted = deletedHistoryURL(for: id)
+        let renamed = fm.fileExists(atPath: history.path)
+        if renamed {
+            try? remove(deleted)
+            try fm.moveItem(at: history, to: deleted)
+        }
+        do {
+            try write(list)
+        } catch {
+            if renamed { try? fm.moveItem(at: deleted, to: history) }
+            throw error
+        }
+        guard renamed else { return Deletion(profiles: list, historyKept: nil) }
+        do {
+            try remove(deleted)
+            return Deletion(profiles: list, historyKept: nil)
+        } catch {
+            return Deletion(profiles: list, historyKept: error.localizedDescription)
+        }
     }
 
     private func requireOpen(_ gate: ParentGate, _ now: Int64) throws {
@@ -116,8 +191,8 @@ public struct ProfileStore: Sendable {
     }
 
     /// Profiles for the history files still here, so an unreadable list hides nobody's sessions.
-    private func recover() -> [Profile] {
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+    private func recover() throws -> [Profile] {
+        let names = try FileManager.default.contentsOfDirectory(atPath: directory.path)
         let prefix = "history-"
         let suffix = ".json"
         var ids: [String] = []

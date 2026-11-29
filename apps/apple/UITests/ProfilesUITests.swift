@@ -45,6 +45,12 @@ final class ProfilesUITests: XCTestCase {
         tap(app.buttons["kidStart"])
         XCTAssertTrue(app.buttons["kidEnd"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["Demo"].exists, "kid mode shows the adult mode picker")
+        // Kid key targets are at least 56 pt (docs/ux.md), black keys included.
+        for key in ["C4", "C♯4"] {
+            let frame = app.buttons[key].firstMatch.frame
+            XCTAssertGreaterThanOrEqual(frame.width, 56, "\(key) is \(frame.width) pt wide")
+            XCTAssertGreaterThanOrEqual(frame.height, 56, "\(key) is \(frame.height) pt tall")
+        }
         snapshot("18-kid-practice")
 
         // One clean pass is the kid goal: three stars, a new best.

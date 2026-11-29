@@ -78,6 +78,30 @@ public sealed partial class MainWindow
         _ = ChangeHistoryAsync(s.Store, list => PracticeHistory.Add(list, entry), "Could not save this session to the history");
     }
 
+    /// <summary>
+    /// Saves the wait-mode practice the player is leaving (restart, another score or setting, another profile, closing) if
+    /// it has a completed pass and was not saved yet (R4.4). Returns the save, or null if there is nothing to save.
+    /// </summary>
+    private Task? SaveStoppedSession(bool closing = false)
+    {
+        if (_historySaved || _setup is not { } s || _tempo is not null || _session is not { Finished: false } session)
+        {
+            return null;
+        }
+
+        var entry = PracticeHistory.FromWait(Guid.NewGuid().ToString("N"), s.ScoreId, s.ScoreTitle, s.Hands, s.Section, s.Goal,
+            session.Report(_played.Watermark), DateTimeOffset.Now, stopped: true);
+        if (entry is null || s.Store is not { } store)
+        {
+            return null;
+        }
+
+        _historySaved = true;
+        return closing
+            ? store.UpdateAsync(list => PracticeHistory.Add(list, entry))
+            : ChangeHistoryAsync(store, list => PracticeHistory.Add(list, entry), "Could not save this session to the history");
+    }
+
     private Task LoadHistoryAsync() => ChangeHistoryAsync(CurrentStore, null, "Could not read the practice history");
 
     /// <summary>Applies a change on a worker (the store runs one at a time and always on the saved history), then shows the result.</summary>

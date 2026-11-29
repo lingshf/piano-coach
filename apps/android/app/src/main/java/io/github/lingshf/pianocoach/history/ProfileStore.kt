@@ -49,9 +49,10 @@ class MemoryProfileStore(
  * - First start with profiles: an existing `history.json` is renamed to the default profile's file
  *   before the list is written, so a crash in between simply repeats the move; nothing is lost.
  * - A list that cannot be read is set aside (`profiles.json.unreadable…`) and rebuilt from the
- *   history files on disk, so every profile's history stays reachable.
- * - A history file whose profile is not listed (a delete cut short) is removed, except right
- *   after a rebuild.
+ *   history files on disk, so every profile's history stays reachable. A missing list with
+ *   history files on disk (a rebuild whose write failed) is rebuilt the same way.
+ * - A history file is never removed because its profile is not listed; a deleted profile's file
+ *   goes before the list without it is saved.
  */
 class FileProfileStore(
     private val dir: File,
@@ -75,38 +76,44 @@ class FileProfileStore(
     override suspend fun load(): ProfileList =
         withContext(io) {
             dir.mkdirs()
-            var rebuilt = false
-            val list =
-                if (!listFile.exists()) {
-                    val target = historyFile(Profiles.DEFAULT_ID)
-                    if (legacy.exists() && !target.exists() && !legacy.renameTo(target)) {
-                        throw IOException("The practice history could not be moved into the first profile")
-                    }
-                    ProfileList(listOf(Profiles.legacyDefault()), null).also(::write)
-                } else {
-                    try {
-                        Profiles.decode(listFile.readText())
-                    } catch (e: IllegalArgumentException) {
-                        val aside =
-                            generateSequence(0) { it + 1 }
-                                .map { File(listFile.path + if (it == 0) ".unreadable" else ".unreadable-$it") }
-                                .first { !it.exists() }
-                        if (!listFile.renameTo(aside)) throw IOException("The profiles could not be read", e)
-                        rebuilt = true
-                        rebuild().also(::write)
-                    }
+            if (!listFile.exists()) {
+                val target = historyFile(Profiles.DEFAULT_ID)
+                if (legacy.exists() && !target.exists() && !legacy.renameTo(target)) {
+                    throw IOException("The practice history could not be moved into the first profile")
                 }
-            val listed = list.profiles.map { it.id }.toSet()
-            // After a rebuild nothing is removed: a history it could not fit stays on disk.
-            if (!rebuilt) for (id in historyIds()) if (id !in listed) historyFile(id).delete()
-            list
+                rebuild().also(::write)
+            } else {
+                try {
+                    Profiles.decode(listFile.readText())
+                } catch (e: IllegalArgumentException) {
+                    val aside =
+                        generateSequence(0) { it + 1 }
+                            .map { File(listFile.path + if (it == 0) ".unreadable" else ".unreadable-$it") }
+                            .first { !it.exists() }
+                    if (!listFile.renameTo(aside)) throw IOException("The profiles could not be read", e)
+                    rebuild().also(::write)
+                }
+            }
         }
 
-    /** A profile for every history file on disk (the default one first), named Player, Player 2… */
+    /**
+     * A profile for every history file on disk (the default one first when it has a file), named
+     * Player, Player 2…; just the default profile when there are none. A history beyond the
+     * profile limit stays on disk.
+     */
     private fun rebuild(): ProfileList {
-        val ids = (listOf(Profiles.DEFAULT_ID) + historyIds()).distinct().take(Profiles.MAX)
-        var list = ProfileList(listOf(Profiles.legacyDefault()), null)
-        for ((i, id) in ids.withIndex().drop(1)) list = Profiles.add(list, id, "Player ${i + 1}", "smile", ProfileMode.ADULT)
+        val files = historyIds()
+        if (files.isEmpty() || files == listOf(Profiles.DEFAULT_ID)) return ProfileList(listOf(Profiles.legacyDefault()), null)
+        val ids = (files.filter { it == Profiles.DEFAULT_ID } + files.filter { it != Profiles.DEFAULT_ID }).take(Profiles.MAX)
+        var list = ProfileList(emptyList(), null)
+        for ((i, id) in ids.withIndex()) {
+            list =
+                if (id == Profiles.DEFAULT_ID) {
+                    ProfileList(list.profiles + Profiles.legacyDefault(), null)
+                } else {
+                    Profiles.add(list, id, if (i == 0) "Player" else "Player ${i + 1}", "smile", ProfileMode.ADULT)
+                }
+        }
         return list
     }
 

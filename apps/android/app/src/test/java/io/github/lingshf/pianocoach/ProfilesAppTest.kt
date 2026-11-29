@@ -39,17 +39,15 @@ class ProfilesAppTest {
     private fun entry(id: String) = HistoryEntry(id, AppCore.historyId(info), "t", HandSelection.BOTH, null, 1, 1, 1, true, 1.0, 0, 1, 1000)
 
     @Test
-    fun theOldHistoryMovesIntoTheFirstProfileAndOrphansGo() =
+    fun theOldHistoryMovesIntoTheFirstProfile() =
         runTest {
             val dir = tmp.newFolder()
             FileHistoryStore(File(dir, "history.json")).save(listOf(entry("old")))
-            File(dir, "history-gone.json").writeText("[]")
             val store = FileProfileStore(dir)
 
             val list = store.load()
             assertEquals(listOf(Profiles.legacyDefault()), list.profiles)
             assertFalse(File(dir, "history.json").exists())
-            assertFalse(File(dir, "history-gone.json").exists())
             assertEquals(listOf("old"), store.history(Profiles.DEFAULT_ID).load().map { it.id })
             // Loading again changes nothing.
             assertEquals(list, FileProfileStore(dir).load())
@@ -198,6 +196,57 @@ class ProfilesAppTest {
             )
             assertEquals(emptyList<HistoryEntry>(), run.core.history.value)
             run.core.close()
+        }
+
+    /** AN18: the zoom engraves the score at a scaled Verovio scale and is each profile's own. */
+    @Test
+    fun theZoomReEngravesTheScoreAndIsKeptPerProfile() =
+        runTest(UnconfinedTestDispatcher()) {
+            val scales = mutableListOf<Int>()
+            val ready = ReadyBackend(score)
+            val backend =
+                object : io.github.lingshf.pianocoach.score.ScoreBackend by ready {
+                    override suspend fun render(
+                        score: io.github.lingshf.pianocoach.score.LoadedScore,
+                        widthDp: Int,
+                        heightDp: Int,
+                        scale: Int,
+                    ) = ready.render(score, widthDp, heightDp, scale).also { scales += scale }
+                }
+            var list = ProfileList(listOf(Profiles.legacyDefault()), null)
+            list = Profiles.add(list, "k1", "Mia", "cat", ProfileMode.KID)
+            val store = MemoryProfileStore(list = list)
+            val core = AppCore(backgroundScope, backend, SilentSynth(), MutableSharedFlow(), profileStore = store)
+            runCurrent()
+            core.selectProfile("p1")
+            core.setViewport(800, 600, 42)
+            runCurrent()
+            assertEquals(100, core.ui.value.zoom)
+            assertEquals(42, scales.last())
+
+            core.pauseFollow()
+            core.setZoom(200)
+            runCurrent()
+            assertEquals("engraved again at twice the size, reflowed to the width", 84, scales.last())
+            assertTrue("the current measure is followed into view", core.ui.value.following)
+            assertEquals(listOf(200, 100), store.list.profiles.map { it.zoom })
+            core.setZoom(10)
+            runCurrent()
+            assertEquals(50, core.ui.value.zoom)
+            assertEquals(21, scales.last())
+
+            core.selectProfile("k1")
+            runCurrent()
+            assertEquals("Mia's own zoom", 100, core.ui.value.zoom)
+            assertEquals(42, scales.last())
+            core.selectProfile("p1")
+            runCurrent()
+            assertEquals(50, core.ui.value.zoom)
+            val renders = scales.size
+            core.setViewport(800, 600, 42)
+            runCurrent()
+            assertEquals("the same size and zoom is not engraved again", renders, scales.size)
+            core.close()
         }
 
     @Test

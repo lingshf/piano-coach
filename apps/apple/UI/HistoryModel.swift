@@ -18,6 +18,8 @@ final class HistoryModel {
     @ObservationIgnored private var lastIO: Task<Void, Never>?
 
     @ObservationIgnored private var retired = false
+    /// Why the latest write failed; `nil` after one succeeds.
+    @ObservationIgnored private var saveFailure: String?
 
     init(url: URL) {
         file = HistoryFile(url: url, protect: Self.excludeFromBackup)
@@ -52,10 +54,26 @@ final class HistoryModel {
         save()
     }
 
-    func clear(scoreId: String) {
-        guard book.state == .loading || book.entries.contains(where: { $0.scoreId == scoreId }) else { return }
+    @discardableResult
+    func clear(scoreId: String) -> Bool {
+        guard book.state == .loading || book.entries.contains(where: { $0.scoreId == scoreId }) else { return false }
         book.clear(scoreId: scoreId)
         save()
+        return true
+    }
+
+    /// Clears a score's entries and waits for the result: `nil` once they are gone from the file, else
+    /// why they are not (the history could not be read or saved).
+    func clearAndSave(scoreId: String) async -> String? {
+        await lastIO?.value
+        guard clear(scoreId: scoreId) else { return nil }
+        await lastIO?.value
+        if retired { return nil }
+        if let saveFailure { return saveFailure }
+        guard book.canSave else {
+            return error ?? String(localized: "The practice history could not be read.")
+        }
+        return nil
     }
 
     func clearAll() {
@@ -97,6 +115,7 @@ final class HistoryModel {
                     return error
                 }
             }.value
+            self.saveFailure = failure?.localizedDescription
             switch failure {
             case nil:
                 break

@@ -100,7 +100,7 @@ No Mac needed; the IPA is unsigned and Sideloadly signs it with your free Apple 
 1. On Windows, install iTunes and iCloud from apple.com (not the Microsoft Store), then
    [Sideloadly](https://sideloadly.io).
 2. Download the `PianoCoach-<sha>` artifact of the latest green run for the last merged pull request
-   from the [Apple workflow runs](https://github.com/lingshf/piano-coach/actions/workflows/apple.yml?query=is%3Asuccess)
+   from the [Apple workflow runs](https://github.com/lingshf/piano-coach/actions/workflows/apple.yml?query=branch%3Amain+is%3Asuccess)
    and unzip it to get `PianoCoach.ipa`.
 3. Connect the iPad/iPhone by USB, tap *Trust*. In Sideloadly pick the device, enter your Apple ID,
    drag in the IPA and press *Start*.
@@ -116,7 +116,7 @@ The Mac build is Mac Catalyst, arm64 only (no Intel Macs), and needs macOS 14 So
 certificate) and not notarized, so macOS warns the first time.
 
 1. Download the latest `PianoCoach-mac-<sha>` artifact from the
-   [Apple workflow runs](https://github.com/lingshf/piano-coach/actions/workflows/apple.yml) and unzip it
+   [Apple workflow runs](https://github.com/lingshf/piano-coach/actions/workflows/apple.yml?query=branch%3Amain+is%3Asuccess) and unzip it
    (GitHub zips the zip) until you have `PianoCoach.app`; move it to *Applications*.
 2. Open it once; when macOS blocks it, go to System Settings → Privacy & Security and choose
    *Open Anyway* (or run `xattr -dr com.apple.quarantine /Applications/PianoCoach.app`).
@@ -176,9 +176,11 @@ stars. Open it with the clock button: swipe left to delete one entry, or *Clear 
 histories live only in the app's private `Application Support/History/` (`profiles.json` and one
 `history-<id>.json` per profile, written atomically, excluded from iCloud and device backups) and are
 never uploaded or synced. An existing single `history.json` moves to the first profile "Me" (kept as
-`history.json.migrated`). An unreadable file is renamed `….unreadable` (or `-1`, `-2`, …) and a new one
-starts. Deleting an imported score deletes its history in every profile; deleting a profile deletes its
-history.
+`history.json.migrated`). A file that is not valid is renamed `….unreadable` (or `-1`, `-2`, …) and a
+new one starts; a file that cannot be read at all is left alone and reported. Deleting an imported score
+deletes its history in every profile (any profile it could not be cleared from is named); deleting a
+profile deletes its history, and if that file cannot be removed it is reported and removed at the next
+launch, never brought back as a profile.
 
 ## Your own scores
 

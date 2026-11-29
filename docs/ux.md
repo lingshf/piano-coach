@@ -39,6 +39,26 @@ that needs an account or the network.
 Keeps today's denser practice screen (sections, goal, tempo percent, report), with the same profiles, stars and
 history, in the shared visual style.
 
+## Library
+
+The catalog and its rules are D12 in [domain.md](domain.md); the data is `fixtures/library/catalog.json`.
+
+- **Titles.** Every card and list row shows both titles: the title in the app's language large, the other one
+  smaller underneath (for example "茉莉花" over "Jasmine Flower"). Composer the same way.
+- **Browse (adult mode).** A level picker 1–6 with the level names, plus filter chips for each tag facet (period,
+  type, origin, skill) and for length (short, medium, long). Filters within a facet are OR, across facets AND. Sort
+  by level (default), title or recently practised. Each row shows the level badge, key, metre and length.
+- **Search.** One box matches Chinese title, English title, composer and pinyin (whole syllables, or the initials:
+  "mlh" finds 茉莉花), ignoring case, spaces and accents.
+- **Kid mode.** No filters or search: a shelf per level from 启蒙 upwards, as big cards with both titles and the
+  profile's best stars. The home screen scrolls to the highest level with a starred piece (启蒙 when none). The
+  parent area can hide levels from the kid's shelves.
+- **Imported and private pieces.** MusicXML import (parent area) asks for both titles, composer, level and tags,
+  prefilled from the file; they then appear in the library like built-in pieces, with "未分级 Unrated" when no level
+  is set. Pieces from the private `lingshf/scores` repo appear only when it is available and never ship in public
+  builds.
+- **Attribution.** Each piece's `attribution` line shows on its detail screen and on the About screen.
+
 ## Shared visual style
 
 - One palette and type scale for both modes, in light and dark themes.

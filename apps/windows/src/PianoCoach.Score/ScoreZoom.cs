@@ -64,8 +64,16 @@ public sealed class ZoomPreferences(string path)
     private Dictionary<string, int>? _saved;
     private readonly Dictionary<string, int> _pending = [];
 
+    private bool _saveFailing;
+
     /// <summary>Why the last <see cref="Remember"/> could not save (null once it saved).</summary>
     public string? LastError { get; private set; }
+
+    /// <summary>
+    /// True if the last <see cref="Remember"/> failed and the one before it did not: the start of a run of failed saves,
+    /// worth one notice. A failed read in <see cref="For"/> alone does not start a run.
+    /// </summary>
+    public bool NewSaveFailure { get; private set; }
 
     /// <summary>The zoom <paramref name="profileId"/> last used, or 100%.</summary>
     public int For(string profileId)
@@ -85,7 +93,7 @@ public sealed class ZoomPreferences(string path)
         _pending[profileId] = ScoreZoom.Clamp(percent);
         if (!TryLoad())
         {
-            return false;
+            return Failed();
         }
 
         var next = new Dictionary<string, int>(_saved!);
@@ -104,13 +112,21 @@ public sealed class ZoomPreferences(string path)
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             LastError = ex.Message;
-            return false;
+            return Failed();
         }
 
         _saved = next;
         _pending.Clear();
         LastError = null;
+        _saveFailing = NewSaveFailure = false;
         return true;
+    }
+
+    private bool Failed()
+    {
+        NewSaveFailure = !_saveFailing;
+        _saveFailing = true;
+        return false;
     }
 
     private bool TryLoad()

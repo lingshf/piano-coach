@@ -95,7 +95,8 @@ the app and uploads it as the `PianoCoach-win-x64` artifact: unzip and run `Pian
    nothing behind). **Delete** removes an imported copy; the original file is never touched. While a score loads
    (file read and Verovio run off the UI thread, one at a time), the current score stays, notes are not graded and the
    practice settings wait; if it fails, the previous score stays selected.
-7. **History** (below the report) lists every finished session: date, score and part, Wait or Tempo %, the result
+7. **History** (below the report) lists every finished session, and every wait-mode practice stopped (Restart, another
+   score or setting, another profile, closing the app) after at least one completed pass (R4.4): date, score and part, Wait or Tempo %, the result
    (goal reached with clean passes, or the timing counts), accuracy, wrong notes and time. It is kept only on this PC
    in `%LOCALAPPDATA%\PianoCoach\history-<profile id>.json` (one file per profile) and never uploaded. **Delete** removes the selected session, **Clear
    all…** every one; deleting an imported score also removes its sessions. Saves go to a temporary file that is

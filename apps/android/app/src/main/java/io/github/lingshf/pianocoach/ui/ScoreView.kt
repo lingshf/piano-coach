@@ -3,36 +3,54 @@ package io.github.lingshf.pianocoach.ui
 import android.graphics.Picture
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.caverock.androidsvg.RenderOptions
 import com.caverock.androidsvg.SVG
 import io.github.lingshf.pianocoach.score.ScorePage
@@ -41,6 +59,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.withContext
+import pianocoach.profile.ScoreZoom
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.roundToInt
 
@@ -78,10 +97,14 @@ data class Highlight(
 }
 
 /**
- * The engraved pages, stacked. While [following], the view keeps the system of [measure] and the
- * next one in sight (AN15) and tints [measure]; dragging the score calls [onUserScroll], and the
- * follow button ([onFollow]) shows until following resumes. A page that cannot be drawn is
- * reported through [onPageError] rather than left blank.
+ * The engraved pages, stacked. While [following], the view keeps the whole system of [measure] at
+ * its top and the next one in sight when there is room (AN15, R8.11) and tints [measure]; dragging
+ * the score calls [onUserScroll], and the follow button ([onFollow]) shows until following resumes.
+ * A page that cannot be drawn is reported through [onPageError] rather than left blank.
+ *
+ * Above the score, − / N% / + change the [zoom] through [onZoom] (AN18), and so does a pinch, shown
+ * scaled while the fingers move and engraved again when they lift; N% goes back to 100%, the
+ * normal size. [kid] makes the buttons 56 dp.
  */
 @Composable
 fun ScoreView(
@@ -95,8 +118,89 @@ fun ScoreView(
     onViewport: (widthDp: Int, heightDp: Int) -> Unit,
     modifier: Modifier = Modifier,
     onPageError: (page: ScorePage, reason: String) -> Unit = { _, _ -> },
+    zoom: Int = ScoreZoom.DEFAULT,
+    onZoom: (Int) -> Unit = {},
+    kid: Boolean = false,
 ) {
-    BoxWithConstraints(modifier.background(Color.White).testTag("score")) {
+    Column(modifier.background(Color.White)) {
+        ZoomBar(zoom, onZoom, kid)
+        ScoreColumn(pages, engraving, highlight, measure, following, onUserScroll, onFollow, onViewport, onPageError, zoom, onZoom)
+    }
+}
+
+@Composable
+private fun ZoomBar(
+    zoom: Int,
+    onZoom: (Int) -> Unit,
+    kid: Boolean,
+) {
+    val size = if (kid) Modifier.sizeIn(minWidth = KidStyle.Target, minHeight = KidStyle.Target) else Modifier.sizeIn(minWidth = 40.dp, minHeight = 40.dp)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+        TextButton(
+            onClick = { onZoom(ScoreZoom.zoomOut(zoom)) },
+            enabled = zoom > ScoreZoom.MIN,
+            modifier = size.testTag("zoomOut").semantics { contentDescription = "Zoom out" },
+            contentPadding = PaddingValues(0.dp),
+        ) { Text("−", fontSize = if (kid) 26.sp else 20.sp) }
+        TextButton(
+            onClick = { onZoom(ScoreZoom.DEFAULT) },
+            modifier = size.testTag("zoomReset").semantics { contentDescription = "Zoom $zoom percent, back to 100" },
+            contentPadding = PaddingValues(horizontal = 4.dp),
+        ) { Text("$zoom%", fontSize = if (kid) 18.sp else 14.sp) }
+        TextButton(
+            onClick = { onZoom(ScoreZoom.zoomIn(zoom)) },
+            enabled = zoom < ScoreZoom.MAX,
+            modifier = size.testTag("zoomIn").semantics { contentDescription = "Zoom in" },
+            contentPadding = PaddingValues(0.dp),
+        ) { Text("+", fontSize = if (kid) 26.sp else 20.sp) }
+    }
+}
+
+@Composable
+private fun ColumnScope.ScoreColumn(
+    pages: List<ScorePage>,
+    engraving: Int,
+    highlight: Highlight,
+    measure: String?,
+    following: Boolean,
+    onUserScroll: () -> Unit,
+    onFollow: () -> Unit,
+    onViewport: (widthDp: Int, heightDp: Int) -> Unit,
+    onPageError: (page: ScorePage, reason: String) -> Unit,
+    zoom: Int,
+    onZoom: (Int) -> Unit,
+) {
+    // The pinch so far (1 = none): the score is shown scaled by it until the fingers lift.
+    var pinch by remember { mutableFloatStateOf(1f) }
+    val zoomNow by rememberUpdatedState(zoom)
+    val commit by rememberUpdatedState(onZoom)
+    val pinchLimits = ScoreZoom.MIN.toFloat() / zoom..ScoreZoom.MAX.toFloat() / zoom
+    BoxWithConstraints(
+        Modifier
+            .weight(1f)
+            .fillMaxWidth()
+            .clipToBounds()
+            .testTag("score")
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    var scale = 1f
+                    var pinching = false
+                    do {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (event.changes.count { it.pressed } >= 2) {
+                            pinching = true
+                            scale = (scale * event.calculateZoom()).coerceIn(ScoreZoom.MIN.toFloat() / zoomNow, ScoreZoom.MAX.toFloat() / zoomNow)
+                            pinch = scale
+                            // Two fingers zoom; the scroll never sees them.
+                            event.changes.forEach { it.consume() }
+                        }
+                    } while (event.changes.any { it.pressed })
+                    if (pinching) commit(ScoreZoom.clamp(zoomNow * scale.toDouble()))
+                    pinch = 1f
+                }
+            },
+    ) {
         val w = maxWidth.value.toInt()
         val h = maxHeight.value.toInt()
         LaunchedEffect(w, h) { if (w > 0 && h > 0) onViewport(w, h) }
@@ -108,11 +212,22 @@ fun ScoreView(
         val widthPx = constraints.maxWidth.toFloat()
         val viewportPx = constraints.maxHeight
         val spans = remember(pages, measure, widthPx) { measure?.let { ScoreFollow.spans(pages.map { it.layout }, it, widthPx) } }
+        val margin = with(LocalDensity.current) { FOLLOW_MARGIN.toPx() }
         LaunchedEffect(spans, following, viewportPx) {
             val (current, next) = spans ?: return@LaunchedEffect
-            if (following) ScoreFollow.target(scroll.value, viewportPx, current, next)?.let { scroll.animateScrollTo(it) }
+            if (following) ScoreFollow.target(scroll.value, viewportPx, current, next, margin)?.let { scroll.animateScrollTo(it) }
         }
-        Column(Modifier.fillMaxSize().verticalScroll(scroll).testTag("score-scroll")) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val p = pinch.coerceIn(pinchLimits)
+                    scaleX = p
+                    scaleY = p
+                    transformOrigin = TransformOrigin(0.5f, 0f)
+                }.verticalScroll(scroll)
+                .testTag("score-scroll"),
+        ) {
             pages.forEachIndexed { i, page ->
                 val css = remember(page, highlight) { highlight.cssFor(page.layout.noteIds) }
                 SvgPage(page, engraving, css, measure, onPageError, Modifier.testTag("score-page-$i"))
@@ -224,7 +339,10 @@ private fun render(svg: SVG, css: String): Picture {
 }
 
 private const val MEASURE_PAD = 0.15f
+
+// Room kept above the current system when following, clear of the view's edge.
+private val FOLLOW_MARGIN = 8.dp
 private val MeasureTint = Color(0x331E63D6)
 
-/** Verovio scale for the screen: larger notation on tablets. */
+/** Verovio scale for the screen at 100% zoom: larger notation on tablets. */
 fun verovioScaleFor(widthDp: Int): Int = if (widthDp >= 840) 55 else 42
