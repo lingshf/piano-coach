@@ -34,6 +34,8 @@ struct ScoreScreen: View {
     @State private var showSection = false
     @State private var layoutWidth = 0
     @State private var demoError: String?
+    /// The piano output of the current demo run, whose send failures pause the demo.
+    @State private var pianoOutput: MIDIDeviceOutput?
     /// The piano stopped taking the demo (e.g. unplugged) and it paused before the connection changed.
     @State private var demoPausedByPiano = false
     @State private var fakeScripts: [FakePianoScript] = []
@@ -117,11 +119,11 @@ struct ScoreScreen: View {
                 showReport = true
             }
         }
-        .onChange(of: midi.outputError) { _, error in
-            if error != nil, midi.demoDestination != nil, demo.state == .playing {
-                demo.pause()
-                demoPausedByPiano = true
-            }
+        .onChange(of: pianoOutput?.failure) { _, error in
+            guard let error, demo.state == .playing else { return }
+            demo.pause()
+            demoPausedByPiano = true
+            demoError = error
         }
         .onChange(of: sampler.lastError) { _, error in
             if error != nil, midi.demoDestination == nil {
@@ -459,7 +461,21 @@ struct ScoreScreen: View {
         }
         .buttonStyle(.borderless)
         .accessibilityIdentifier("demoRoute")
-        if let error = demoError ?? (piano == nil ? sampler.lastError : midi.outputError) {
+        // A piano that may still be sounding stays listed until all notes off reaches it, whatever
+        // plays next (R7).
+        ForEach(midi.health.unreleased, id: \.id) { unreleased in
+            Label(
+                String(
+                    localized:
+                        "Notes may still be sounding on \(unreleased.name): all notes off could not be sent."),
+                systemImage: "exclamationmark.triangle"
+            )
+            .labelStyle(.titleAndIcon)
+            .foregroundStyle(.orange)
+            .font(.callout)
+            .accessibilityIdentifier("releaseWarning")
+        }
+        if let error = demoError ?? (piano == nil ? sampler.lastError : pianoOutput?.failure) {
             Label(error, systemImage: "speaker.slash")
                 .labelStyle(.titleAndIcon)
                 .foregroundStyle(.red)
@@ -593,7 +609,8 @@ struct ScoreScreen: View {
     private func playDemo() {
         demoPausedByPiano = false
         let piano = midi.demoDestination
-        let output: NoteOutput = piano.map { MIDIDeviceOutput(midi: midi, destination: $0) } ?? sampler
+        let pianoRun = piano.map { MIDIDeviceOutput(midi: midi, destination: $0) }
+        let output: NoteOutput = pianoRun ?? sampler
         guard output.prepare() else {
             demo.pause()
             demoError =
@@ -603,6 +620,8 @@ struct ScoreScreen: View {
             return
         }
         demoError = nil
+        // The previous run's failure was shown when it paused; its unreleased notes stay in `midi.health`.
+        pianoOutput = pianoRun
         demo.play(through: output)
     }
 

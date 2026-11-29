@@ -1,6 +1,7 @@
 import AVFoundation
 import InputCore
 import Observation
+import PlaybackCore
 
 /// Where demo notes and on-screen keyboard notes sound: the device speaker or the piano over MIDI.
 @MainActor
@@ -106,11 +107,16 @@ final class SamplerOutput: NoteOutput {
     func endDemo() {}
 }
 
-/// Sends notes to a MIDI destination, so the FP-10 itself plays the demo.
+/// Sends notes to a MIDI destination, so the FP-10 itself plays the demo. One per demo run on that
+/// piano; its first failure is kept (a later successful send does not clear it), and pianos whose
+/// notes could not be released stay in `MIDIManager.health`.
 @MainActor
+@Observable
 final class MIDIDeviceOutput: NoteOutput {
-    private let midi: MIDIManager
+    @ObservationIgnored private let midi: MIDIManager
     let destination: MIDIEndpointInfo
+    /// Why sending to the piano failed during this run; `nil` while everything was sent.
+    private(set) var failure: String?
 
     init(midi: MIDIManager, destination: MIDIEndpointInfo) {
         self.midi = midi
@@ -122,18 +128,24 @@ final class MIDIDeviceOutput: NoteOutput {
     }
 
     func noteOn(pitch: UInt8, velocity: UInt8) {
-        midi.send([MIDIEncoder.noteOn(pitch: pitch, velocity: velocity)], to: destination.id)
+        send(MIDIEncoder.noteOn(pitch: pitch, velocity: velocity), .note)
     }
 
     func noteOff(pitch: UInt8) {
-        midi.send([MIDIEncoder.noteOff(pitch: pitch)], to: destination.id)
+        send(MIDIEncoder.noteOff(pitch: pitch), .noteOff)
     }
 
     func allNotesOff() {
-        midi.send([MIDIEncoder.allNotesOff()], to: destination.id)
+        send(MIDIEncoder.allNotesOff(), .allNotesOff)
     }
 
     func endDemo() {
         allNotesOff()
+    }
+
+    private func send(_ word: UInt32, _ kind: OutputHealth.Kind) {
+        if let error = midi.send([word], to: destination, kind: kind), failure == nil {
+            failure = error
+        }
     }
 }

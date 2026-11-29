@@ -1,6 +1,7 @@
 import CoreMIDI
 import Observation
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 @main
@@ -9,6 +10,7 @@ struct PianoCoachApp: App {
     @State private var settings = AppSettings()
     @State private var fakePiano = FakePiano()
     @State private var history = HistoryModel()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
@@ -20,6 +22,13 @@ struct PianoCoachApp: App {
                 .task(id: settings.fakePianoEnabled) {
                     fakePiano.onTopologyChange = midi.refresh
                     if settings.fakePianoEnabled { fakePiano.plugIn() } else { fakePiano.unplug() }
+                }
+                // All notes off to the connected piano when the app leaves, demo or not (R7).
+                .onChange(of: scenePhase) { _, phase in
+                    if phase == .background { midi.releaseConnectedPiano() }
+                }
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.willTerminateNotification)) { _ in
+                    midi.releaseConnectedPiano()
                 }
         }
     }

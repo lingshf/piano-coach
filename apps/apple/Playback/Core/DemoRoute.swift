@@ -22,19 +22,57 @@ public enum DemoRoute: Equatable, Sendable {
     case piano(Int32)
 
     /// `connected` is the input the player connected (nil when none, or when it was lost). Its
-    /// output is the online destination of the same device, or else the one with the same name.
-    /// A connected input without an output (e.g. a keyboard that only sends) leaves the speaker.
+    /// output is the online destination of the same device; failing that, the only online destination
+    /// with the same name whose device is not known to be a different one. Anything else (no output,
+    /// e.g. a keyboard that only sends; another device; several candidates) plays on this device, so
+    /// the demo never goes to a piano that may not be the connected one.
     public init(connected: DemoEndpoint?, destinations: [DemoEndpoint]) {
         guard let connected else {
             self = .speaker
             return
         }
         let online = destinations.filter { !$0.isOffline }
-        let sameDevice = connected.device.flatMap { device in online.first { $0.device == device } }
-        if let output = sameDevice ?? online.first(where: { $0.name == connected.name }) {
+        if let device = connected.device, let output = online.first(where: { $0.device == device }) {
             self = .piano(output.id)
-        } else {
-            self = .speaker
+            return
+        }
+        let sameName = online.filter { candidate in
+            guard candidate.name == connected.name else { return false }
+            guard let device = connected.device, let other = candidate.device else { return true }
+            return device == other
+        }
+        self = sameName.count == 1 ? .piano(sameName[0].id) : .speaker
+    }
+}
+
+/// Pianos whose notes may still be sounding: they were sent a note, then a note-off or all-notes-off
+/// (CC123) could not be sent to them, and no all-notes-off has reached them since. Kept until then,
+/// so a later successful note or the speaker playing does not hide it. A piano that was never sent a
+/// note has nothing to release.
+public struct OutputHealth: Equatable, Sendable {
+    public enum Kind: Sendable {
+        case note, noteOff, allNotesOff
+    }
+
+    public private(set) var unreleased: [DemoEndpoint] = []
+    /// Pianos sent a note since their last confirmed all-notes-off.
+    private var played: Set<Int32> = []
+
+    public init() {}
+
+    public mutating func record(_ kind: Kind, to piano: DemoEndpoint, ok: Bool) {
+        switch (kind, ok) {
+        case (.note, true):
+            played.insert(piano.id)
+        case (.allNotesOff, true):
+            played.remove(piano.id)
+            unreleased.removeAll { $0.id == piano.id }
+        case (.noteOff, false), (.allNotesOff, false):
+            if played.contains(piano.id), !unreleased.contains(where: { $0.id == piano.id }) {
+                unreleased.append(piano)
+            }
+        default:
+            break
         }
     }
 }

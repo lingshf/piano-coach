@@ -168,4 +168,49 @@ struct DemoRouteTests {
         #expect(DemoRoute(connected: fp10In, destinations: [otherOut]) == .speaker)
         #expect(DemoRoute(connected: fp10In, destinations: [offline, otherOut]) == .speaker)
     }
+
+    @Test func aSameNamedOutputOfAnotherDeviceIsNotTheConnectedPiano() {
+        let otherFP10 = DemoEndpoint(id: 5, name: "FP-10", device: 300)
+        #expect(DemoRoute(connected: fp10In, destinations: [otherFP10]) == .speaker)
+    }
+
+    @Test func nameFallbackNeedsASingleCandidate() {
+        let fakeIn = DemoEndpoint(id: 10, name: "Fake Piano", device: nil)
+        let first = DemoEndpoint(id: 11, name: "Fake Piano", device: nil)
+        let second = DemoEndpoint(id: 12, name: "Fake Piano", device: nil)
+        #expect(DemoRoute(connected: fakeIn, destinations: [first, second]) == .speaker)
+        let offlineSecond = DemoEndpoint(id: 12, name: "Fake Piano", device: nil, isOffline: true)
+        #expect(DemoRoute(connected: fakeIn, destinations: [first, offlineSecond]) == .piano(11))
+    }
+}
+
+@Suite("Output health")
+struct OutputHealthTests {
+    let piano = DemoEndpoint(id: 2, name: "FP-10", device: 100)
+
+    @Test func aFailedReleaseStaysUntilAllNotesOffReachesThatPiano() {
+        var health = OutputHealth()
+        health.record(.note, to: piano, ok: true)
+        health.record(.noteOff, to: piano, ok: false)
+        health.record(.note, to: piano, ok: true)
+        health.record(.noteOff, to: piano, ok: true)
+        health.record(.allNotesOff, to: DemoEndpoint(id: 9, name: "Other", device: nil), ok: true)
+        #expect(health.unreleased == [piano])
+        health.record(.allNotesOff, to: piano, ok: true)
+        #expect(health.unreleased.isEmpty)
+    }
+
+    @Test func onlyAPianoThatWasSentANoteCanBeLeftSounding() {
+        var health = OutputHealth()
+        health.record(.allNotesOff, to: piano, ok: false)
+        health.record(.note, to: piano, ok: false)
+        health.record(.noteOff, to: piano, ok: false)
+        #expect(health.unreleased.isEmpty)
+        health.record(.note, to: piano, ok: true)
+        health.record(.allNotesOff, to: piano, ok: false)
+        #expect(health.unreleased == [piano])
+        health.record(.allNotesOff, to: piano, ok: true)
+        health.record(.allNotesOff, to: piano, ok: false)
+        #expect(health.unreleased.isEmpty)
+    }
 }

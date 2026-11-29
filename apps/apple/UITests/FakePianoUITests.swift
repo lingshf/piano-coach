@@ -226,6 +226,46 @@ final class FakePianoUITests: XCTestCase {
         XCTAssertTrue(textContaining("The piano disconnected. Demo paused").exists)
         XCTAssertTrue(routeLabel("Plays on this device").exists)
         snapshot("13-demo-paused-on-unplug")
+
+        // Its all notes off could not reach the unplugged piano: a warning says so and stays while the
+        // demo plays on this device (a later successful sound does not hide it).
+        let warning = app.descendants(matching: .any)["releaseWarning"].firstMatch
+        XCTAssertTrue(warning.waitForExistence(timeout: 5), "no warning that notes may still be sounding")
+        XCTAssertTrue(warning.label.contains("Fake Piano"), warning.label)
+        tap(app.buttons["Play"])
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
+        sleep(1)
+        tap(app.buttons["Stop"])
+        XCTAssertTrue(warning.exists, "the release warning disappeared after playing on this device")
+
+        // Plug back in and reconnect: the warning stays until all notes off reaches that piano.
+        playFromMenu("Plug in")
+        tap(routeLabel("Plays on this device"))
+        tap(app.buttons["source.Fake Piano"])
+        XCTAssertTrue(routeLabel("Plays on Fake Piano").waitForExistence(timeout: 5))
+        tap(app.buttons["Done"])
+        XCTAssertTrue(warning.exists, "the release warning disappeared without an all notes off")
+
+        // Disconnecting with no demo playing still sends all notes off (R7), which clears the warning.
+        playFromMenu("Clear demo-out log")
+        tap(routeLabel("Plays on Fake Piano"))
+        tap(app.buttons["source.Fake Piano"])
+        XCTAssertTrue(routeLabel("Plays on this device").waitForExistence(timeout: 5))
+        tap(app.buttons["Done"])
+        XCTAssertEqual(waitForLog(timeout: 5) { $0 == "cc123" }, "cc123", "idle disconnect sent no CC123")
+        XCTAssertFalse(warning.exists, "the warning stayed after all notes off reached the piano")
+        snapshot("14-idle-disconnect-released")
+
+        // Leaving the app with the piano connected and no demo playing sends all notes off too.
+        tap(routeLabel("Plays on this device"))
+        tap(app.buttons["source.Fake Piano"])
+        XCTAssertTrue(routeLabel("Plays on Fake Piano").waitForExistence(timeout: 5))
+        tap(app.buttons["Done"])
+        playFromMenu("Clear demo-out log")
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        app.activate()
+        XCTAssertEqual(waitForLog(timeout: 5) { $0 == "cc123" }, "cc123", "idle background sent no CC123")
     }
 
     private var demoLog: String {
@@ -258,8 +298,10 @@ final class FakePianoUITests: XCTestCase {
         for entry in entries where !entry.hasPrefix("cc") {
             sounding[entry.dropFirst(), default: 0] += entry.hasPrefix("+") ? 1 : -1
         }
+        // The app may send all notes off more than once (the demo and leaving the piano both do).
+        let beforeRelease = entries.reversed().drop { $0 == "cc123" }
         return entries.count > 1 && sounding.values.allSatisfy { $0 == 0 } && entries.last == "cc123"
-            && entries.dropLast().last?.hasPrefix("-") == true
+            && beforeRelease.first?.hasPrefix("-") == true
     }
 
     private func openScore(_ title: String) {
