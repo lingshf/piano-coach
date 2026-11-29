@@ -133,6 +133,21 @@ public sealed class ScoreTimeline
         return result;
     }
 
+    /// <summary>Length of measure <paramref name="number"/> in quarter notes (0 if it is not in the score).</summary>
+    public double MeasureQuarters(int number)
+    {
+        var starts = _entries.Where(e => e.MeasureOn is not null).OrderBy(e => e.Qstamp).ToList();
+        var end = _entries.Count == 0 ? 0 : _entries.Max(e => e.Qstamp);
+        for (var i = 0; i < starts.Count; i++)
+        {
+            if (_measureNumber.TryGetValue(starts[i].MeasureOn!, out var n) && n == number)
+            {
+                return (i + 1 < starts.Count ? starts[i + 1].Qstamp : end) - starts[i].Qstamp;
+            }
+        }
+        return 0;
+    }
+
     private bool InHands(string id, Hands hands)
     {
         var staff = _staffOf.GetValueOrDefault(id);

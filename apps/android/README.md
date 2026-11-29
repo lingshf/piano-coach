@@ -36,6 +36,30 @@ the cursor goes back to the section start; reaching the clean-pass goal ends the
 shows the report (accuracy, mistakes by measure, the wrong notes). **Play demo** plays the
 section with highlighting at the chosen tempo; it never counts as a pass.
 
+## Tempo mode
+
+**Tempo mode** (next to **Wait mode**) plays the section once against the clock instead of
+waiting for each note (R6):
+
+- **speed %** sets the tempo from 50% to 120% of the score's marked tempo (120 BPM if the score
+  has none); the status line shows the resulting BPM.
+- **Start** plays a count-in of one measure of clicks (first click accented; as many clicks as
+  quarter notes in the section's first measure, measured on the whole score), then every note is
+  due on its beat. **Metronome** keeps clicking after the count-in; turn it off for count-in only.
+  Clicks come from the app's synth and are never graded.
+- A note played within ±100 ms of its beat is **on time**, up to ±250 ms **early** or **late**
+  (a chord counts by its last note); a note not played by 250 ms after its beat is **missed**. A
+  wrong note is counted for the nearest beat and flashes red.
+- Notes are graded by the time the piano stamped them, not when they reached the app: a note that
+  arrives late (slow USB/Bluetooth delivery) is still graded at its own time, even if its beat had
+  already been marked missed; an open report updates with it.
+- **Pause** freezes the clock (nothing is missed while paused); **Restart**, changing speed,
+  hands or section, and **Play demo** set the run back to the start.
+- When the last note is graded the report opens: on time / early / late / missed, mean offset
+  (negative = early) and mean absolute offset, accuracy, and each note's grade.
+
+Tempo runs are not saved in the practice history yet.
+
 ## Your own scores
 
 **Import score** (under the score list) opens the system file picker; choose a MusicXML file
@@ -79,7 +103,8 @@ like a real piano; its card at the bottom of the side panel can:
 - **Fixture MIDI…**: play only the input of a shared practice fixture (`fixtures/practice`),
   with its pauses and resumes, against the score open now. The fixture's expected notes, section
   and goal are not loaded, so the results are not the fixture's; `FakePianoFixtureTest` is the
-  fixture check. Tempo fixtures are not offered until tempo mode (R6) exists;
+  fixture check. Tempo fixtures (`fixtures/tempo`) are checked by `TempoFixtureTest` and are not
+  offered in this menu;
 - **Unplug** / **Plug in**: the app shows the lost device, ignores late notes from the old
   connection (R2.3) and only reconnects when you pick it again;
 - count what the app plays (the demo) while the fake is connected.
@@ -90,7 +115,7 @@ picking the piano again stops it, so it never plays into a later connection.
 Android has no MIDI-out to the piano, so "demo-out" is the synth stream (the same notes a MIDI-out
 would carry). Non-debuggable builds never offer the fake; USB and Bluetooth paths are unchanged.
 
-`FakePianoFixtureTest` and `FakePianoJourneyTest` drive the real screen, `AppCore` and
+`FakePianoFixtureTest`, `FakePianoJourneyTest`, `HistoryJourneyTest` and `TempoJourneyTest` drive the real screen, `AppCore` and
 `MidiInput` with the fake on Robolectric (native graphics) and write screenshots to
 `app/build/outputs/fake-piano-screenshots/`, which CI uploads as `fake-piano-screenshots`.
 
@@ -121,7 +146,7 @@ APK together with `THIRD_PARTY.md` and `licenses/`.
 | --- | --- | --- |
 | Score | `core/score` (expected events from Verovio's timemap + MEI, R1); `app/…/score` (Verovio JNI, SVG pages) | core: none |
 | Input | `core/input` (MIDI 1.0 byte stream and UMP decoding, R2); `app/…/input` (`MidiManager`, BLE scan, explicit connect, lost device) | core: none |
-| Practice | `core/practice` (`PracticeSession`: wait mode, sections, passes, streak, report, R3–R5); `app/…/practice` (thread-safe wrapper) | core: none |
+| Practice | `core/practice` (`PracticeSession`: wait mode, sections, passes, streak, report, R3–R5; `TempoSession`: tempo mode grading and timing stats, R6); `app/…/practice` (thread-safe wrappers) | core: none |
 | Playback | `app/…/playback` (demo schedule from the timemap; Oboe synth in `cpp/synth.cpp`) | yes |
 | UI | `app/…/ui` (Compose: score, keyboard, controls, input panel, report) | yes |
 
