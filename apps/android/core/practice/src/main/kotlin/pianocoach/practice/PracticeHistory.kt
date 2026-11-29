@@ -68,7 +68,10 @@ object PracticeHistory {
     const val MAX_ENTRIES = 1000
     private const val VERSION = 1
 
-    /** The entry for a finished [report], or null if the session has not finished. */
+    /**
+     * The entry for a finished [report] or, when the player [stopped] it, for a partial one with at
+     * least one completed pass (R4.4; its counts include the pass under way, R9.1); otherwise null.
+     */
     fun entry(
         id: String,
         scoreId: String,
@@ -78,8 +81,9 @@ object PracticeHistory {
         goal: Int,
         report: PracticeReport,
         finishedAtMs: Long,
+        stopped: Boolean = false,
     ): HistoryEntry? {
-        if (!report.finished) return null
+        if (!report.finished && !(stopped && report.passes.isNotEmpty())) return null
         return HistoryEntry(
             id = id,
             scoreId = scoreId,
