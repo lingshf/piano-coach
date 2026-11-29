@@ -151,8 +151,11 @@ overwritten) and a new history starts.
 With profiles (D11) the list is `profiles.json` and each profile has its own `history-<id>.json`;
 the old `history.json` moves to the first profile. A list that cannot be read is set aside the same
 way and rebuilt with one profile per history file on disk (also when the list is missing but
-histories exist), so no history is dropped. Deleting a profile removes its history before the list
-is saved. Each profile's history stays in memory from its first selection, so switching back never
+histories exist), so no history is dropped. Deleting a profile saves the list without it first and
+then removes its history; if either step fails the profile comes back with its history (listed on
+disk again), and a crash in between only leaves an unlisted file, which is kept. A history set aside
+while cleaning up after another profile's score deletion is reported then and when that profile is
+next chosen. Each profile's history stays in memory from its first selection, so switching back never
 re-reads its file over a save still in progress, and a deleted profile or score is never written
 back by a late read.
 

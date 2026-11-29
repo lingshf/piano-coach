@@ -326,6 +326,23 @@ public static partial class ScoreImport
             writer.Write(musicXml);
         });
 
+    /// <summary>Replaces the stored score at <paramref name="path"/> with <paramref name="musicXml"/> (UTF-8, no BOM) through a temporary file, so a reader never sees half of it.</summary>
+    public static void Overwrite(string path, string musicXml)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        var partial = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, $"~import-{Guid.NewGuid():N}.partial");
+        try
+        {
+            File.WriteAllText(partial, musicXml, new UTF8Encoding(false));
+            File.Move(partial, path, true);
+        }
+        catch
+        {
+            File.Delete(partial);
+            throw;
+        }
+    }
+
     /// <summary>The full-path of the first rootfile in META-INF/container.xml, read by an XML parser (entities decoded, comments skipped, no DTD or external resources); null if there is none or the container is not well-formed.</summary>
     private static string? RootfilePath(byte[] container)
     {

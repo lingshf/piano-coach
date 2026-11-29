@@ -130,6 +130,7 @@ public sealed partial class MainWindow : Window
             _input.Dispose();
             _metronome.Dispose();
             _loader?.Dispose();
+            StopWatching();
             DisposeProfiles();
         };
         if (MidiInputService.FakePianoEnabled && Environment.GetEnvironmentVariable("PIANOCOACH_THEME") == "Dark")
@@ -262,11 +263,12 @@ public sealed partial class MainWindow : Window
         try
         {
             var files = await Task.Run(() => Directory.Exists(ImportedScoresDir)
-                ? Directory.EnumerateFiles(ImportedScoresDir, "*." + ScoreImport.Extension).Order(StringComparer.OrdinalIgnoreCase).ToList()
+                ? Directory.EnumerateFiles(ImportedScoresDir, "*." + ScoreImport.Extension).Order(StringComparer.OrdinalIgnoreCase)
+                    .Select(f => (File: f, Meta: ScoreMeta.Load(f))).ToList()
                 : []);
-            foreach (var file in files)
+            foreach (var (file, meta) in files)
             {
-                ScoreBox.Items.Add(new ScoreEntry(Path.GetFileNameWithoutExtension(file), file, true));
+                ScoreBox.Items.Add(new ScoreEntry(meta?.Title.Display(Path.GetFileNameWithoutExtension(file)) ?? Path.GetFileNameWithoutExtension(file), file, true));
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -274,6 +276,8 @@ public sealed partial class MainWindow : Window
             Show(InfoBarSeverity.Warning, "Could not list your imported scores", e.Message);
         }
     }
+
+    private void OnImportSplit(SplitButton sender, SplitButtonClickEventArgs e) => OnImport(sender, new RoutedEventArgs());
 
     private async void OnImport(object sender, RoutedEventArgs e)
     {
@@ -351,7 +355,11 @@ public sealed partial class MainWindow : Window
 
         try
         {
-            await Task.Run(() => File.Delete(entry.Path));
+            await Task.Run(() =>
+            {
+                File.Delete(entry.Path);
+                File.Delete(ScoreMeta.PathFor(entry.Path));
+            });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -374,7 +382,7 @@ public sealed partial class MainWindow : Window
     private async void OnScoreChanged(object sender, SelectionChangedEventArgs e)
     {
         var entry = ScoreBox.SelectedItem as ScoreEntry;
-        DeleteScoreButton.IsEnabled = entry?.Imported == true;
+        DeleteScoreButton.IsEnabled = EditMuseScoreItem.IsEnabled = FixAudiverisItem.IsEnabled = SaveScoreAsItem.IsEnabled = entry?.Imported == true;
         if (_loader is not { } loader || entry is null)
         {
             return;
@@ -402,6 +410,7 @@ public sealed partial class MainWindow : Window
             if (await select == SelectOutcome.Loaded)
             {
                 CommitScore(_selection.Current!);
+                WatchSelected();
             }
         }
         catch (Exception ex) when (ex is FormatException or IOException or UnauthorizedAccessException or ObjectDisposedException)
@@ -415,7 +424,8 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private void CommitScore(ScoreDocument score)
+    /// <param name="place">Where the user was, kept when the same score reloads after an outside edit; null starts at the top.</param>
+    private void CommitScore(ScoreDocument score, PracticePlace? place = null)
     {
         var loader = _loader!;
         _score = score;
@@ -433,6 +443,15 @@ public sealed partial class MainWindow : Window
         FromPassBox.Value = 1;
         _fromPassNeeded = times > 1;
         FromPassBox.Visibility = _fromPassNeeded && !Kid ? Visibility.Visible : Visibility.Collapsed;
+        if (place?.Clamp(last, times) is { } kept)
+        {
+            SectionCheck.IsChecked = kept.Section;
+            FromBox.Value = kept.From;
+            ToBox.Value = kept.To;
+            FromPassBox.Value = kept.FromPass;
+            Score.KeepScroll(kept.ScrollOffset, kept.Following);
+        }
+
         NewSession();
     }
 

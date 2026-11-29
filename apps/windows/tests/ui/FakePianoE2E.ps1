@@ -12,6 +12,8 @@
     6. Import… through the system file picker: a non-MusicXML file shows an error; a compressed .mxl (container.xml
        rootfile) is imported, listed and loaded; Delete removes it again (list and disk). Imported scores go to a scratch
        folder of this run (PIANOCOACH_SCORES_DIR, honoured only in test mode), never the user's own scores.
+    6c. From image/PDF… with a fake Audiveris (AUDIVERIS): progress, the proof-read review with title/level/tags, the
+       catalog sidecar, the fixes in the Import menu, reload after an outside edit and re-import after a new Audiveris export.
     7. Tempo mode at 80% with one early, one late and one missed event and one wrong note.
     8. History: the finished wait and tempo sessions are listed and saved (PIANOCOACH_HISTORY_DIR, a scratch folder of
        this run, test mode only); Delete removes one, which stays removed after restarting the app; Clear all empties
@@ -216,15 +218,23 @@ function Find-Picker([int[]]$Before) {
     $h = [PcWin]::FindDialog([int[]](@($proc.Id) + $hosts), [IntPtr]$script:Window.Current.NativeWindowHandle)
     if ($h -ne [IntPtr]::Zero) { $h }
 }
-# Clicks Import… and picks $Path in the system file dialog.
-function Import-File([string]$Path) {
+# Clicks Import… (or an item of its menu, such as From image/PDF…) and picks $Path in the system file dialog.
+function Import-File([string]$Path, [string]$MenuItem = '') {
     $before = [int[]]@(Get-Process PickerHost -ErrorAction SilentlyContinue | ForEach-Object Id)
-    Click 'ImportButton'
+    if ($MenuItem) { Import-Menu | Out-Null; (Wait-Until { Find-Name $MenuItem } 10 "the $MenuItem menu item").GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
+    else { Click 'ImportButton' }
     $dialog = Wait-Until { Find-Picker $before } 60 'the file picker'
     Wait-Until { [PcWin]::PickFile($dialog, $Path) } 15 'the File name box and Open button' | Out-Null
     Wait-Until { -not (Find-Picker $before) } 15 'the file picker to close' | Out-Null
 }
 # A compressed MusicXML (.mxl): the score is found through META-INF/container.xml, not by its name.
+# Opens the Import… split button's menu (image/PDF recognition and the fixes) and returns its expand/collapse pattern.
+function Import-Menu {
+    $b = Wait-Until { $e = Find 'ImportButton'; if ($e -and $e.Current.IsEnabled) { $e } } 15 'Import… enabled'
+    $menu = $b.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
+    $menu.Expand()
+    $menu
+}
 function New-Mxl([string]$Path, [string]$Xml) {
     Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
     $zip = [System.IO.Compression.ZipFile]::Open($Path, 'Create')
@@ -251,6 +261,19 @@ $env:PIANOCOACH_SCORES_DIR = $scores
 # Practice history likewise goes to this run's folder (PIANOCOACH_HISTORY_DIR, test mode only).
 $historyDir = Join-Path $work 'history'
 $env:PIANOCOACH_HISTORY_DIR = $historyDir
+# From image/PDF… runs the real tools/omr/omr.py (shipped with the app) against a fake Audiveris: it reports progress,
+# then writes the bundled twinkle.musicxml as the "recognised" score and a stand-in Audiveris book.
+$repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..\..')).Path
+$python = (Get-Command python -ErrorAction Stop).Source
+$shim = Join-Path $work 'fake-audiveris.cmd'
+Set-Content $shim "@`"$python`" `"$(Join-Path $repo 'tools\omr\tests\fake_audiveris.py')`" %*" -Encoding ascii
+$env:AUDIVERIS = $shim
+$env:FAKE_AUDIVERIS = @{
+    lines  = @('INFO  [{stem}] Book 100 | 1 sheet in {stem}', 'INFO  [{stem}] StepMonitoring 50 | HEADS', 'INFO  [{stem}] StepMonitoring 50 | SYMBOLS')
+    sleep  = 4
+    copies = @{ '{stem}.musicxml' = (Join-Path (Split-Path $App) 'Scores\twinkle.musicxml') }
+    files  = @{ '{stem}.omr' = 'book' }
+} | ConvertTo-Json -Compress
 $proc = Start-Process -FilePath $App -PassThru
 try {
     $script:Window = Wait-Until { App-Window } 60 'the app window'
@@ -498,6 +521,53 @@ try {
     Click 'PrimaryButton'
     Wait-Until { (Score-Items) -notcontains "e2e-import-$tag (imported)" } 15 'the imported score to be removed' | Out-Null
     Check (-not (Test-Path $stored)) 'deleting the imported score removes it from the list and from disk'
+
+    # 6c. From image/PDF… (OMR): progress, then the proof-read review with library details; Add stores the score and
+    # its catalog sidecar. Outside edits reload it at the same place, and a new export from Audiveris re-imports it.
+    Import-File (Join-Path $repo 'fixtures\omr\twinkle.png') 'From image/PDF…'
+    Wait-Until { Find-Name 'Reading "twinkle.png"' } 60 'the recognition progress dialog' | Out-Null
+    Wait-Until { (@($script:Window.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }) -like 'Recognising:*') } 30 'recognition progress' | Out-Null
+    Check $true 'From image/PDF… shows the recognition progress'
+    Shot '6c-omr-progress'
+    Wait-Until { Find-Name 'Recognised score' } 90 'the review dialog' | Out-Null
+    Check ([bool](Find-Name 'Check the score against the original')) 'the review dialog asks to proof-read the score against the original'
+    $omrTitle = "Twinkle OMR $tag"
+    Set-Text 'OmrTitleZh' '小星星'
+    Set-Text 'OmrTitleEn' $omrTitle
+    Select-Item 'OmrLevel' '1'
+    Set-Text 'OmrTags' 'Folk, kids'
+    Shot '6d-omr-review' 500
+    Click 'PrimaryButton'
+    $omrName = "小星星 · $omrTitle (imported)"
+    Wait-Until { (Text 'ProgressText') -like 'Pass 1*' } 30 'the recognised score to load' | Out-Null
+    $listed = Wait-Until { if ((Score-Items) -contains $omrName) { $true } } 15 'the recognised score in the list'
+    $omrStored = Join-Path $scores "$omrTitle.musicxml"
+    $meta = Get-Content (Join-Path $scores "$omrTitle.meta.json") -Raw | ConvertFrom-Json
+    Check ($listed -and (Test-Path $omrStored) -and $meta.title.zh -eq '小星星' -and $meta.level -eq 1 -and ($meta.tags -join ',') -eq 'folk,kids' -and $meta.source -eq 'imported' -and $meta.origin -eq 'omr') "the recognised score is added with its title, level and tags: $($meta | ConvertTo-Json -Compress)"
+    Shot '6e-omr-added' 500
+
+    $fix = Import-Menu
+    $items = Wait-Until { $m = Find-Name 'Edit in MuseScore…'; $a = Find-Name 'Fix recognition in Audiveris…'; if ($m -and $a -and $m.Current.IsEnabled -and $a.Current.IsEnabled -and (Find-Name 'Save MusicXML as…')) { $true } } 10 'the fixes in the Import menu'
+    Check $items 'for an imported score the Import menu offers fixing in MuseScore and Audiveris, and Save as'
+    $fix.Collapse()
+    Start-Sleep -Milliseconds 500
+
+    # An outside edit (as MuseScore would save it): the score reloads, keeping the place.
+    $edited = (Get-Content $omrStored -Raw) -replace '<step>C</step>', '<step>D</step>'
+    [IO.File]::WriteAllText("$omrStored.tmp", $edited); Move-Item -Force "$omrStored.tmp" $omrStored
+    Wait-Until { Find-Name "Reloaded `"小星星 · $omrTitle`"" } 30 'the reload notice' | Out-Null
+    Check $true 'an outside edit of the stored score reloads it'
+    Shot '6g-omr-reloaded' 500
+    # A new export from Audiveris (after a fix there) replaces the stored score.
+    $scale = Get-Content (Join-Path (Split-Path $App) 'Scores\c-major-scale.musicxml') -Raw
+    [IO.File]::WriteAllText($meta.export, $scale)
+    Wait-Until { if ((Get-Content $omrStored -Raw) -eq $scale) { $true } } 30 'the re-import from the Audiveris export' | Out-Null
+    Wait-Until { Find-Name "Reloaded `"小星星 · $omrTitle`"" } 30 'the reload after the re-import' | Out-Null
+    Check $true 'a new MusicXML export from Audiveris is re-imported and reloaded'
+    Click 'DeleteScoreButton'
+    Click 'PrimaryButton'
+    Wait-Until { (Score-Items) -notcontains $omrName } 15 'the recognised score to be removed' | Out-Null
+    Check (-not (Test-Path $omrStored) -and -not (Test-Path (Join-Path $scores "$omrTitle.meta.json"))) 'deleting it removes the score and its sidecar'
 
     Click 'AboutButton'
     $names = Wait-Until {

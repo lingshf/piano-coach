@@ -38,6 +38,8 @@
     <Content Include="..\..\native\out\**\*" Link="verovio\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <!-- Notices of the third-party components compiled into this Verovio build (jsonxx, pugixml, ...), shown in About. -->
     <Content Include="..\..\native\verovio-third-party-notices.txt" Link="verovio\verovio-third-party-notices.txt" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Import from image/PDF: our wrapper around Audiveris. Audiveris itself (AGPL) is a separate program the user installs; it is never shipped. -->
+    <Content Include="..\..\..\..\tools\omr\omr.py" Link="omr\omr.py" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <Target Name="WarnMissingVerovio" BeforeTargets="Build" Condition="!Exists('..\..\native\out\verovio.dll')">

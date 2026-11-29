@@ -207,6 +207,47 @@ struct ComplexScoreTests {
         #expect(kept.map(\.quarter) == [4])
     }
 
+    /// Verovio draws a cross-staff note in its written layer and marks it with `@staff` on the note or its
+    /// chord; it delays a principal after grace notes and may space irregular runs slightly differently.
+    @Test func crossStaffAndShiftedNotesStillLink() throws {
+        let note = { (step: String, octave: Int, duration: Int, staff: Int) in
+            "<note><pitch><step>\(step)</step><octave>\(octave)</octave></pitch><duration>\(duration)</duration>"
+                + "<staff>\(staff)</staff></note>"
+        }
+        let text = Self.tiny([
+            "<attributes><divisions>1</divisions><staves>2</staves></attributes>"
+                + "<note><grace/><pitch><step>D</step><octave>5</octave></pitch><staff>1</staff></note>"
+                + note("C", 5, 2, 1) + note("E", 5, 1, 1) + "<backup><duration>3</duration></backup>"
+                + note("G", 3, 3, 2)
+        ])
+        let score = try #require(try PerformanceScore.parse(text))
+        let mei = try MEIIndex(
+            mei: Data(
+                """
+                <mei><music><scoreDef><staffGrp><staffDef n="1"/><staffDef n="2"/></staffGrp></scoreDef>
+                <measure xml:id="m1" n="1"><staff n="1"><layer><note xml:id="g" grace="acc"/><note xml:id="c"/>
+                <note xml:id="e"/><chord staff="2"><note xml:id="low"/></chord><note xml:id="x" staff="2"/>
+                <note xml:id="after"/></layer></staff><staff n="2"><layer/></staff></measure></music></mei>
+                """.utf8))
+        #expect(mei.staffOfNote["low"] == 2 && mei.staffOfNote["x"] == 2)
+        #expect(mei.staffOfNote["c"] == 1 && mei.staffOfNote["after"] == 1)
+        let timemap = try TimemapEntry.decode(
+            Data(
+                """
+                [{"tstamp":0,"qstamp":0,"measureOn":"m1","on":["g","low"]},
+                {"tstamp":375,"qstamp":0.75,"on":["c"],"off":["g"]},
+                {"tstamp":995,"qstamp":1.99,"on":["e"],"off":["c"]},
+                {"tstamp":1500,"qstamp":3,"off":["e","low"]}]
+                """.utf8))
+        let pitches: [String: UInt8] = ["g": 74, "c": 72, "e": 76, "low": 55]
+        let resolve = { (hands: HandSelection) in
+            PerformanceNoteIDs.resolve(score.events(hands), score: score, timemap: timemap, mei: mei, pitches: pitches)
+                .map(\.noteIDs)
+        }
+        #expect(resolve(.right) == [["c"], ["e"]])
+        #expect(resolve(.left) == [["low"]])
+    }
+
     @Test func sectionDecodesWithoutOccurrenceAndRejectsZero() throws {
         let old = try JSONDecoder().decode(Section.self, from: Data(#"{"from":5,"to":2}"#.utf8))
         #expect(old == Section(from: 2, to: 5))
