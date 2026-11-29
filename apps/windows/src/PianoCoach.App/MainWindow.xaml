@@ -41,6 +41,8 @@
                         <MenuFlyoutItem x:Name="OmrImportItem" AutomationProperties.AutomationId="OmrImportItem" Text="From image/PDF…" Click="OnOmrImport"
                                         ToolTipService.ToolTip="Recognise printed sheet music in a PNG, JPG, TIFF or PDF with Audiveris (free, installed separately). Proof-read the result." />
                         <MenuFlyoutSeparator />
+                        <MenuFlyoutItem x:Name="QuickFixItem" AutomationProperties.AutomationId="QuickFixItem" Text="Quick fix in Piano Coach" IsEnabled="False" Click="OnQuickFix"
+                                        ToolTipService.ToolTip="Correct wrong notes here: pick a note, change its pitch, accidental or length, and save" />
                         <MenuFlyoutItem x:Name="EditMuseScoreItem" Text="Edit in MuseScore…" IsEnabled="False" Click="OnEditInMuseScore"
                                         ToolTipService.ToolTip="Correct an imported score in MuseScore; Piano Coach reloads it when you save" />
                         <MenuFlyoutItem x:Name="FixAudiverisItem" Text="Fix recognition in Audiveris…" IsEnabled="False" Click="OnFixInAudiveris" />
@@ -106,12 +108,33 @@
         <Border Grid.Row="2" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="4">
             <Grid>
                 <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
-                <local:ScoreView x:Name="Score" />
+                <!-- Quick fix: correct OMR mistakes in the MusicXML from the keyboard (MainWindow.QuickFix.cs). -->
+                <Grid x:Name="QuickFixPanel" AutomationProperties.AutomationId="QuickFixPanel" Visibility="Collapsed" Padding="8,6" ColumnSpacing="8"
+                      Background="{ThemeResource LayerFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="0,0,0,1">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="2">
+                        <TextBlock x:Name="QuickFixNote" AutomationProperties.AutomationId="QuickFixNote" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <TextBlock x:Name="QuickFixIssues" AutomationProperties.AutomationId="QuickFixIssues" TextWrapping="Wrap" Foreground="{ThemeResource SystemFillColorCautionBrush}" />
+                        <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                   Text="Click a note or ←/→ · ↑/↓ semitone (Shift: octave) · + sharp, − flat, N natural (again: clear) · 1–6 whole…32nd · . dot · R rest/note · Insert · Delete · Ctrl+Z/Y undo/redo · Ctrl+S save · Esc done" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                        <Button x:Name="QuickFixUndo" AutomationProperties.AutomationId="QuickFixUndo" Content="Undo" Click="OnQuickFixUndo" IsTabStop="False" />
+                        <Button x:Name="QuickFixRedo" AutomationProperties.AutomationId="QuickFixRedo" Content="Redo" Click="OnQuickFixRedo" IsTabStop="False" />
+                        <Button x:Name="QuickFixSave" AutomationProperties.AutomationId="QuickFixSave" Content="Save" Click="OnQuickFixSave" IsTabStop="False" Style="{StaticResource AccentButtonStyle}" />
+                        <Button x:Name="QuickFixDone" AutomationProperties.AutomationId="QuickFixDone" Content="Done" Click="OnQuickFixDone" IsTabStop="False" />
+                    </StackPanel>
+                </Grid>
+                <local:ScoreView x:Name="Score" Grid.Row="1" />
                 <!-- Attribution of a bundled full piece (work · from PDMX / MuseScore.com · licence). -->
-                <Grid Grid.Row="1" ColumnSpacing="8">
+                <Grid Grid.Row="2" ColumnSpacing="8">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
