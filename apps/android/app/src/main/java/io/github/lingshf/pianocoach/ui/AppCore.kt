@@ -7,6 +7,7 @@ import io.github.lingshf.pianocoach.playback.DemoPlayer
 import io.github.lingshf.pianocoach.playback.DemoSchedule
 import io.github.lingshf.pianocoach.playback.Synth
 import io.github.lingshf.pianocoach.practice.PracticeController
+import io.github.lingshf.pianocoach.practice.TempoController
 import io.github.lingshf.pianocoach.score.LoadedScore
 import io.github.lingshf.pianocoach.score.ScoreBackend
 import io.github.lingshf.pianocoach.score.ScoreInfo
@@ -15,6 +16,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -32,10 +34,16 @@ import pianocoach.practice.PracticeHistory
 import pianocoach.practice.PracticeReport
 import pianocoach.practice.PracticeSession
 import pianocoach.practice.Section
+import pianocoach.practice.TempoReport
+import pianocoach.practice.TempoSession
 import pianocoach.score.ExpectedEvent
+import pianocoach.score.ExpectedEventBuilder
 import pianocoach.score.HandSelection
 import java.io.InputStream
 import java.util.UUID
+
+/** Wait mode waits for each note (D1–D4); tempo mode plays the section once against the clock (D7). */
+enum class PracticeMode { WAIT, TEMPO }
 
 data class AppUiState(
     val scores: List<ScoreInfo> = emptyList(),
@@ -57,6 +65,11 @@ data class AppUiState(
     val demoHighlight: Set<String> = emptySet(),
     val report: PracticeReport? = null,
     val historyError: String? = null,
+    val mode: PracticeMode = PracticeMode.WAIT,
+    /** Tempo mode: percent of the marked tempo (R6.1) and whether the metronome keeps clicking after the count-in. */
+    val tempoPercent: Int = 100,
+    val metronome: Boolean = true,
+    val tempoReport: TempoReport? = null,
 )
 
 /**
@@ -76,8 +89,16 @@ class AppCore(
     private val clockMs: () -> Long = { System.nanoTime() / 1_000_000 },
     private val historyStore: HistoryStore = MemoryHistoryStore(),
     private val wallClockMs: () -> Long = System::currentTimeMillis,
+    val tempo: TempoController = TempoController(clockMs),
 ) {
     companion object {
+        /** How often a tempo run checks the clock for clicks and missed notes. */
+        const val TEMPO_TICK_MS = 10L
+
+        /** Metronome clicks: high, short notes on the synth (accented first beat). */
+        const val CLICK_ACCENT = 96
+        const val CLICK = 89
+
         /** The score a history entry belongs to: bundled and imported files never share an id. */
         fun historyId(info: ScoreInfo) = (if (info.imported) "imported:" else "bundled:") + info.asset
     }
@@ -92,6 +113,7 @@ class AppCore(
     private var loadJob: Job? = null
     private var renderJob: Job? = null
     private var demoJob: Job? = null
+    private var tempoJob: Job? = null
     private var demoToken = 0
     private var demoWasPaused = false
     private var imports = 0
@@ -147,6 +169,21 @@ class AppCore(
             }
         }
         scope.launch {
+            // Opens the report once when a run finishes; an open report follows late regrades.
+            var opened = false
+            tempo.view.collect { v ->
+                if (v?.finished != true) {
+                    opened = false
+                } else if (!opened) {
+                    opened = true
+                    _ui.update { it.copy(tempoReport = tempo.report()) }
+                } else if (_ui.value.tempoReport != null) {
+                    val r = tempo.report()
+                    _ui.update { if (it.tempoReport != null) it.copy(tempoReport = r) else it }
+                }
+            }
+        }
+        scope.launch {
             try {
                 val list = backend.listScores()
                 _ui.update { it.copy(scores = list) }
@@ -166,6 +203,7 @@ class AppCore(
         val sel = ++selection
         loaded = null
         practice.stop()
+        stopTempo()
         _ui.update {
             it.copy(
                 selected = info,
@@ -177,6 +215,7 @@ class AppCore(
                 section = null,
                 currentPage = 0,
                 report = null,
+                tempoReport = null,
             )
         }
         loadJob =
@@ -325,28 +364,111 @@ class AppCore(
         val s = _ui.value
         val events = score.events(s.hands)
         val inSection = sectionEvents()
-        _ui.update { it.copy(report = null) }
+        _ui.update { it.copy(report = null, tempoReport = null) }
+        stopTempo()
         if (inSection.isEmpty()) {
             practice.stop()
             _ui.update { it.copy(error = "No notes to play in this section for the selected hand") }
             return
         }
         _ui.update { it.copy(error = null) }
-        practice.start(events, s.section, s.goal)
+        if (s.mode == PracticeMode.TEMPO) {
+            practice.stop()
+            val countIn = score.measureQuarters[inSection.first().measure]?.let(TempoSession::countInFromQuarters)
+            tempo.prepare(events, s.section, ExpectedEventBuilder.markedBpm(score.timemap), s.tempoPercent, countIn)
+        } else {
+            practice.start(events, s.section, s.goal)
+        }
+    }
+
+    fun setMode(mode: PracticeMode) {
+        if (mode == _ui.value.mode) return
+        _ui.update { it.copy(mode = mode) }
+        restartPractice()
+    }
+
+    fun setTempoPercent(percent: Int) {
+        _ui.update { it.copy(tempoPercent = percent.coerceIn(TempoSession.MIN_PERCENT, TempoSession.MAX_PERCENT)) }
+        if (_ui.value.mode == PracticeMode.TEMPO) restartPractice()
+    }
+
+    fun setMetronome(on: Boolean) {
+        _ui.update { it.copy(metronome = on) }
+    }
+
+    /**
+     * Starts the prepared tempo run: count-in clicks, then the metronome if it is on, all through
+     * the synth. Clicks never affect grading (R6.3). A synth that cannot start is shown, but the run
+     * still starts so it can be played with the visual count-in.
+     */
+    fun startTempo() {
+        val s = _ui.value
+        if (s.mode != PracticeMode.TEMPO || s.demoPlaying) return
+        val v = tempo.view.value ?: return
+        if (v.started) return
+        _ui.update { it.copy(audioError = synth.start(), tempoReport = null) }
+        tempo.begin()
+        tempoJob =
+            scope.launch {
+                var click = 0
+                try {
+                    while (true) {
+                        tempo.tick()
+                        val now = tempo.view.value ?: break
+                        if (now.finished) break
+                        val song = tempo.songTime() ?: break
+                        while (click * v.beatMs <= song) {
+                            // A click more than a moment late (the app was busy) is skipped, not played late.
+                            if ((click < v.countInBeats || _ui.value.metronome) && song - click * v.beatMs < 60) {
+                                click(accent = click % v.countInBeats.coerceAtLeast(1) == 0)
+                            }
+                            click++
+                        }
+                        delay(TEMPO_TICK_MS)
+                    }
+                } finally {
+                    synth.noteOff(CLICK_ACCENT)
+                    synth.noteOff(CLICK)
+                }
+            }
+    }
+
+    private fun click(accent: Boolean) {
+        val pitch = if (accent) CLICK_ACCENT else CLICK
+        synth.noteOn(pitch, if (accent) 110 else 75)
+        scope.launch {
+            delay(40)
+            synth.noteOff(pitch)
+        }
+    }
+
+    private fun stopTempo() {
+        tempoJob?.cancel()
+        tempoJob = null
+        tempo.stop()
     }
 
     fun togglePause() {
         if (_ui.value.demoPlaying) return
+        if (_ui.value.mode == PracticeMode.TEMPO) {
+            val t = tempo.view.value ?: return
+            if (t.paused) tempo.resume() else tempo.pause()
+            return
+        }
         val v = practice.view.value ?: return
         if (v.paused) practice.resume() else practice.pause()
     }
 
     fun showReport() {
-        _ui.update { it.copy(report = practice.report()) }
+        if (_ui.value.mode == PracticeMode.TEMPO) {
+            _ui.update { it.copy(tempoReport = tempo.report()) }
+        } else {
+            _ui.update { it.copy(report = practice.report()) }
+        }
     }
 
     fun dismissReport() {
-        _ui.update { it.copy(report = null) }
+        _ui.update { it.copy(report = null, tempoReport = null) }
     }
 
     /** On-screen keyboard: same path as MIDI input (D1), plus the built-in sound. */
@@ -366,7 +488,7 @@ class AppCore(
 
     private fun onKey(key: KeyEvent) {
         if (_ui.value.demoPlaying) return
-        practice.onKey(key)
+        if (_ui.value.mode == PracticeMode.TEMPO) tempo.onKey(key) else practice.onKey(key)
     }
 
     fun setDemoTempo(factor: Double) {
@@ -390,6 +512,8 @@ class AppCore(
             _ui.update { it.copy(audioError = null, error = "No notes to play in this section for the selected hand") }
             return
         }
+        // A tempo run cannot wait for the demo: it is set back to its start.
+        if (s.mode == PracticeMode.TEMPO && tempo.view.value?.started == true) restartPractice()
         val token = ++demoToken
         demoWasPaused = practice.view.value?.paused == true
         practice.pause()
@@ -472,6 +596,7 @@ class AppCore(
 
     fun close() {
         stopDemo()
+        tempoJob?.cancel()
         loadJob?.cancel()
         renderJob?.cancel()
         synth.stop()

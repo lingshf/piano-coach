@@ -28,6 +28,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import org.robolectric.shadows.ShadowDialog
+import org.robolectric.shadows.ShadowLooper
 import pianocoach.score.ExpectedEvent
 import pianocoach.score.ExpectedEventBuilder
 import pianocoach.score.HandSelection
@@ -131,6 +132,8 @@ class FakePianoRig(
             FakeStep.Type.PAUSE -> compose.onNodeWithText("Pause").performClick()
             FakeStep.Type.RESUME -> compose.onNodeWithText("Resume").performClick()
         }
+        // MIDI input reaches AppCore through the main looper: deliver it before time moves on.
+        ShadowLooper.idleMainLooper()
         scope.runCurrent()
     }
 

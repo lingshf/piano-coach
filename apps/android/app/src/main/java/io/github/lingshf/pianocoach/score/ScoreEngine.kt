@@ -35,6 +35,9 @@ open class LoadedScore(
 
     open val measures: IntRange
         get() = mei.notes.values.minOf { it.measureNumber }..mei.notes.values.maxOf { it.measureNumber }
+
+    /** Quarters in each measure of the whole score (tempo-mode count-in, R6.3). */
+    val measureQuarters: Map<Int, Double> by lazy { ExpectedEventBuilder.measureQuarters(timemap, mei) }
 }
 
 /** One engraved page; [svg] comes straight from Verovio. */
