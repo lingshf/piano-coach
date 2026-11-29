@@ -1,6 +1,7 @@
 package pianocoach.score
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -38,8 +39,15 @@ class PageLayoutTest {
     }
 
     @Test
-    fun anythingButAVerovioPageIsEmpty() {
-        assertEquals(PageLayout.EMPTY, PageLayout.parse("not svg"))
-        assertEquals(PageLayout.EMPTY, PageLayout.parse("<svg/>"))
+    fun anythingButAVerovioPageSaysWhyItCannotBeFollowed() {
+        fun reason(svg: String) = assertThrows(IllegalArgumentException::class.java) { PageLayout.parse(svg) }.message!!
+        assertTrue(reason("not svg").startsWith("the page is not readable SVG"))
+        assertEquals("the page has no size (viewBox)", reason("<svg/>"))
+        assertEquals(
+            "no measures were found on the page",
+            reason(
+                """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><svg class="definition-scale" viewBox="0 0 1000 500"/></svg>""",
+            ),
+        )
     }
 }

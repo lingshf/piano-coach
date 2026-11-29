@@ -5,6 +5,7 @@ import io.github.lingshf.pianocoach.history.MemoryHistoryStore
 import io.github.lingshf.pianocoach.history.UnreadableHistoryException
 import io.github.lingshf.pianocoach.playback.DemoPlayer
 import io.github.lingshf.pianocoach.playback.DemoSchedule
+import io.github.lingshf.pianocoach.playback.DemoStep
 import io.github.lingshf.pianocoach.playback.PianoOutput
 import io.github.lingshf.pianocoach.playback.Synth
 import io.github.lingshf.pianocoach.practice.PracticeController
@@ -30,6 +31,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import pianocoach.input.KeyEvent
 import pianocoach.practice.HistoryEntry
 import pianocoach.practice.PracticeHistory
@@ -43,6 +45,8 @@ import pianocoach.score.ExpectedEventBuilder
 import pianocoach.score.HandSelection
 import java.io.InputStream
 import java.util.UUID
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 
 /** Wait mode waits for each note (D1–D4); tempo mode plays the section once against the clock (D7). */
 enum class PracticeMode { WAIT, TEMPO }
@@ -111,6 +115,11 @@ class AppCore(
     private val wallClockMs: () -> Long = System::currentTimeMillis,
     val tempo: TempoController = TempoController(clockMs),
     private val pianoOut: StateFlow<PianoOutput> = MutableStateFlow(PianoOutput.None),
+    /**
+     * Where the demo keeps time. The app uses a background dispatcher so a slow frame cannot hold
+     * notes back; the run still belongs to [scope], and what it shows is applied there.
+     */
+    private val demoContext: CoroutineContext = EmptyCoroutineContext,
 ) {
     companion object {
         private const val RECONNECT_HINT = "Reconnect the piano, or disconnect it to hear the demo on this device."
@@ -138,6 +147,14 @@ class AppCore(
      * recognised when opened again, so it is never assumed silenced by another connection).
      */
     private val stuckOwners = LinkedHashMap<Any, String>()
+
+    /**
+     * Guards [demoOut] between the demo's timing thread ([demoContext]) and this scope, which
+     * switches and releases it: once a run is released or ended ([demoLive] false) none of its
+     * notes go out, and no note lands on a piano after that piano was released.
+     */
+    private val demoLock = Any()
+    private var demoLive = false
     private val demo =
         DemoPlayer(
             object : Synth {
@@ -148,11 +165,11 @@ class AppCore(
                 override fun noteOn(
                     pitch: Int,
                     velocity: Int,
-                ) = demoOut.noteOn(pitch, velocity)
+                ) = synchronized(demoLock) { if (demoLive) demoOut.noteOn(pitch, velocity) }
 
-                override fun noteOff(pitch: Int) = demoOut.noteOff(pitch)
+                override fun noteOff(pitch: Int) = synchronized(demoLock) { if (demoLive) demoOut.noteOff(pitch) }
 
-                override fun allNotesOff() = demoOut.allNotesOff()
+                override fun allNotesOff() = synchronized(demoLock) { if (demoLive) demoOut.allNotesOff() }
             },
         )
     private val _ui = MutableStateFlow(AppUiState())
@@ -624,7 +641,7 @@ class AppCore(
             }
         }
         val s = _ui.value
-        val steps = DemoSchedule.build(score.timemap, score.mei, score.pitches, s.hands, s.demoTempo, s.section?.from, s.section?.to)
+        val steps = demoSteps(score)
         if (steps.isEmpty()) {
             _ui.update { it.copy(audioError = null, error = "No notes to play in this section for the selected hand") }
             return
@@ -634,16 +651,22 @@ class AppCore(
         val token = ++demoToken
         demoWasPaused = practice.view.value?.paused == true
         practice.pause()
-        demoPiano = piano
-        demoOut = piano?.notes ?: synth
+        synchronized(demoLock) {
+            demoPiano = piano
+            demoOut = piano?.notes ?: synth
+            demoLive = true
+        }
         _ui.update { it.copy(audioError = null, demoPlaying = true, demoOnPiano = piano != null, following = true) }
         demoJob =
             scope.launch {
                 try {
-                    demo.play(steps) { ids ->
-                        if (token == demoToken) {
-                            val m = measureOf(ids)
-                            _ui.update { it.copy(demoHighlight = ids, followMeasure = m ?: it.followMeasure) }
+                    withContext(demoContext) {
+                        demo.play(steps) { ids, m ->
+                            scope.launch {
+                                if (token == demoToken) {
+                                    _ui.update { it.copy(demoHighlight = ids, followMeasure = m ?: it.followMeasure) }
+                                }
+                            }
                         }
                     }
                 } finally {
@@ -657,9 +680,17 @@ class AppCore(
             }
     }
 
+    /** What the demo plays now for the loaded score, hands, tempo and section. */
+    internal fun demoSteps(score: LoadedScore? = loaded): List<DemoStep> {
+        val s = _ui.value
+        score ?: return emptyList()
+        return DemoSchedule.build(score.timemap, score.mei, score.pitches, s.hands, s.demoTempo, s.section?.from, s.section?.to)
+    }
+
     private fun stopDemo() {
         demoJob?.cancel()
         demoJob = null
+        synchronized(demoLock) { demoLive = false }
         if (_ui.value.demoPlaying) {
             val piano = demoPiano
             demoOut.allNotesOff()
@@ -684,9 +715,11 @@ class AppCore(
     /** The piano the demo played on went away: release its notes and carry on with local sound. */
     private fun demoToDevice() {
         val piano = demoPiano
-        demoOut.allNotesOff()
-        demoPiano = null
-        demoOut = synth
+        synchronized(demoLock) {
+            demoOut.allNotesOff()
+            demoPiano = null
+            demoOut = synth
+        }
         piano?.let(::checkRelease)
         synth.start()?.let { error ->
             stopDemo()
@@ -750,8 +783,11 @@ class AppCore(
 
     private fun endDemo() {
         demoToken++
-        demoOut = synth
-        demoPiano = null
+        synchronized(demoLock) {
+            demoLive = false
+            demoOut = synth
+            demoPiano = null
+        }
         _ui.update { it.copy(demoPlaying = false, demoOnPiano = false, demoHighlight = emptySet()) }
         if (!demoWasPaused) practice.resume()
         follow(practiceNoteIds())

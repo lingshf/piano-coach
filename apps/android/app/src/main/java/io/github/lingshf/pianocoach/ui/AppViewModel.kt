@@ -14,6 +14,7 @@ import io.github.lingshf.pianocoach.playback.NativeSynth
 import io.github.lingshf.pianocoach.practice.PracticeController
 import io.github.lingshf.pianocoach.score.ScoreEngine
 import io.github.lingshf.pianocoach.score.ScoreInfo
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
 import pianocoach.practice.Section
 import pianocoach.score.HandSelection
@@ -32,6 +33,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             midi.keys,
             historyStore = FileHistoryStore(File(app.filesDir, "history.json")),
             pianoOut = midi.pianoOut,
+            demoContext = Dispatchers.Default,
         )
     val practice: PracticeController get() = core.practice
     val ui: StateFlow<AppUiState> get() = core.ui

@@ -20,8 +20,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -32,6 +34,11 @@ import androidx.compose.ui.unit.dp
 import com.caverock.androidsvg.RenderOptions
 import com.caverock.androidsvg.SVG
 import io.github.lingshf.pianocoach.score.ScorePage
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.roundToInt
 
 /** CSS that colours engraved notes by id; the ids come from Verovio (`xmlIdSeed: 1`). */
@@ -113,6 +120,17 @@ fun ScoreView(
     }
 }
 
+/**
+ * Parses and draws engraved pages off the main thread, one at a time: AndroidSVG documents are not
+ * thread-safe, and a page takes long enough to render that on the main thread it would delay the
+ * demo's note commands. [pending] counts renders not yet shown, for tests that wait for the picture.
+ */
+object PageRenderer {
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val dispatcher: CoroutineDispatcher = Dispatchers.Default.limitedParallelism(1)
+    val pending = AtomicInteger(0)
+}
+
 @Composable
 private fun SvgPage(
     page: ScorePage,
@@ -120,23 +138,31 @@ private fun SvgPage(
     measure: String?,
     modifier: Modifier,
 ) {
-    val svg = remember(page.svg) { runCatching { SVG.getFromString(page.svg) }.getOrNull() } ?: return
-    // Render at the document's own size: without one AndroidSVG squashes a viewBox-only SVG.
-    val docSize =
-        remember(svg) {
-            val w = svg.documentWidth.takeIf { it > 0 } ?: svg.documentViewBox?.width() ?: 1f
-            val h = svg.documentHeight.takeIf { it > 0 } ?: svg.documentViewBox?.height() ?: 1f
-            w to h
+    // Until a page is parsed, its layout gives the shape; the last picture stays until the next is ready.
+    var svg by remember(page.svg) { mutableStateOf<SVG?>(null) }
+    var picture by remember(page.svg) { mutableStateOf<Picture?>(null) }
+    LaunchedEffect(page.svg) {
+        PageRenderer.pending.incrementAndGet()
+        try {
+            svg = withContext(PageRenderer.dispatcher) { runCatching { SVG.getFromString(page.svg) }.getOrNull() }
+        } finally {
+            PageRenderer.pending.decrementAndGet()
         }
-    val ratio = docSize.first / docSize.second
-    val picture: Picture =
-        remember(svg, css) {
-            svg.renderToPicture(
-                docSize.first.roundToInt().coerceAtLeast(1),
-                docSize.second.roundToInt().coerceAtLeast(1),
-                RenderOptions().css(css),
-            )
+    }
+    LaunchedEffect(svg, css) {
+        val doc = svg ?: return@LaunchedEffect
+        PageRenderer.pending.incrementAndGet()
+        try {
+            // A newer highlight cancels this one; a cancelled render is never shown.
+            picture = withContext(PageRenderer.dispatcher) { render(doc, css) }
+        } finally {
+            PageRenderer.pending.decrementAndGet()
         }
+    }
+    val ratio =
+        svg?.let { size(it).let { (w, h) -> w / h } }
+            ?: page.layout.aspect.takeIf { page.layout.systems.isNotEmpty() }
+            ?: 1f
     val box = measure?.let { m -> page.layout.systems.firstNotNullOfOrNull { s -> s.measures[m]?.let { it to s.box.height } } }
     BoxWithConstraints(modifier.fillMaxWidth().aspectRatio(ratio)) {
         box?.let { (b, systemHeight) ->
@@ -151,15 +177,28 @@ private fun SvgPage(
             )
         }
         Canvas(Modifier.fillMaxSize()) {
+            val pic = picture ?: return@Canvas
             drawIntoCanvas { canvas ->
                 val c = canvas.nativeCanvas
                 c.save()
-                c.scale(size.width / picture.width, size.height / picture.height)
-                c.drawPicture(picture)
+                c.scale(size.width / pic.width, size.height / pic.height)
+                c.drawPicture(pic)
                 c.restore()
             }
         }
     }
+}
+
+/** The document's own size: without one AndroidSVG squashes a viewBox-only SVG. */
+private fun size(svg: SVG): Pair<Float, Float> {
+    val w = svg.documentWidth.takeIf { it > 0 } ?: svg.documentViewBox?.width() ?: 1f
+    val h = svg.documentHeight.takeIf { it > 0 } ?: svg.documentViewBox?.height() ?: 1f
+    return w to h
+}
+
+private fun render(svg: SVG, css: String): Picture {
+    val (w, h) = size(svg)
+    return svg.renderToPicture(w.roundToInt().coerceAtLeast(1), h.roundToInt().coerceAtLeast(1), RenderOptions().css(css))
 }
 
 private const val MEASURE_PAD = 0.15f

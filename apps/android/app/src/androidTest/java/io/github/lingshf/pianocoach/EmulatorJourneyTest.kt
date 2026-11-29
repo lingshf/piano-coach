@@ -25,6 +25,7 @@ import io.github.lingshf.pianocoach.input.ConnectionState
 import io.github.lingshf.pianocoach.input.FakePiano
 import io.github.lingshf.pianocoach.input.OutMessage
 import io.github.lingshf.pianocoach.ui.AppViewModel
+import io.github.lingshf.pianocoach.ui.PageRenderer
 import io.github.lingshf.pianocoach.ui.PracticeMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -76,6 +77,9 @@ class EmulatorJourneyTest {
 
     private fun shot(name: String) {
         compose.waitForIdle()
+        // Pages are drawn off the main thread; while the demo plays a newer highlight may be on its way.
+        val end = SystemClock.uptimeMillis() + 5_000
+        while (PageRenderer.pending.get() > 0 && SystemClock.uptimeMillis() < end) SystemClock.sleep(20)
         SystemClock.sleep(300)
         val dir =
             InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")?.let(::File)
@@ -393,5 +397,53 @@ class EmulatorJourneyTest {
         shot("emu-follow-6-demo")
         compose.onNodeWithTag("demo").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
         waitFor("demo stopped, back at the section start") { !vm.ui.value.demoPlaying && vm.ui.value.followMeasure == sectionStart }
+    }
+
+    /**
+     * AN15: the demo's position follows measure starts, also through a leading rest (right hand of
+     * the Prelude's measure 2), and its notes keep time while the highlighted page is redrawn.
+     */
+    @Test
+    fun aLongScoreDemoFollowsRestsAndKeepsTimeWhilePagesRedraw() {
+        waitFor("bundled scores listed") {
+            vm.ui.value.scores
+                .isNotEmpty()
+        }
+        val prelude =
+            vm.ui.value.scores
+                .first { it.asset.contains("prelude") }
+        onUi { vm.selectScore(prelude) }
+        waitFor("Prelude loaded and rendered", 90_000) {
+            val s = vm.ui.value
+            s.selected == prelude && !s.loading && s.error == null && s.pages.size > 1 && vm.practice.view.value != null
+        }
+        connectFakePiano()
+
+        // Real Verovio timing: the right hand's measure 2 starts with a rest, and the demo is in measure 2 then.
+        onUi { vm.setHands(pianocoach.score.HandSelection.RIGHT) }
+        val right = vm.core.demoSteps()
+        val firstOfM2 = right.first { it.measure != right.first().measure }
+        assertTrue("measure 2 starts with the right hand resting", firstOfM2.on.isEmpty())
+        assertTrue("before its first right-hand note", right.first { it.on.isNotEmpty() && it.atMs >= firstOfM2.atMs }.atMs > firstOfM2.atMs)
+
+        onUi {
+            vm.setHands(pianocoach.score.HandSelection.BOTH)
+            vm.setSection(Section(1, 4))
+        }
+        waitFor("section 1–4 set") { vm.ui.value.section == Section(1, 4) }
+        val steps = vm.core.demoSteps()
+        val expected = steps.flatMap { step -> step.on.map { step.atMs } }
+        piano.clearReceived()
+        compose.onNodeWithTag("demo").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        // Polled without the test harness, whose idle sync runs on the main thread and would itself hold notes back.
+        val end = SystemClock.uptimeMillis() + 60_000
+        while (vm.ui.value.demoPlaying && SystemClock.uptimeMillis() < end) SystemClock.sleep(50)
+        assertTrue("the demo played the section", !vm.ui.value.demoPlaying)
+        val ons = piano.received.value.filter { it.type == OutMessage.Type.ON }
+        assertEquals("every note of the section reached the piano", expected.size, ons.size)
+        val late = ons.indices.map { i -> (ons[i].atMs - ons[0].atMs) - (expected[i] - expected[0]) }
+        android.util.Log.i("EmulatorJourneyTest", "demo note lateness ms: max ${late.max()} min ${late.min()} over ${late.size}: $late")
+        // Page renders and slow frames (up to a second of GPU work on the emulator) used to hold notes back.
+        assertTrue("demo notes keep time (lateness ${late.min()}..${late.max()} ms)", late.all { it in -40..100 })
     }
 }

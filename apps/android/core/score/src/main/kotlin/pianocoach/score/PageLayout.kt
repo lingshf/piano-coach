@@ -29,22 +29,23 @@ data class PageLayout(val aspect: Float, val systems: List<SystemLayout>, val no
         private val TRANSLATE = Regex("""translate\(\s*(-?[\d.]+)[\s,]+(-?[\d.]+)\s*\)""")
         private val LINE = Regex("""^\s*M\s*(-?[\d.]+)[\s,]+(-?[\d.]+)\s*L\s*(-?[\d.]+)[\s,]+(-?[\d.]+)\s*$""")
 
-        /** Reads a page as Verovio renders it with `svgViewBox`; anything else gives [EMPTY]. */
-        fun parse(svg: String): PageLayout =
-            try {
-                parseOrThrow(svg)
-            } catch (e: Exception) {
-                EMPTY
-            }
-
-        private fun parseOrThrow(svg: String): PageLayout {
+        /**
+         * Reads a page as Verovio renders it with `svgViewBox`. Anything else throws
+         * [IllegalArgumentException] saying why: the screen could not follow the music on it.
+         */
+        fun parse(svg: String): PageLayout {
             val factory =
                 DocumentBuilderFactory.newInstance().apply {
                     isNamespaceAware = true
                     runCatching { setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false) }
                 }
-            val root = factory.newDocumentBuilder().parse(ByteArrayInputStream(svg.toByteArray(Charsets.UTF_8))).documentElement
-            val outer = viewBox(root) ?: return EMPTY
+            val root =
+                try {
+                    factory.newDocumentBuilder().parse(ByteArrayInputStream(svg.toByteArray(Charsets.UTF_8))).documentElement
+                } catch (e: Exception) {
+                    throw IllegalArgumentException("the page is not readable SVG (${e.message})", e)
+                }
+            val outer = requireNotNull(viewBox(root)) { "the page has no size (viewBox)" }
             var inner: FloatArray? = null
             val systems = ArrayList<Pair<String, LinkedHashMap<String, Box>>>()
             var system: LinkedHashMap<String, Box>? = null
@@ -88,6 +89,8 @@ data class PageLayout(val aspect: Float, val systems: List<SystemLayout>, val no
                 systems
                     .filter { it.second.isNotEmpty() }
                     .map { (_, measures) -> SystemLayout(measures.values.reduce(Box::union), measures) }
+            require(inner != null) { "the page has no engraving scale (definition-scale viewBox)" }
+            require(layouts.isNotEmpty()) { "no measures were found on the page" }
             return PageLayout(outer[0] / outer[1], layouts, notes)
         }
 

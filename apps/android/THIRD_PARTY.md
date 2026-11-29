@@ -9,6 +9,7 @@
 | [AndroidSVG](https://github.com/BigBadaboom/androidsvg) | 1.4 | Apache-2.0 | AAR |
 | AndroidX, Jetpack Compose, Kotlin, kotlinx | see `gradle/libs.versions.toml` | Apache-2.0 | Maven dependencies |
 | libc++ (`libc++_shared.so`, Android NDK) | NDK 27.2.12479018 | Apache-2.0 with LLVM exception | shared library |
+| Bundled long scores `prelude-in-c`, `pachelbel-canon` (original arrangements of public-domain works) | — | CC0 1.0; see [`scores/SOURCES.md`](scores/SOURCES.md) | asset |
 
 ## Verovio: LGPL-3.0 obligations and how we meet them
 

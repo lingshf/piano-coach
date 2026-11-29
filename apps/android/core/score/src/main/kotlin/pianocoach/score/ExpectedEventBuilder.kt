@@ -22,7 +22,8 @@ object ExpectedEventBuilder {
     /** Facts about one MEI note that R1 needs. */
     data class MeiNote(val staff: Int, val measureId: String, val measureNumber: Int, val tieEnd: Boolean)
 
-    data class MeiIndex(val notes: Map<String, MeiNote>)
+    /** The notes, and every measure's number by id (also measures without notes). */
+    data class MeiIndex(val notes: Map<String, MeiNote>, val measureNumbers: Map<String, Int> = emptyMap())
 
     fun build(
         timemapJson: String,
@@ -125,6 +126,7 @@ object ExpectedEventBuilder {
         val doc = factory.newDocumentBuilder().parse(ByteArrayInputStream(mei.toByteArray(Charsets.UTF_8)))
         val notes = HashMap<String, MeiNote>()
         val tieEnds = HashSet<String>()
+        val measures = HashMap<String, Int>()
         var measureIndex = 0
 
         fun walk(node: Node, staff: Int, measureId: String, measureNumber: Int) {
@@ -137,6 +139,7 @@ object ExpectedEventBuilder {
                         measureIndex++
                         mId = node.xmlId() ?: "m$measureIndex"
                         mN = node.getAttribute("n").toIntOrNull() ?: measureIndex
+                        measures[mId] = mN
                     }
                     "staff" -> s = node.getAttribute("n").toIntOrNull() ?: 0
                     "tie" ->
@@ -160,7 +163,7 @@ object ExpectedEventBuilder {
         }
         walk(doc.documentElement, 0, "", 0)
         for (id in tieEnds) notes[id]?.let { notes[id] = it.copy(tieEnd = true) }
-        return MeiIndex(notes)
+        return MeiIndex(notes, measures)
     }
 
     private fun Element.xmlId(): String? =

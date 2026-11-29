@@ -57,6 +57,14 @@ class FakePianoJourneyTest {
 
     private fun twinkleRig() = FakePianoRig(compose, ReadyBackend(twinkle, File(fixturesDir, "verovio/twinkle.page1.svg").readText()))
 
+    /** AN15: a page the screen could not follow on is an engraving error, not a silently still score. */
+    @Test
+    fun aPageThatCannotBeFollowedIsShownAsAnError() {
+        val rig = FakePianoRig(compose, ReadyBackend(twinkle, "<svg/>"))
+        rig.settle()
+        compose.onNodeWithText("Could not lay out page 1 of the score: the page has no size (viewBox)").assertIsDisplayed()
+    }
+
     @Test
     fun chordsAWrongNoteAGoalAndTheDemoSentToThePiano() {
         val rig = twinkleRig()

@@ -42,7 +42,21 @@ open class LoadedScore(
 }
 
 /** One engraved page; [svg] comes straight from Verovio, [layout] says where its systems and measures are. */
-data class ScorePage(val svg: String, val layout: PageLayout = PageLayout.parse(svg))
+data class ScorePage(val svg: String, val layout: PageLayout = PageLayout.EMPTY) {
+    companion object {
+        /** Engraved pages with their layouts; a page that cannot be followed fails the engraving, saying which. */
+        fun of(svgs: List<String>): List<ScorePage> =
+            svgs.mapIndexed { i, svg ->
+                val layout =
+                    try {
+                        PageLayout.parse(svg)
+                    } catch (e: IllegalArgumentException) {
+                        throw IllegalStateException("Could not lay out page ${i + 1} of the score: ${e.message}", e)
+                    }
+                ScorePage(svg, layout)
+            }
+    }
+}
 
 /** What the app needs from the Score context; [ScoreEngine] is the Verovio implementation. */
 interface ScoreBackend {
@@ -199,7 +213,7 @@ class ScoreEngine(private val context: Context) : ScoreBackend {
                 """.trimMargin()
             tk.setOptions(options)
             tk.redoLayout("{}")
-            (1..tk.pageCount).map { ScorePage(tk.renderToSvg(it)) }
+            ScorePage.of((1..tk.pageCount).map { tk.renderToSvg(it) })
         }
 
     private fun toolkit(): VerovioToolkit = toolkit ?: VerovioToolkit(unpackResources().absolutePath).also { toolkit = it }

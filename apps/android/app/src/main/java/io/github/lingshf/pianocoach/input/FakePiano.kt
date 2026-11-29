@@ -20,6 +20,10 @@ data class FakeStep(val atMs: Long, val type: Type, val pitch: Int = 0, val velo
 /** A MIDI message the app sent to the piano (the demo, AN14), recorded by [FakePiano]; CC123 is [Type.ALL_OFF]. */
 data class OutMessage(val type: Type, val pitch: Int = 0, val velocity: Int = 0) {
     enum class Type { ON, OFF, ALL_OFF }
+
+    /** When the piano received it (monotonic ms); not part of equality. */
+    var atMs: Long = 0L
+        internal set
 }
 
 /**
@@ -194,7 +198,7 @@ class FakePiano(
                 status == 0x90 || status == 0x80 -> OutMessage(OutMessage.Type.OFF, data1)
                 status == 0xB0 && data1 == 123 -> OutMessage(OutMessage.Type.ALL_OFF)
                 else -> return
-            }
+            }.also { it.atMs = nowMs() }
         synchronized(lock) {
             if (active.value === link && _plugged.value) _received.update { it + m }
         }

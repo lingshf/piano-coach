@@ -77,7 +77,10 @@ class AppCoreTest {
             widthDp: Int,
             heightDp: Int,
             scale: Int,
-        ): List<ScorePage> = CompletableDeferred<List<ScorePage>>().also { renders += widthDp to it }.await()
+        ): List<ScorePage> = svgs?.let(ScorePage::of) ?: CompletableDeferred<List<ScorePage>>().also { renders += widthDp to it }.await()
+
+        /** Engraved pages to return at once, through the engine's own page reading. */
+        var svgs: List<String>? = null
 
         fun pending(asset: String) = loads.last { it.first == asset }.second
 
@@ -225,6 +228,33 @@ class AppCoreTest {
             assertEquals(twinkleFirst, h.expected())
             assertNull("a stale failure is not shown", h.core.ui.value.error)
             assertFalse(h.core.ui.value.loading)
+        }
+
+    @Test
+    fun aPageThatCannotBeFollowedFailsTheEngravingVisibly() =
+        runTest(UnconfinedTestDispatcher()) {
+            val h = harness(twinkle)
+            h.backend.svgs = listOf(File(fixtures, "verovio/twinkle.page1.svg").readText(), "<svg/>")
+            h.backend.finishLoad(twinkle)
+            runCurrent()
+            h.core.setViewport(800, 600, 40)
+            runCurrent()
+            assertEquals("Could not lay out page 2 of the score: the page has no size (viewBox)", h.core.ui.value.error)
+            assertTrue(
+                "no half-followable pages are shown",
+                h.core.ui.value.pages
+                    .isEmpty(),
+            )
+
+            h.backend.svgs = listOf(File(fixtures, "verovio/twinkle.page1.svg").readText())
+            h.core.setViewport(900, 600, 40)
+            runCurrent()
+            assertEquals(1, h.core.ui.value.pages.size)
+            assertTrue(
+                h.core.ui.value.pages[0]
+                    .layout.systems
+                    .isNotEmpty(),
+            )
         }
 
     @Test
