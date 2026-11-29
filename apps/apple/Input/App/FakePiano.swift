@@ -7,13 +7,14 @@ import Observation
 ///
 /// It publishes a CoreMIDI virtual source and destination, so the app finds and connects to it through
 /// the same `MIDIManager` path as a real device. Scripts play note-on/off through the source; unplugging
-/// removes both endpoints (a disconnect); notes the app sends to the destination are recorded.
+/// removes both endpoints (a disconnect); what the app sends to the destination is recorded. Both endpoints
+/// share one name, like a real piano's input and output, so the demo plays on it while it is connected.
 @MainActor
 @Observable
 final class FakePiano {
     static let enabledKey = "fakePiano"
     static let sourceName = "Fake Piano"
-    static let destinationName = "Fake Piano (demo out)"
+    static let destinationName = "Fake Piano"
     // Fixed so a reconnect is recognised as the same device, like a real piano's unique ID.
     private static let sourceID: MIDIUniqueID = 0x4650_4E31
     private static let destinationID: MIDIUniqueID = 0x4650_4E32
@@ -22,8 +23,8 @@ final class FakePiano {
     private(set) var playing: String?
     /// Note-on messages sent by scripts since launch.
     private(set) var sentNotes = 0
-    /// Everything the app sent to the fake piano (the demo through the piano).
-    private(set) var received: [NoteMessage] = []
+    /// Everything the app sent to the fake piano (the demo on the piano), as `MIDIDecoder.describe` entries.
+    private(set) var received: [String] = []
     private(set) var error: String?
 
     /// Script `start`/`pause`/`resume` steps, which a player would do on screen.
@@ -40,18 +41,12 @@ final class FakePiano {
     @ObservationIgnored private let recordGate = RecordGate()
 
     var receivedNoteOns: Int {
-        received.count(where: { if case .on = $0 { true } else { false } })
+        received.count { $0.hasPrefix("+") }
     }
 
-    /// What the app sent, in order: `+60` note-on, `-60` note-off.
+    /// What the app sent, in order: `+60` note-on, `-60` note-off, `cc123` all notes off.
     var receivedLog: String {
-        received.map {
-            switch $0 {
-            case .on(let pitch, let velocity): velocity > 0 ? "+\(pitch)" : "-\(pitch)"
-            case .off(let pitch): "-\(pitch)"
-            }
-        }
-        .joined(separator: " ")
+        received.joined(separator: " ")
     }
 
     func plugIn() {
@@ -72,7 +67,7 @@ final class FakePiano {
                 client, Self.destinationName as CFString, ._1_0, &destination
             ) { @Sendable [weak self] list, _ in
                 let stamp = gate.stamp(endpoint: endpoint)
-                let messages = MIDIManager.decode(list)
+                let messages = MIDIDecoder.describe(words: MIDIManager.words(list))
                 guard !messages.isEmpty else { return }
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated { self?.record(messages, stamp: stamp) }
@@ -150,7 +145,7 @@ final class FakePiano {
         received.removeAll()
     }
 
-    private func record(_ messages: [NoteMessage], stamp: RecordGate.Stamp) {
+    private func record(_ messages: [String], stamp: RecordGate.Stamp) {
         guard recordGate.accepts(stamp) else { return }
         received += messages
     }
