@@ -148,6 +148,14 @@ never uploaded, synced or backed up, and never part of CI artifacts. If the file
 is renamed `history.json.unreadable` (`.unreadable-1`, `-2`, … if earlier copies exist; none is
 overwritten) and a new history starts.
 
+With profiles (D11) the list is `profiles.json` and each profile has its own `history-<id>.json`;
+the old `history.json` moves to the first profile. A list that cannot be read is set aside the same
+way and rebuilt with one profile per history file on disk (also when the list is missing but
+histories exist), so no history is dropped. Deleting a profile removes its history before the list
+is saved. Each profile's history stays in memory from its first selection, so switching back never
+re-reads its file over a save still in progress, and a deleted profile or score is never written
+back by a late read.
+
 ## Fake piano (debug builds)
 
 Debug APKs list **Fake piano (debug)** under Input, next to real devices. Pick it with **Use**

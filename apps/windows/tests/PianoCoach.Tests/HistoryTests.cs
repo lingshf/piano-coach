@@ -24,6 +24,26 @@ public sealed class HistoryTests : IDisposable
         new(id, score, "A", PracticeMode.Wait, "Both", null, 3, null, 3, 3, true, 1, 0, null, 60_000, T0.AddMinutes(minutes));
 
     [Fact]
+    public void AStoppedWaitSessionIsSavedOnlyAfterACompletedPass()
+    {
+        var session = new PracticeSession([new PracticeEvent(1, 1, [60]), new PracticeEvent(1, 2, [62])], new Section(1, 1), 3);
+        session.Play(60, 0);
+        Assert.Null(PracticeHistory.FromWait("x", "s", "S", "Both", null, 3, session.Report(100), T0, stopped: true));
+
+        session.Play(61, 200);
+        session.Play(62, 300);
+        session.Play(60, 400); // the second pass is under way when the player stops
+        Assert.Null(PracticeHistory.FromWait("x", "s", "S", "Both", null, 3, session.Report(500), T0));
+        var entry = PracticeHistory.FromWait("x", "s", "S", "Both", null, 3, session.Report(500), T0, stopped: true);
+
+        Assert.NotNull(entry);
+        Assert.Equal((1, 0, false, 1), (entry.Passes, entry.CleanPasses, entry.GoalReached, entry.WrongNotes));
+        Assert.Equal((2, 3, 2), (entry.TotalEvents, entry.CompletedEvents, entry.FirstTryEvents));
+        Assert.True(PracticeHistory.IsValid(entry));
+        Assert.Equal(Stars.For(PracticeMode.Wait, 2, 3, 2, 1, false), Stars.For(entry));
+    }
+
+    [Fact]
     public void OnlyAFinishedWaitSessionMakesAnEntry()
     {
         var session = new PracticeSession([new PracticeEvent(1, 1, [60])], new Section(1, 1), 1);

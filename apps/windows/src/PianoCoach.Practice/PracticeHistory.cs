@@ -15,6 +15,8 @@ public sealed record TimingCounts(int OnTime, int Early, int Late, int Missed);
 /// <summary>
 /// One finished practice session as kept on this PC (R4.4). <paramref name="Section"/> null = the whole score.
 /// <paramref name="Goal"/> is set in wait mode, <paramref name="TempoPercent"/> and <paramref name="Timing"/> in tempo mode.
+/// <paramref name="TotalEvents"/>, <paramref name="CompletedEvents"/> and <paramref name="FirstTryEvents"/> are the report's
+/// counts (R5, R6.8) that stars are worked out from (R9); entries saved before they were kept have none.
 /// </summary>
 public sealed record HistoryEntry(
     string Id,
@@ -32,7 +34,10 @@ public sealed record HistoryEntry(
     int WrongNotes,
     TimingCounts? Timing,
     long DurationMs,
-    DateTimeOffset FinishedAt);
+    DateTimeOffset FinishedAt,
+    int? TotalEvents = null,
+    int? CompletedEvents = null,
+    int? FirstTryEvents = null);
 
 /// <summary>Practice history rules (R4.4): finished reports only, newest first, at most <see cref="MaxEntries"/>; never uploaded.</summary>
 public static class PracticeHistory
@@ -48,14 +53,18 @@ public static class PracticeHistory
         RespectRequiredConstructorParameters = true,
     };
 
-    /// <summary>The entry for a finished wait-mode report, or null if the session has not finished.</summary>
+    /// <summary>
+    /// The entry for a finished wait-mode report, or, when the player <paramref name="stopped"/> it, for a partial one with
+    /// at least one completed pass (R4.4; its counts include the pass in progress, R9.1); otherwise null.
+    /// </summary>
     public static HistoryEntry? FromWait(string id, string scoreId, string scoreTitle, string hands, Section? section, int goal,
-        PracticeReport report, DateTimeOffset finishedAt)
+        PracticeReport report, DateTimeOffset finishedAt, bool stopped = false)
     {
         ArgumentNullException.ThrowIfNull(report);
-        return report.Finished
+        return report.Finished || (stopped && report.Passes.Count >= 1)
             ? new HistoryEntry(id, scoreId, scoreTitle, PracticeMode.Wait, hands, section, goal, null, report.Passes.Count,
-                report.Passes.Count(p => p.Clean), report.GoalReached, report.Accuracy, report.WrongNoteCount, null, report.ElapsedMs, finishedAt)
+                report.Passes.Count(p => p.Clean), report.GoalReached, report.Accuracy, report.WrongNoteCount, null, report.ElapsedMs, finishedAt,
+                report.TotalEvents, report.CompletedEvents, report.FirstTryEvents)
             : null;
     }
 
@@ -68,7 +77,8 @@ public static class PracticeHistory
         return report.Finished
             ? new HistoryEntry(id, scoreId, scoreTitle, PracticeMode.Tempo, hands, section, null, tempoPercent, 1,
                 report.WrongNoteCount == 0 ? 1 : 0, false, report.Accuracy, report.WrongNoteCount,
-                new TimingCounts(t.OnTime, t.Early, t.Late, t.Missed), (long)Math.Round(report.ElapsedMs), finishedAt)
+                new TimingCounts(t.OnTime, t.Early, t.Late, t.Missed), (long)Math.Round(report.ElapsedMs), finishedAt,
+                report.TotalEvents, report.CompletedEvents, report.FirstTryEvents)
             : null;
     }
 
@@ -127,6 +137,9 @@ public static class PracticeHistory
         && double.IsFinite(e.Accuracy) && e.Accuracy is >= 0 and <= 1
         && e.DurationMs >= 0 && e.DurationMs <= (long)MaxDuration.TotalMilliseconds
         && e.FinishedAt.Year is >= 2000 and <= 9000
+        && ((e.TotalEvents, e.CompletedEvents, e.FirstTryEvents) is (null, null, null)
+            || (e.TotalEvents is >= 0 && e.CompletedEvents is >= 0 && e.FirstTryEvents is >= 0 && e.FirstTryEvents <= e.CompletedEvents
+                && (e.Mode == PracticeMode.Wait || e.CompletedEvents <= e.TotalEvents)))
         && (e.Mode == PracticeMode.Wait
             ? e.Goal is >= 1 && e.TempoPercent is null && e.Timing is null
             : e.Goal is null && e.TempoPercent is >= 50 and <= 120 && !e.GoalReached

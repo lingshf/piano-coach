@@ -65,6 +65,13 @@ targets:
       - path: ../../fixtures/scores
         type: folder
         buildPhase: resources
+      # The three PDMX built-in songs only (fixtures/complex/SOURCES.md); the rest of fixtures/complex is test-only.
+      - path: ../../fixtures/complex/scores/fur-elise.musicxml
+        buildPhase: resources
+      - path: ../../fixtures/complex/scores/chopin-nocturne-op9-no2.musicxml
+        buildPhase: resources
+      - path: ../../fixtures/complex/scores/satie-gymnopedie-1.musicxml
+        buildPhase: resources
       # Scripts for the fake piano (testing).
       - path: ../../fixtures/practice
         type: folder

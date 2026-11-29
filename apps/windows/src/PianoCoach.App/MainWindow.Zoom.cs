@@ -15,6 +15,7 @@ public sealed partial class MainWindow
     private void InitZoom()
     {
         Score.ZoomChanged += (_, _) => OnScoreZoomChanged();
+        Score.RenderFailed += (_, reason) => Show(InfoBarSeverity.Error, "Score layout failed", $"The score keeps its previous layout: {reason}");
         Root.PreviewKeyDown += OnZoomKey;
         UpdateZoomButtons();
     }
@@ -45,7 +46,11 @@ public sealed partial class MainWindow
 
         // A few bytes, written in order on the UI thread so the last zoom is the one kept. If the file cannot be read
         // or written now, the zoom still applies and is kept in memory until it can be saved.
-        _zoomPreferences.Remember(p.Id, Score.ZoomPercent);
+        if (!_zoomPreferences.Remember(p.Id, Score.ZoomPercent) && _zoomPreferences.NewSaveFailure)
+        {
+            // Once per run of failures; the zoom applies now and is saved when the file can be written again.
+            Show(InfoBarSeverity.Warning, "Zoom not saved", $"{Score.ZoomPercent}% applies now but could not be remembered: {_zoomPreferences.LastError}");
+        }
     }
 
     private void UpdateZoomButtons()

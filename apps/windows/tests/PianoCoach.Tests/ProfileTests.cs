@@ -428,6 +428,35 @@ public sealed class ProfileTests : IDisposable
     [InlineData(1.0, 3)]
     public void StarsFollowTheAccuracyThresholds(double accuracy, int stars) => Assert.Equal(stars, Stars.For(accuracy));
 
+    public static TheoryData<string> StarCases() =>
+        [.. System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(FixtureTests.FixturesDir, "stars", "stars.json")))
+            .RootElement.GetProperty("cases").EnumerateArray().Select(c => c.GetProperty("name").GetString()!)];
+
+    [Theory]
+    [MemberData(nameof(StarCases))]
+    public void StarsMatchTheFixture(string name)
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(FixtureTests.FixturesDir, "stars", "stars.json")));
+        var c = doc.RootElement.GetProperty("cases").EnumerateArray().Single(c => c.GetProperty("name").GetString() == name);
+        var mode = c.GetProperty("mode").GetString() == "wait" ? PracticeMode.Wait : PracticeMode.Tempo;
+        var passes = c.TryGetProperty("passes", out var p) ? p.GetInt32() : 1;
+        var finished = !c.TryGetProperty("finished", out var f) || f.GetBoolean();
+        Assert.Equal(c.GetProperty("stars").GetInt32(), Stars.For(mode, c.GetProperty("totalEvents").GetInt32(),
+            c.GetProperty("completedEvents").GetInt32(), c.GetProperty("firstTryEvents").GetInt32(), passes, finished));
+    }
+
+    [Fact]
+    public void StarsOfASavedTempoRunCountItsMissedEvents()
+    {
+        // 9 of 9 played on the first try, 1 of 10 missed: the R6.8 accuracy is 100% but R9 gives 90%, 2 stars.
+        var tempo = new HistoryEntry("t", "s", "S", PracticeMode.Tempo, "Both", null, null, 100, 1, 1, false, 1, 0,
+            new TimingCounts(9, 0, 0, 1), 1000, T0, TotalEvents: 10, CompletedEvents: 9, FirstTryEvents: 9);
+        Assert.Equal(2, Stars.For(tempo));
+        Assert.True(PracticeHistory.IsValid(tempo));
+        Assert.Equal(2, Stars.For(tempo with { TotalEvents = null, CompletedEvents = null, FirstTryEvents = null })); // saved before the counts
+        Assert.False(PracticeHistory.IsValid(tempo with { FirstTryEvents = 10 }));
+    }
+
     [Fact]
     public void StarsKeepTheBestFinishedPracticePerScore()
     {
