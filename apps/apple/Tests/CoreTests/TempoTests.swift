@@ -338,12 +338,72 @@ struct TempoInputOrderTests {
         let midi = timeline.receive()
         clock.ms = 900
         #expect(consume(&queue, timeline).isEmpty && queue.session.nextEventIndex == 0)
-        timeline.delivered(midi)
-        queue.enqueue(pitch: 61, atMs: midi.atMs, order: midi.token)
-        queue.enqueue(pitch: 60, atMs: midi.atMs, order: midi.token)
-        #expect(consume(&queue, timeline) == [.wrong, .late])
+        #expect(handOver([61, 60], midi, &queue, timeline) == [.wrong, .late])
         queue.clear()
         #expect(queue.waitingCount == 0)
+    }
+
+    /// MIDIManager's handoff: the callback's whole batch is queued, then released, then graded once.
+    private func handOver(
+        _ pitches: [UInt8], _ receipt: InputTimeline.Receipt, _ queue: inout TempoInputQueue,
+        _ timeline: InputTimeline
+    ) -> [TempoSession.Result] {
+        var results: [TempoSession.Result] = []
+        timeline.deliver(
+            receipt,
+            enqueue: { for pitch in pitches { queue.enqueue(pitch: pitch, atMs: receipt.atMs, order: receipt.token) } },
+            completed: { results = consume(&queue, timeline) })
+        return results
+    }
+
+    // Reviewer case (M0, afbf660): a chord callback delivered late is not expired between its notes.
+    @Test func callbackChordIsNotExpiredBetweenItsMessages() throws {
+        let clock = ManualClock()
+        let timeline = InputTimeline { clock.ms }
+        var queue = TempoInputQueue(
+            session: try TempoSession(
+                events: [ExpectedEvent(quarter: 0, measure: 1, beat: 1, pitches: [60, 64])], countInBeats: 0))
+        queue.session.start(atMs: 0)
+        let callback = timeline.receive()
+        clock.ms = 400
+        #expect(handOver([60, 64], callback, &queue, timeline) == [.match, .onTime])
+        #expect(queue.session.report(atMs: 400).timing.missed == 0)
+    }
+
+    // Reviewer case (M0, afbf660): a buffered later keyboard note cannot split an earlier callback chord.
+    @Test func bufferedKeyboardCannotSplitAnEarlierCallbackChord() throws {
+        let clock = ManualClock()
+        let timeline = InputTimeline { clock.ms }
+        var queue = TempoInputQueue(
+            session: try TempoSession(
+                events: [
+                    ExpectedEvent(quarter: 0, measure: 1, beat: 1, pitches: [60, 64]),
+                    ExpectedEvent(quarter: 1, measure: 1, beat: 2, pitches: [62]),
+                ],
+                countInBeats: 0))
+        queue.session.start(atMs: 0)
+        let callback = timeline.receive()
+        clock.ms = 251
+        let keyboard = timeline.arrive()
+        queue.enqueue(pitch: 62, atMs: keyboard.atMs, order: keyboard.token)
+        #expect(consume(&queue, timeline).isEmpty)
+        #expect(handOver([60, 64], callback, &queue, timeline) == [.match, .onTime, .early])
+        #expect(queue.session.report(atMs: 251).timing.missed == 0)
+    }
+
+    @Test func emptyCallbackStillReleasesAndGradesWaitingNotes() throws {
+        let clock = ManualClock()
+        let timeline = InputTimeline { clock.ms }
+        var queue = TempoInputQueue(
+            session: try TempoSession(
+                events: [ExpectedEvent(quarter: 0, measure: 1, beat: 1, pitches: [60])], countInBeats: 0))
+        queue.session.start(atMs: 0)
+        let callback = timeline.receive()
+        clock.ms = 20
+        let keyboard = timeline.arrive()
+        queue.enqueue(pitch: 60, atMs: keyboard.atMs, order: keyboard.token)
+        #expect(consume(&queue, timeline).isEmpty)
+        #expect(handOver([], callback, &queue, timeline) == [.onTime])
     }
 }
 

@@ -8,7 +8,7 @@ import Foundation
 /// on-screen keyboard) calls `arrive()`. `watermark()` reads the clock under the same lock and never
 /// passes the oldest pending stamp, and reports the oldest pending token, so consumers can grade a
 /// prefix in arrival order and never close a window while a note that arrived inside it is still on its
-/// way. The MIDI handler calls `delivered(_:)` once it has handed (or dropped) the notes.
+/// way. The MIDI handler hands each callback over with `deliver(_:enqueue:completed:)`.
 public final class InputTimeline: @unchecked Sendable {
     public struct Receipt: Sendable, Equatable {
         /// Arrival order across all sources; increases with `atMs`.
@@ -46,6 +46,15 @@ public final class InputTimeline: @unchecked Sendable {
 
     public func delivered(_ receipt: Receipt) {
         _ = lock.withLock { pending.removeValue(forKey: receipt.token) }
+    }
+
+    /// Hands over one arrival's whole batch: `enqueue` queues (or drops) all of its notes while the
+    /// receipt still holds the watermark, then the receipt is released, then `completed` runs once
+    /// (grade what is now ready). So nothing is graded or expired between notes of one batch.
+    public func deliver(_ receipt: Receipt, enqueue: () -> Void, completed: () -> Void) {
+        enqueue()
+        delivered(receipt)
+        completed()
     }
 
     /// Current time.

@@ -136,7 +136,8 @@ struct ScoreScreen: View {
             fakePiano.stop()
             demo.stop()
             tempo.stop()
-            midi.onNote = nil
+            midi.onNotes = nil
+            midi.onDelivered = nil
             midi.onConnectionLost = nil
             fakePiano.onControl = nil
         }
@@ -616,9 +617,13 @@ struct ScoreScreen: View {
     }
 
     private func attachMIDI() {
-        midi.onNote = { message, arrival in
-            if mode == .practice { routeNote(message, arrival: arrival) }
+        midi.onNotes = { messages, arrival in
+            guard mode == .practice else { return }
+            for message in messages {
+                if tempo.isActive { tempo.enqueue(message, arrival: arrival) } else { practice.handle(message) }
+            }
         }
+        midi.onDelivered = { tempo.inputDelivered() }
         midi.onConnectionLost = {
             practice.deviceLost()
             tempo.deviceLost()

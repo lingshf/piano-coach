@@ -30,9 +30,13 @@ final class MIDIManager {
     /// Last failure sending to a destination (demo through the piano).
     private(set) var outputError: String?
 
-    /// Called on the main actor for every decoded note message, in arrival order, with the arrival
-    /// receipt `inputTimeline` stamped in the CoreMIDI callback before decoding and the main-thread hop.
-    @ObservationIgnored var onNote: ((NoteMessage, InputTimeline.Receipt) -> Void)?
+    /// Called on the main actor with each callback's decoded note messages, in arrival order, and the
+    /// arrival receipt `inputTimeline` stamped in the CoreMIDI callback before decoding and the
+    /// main-thread hop. Only queue the notes here; grade them in `onDelivered`.
+    @ObservationIgnored var onNotes: (([NoteMessage], InputTimeline.Receipt) -> Void)?
+    /// Called on the main actor once each callback's receipt is released (also for empty or ignored
+    /// callbacks), so queued notes can be graded.
+    @ObservationIgnored var onDelivered: (() -> Void)?
     /// Called once when the connected source goes away.
     @ObservationIgnored var onConnectionLost: (() -> Void)?
 
@@ -68,20 +72,16 @@ final class MIDIManager {
             let receipt = inputTimeline.receive()
             let messages = Self.decode(list)
             let source = Int(bitPattern: refCon)
-            guard !messages.isEmpty else {
-                inputTimeline.delivered(receipt)
-                return
-            }
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
-                    // Handed over here: the handlers below queue the notes on this same main-thread turn.
-                    inputTimeline.delivered(receipt)
-                    guard let self, self.gate.accepts(tag: source) else {
-                        return
-                    }
-                    for message in messages {
-                        self.onNote?(message, receipt)
-                    }
+                    // The whole batch is queued before the receipt is released, then graded once.
+                    inputTimeline.deliver(
+                        receipt,
+                        enqueue: {
+                            guard let self, !messages.isEmpty, self.gate.accepts(tag: source) else { return }
+                            self.onNotes?(messages, receipt)
+                        },
+                        completed: { self?.onDelivered?() })
                 }
             }
         }

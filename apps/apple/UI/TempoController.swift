@@ -107,10 +107,20 @@ final class TempoController {
     /// Queues a played note under its arrival receipt (`InputTimeline`) and grades every note whose
     /// earlier arrivals have all been handed over, in arrival order at their own stamps.
     func handle(_ message: NoteMessage, arrival: InputTimeline.Receipt) {
+        enqueue(message, arrival: arrival)
+        inputDelivered()
+    }
+
+    /// Queues a played note without grading; a MIDI callback queues its whole batch, then calls
+    /// `inputDelivered()` once.
+    func enqueue(_ message: NoteMessage, arrival: InputTimeline.Receipt) {
+        guard case .on(let pitch, _) = message else { return }
+        input?.enqueue(pitch: pitch, atMs: arrival.atMs, order: arrival.token)
+    }
+
+    /// Grades what is ready after an arrival was handed over (runs while paused too).
+    func inputDelivered() {
         guard input != nil else { return }
-        if case .on(let pitch, _) = message {
-            input?.enqueue(pitch: pitch, atMs: arrival.atMs, order: arrival.token)
-        }
         consume()
         if session?.isFinished == true { stopClock() }
     }
