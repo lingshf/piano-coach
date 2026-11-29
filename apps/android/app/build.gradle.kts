@@ -53,6 +53,12 @@ val syncFakePianoAssets by tasks.registering(Sync::class) {
     into(generatedFakePianoAssets)
 }
 
+// Robolectric journeys write screenshots here (FakePianoRig.screenshotDir); declaring it as an
+// output lets a build-cache hit restore them, so CI always has them to upload.
+tasks.withType<Test>().matching { it.name == "testDebugUnitTest" }.configureEach {
+    outputs.dir(layout.buildDirectory.dir("outputs/fake-piano-screenshots"))
+}
+
 // Verovio resource data as one zip (unpacked once on first launch). Only the fonts Verovio
 // loads at start-up are kept: Bravura (glyph table), Leipzig (default) and the text fonts.
 val zipVerovioData by tasks.registering(Zip::class) {
@@ -168,4 +174,10 @@ dependencies {
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.compose.ui.test.junit4)
     debugImplementation(libs.compose.ui.test.manifest)
+
+    // AN13: instrumented journeys on an emulator (connectedDebugAndroidTest).
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.junit)
+    androidTestImplementation(platform(libs.compose.bom))
+    androidTestImplementation(libs.compose.ui.test.junit4)
 }

@@ -108,11 +108,14 @@ final class FakePiano {
         playing = script.name
         playTask = Task { [weak self] in
             let clock = ContinuousClock()
-            let begin = clock.now
+            var begin = clock.now
             for step in script.steps {
                 try? await clock.sleep(until: begin + .milliseconds(step.atMs))
                 guard !Task.isCancelled, let self else { return }
                 self.perform(step.action)
+                // Like a player who counts from the count-in, later steps follow the moment the app
+                // actually started (starting can take a while, e.g. while the speaker starts up).
+                if case .start = step.action { begin = clock.now - .milliseconds(step.atMs) }
             }
             self?.playing = nil
         }

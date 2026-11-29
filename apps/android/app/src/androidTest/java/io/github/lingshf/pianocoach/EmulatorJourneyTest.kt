@@ -1,0 +1,273 @@
+package io.github.lingshf.pianocoach
+
+import android.graphics.Bitmap
+import android.os.SystemClock
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.lifecycle.ViewModelProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.LargeTest
+import androidx.test.platform.app.InstrumentationRegistry
+import io.github.lingshf.pianocoach.input.ConnectionState
+import io.github.lingshf.pianocoach.input.FakePiano
+import io.github.lingshf.pianocoach.ui.AppViewModel
+import io.github.lingshf.pianocoach.ui.PracticeMode
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import pianocoach.practice.Section
+import pianocoach.practice.TempoGrade
+import pianocoach.practice.TempoSession
+import pianocoach.score.ExpectedEvent
+import java.io.File
+
+/**
+ * AN13: the debug APK on an emulator, played with the fake piano. Unlike the Robolectric journeys
+ * this runs the real activity, Verovio, the Oboe synth, the Android MIDI receiver path and real
+ * time. Screenshots go to the instrumentation's additional test output, which Gradle pulls into
+ * build/outputs/connected_android_test_additional_output.
+ */
+@LargeTest
+@RunWith(AndroidJUnit4::class)
+class EmulatorJourneyTest {
+    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    private val vm: AppViewModel get() = ViewModelProvider(compose.activity)[AppViewModel::class.java]
+    private val piano: FakePiano get() = checkNotNull(vm.fakePiano) { "debug builds have the fake piano" }
+
+    private fun nowMs() = System.nanoTime() / 1_000_000
+
+    private fun onUi(block: () -> Unit) = compose.runOnUiThread(block)
+
+    private fun waitFor(
+        what: String,
+        timeoutMs: Long = 20_000,
+        panelClock: Boolean = false,
+        condition: () -> Boolean,
+    ) {
+        val end = SystemClock.uptimeMillis() + timeoutMs
+        while (!condition()) {
+            if (SystemClock.uptimeMillis() > end) throw AssertionError("Timed out after $timeoutMs ms waiting for: $what")
+            // The fake piano panel plays in the composition's scope, whose delays follow the compose
+            // test clock rather than wall time; advance it while a panel performance runs.
+            if (panelClock) compose.mainClock.advanceTimeBy(50)
+            compose.waitForIdle()
+            SystemClock.sleep(50)
+        }
+    }
+
+    private fun shot(name: String) {
+        compose.waitForIdle()
+        SystemClock.sleep(300)
+        val dir =
+            InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")?.let(::File)
+                ?: File(compose.activity.externalMediaDirs.first(), "additional_test_output")
+        val out = File(dir, "emulator-screenshots").apply { mkdirs() }
+        val bitmap = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+        assertNotNull("screenshot $name", bitmap)
+        File(out, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    /** Opens the bundled Twinkle score (rendered by Verovio), measures 1–4. */
+    private fun openTwinkle() {
+        waitFor("bundled scores listed") {
+            vm.ui.value.scores
+                .isNotEmpty()
+        }
+        val twinkle =
+            vm.ui.value.scores
+                .first { it.asset.contains("twinkle") }
+        onUi { vm.selectScore(twinkle) }
+        waitFor("Twinkle loaded and rendered", 60_000) {
+            val s = vm.ui.value
+            s.selected == twinkle && !s.loading && s.error == null && s.pages.isNotEmpty() && vm.practice.view.value != null
+        }
+        onUi { vm.setSection(Section(1, 4)) }
+        waitFor("section 1–4 set") { vm.ui.value.section == Section(1, 4) && vm.practice.view.value != null }
+        compose.onNodeWithTag("score").assertIsDisplayed()
+    }
+
+    private fun connectFakePiano() {
+        // The device list is a height-capped LazyColumn inside the scrolling side panel, so on this
+        // tablet the row can stay clipped below the fold; invoke the button's own click action.
+        compose.onNodeWithTag("inputStatus").performScrollTo()
+        compose.onNodeWithTag("use-fake:${piano.name}").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        runCatching { waitFor("fake piano connected") { piano.connected.value } }.onFailure {
+            shot("emu-debug-connect-failed")
+            throw AssertionError("${it.message}; midi=${vm.midi.state.value} plugged=${piano.plugged.value}", it)
+        }
+        compose.onNodeWithTag("inputStatus").assertTextEquals("Connected: ${piano.name}")
+    }
+
+    private fun sectionEvents(): List<ExpectedEvent> {
+        var events = emptyList<ExpectedEvent>()
+        onUi { events = vm.core.sectionEvents() }
+        return events
+    }
+
+    @Test
+    fun waitModeWithAMistakeThenACleanPassReachesTheGoal() {
+        openTwinkle()
+        onUi { vm.setGoal(1) }
+        connectFakePiano()
+
+        compose.onNodeWithText("Play with a mistake").performScrollTo().performClick()
+        waitFor("first pass played", 30_000, panelClock = true) {
+            vm.practice.view.value!!
+                .passNumber >= 2
+        }
+        shot("emu-wait-1-after-mistake-pass")
+
+        compose.onNodeWithTag("fakePianoPlay").performScrollTo().performClick()
+        waitFor("report after the clean pass", 30_000, panelClock = true) { vm.ui.value.report != null }
+        val report = vm.ui.value.report!!
+        assertEquals(listOf(1 to false, 0 to true), report.passes.map { it.wrongNotes to it.clean })
+        assertTrue(
+            vm.practice.view.value!!
+                .goalReached,
+        )
+        compose.onNodeWithTag("report").assertIsDisplayed()
+        compose.onAllNodesWithText("Goal reached", substring = true).assertCountEquals(2) // status bar + report
+        shot("emu-wait-2-goal-report")
+    }
+
+    @Test
+    fun tempoModeRunIsGradedByStampAndReported() {
+        openTwinkle()
+        connectFakePiano()
+        compose.onNodeWithTag("mode-tempo").performScrollTo().performClick()
+        waitFor("tempo mode ready") { vm.ui.value.mode == PracticeMode.TEMPO && vm.core.tempo.view.value != null }
+        val ready = vm.core.tempo.view.value!!
+        shot("emu-tempo-1-ready")
+
+        val events = sectionEvents()
+        val plan = TempoSession(events, null, ready.bpm, ready.tempoPercent, ready.countInBeats)
+        compose.onNodeWithTag("tempoStart").performScrollTo().performClick()
+        waitFor("tempo run started") {
+            vm.core.tempo.view.value
+                ?.started == true
+        }
+        val t0 =
+            nowMs() -
+                vm.core.tempo
+                    .songTime()!!
+                    .toLong()
+
+        // Event 1 early, 2 late, 3 a wrong note then on time, 4 missed, the rest on time. Each note
+        // is sent once its time has come and carries that time as its stamp, as a piano would.
+        val missed = 4
+
+        data class Note(val at: Long, val on: Boolean, val pitch: Int)
+        val notes =
+            events.indices
+                .filter { it != missed }
+                .flatMap { i ->
+                    val offset =
+                        when (i) {
+                            1 -> -170
+                            2 -> 180
+                            else -> 20
+                        }
+                    val at = t0 + plan.due[i].toLong() + offset
+                    val wrong = if (i == 3) listOf(Note(at - 60, true, 30), Note(at - 30, false, 30)) else emptyList()
+                    wrong + events[i].pitches.flatMap { p -> listOf(Note(at, true, p), Note(at + 150, false, p)) }
+                }.sortedBy { it.at }
+        var runningShot = false
+        for (n in notes) {
+            if (!runningShot && n.at > t0 + plan.due[2].toLong() + 400) {
+                shot("emu-tempo-2-running")
+                runningShot = true
+            }
+            val wait = n.at - nowMs()
+            if (wait > 0) SystemClock.sleep(wait)
+            if (n.on) piano.noteOn(n.pitch, 80, n.at) else piano.noteOff(n.pitch, n.at)
+        }
+
+        waitFor("tempo report", 15_000) {
+            vm.ui.value.tempoReport
+                ?.finished == true
+        }
+        compose.waitForIdle()
+        val report = vm.ui.value.tempoReport!!
+        val grades = report.grades.associate { it.event to it.grade }
+        assertEquals(TempoGrade.EARLY, grades[1])
+        assertEquals(TempoGrade.LATE, grades[2])
+        assertEquals(TempoGrade.ON_TIME, grades[3])
+        assertEquals(TempoGrade.MISSED, grades[missed])
+        assertEquals(events.size - 3, report.timing.onTime)
+        assertEquals(1, report.wrongNoteCount)
+        compose.onNodeWithTag("tempoReport").assertIsDisplayed()
+        compose
+            .onNodeWithTag("timingCounts")
+            .assertTextContains("On time ${events.size - 3} · early 1 · late 1 · missed 1")
+        shot("emu-tempo-3-report")
+    }
+
+    @Test
+    fun unplugAndPlugInKeepsTheOldConnectionClosedUntilPickedAgain() {
+        openTwinkle()
+        connectFakePiano()
+        vm.practice.view.value!!
+            .current.pitches
+            .forEach { assertTrue(piano.noteOn(it)) }
+        waitFor("first note matched") {
+            vm.practice.view.value!!
+                .cursor == 1
+        }
+        val next =
+            vm.practice.view.value!!
+                .current.pitches
+
+        compose.onNodeWithTag("fakePianoPlug").performScrollTo().performClick()
+        waitFor("connection lost") { vm.midi.state.value is ConnectionState.Lost }
+        compose.onNodeWithTag("inputStatus").assertTextContains("was disconnected", substring = true)
+        compose.onNodeWithTag("use-fake:${piano.name}").assertDoesNotExist()
+        compose.onNodeWithTag("fakePianoStatus").assertTextEquals("Unplugged")
+        // Bytes still in flight on the lost connection are never graded (R2.3).
+        next.forEach { piano.links[0].noteOn(it) }
+        SystemClock.sleep(500)
+        assertEquals(
+            1,
+            vm.practice.view.value!!
+                .cursor,
+        )
+        shot("emu-plug-1-unplugged")
+
+        compose.onNodeWithTag("fakePianoPlug").performScrollTo().performClick()
+        waitFor("plugged in and listed") { piano.plugged.value }
+        compose.onNodeWithTag("use-fake:${piano.name}").assertExists()
+        SystemClock.sleep(500)
+        assertTrue("never reopened on its own (D5)", vm.midi.state.value is ConnectionState.Lost)
+        assertFalse(piano.noteOn(next[0]))
+
+        connectFakePiano()
+        next.forEach { piano.links[0].noteOn(it) }
+        SystemClock.sleep(500)
+        assertEquals(
+            "the old connection stays closed",
+            1,
+            vm.practice.view.value!!
+                .cursor,
+        )
+        next.forEach { assertTrue(piano.noteOn(it)) }
+        waitFor("next note matched on the new connection") {
+            vm.practice.view.value!!
+                .cursor == 2
+        }
+        shot("emu-plug-2-reconnected")
+    }
+}
