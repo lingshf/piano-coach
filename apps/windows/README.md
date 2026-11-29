@@ -78,8 +78,11 @@ the app and uploads it as the `PianoCoach-win-x64` artifact: unzip and run `Pian
    **Zoom**: − / % / + under the score (56 px in kid mode), Ctrl + mouse wheel, Ctrl +/−, or a trackpad pinch, from
    50% to 200%; Ctrl+0 or the % button goes back to 100%, which fits the width. Verovio re-renders at the new size and
    reflows the systems (no bitmap stretching), the current measure stays in view, and each profile remembers its zoom (`zoom.json` next to the history; a file
-   that cannot be read is never overwritten, and one that is not a zoom map is kept as `zoom.json.unreadable`). Scrolling the score
-   yourself pauses following and shows **跟随 · Follow**; press it to return to the current measure.
+   that cannot be read is never overwritten, and one that is not a zoom map is kept as `zoom.json.unreadable`; a zoom that cannot be
+   saved shows a warning and is saved with the next change). Scrolling the score yourself pauses following and shows
+   **跟随 · Follow**, also in the middle of a zoom or re-layout (the view tells its own scrolls apart by where they land, not
+   by time) and you keep your place; press it to return to the current measure. If Verovio cannot lay the score out for a
+   new width or zoom, an error says so and the previous layout stays.
    **Bundled full pieces**: besides the short examples, the score list has three complete public-domain pieces from
    the shared complex fixtures — Für Elise, Chopin's Nocturne Op. 9 No. 2 and Satie's Gymnopédie No. 1 (from PDMX /
    MuseScore.com, CC0 1.0 or Public Domain Mark 1.0; see `fixtures/complex/SOURCES.md`). While one is loaded a line
