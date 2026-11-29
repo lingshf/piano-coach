@@ -67,9 +67,7 @@ class ReadyBackend(private val score: LoadedScore, private val svg: String? = nu
 
     override suspend fun deleteScore(info: ScoreInfo) = error("not in this test")
 
-    override suspend fun render(score: LoadedScore, widthDp: Int, heightDp: Int, scale: Int) = listOfNotNull(svg?.let(::ScorePage))
-
-    override suspend fun pageOf(score: LoadedScore, noteId: String) = 0
+    override suspend fun render(score: LoadedScore, widthDp: Int, heightDp: Int, scale: Int) = svg?.let { ScorePage.of(listOf(it)) } ?: emptyList()
 }
 
 /** Stands in for the Oboe synth (this device's sound) and records what it was asked to play. */
@@ -163,6 +161,16 @@ class FakePianoRig(
 
     /** Draws the screen (and open dialogs, oldest first, each over a scrim) with Robolectric's native graphics. */
     fun shot(name: String) {
+        compose.waitForIdle()
+        // Pages are drawn off the main thread: wait for the current pictures.
+        val end = System.currentTimeMillis() + 10_000
+        while (io.github.lingshf.pianocoach.ui.PageRenderer.pending
+                .get() > 0 &&
+            System.currentTimeMillis() < end
+        ) {
+            Thread.sleep(10)
+            ShadowLooper.idleMainLooper()
+        }
         compose.waitForIdle()
         val root = rootView!!.rootView
         val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)

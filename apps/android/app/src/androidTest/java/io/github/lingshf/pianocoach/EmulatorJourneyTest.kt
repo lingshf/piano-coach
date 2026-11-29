@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -14,6 +15,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.LargeTest
@@ -22,6 +25,7 @@ import io.github.lingshf.pianocoach.input.ConnectionState
 import io.github.lingshf.pianocoach.input.FakePiano
 import io.github.lingshf.pianocoach.input.OutMessage
 import io.github.lingshf.pianocoach.ui.AppViewModel
+import io.github.lingshf.pianocoach.ui.PageRenderer
 import io.github.lingshf.pianocoach.ui.PracticeMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -73,6 +77,9 @@ class EmulatorJourneyTest {
 
     private fun shot(name: String) {
         compose.waitForIdle()
+        // Pages are drawn off the main thread; while the demo plays a newer highlight may be on its way.
+        val end = SystemClock.uptimeMillis() + 5_000
+        while (PageRenderer.pending.get() > 0 && SystemClock.uptimeMillis() < end) SystemClock.sleep(20)
         SystemClock.sleep(300)
         val dir =
             InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")?.let(::File)
@@ -293,5 +300,150 @@ class EmulatorJourneyTest {
                 .cursor == 2
         }
         shot("emu-plug-2-reconnected")
+    }
+
+    private fun assertMeasureInView(what: String) {
+        compose.waitForIdle()
+        compose.onNodeWithTag("score-measure").assertExists()
+        val view = compose.onNodeWithTag("score").getBoundsInRoot()
+        val measure = compose.onNodeWithTag("score-measure").getBoundsInRoot()
+        assertTrue("$what: measure $measure inside the score view $view", measure.top >= view.top && measure.bottom <= view.bottom)
+    }
+
+    private fun scrolledBy(): Float =
+        compose
+            .onNodeWithTag("score")
+            .getBoundsInRoot()
+            .top.value -
+            compose
+                .onNodeWithTag("score-page-0")
+                .getBoundsInRoot()
+                .top.value
+
+    private fun playUntilMeasure(measure: Int) {
+        while (vm.practice.view.value!!
+                .current.measure < measure
+        ) {
+            val cursor =
+                vm.practice.view.value!!
+                    .cursor
+            val pitches =
+                vm.practice.view.value!!
+                    .current.pitches
+            pitches.forEach { assertTrue(piano.noteOn(it)) }
+            waitFor("event $cursor matched") {
+                vm.practice.view.value!!
+                    .cursor > cursor
+            }
+            pitches.forEach { piano.noteOff(it) }
+        }
+    }
+
+    /** AN15: on a long score the view follows the measure, turns pages, pauses for a hand scroll and jumps to a section. */
+    @Test
+    fun aLongScoreFollowsTheMeasureAcrossPagesAndSections() {
+        waitFor("bundled scores listed") {
+            vm.ui.value.scores
+                .isNotEmpty()
+        }
+        val prelude =
+            vm.ui.value.scores
+                .first { it.asset.contains("prelude") }
+        onUi { vm.selectScore(prelude) }
+        waitFor("Prelude loaded and rendered", 90_000) {
+            val s = vm.ui.value
+            s.selected == prelude && !s.loading && s.error == null && s.pages.size > 1 && vm.practice.view.value != null
+        }
+        connectFakePiano()
+        assertMeasureInView("start")
+        assertEquals(0f, scrolledBy(), 1f)
+        shot("emu-follow-1-start")
+
+        playUntilMeasure(12)
+        assertTrue(vm.ui.value.following)
+        assertMeasureInView("measure 12")
+        assertTrue("the view turned past the start", scrolledBy() > 0f)
+        shot("emu-follow-2-measure-12")
+
+        compose.onNodeWithTag("score-scroll").performTouchInput { swipeDown() }
+        waitFor("following paused by the hand scroll") { !vm.ui.value.following }
+        compose.onNodeWithTag("score-follow").assertIsDisplayed()
+        val handScroll = scrolledBy()
+        playUntilMeasure(13)
+        compose.waitForIdle()
+        assertEquals("a hand scroll is kept while playing", handScroll, scrolledBy(), 1f)
+        shot("emu-follow-3-hand-scroll")
+
+        compose.onNodeWithTag("score-follow").performClick()
+        waitFor("following again") { vm.ui.value.following }
+        compose.onNodeWithTag("score-follow").assertDoesNotExist()
+        assertMeasureInView("after Follow")
+        shot("emu-follow-4-follow-again")
+
+        onUi { vm.setSection(Section(28, 31)) }
+        waitFor("section 28–31 set") {
+            vm.ui.value.section == Section(28, 31) &&
+                vm.practice.view.value!!
+                    .current.measure == 28
+        }
+        assertMeasureInView("section start")
+        val sectionStart = vm.ui.value.followMeasure
+        shot("emu-follow-5-section-28")
+
+        compose.onNodeWithTag("demo").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        waitFor("the demo moves to the next measure", 30_000) { vm.ui.value.followMeasure != sectionStart }
+        assertTrue(vm.ui.value.demoPlaying)
+        assertMeasureInView("demo")
+        shot("emu-follow-6-demo")
+        compose.onNodeWithTag("demo").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        waitFor("demo stopped, back at the section start") { !vm.ui.value.demoPlaying && vm.ui.value.followMeasure == sectionStart }
+    }
+
+    /**
+     * AN15: the demo's position follows measure starts, also through a leading rest (right hand of
+     * the Prelude's measure 2), and its notes keep time while the highlighted page is redrawn.
+     */
+    @Test
+    fun aLongScoreDemoFollowsRestsAndKeepsTimeWhilePagesRedraw() {
+        waitFor("bundled scores listed") {
+            vm.ui.value.scores
+                .isNotEmpty()
+        }
+        val prelude =
+            vm.ui.value.scores
+                .first { it.asset.contains("prelude") }
+        onUi { vm.selectScore(prelude) }
+        waitFor("Prelude loaded and rendered", 90_000) {
+            val s = vm.ui.value
+            s.selected == prelude && !s.loading && s.error == null && s.pages.size > 1 && vm.practice.view.value != null
+        }
+        connectFakePiano()
+
+        // Real Verovio timing: the right hand's measure 2 starts with a rest, and the demo is in measure 2 then.
+        onUi { vm.setHands(pianocoach.score.HandSelection.RIGHT) }
+        val right = vm.core.demoSteps()
+        val firstOfM2 = right.first { it.measure != right.first().measure }
+        assertTrue("measure 2 starts with the right hand resting", firstOfM2.on.isEmpty())
+        assertTrue("before its first right-hand note", right.first { it.on.isNotEmpty() && it.atMs >= firstOfM2.atMs }.atMs > firstOfM2.atMs)
+
+        onUi {
+            vm.setHands(pianocoach.score.HandSelection.BOTH)
+            vm.setSection(Section(1, 4))
+        }
+        waitFor("section 1–4 set") { vm.ui.value.section == Section(1, 4) }
+        val steps = vm.core.demoSteps()
+        val expected = steps.flatMap { step -> step.on.map { step.atMs } }
+        piano.clearReceived()
+        compose.onNodeWithTag("demo").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        // Polled without the test harness, whose idle sync runs on the main thread and would itself hold notes back.
+        val end = SystemClock.uptimeMillis() + 60_000
+        while (vm.ui.value.demoPlaying && SystemClock.uptimeMillis() < end) SystemClock.sleep(50)
+        assertTrue("the demo played the section", !vm.ui.value.demoPlaying)
+        val ons = piano.received.value.filter { it.type == OutMessage.Type.ON }
+        assertEquals("every note of the section reached the piano", expected.size, ons.size)
+        val late = ons.indices.map { i -> (ons[i].atMs - ons[0].atMs) - (expected[i] - expected[0]) }
+        android.util.Log.i("EmulatorJourneyTest", "demo note lateness ms: max ${late.max()} min ${late.min()} over ${late.size}: $late")
+        // Page renders and slow frames (up to a second of GPU work on the emulator) used to hold notes back.
+        assertTrue("demo notes keep time (lateness ${late.min()}..${late.max()} ms)", late.all { it in -40..100 })
     }
 }
