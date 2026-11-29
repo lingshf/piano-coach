@@ -688,6 +688,20 @@ try {
     Select-Item 'ParentProfiles' '🙂 Me (adult)'
     Wait-Until { (Text 'ParentProgress') -eq '🙂 Me has no finished sessions yet.' } 15 "Me's empty progress" | Out-Null
     Check $true "the parent area shows each profile's own practice (Me: none)"
+    # M0 #46 R1: an inactive profile's malformed history is set aside, and the parent is told so instead of "no sessions".
+    $miaFile = Join-Path $historyDir "history-$($mia.id).json"
+    $miaGood = Get-Content $miaFile -Raw
+    Set-Content $miaFile '{"version":1,"entries":[{"id":"broken"}]}' -NoNewline
+    Select-Item 'ParentProfiles' '🐰 Mia (kid)'
+    $warn = Wait-Until { $t = Text 'ParentProgress'; if ($t -like '⚠ Mia*could not be read*') { $t } } 15 "Mia's set-aside notice"
+    Check ($warn -like '*history-*.json.unreadable*' -and (Test-Path "$miaFile.unreadable")) "the parent area reports a set-aside history: $($warn.Split([char]10)[0])"
+    Select-Item 'ParentProfiles' '🙂 Me (adult)'
+    Wait-Until { (Text 'ParentProgress') -eq '🙂 Me has no finished sessions yet.' } 15 "Me again" | Out-Null
+    Select-Item 'ParentProfiles' '🐰 Mia (kid)'
+    Wait-Until { (Text 'ParentProgress') -like '⚠ Mia*' } 15 "the notice on a second look" | Out-Null
+    Check $true 'the set-aside notice stays while the parent area is open'
+    Set-Content $miaFile $miaGood -NoNewline
+    Remove-Item "$miaFile.unreadable"
     Click 'CloseButton'
 
     # Dark theme (test-only override): with two profiles the app starts on the picker; the kid home and practice follow.
