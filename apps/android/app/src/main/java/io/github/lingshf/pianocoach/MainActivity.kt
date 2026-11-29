@@ -40,4 +40,10 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onStop() {
+        super.onStop()
+        // Leaving the app stops the demo and releases every note on the piano (AN14).
+        if (!isChangingConfigurations) vm.core.onBackground()
+    }
 }

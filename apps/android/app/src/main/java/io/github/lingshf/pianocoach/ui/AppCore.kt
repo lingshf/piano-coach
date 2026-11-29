@@ -5,6 +5,7 @@ import io.github.lingshf.pianocoach.history.MemoryHistoryStore
 import io.github.lingshf.pianocoach.history.UnreadableHistoryException
 import io.github.lingshf.pianocoach.playback.DemoPlayer
 import io.github.lingshf.pianocoach.playback.DemoSchedule
+import io.github.lingshf.pianocoach.playback.PianoOutput
 import io.github.lingshf.pianocoach.playback.Synth
 import io.github.lingshf.pianocoach.practice.PracticeController
 import io.github.lingshf.pianocoach.practice.TempoController
@@ -21,6 +22,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
@@ -61,6 +63,15 @@ data class AppUiState(
     val goal: Int = PracticeSession.DEFAULT_GOAL,
     val currentPage: Int = 0,
     val demoPlaying: Boolean = false,
+    /** The demo plays on the connected piano rather than on this device (AN14). */
+    val demoOnPiano: Boolean = false,
+    /** The connected piano cannot play the demo, or it stopped taking the demo (AN14). */
+    val pianoError: String? = null,
+    /**
+     * Notes the app started on a piano may still sound there: their release did not get through
+     * (AN14). It outlives that connection and clears once all notes off reaches that piano again.
+     */
+    val pianoStuckNotes: String? = null,
     val demoTempo: Double = 1.0,
     val demoHighlight: Set<String> = emptySet(),
     val report: PracticeReport? = null,
@@ -79,6 +90,12 @@ data class AppUiState(
  * - Results of a load or render apply only while their score selection (and viewport) is current.
  * - While the demo plays, no key is graded, and every action that rebuilds practice stops the demo
  *   first (demo playback is never a pass).
+ * - The demo plays on the connected piano over MIDI with no local sound, or on this device when no
+ *   piano that accepts MIDI is open ([pianoOut], AN14). If that piano goes away mid-demo, its notes
+ *   are released (all notes off) and the demo carries on locally. Stopping the demo, going to the
+ *   background or closing releases every note (CC123). A piano whose MIDI in could not be opened,
+ *   or that stopped taking messages, never shows a demo as playing: the demo is refused or
+ *   stopped and [AppUiState.pianoError] says why (it is not moved to this device unasked).
  */
 class AppCore(
     private val scope: CoroutineScope,
@@ -90,8 +107,11 @@ class AppCore(
     private val historyStore: HistoryStore = MemoryHistoryStore(),
     private val wallClockMs: () -> Long = System::currentTimeMillis,
     val tempo: TempoController = TempoController(clockMs),
+    private val pianoOut: StateFlow<PianoOutput> = MutableStateFlow(PianoOutput.None),
 ) {
     companion object {
+        private const val RECONNECT_HINT = "Reconnect the piano, or disconnect it to hear the demo on this device."
+
         /** How often a tempo run checks the clock for clicks and missed notes. */
         const val TEMPO_TICK_MS = 10L
 
@@ -103,7 +123,35 @@ class AppCore(
         fun historyId(info: ScoreInfo) = (if (info.imported) "imported:" else "bundled:") + info.asset
     }
 
-    private val demo = DemoPlayer(synth)
+    /** Where the demo plays now: the piano it started on, or [synth]. */
+    private var demoOut: Synth = synth
+
+    /** The piano the demo plays on, or null when it plays on this device. */
+    private var demoPiano: PianoOutput.Ready? = null
+
+    /**
+     * Pianos that may still sound notes, each with its line of [AppUiState.pianoStuckNotes], by
+     * device identity, or by the connection itself for a piano without one (it cannot be
+     * recognised when opened again, so it is never assumed silenced by another connection).
+     */
+    private val stuckOwners = LinkedHashMap<Any, String>()
+    private val demo =
+        DemoPlayer(
+            object : Synth {
+                override fun start() = demoOut.start()
+
+                override fun stop() = demoOut.stop()
+
+                override fun noteOn(
+                    pitch: Int,
+                    velocity: Int,
+                ) = demoOut.noteOn(pitch, velocity)
+
+                override fun noteOff(pitch: Int) = demoOut.noteOff(pitch)
+
+                override fun allNotesOff() = demoOut.allNotesOff()
+            },
+        )
     private val _ui = MutableStateFlow(AppUiState())
     val ui: StateFlow<AppUiState> = _ui.asStateFlow()
 
@@ -131,6 +179,28 @@ class AppCore(
 
     init {
         _ui.update { it.copy(audioError = synth.start()) }
+        scope.launch {
+            var previous: PianoOutput.Ready? = null
+            pianoOut.collectLatest { out ->
+                val ready = out as? PianoOutput.Ready
+                val old = previous
+                previous = ready
+                if (_ui.value.demoPlaying && demoPiano != null && demoPiano !== ready) demoToDevice()
+                // The connection released its notes before it was retired: keep that outcome.
+                if (old != null && old !== ready) checkRelease(old)
+                _ui.update { it.copy(pianoError = (out as? PianoOutput.Unavailable)?.let { u -> cannotPlay(u.reason) }) }
+                if (ready?.identity != null && ready.identity in stuckOwners) {
+                    // The piano is back: silence what may still be sounding on it.
+                    ready.notes.allNotesOff()
+                    checkRelease(ready)
+                }
+                ready
+                    ?.notes
+                    ?.failure
+                    ?.filterNotNull()
+                    ?.collect { reason -> pianoFailed(ready, reason) }
+            }
+        }
         scope.launch {
             // Sessions finished before the file is read are merged in, and nothing is written
             // until it has been read (or set aside), so an old history is never overwritten.
@@ -501,10 +571,22 @@ class AppCore(
             return
         }
         val score = loaded ?: return
+        val piano =
+            when (val out = pianoOut.value) {
+                is PianoOutput.Unavailable -> return _ui.update { it.copy(pianoError = cannotPlay(out.reason)) }
+                is PianoOutput.Ready ->
+                    out.also { ready ->
+                        ready.notes.failure.value
+                            ?.let { reason -> return _ui.update { it.copy(pianoError = cannotPlay(reason)) } }
+                    }
+                PianoOutput.None -> null
+            }
         // Retry the audio output each time, and never show a silent demo as playing.
-        synth.start()?.let { error ->
-            _ui.update { it.copy(audioError = error) }
-            return
+        if (piano == null) {
+            synth.start()?.let { error ->
+                _ui.update { it.copy(audioError = error) }
+                return
+            }
         }
         val s = _ui.value
         val steps = DemoSchedule.build(score.timemap, score.mei, score.pitches, s.hands, s.demoTempo, s.section?.from, s.section?.to)
@@ -517,13 +599,20 @@ class AppCore(
         val token = ++demoToken
         demoWasPaused = practice.view.value?.paused == true
         practice.pause()
-        _ui.update { it.copy(audioError = null, demoPlaying = true) }
+        demoPiano = piano
+        demoOut = piano?.notes ?: synth
+        _ui.update { it.copy(audioError = null, demoPlaying = true, demoOnPiano = piano != null) }
         demoJob =
             scope.launch {
                 try {
                     demo.play(steps) { ids -> if (token == demoToken) _ui.update { it.copy(demoHighlight = ids) } }
                 } finally {
-                    if (token == demoToken) endDemo()
+                    if (token == demoToken) {
+                        // The player's final release has been sent: its outcome is read before the run retires.
+                        val played = demoPiano
+                        endDemo()
+                        played?.let(::demoEndedOn)
+                    }
                 }
             }
     }
@@ -532,14 +621,98 @@ class AppCore(
         demoJob?.cancel()
         demoJob = null
         if (_ui.value.demoPlaying) {
-            synth.allNotesOff()
+            val piano = demoPiano
+            demoOut.allNotesOff()
             endDemo()
+            piano?.let(::demoEndedOn)
         }
     }
 
+    /**
+     * A demo on [piano] ended and released its notes: notes left sounding are reported, and a
+     * message that did not reach the piano (on its open connection) is shown, as no demo is left
+     * playing for [pianoFailed] to stop.
+     */
+    private fun demoEndedOn(piano: PianoOutput.Ready) {
+        checkRelease(piano)
+        val reason = piano.notes.failure.value ?: return
+        if (pianoOut.value === piano && _ui.value.pianoError == null) {
+            _ui.update { it.copy(pianoError = "The demo on ${piano.name} ended with an error: $reason. $RECONNECT_HINT") }
+        }
+    }
+
+    /** The piano the demo played on went away: release its notes and carry on with local sound. */
+    private fun demoToDevice() {
+        val piano = demoPiano
+        demoOut.allNotesOff()
+        demoPiano = null
+        demoOut = synth
+        piano?.let(::checkRelease)
+        synth.start()?.let { error ->
+            stopDemo()
+            _ui.update { it.copy(audioError = error) }
+            return
+        }
+        _ui.update { it.copy(demoOnPiano = false) }
+    }
+
+    /**
+     * After a release on [piano]: notes still sounding there are reported (and stay reported after
+     * it disconnects); a release that got all notes off through clears a report about that piano.
+     */
+    private fun checkRelease(piano: PianoOutput.Ready) {
+        val owner: Any = piano.identity ?: piano
+        when {
+            piano.notes.stuck -> {
+                val reason = piano.notes.failure.value ?: "all notes off did not reach it"
+                val hint =
+                    if (piano.identity != null) {
+                        "Reconnect it to silence them."
+                    } else {
+                        "Switch it off and on to silence them; it cannot be recognised when reconnected."
+                    }
+                stuckOwners[owner] = "Notes may still sound on ${piano.name}: $reason. $hint"
+                publishStuck()
+            }
+            piano.notes.released == true && stuckOwners.remove(owner) != null -> publishStuck()
+        }
+    }
+
+    private fun publishStuck() {
+        _ui.update { it.copy(pianoStuckNotes = stuckOwners.values.joinToString("\n").ifEmpty { null }) }
+    }
+
+    /** The user dealt with the notes left sounding (for example by switching the piano off). */
+    fun dismissStuckNotes() {
+        stuckOwners.clear()
+        publishStuck()
+    }
+
+    /**
+     * A message did not reach [piano]: a demo playing on it stops (nothing shows as playing that
+     * is not heard) and the error says so. Notes left sounding are reported by [checkRelease].
+     */
+    private fun pianoFailed(
+        piano: PianoOutput.Ready,
+        reason: String,
+    ) {
+        // A connection being closed fails its sends; the output collector moves the demo instead.
+        if (_ui.value.demoPlaying && demoPiano === piano && pianoOut.value === piano) {
+            stopDemo()
+            _ui.update { it.copy(pianoError = "The demo stopped: $reason. $RECONNECT_HINT") }
+        }
+    }
+
+    private fun cannotPlay(reason: String) = "The demo cannot play on the piano: $reason. $RECONNECT_HINT"
+
+    /** The app left the screen: a demo stops and releases its notes (AN14). */
+    fun onBackground() = stopDemo()
+
     private fun endDemo() {
         demoToken++
-        _ui.update { it.copy(demoPlaying = false, demoHighlight = emptySet()) }
+        demoOut = synth
+        demoPiano = null
+        _ui.update { it.copy(demoPlaying = false, demoOnPiano = false, demoHighlight = emptySet()) }
         if (!demoWasPaused) practice.resume()
     }
 
