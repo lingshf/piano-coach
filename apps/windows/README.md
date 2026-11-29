@@ -68,8 +68,11 @@ the app and uploads it as the `PianoCoach-win-x64` artifact: unzip and run `Pian
    The demo plays in performance order (repeats and jumps expanded). A tie whose start was skipped by a repeat or
    jump sounds its tied note at its own onset.
    **Following** (R8.11): in wait mode, tempo mode and the demo the current measure is shaded and the score scrolls
-   so the current and next system stay in view; choosing a section jumps to its start. Scrolling the score yourself
-   pauses following and shows **跟随 · Follow**; press it to return to the current measure.
+   so the current and next system stay in view; choosing a section jumps to its start. The whole current system —
+   with its slurs, ornaments, dynamics, ledger lines and pedal marks — goes to the top of the view. The zoom follows
+   the window: the score is drawn at 0.6–1.25× Verovio's size so the current and next system fit when possible, so a
+   tall window shows more systems; resizing re-lays out and returns to the current system. Scrolling the score
+   yourself pauses following and shows **跟随 · Follow**; press it to return to the current measure.
    **Bundled full pieces**: besides the short examples, the score list has three complete public-domain pieces from
    the shared complex fixtures — Für Elise, Chopin's Nocturne Op. 9 No. 2 and Satie's Gymnopédie No. 1 (from PDMX /
    MuseScore.com, CC0 1.0 or Public Domain Mark 1.0; see `fixtures/complex/SOURCES.md`). While one is loaded a line

@@ -24,6 +24,23 @@ public sealed partial class ScoreView : UserControl
     private (int Page, SvgForDirect2D.MeasureBox Box)? _current;
     private double? _target;
     private bool _relayouting;
+    // Every system in score order, in page-width units (a page drawn W wide puts y at y * W) from the score top.
+    private List<SystemBand> _systems = [];
+    private readonly Dictionary<(int Page, int System), int> _systemIndex = [];
+    private double _pageWidth = 1;
+    private double _left;
+
+    /// <summary>
+    /// A system's vertical extent: Top/Bottom is everything drawn for it (from the previous system's staves, or the page
+    /// top, to the next system's staves, or the page bottom, where Verovio places its slurs, ornaments, dynamics, ledger
+    /// lines and pedal marks); StaffTop/StaffBottom are its staff lines.
+    /// </summary>
+    private readonly record struct SystemBand(double Top, double Bottom, double StaffTop, double StaffBottom);
+
+    // The drawn page width: current and next system fit the view when possible, readable (MinZoom) and not blown up
+    // (MaxZoom) relative to Verovio's own size, and never wider than the view.
+    private const double MinZoom = 0.6;
+    private const double MaxZoom = 1.25;
 
     /// <summary>False while the user has scrolled away; <see cref="ResumeFollow"/> turns it back on.</summary>
     public bool Following { get; private set; } = true;
@@ -38,7 +55,8 @@ public sealed partial class ScoreView : UserControl
         Content = _scroller;
         _canvas.RegionsInvalidated += OnRegionsInvalidated;
         _canvas.CreateResources += (_, _) => _documents = null;
-        _scroller.SizeChanged += (_, _) => { Relayout(); ScrollToCurrent(); };
+        // The zoom follows the view's size, so the old offset no longer points at the current system.
+        _scroller.SizeChanged += (_, _) => { Relayout(); ScrollToCurrent(force: true); };
         _scroller.ViewChanged += OnViewChanged;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(_scroller, "ScoreScroller");
         Unloaded += (_, _) => { _canvas.RemoveFromVisualTree(); };
@@ -68,6 +86,7 @@ public sealed partial class ScoreView : UserControl
             }
         }
         _current = null;
+        BuildSystems();
         Relayout();
         SetFollowing(true);
         ScrollTo(0, disableAnimation: true);
@@ -121,6 +140,45 @@ public sealed partial class ScoreView : UserControl
 
     private double PageTop(int page) => Enumerable.Range(0, page).Sum(PageHeight);
 
+    private static double Ratio(SvgForDirect2D.Page p) => p.Width <= 0 ? 0 : p.Height / p.Width;
+
+    private void BuildSystems()
+    {
+        _systems = [];
+        _systemIndex.Clear();
+        double offset = 0;
+        for (var i = 0; i < _pages.Count; i++)
+        {
+            var ratio = Ratio(_pages[i]);
+            var staves = (_pages[i].Measures ?? []).GroupBy(b => b.System).OrderBy(g => g.Key)
+                .Select(g => (g.Key, Top: g.Min(b => b.Top), Bottom: g.Max(b => b.Bottom))).ToList();
+            for (var k = 0; k < staves.Count; k++)
+            {
+                var top = k == 0 ? 0 : staves[k - 1].Bottom;
+                var bottom = k == staves.Count - 1 ? 1 : staves[k + 1].Top;
+                _systemIndex[(i, staves[k].Key)] = _systems.Count;
+                _systems.Add(new SystemBand(offset + (top * ratio), offset + (bottom * ratio),
+                    offset + (staves[k].Top * ratio), offset + (staves[k].Bottom * ratio)));
+            }
+            offset += ratio;
+        }
+    }
+
+    /// <summary>The page width that fits a system and the next one (with the usual gap around them) in a view <paramref name="height"/> high.</summary>
+    private double FitWidth(double height)
+    {
+        if (_systems.Count == 0)
+        {
+            return double.MaxValue;
+        }
+        var gaps = _systems.Zip(_systems.Skip(1), (a, b) => b.StaffTop - a.StaffBottom).Where(g => g > 0).Order().ToList();
+        var gap = gaps.Count > 0 ? gaps[gaps.Count / 2] : 0.05;
+        var need = _systems.Count == 1
+            ? _systems[0].StaffBottom - _systems[0].StaffTop + (2 * gap)
+            : _systems.Zip(_systems.Skip(1), (a, b) => b.StaffBottom - a.StaffTop + (2 * gap)).Max();
+        return need <= 0 ? double.MaxValue : height / need;
+    }
+
     private void ScrollToCurrent(bool force = false)
     {
         if (!Following || _current is null || _scroller.ViewportHeight <= 0)
@@ -129,11 +187,12 @@ public sealed partial class ScoreView : UserControl
             return;
         }
 
-        var (top, bottom) = CurrentSpan();
-        var margin = 0.02 * Width0;
-        if (!InView(top, bottom) || force)
+        // The whole current system and, if both fit, the next one; the current system goes to the top of the view.
+        var (top, currentBottom, bottom) = CurrentSpan();
+        var needed = bottom - top <= _scroller.ViewportHeight ? bottom : currentBottom;
+        if (!InView(top, needed) || force)
         {
-            ScrollTo(Math.Max(0, top - margin), disableAnimation: false);
+            ScrollTo(top, disableAnimation: false);
         }
 
         ShowFollowState();
@@ -141,40 +200,45 @@ public sealed partial class ScoreView : UserControl
 
     private bool InView(double top, double bottom)
     {
-        var margin = 0.02 * Width0;
         var view = _scroller.VerticalOffset;
-        return top - margin >= view - 1 && bottom + margin <= view + _scroller.ViewportHeight + 1;
+        return top >= view - 1 && bottom <= view + _scroller.ViewportHeight + 1;
     }
 
-    // Tells UI tests where following is: the page of the current measure and whether it and the next system are in view.
+    // Tells UI tests where following is: the page of the current measure, whether it and the next system are in view,
+    // where the whole current system is in the view (DIPs from the view's top) and how many systems' staves are in view.
     private void ShowFollowState()
     {
-        var state = _current is { } c
-            ? $"Following measure {c.Box.Id} on page {c.Page + 1} of {_pages.Count}; current and next system {(_scroller.ViewportHeight > 0 && InView(CurrentSpan().Top, CurrentSpan().Bottom) ? "visible" : "not visible")}"
-            : "No current measure";
+        var view = _scroller.VerticalOffset;
+        var height = _scroller.ViewportHeight;
+        var whole = _systems.Count(b => b.StaffTop * _pageWidth >= view - 1 && b.StaffBottom * _pageWidth <= view + height + 1);
+        string state;
+        if (_current is { } c)
+        {
+            var (top, currentBottom, bottom) = CurrentSpan();
+            state = $"Following measure {c.Box.Id} on page {c.Page + 1} of {_pages.Count}; current and next system " +
+                $"{(height > 0 && InView(top, bottom) ? "visible" : "not visible")}; current system " +
+                FormattableString.Invariant($"{top - view:0}-{currentBottom - view:0} of {height:0}; {whole} systems in view");
+        }
+        else
+        {
+            state = FormattableString.Invariant($"No current measure; {whole} systems in view");
+        }
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(_scroller, state);
     }
 
-    // Vertical span of the current measure's system and the system after it (which may start the next page).
-    private (double Top, double Bottom) CurrentSpan()
+    // Vertical span (DIPs) of everything drawn for the current measure's system, and the bottom of the next system
+    // (which may start the next page; the current one's if it is the last).
+    private (double Top, double CurrentBottom, double Bottom) CurrentSpan()
     {
         var c = _current!.Value;
-        var boxes = _pages[c.Page].Measures!;
-        var sys = boxes.Where(b => b.System == c.Box.System).ToList();
-        var top = PageTop(c.Page) + (sys.Min(b => b.Top) * PageHeight(c.Page));
-        var bottom = PageTop(c.Page) + (sys.Max(b => b.Bottom) * PageHeight(c.Page));
-        var after = boxes.Where(b => b.System == c.Box.System + 1).ToList();
-        if (after.Count > 0)
+        if (!_systemIndex.TryGetValue((c.Page, c.Box.System), out var k))
         {
-            bottom = PageTop(c.Page) + (after.Max(b => b.Bottom) * PageHeight(c.Page));
+            var y = PageTop(c.Page) + (c.Box.Top * PageHeight(c.Page));
+            return (y, y, y);
         }
-        else if (c.Page + 1 < _pages.Count && _pages[c.Page + 1].Measures is { Count: > 0 } nextPage)
-        {
-            var first = nextPage.Min(b => b.System);
-            bottom = PageTop(c.Page + 1) + (nextPage.Where(b => b.System == first).Max(b => b.Bottom) * PageHeight(c.Page + 1));
-        }
-
-        return (top, bottom);
+        var current = _systems[k];
+        var next = k + 1 < _systems.Count ? _systems[k + 1] : current;
+        return (current.Top * _pageWidth, current.Bottom * _pageWidth, next.Bottom * _pageWidth);
     }
 
     private void ScrollTo(double offset, bool disableAnimation)
@@ -251,11 +315,15 @@ public sealed partial class ScoreView : UserControl
 
     private double Width0 => Math.Max(1, _scroller.ActualWidth);
 
-    private double PageHeight(int i) => _pages[i].Width <= 0 ? 0 : Width0 * _pages[i].Height / _pages[i].Width;
+    private double PageHeight(int i) => _pageWidth * Ratio(_pages[i]);
 
     private void Relayout()
     {
         _relayouting = true;
+        var natural = _pages.Count > 0 ? Math.Max(1, _pages.Max(p => p.Width)) : Width0;
+        var fit = Math.Clamp(FitWidth(Math.Max(1, _scroller.ActualHeight)), natural * MinZoom, natural * MaxZoom);
+        _pageWidth = Math.Max(1, Math.Min(Width0, fit));
+        _left = Math.Max(0, (Width0 - _pageWidth) / 2);
         _canvas.Width = Width0;
         _canvas.Height = Math.Max(1, Enumerable.Range(0, _pages.Count).Sum(PageHeight));
         _canvas.Invalidate();
@@ -326,8 +394,8 @@ public sealed partial class ScoreView : UserControl
             var top = PageTop(c.Page);
             var h0 = PageHeight(c.Page);
             ds.FillRectangle(
-                (float)(c.Box.Left * Width0), (float)(top + (c.Box.Top * h0)),
-                (float)((c.Box.Right - c.Box.Left) * Width0), (float)((c.Box.Bottom - c.Box.Top) * h0), MeasureColor);
+                (float)(_left + (c.Box.Left * _pageWidth)), (float)(top + (c.Box.Top * h0)),
+                (float)((c.Box.Right - c.Box.Left) * _pageWidth), (float)((c.Box.Bottom - c.Box.Top) * h0), MeasureColor);
         }
         double y = 0;
         for (var i = 0; i < _documents.Count; i++)
@@ -339,8 +407,8 @@ public sealed partial class ScoreView : UserControl
                 continue;
             }
 
-            ds.Transform = Matrix3x2.CreateTranslation(0, (float)y);
-            ds.DrawSvg(_documents[i], new Size(Width0, h));
+            ds.Transform = Matrix3x2.CreateTranslation((float)_left, (float)y);
+            ds.DrawSvg(_documents[i], new Size(_pageWidth, h));
             y += h;
         }
         ds.Transform = Matrix3x2.Identity;

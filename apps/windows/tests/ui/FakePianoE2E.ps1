@@ -427,6 +427,26 @@ try {
     $page = Wait-Until { $h = (Find 'ScoreScroller').Current.HelpText; if ($h -match 'on page ([2-9]) of \d+; current and next system visible') { $h } } 240 'the demo to follow onto the next page'
     Check ([bool]$page -and (Scroll-Percent) -gt 5) "the demo follows the playing measure onto a later page with its next system in view: $page ($(Scroll-Percent)%)"
     Shot '7-follow-demo'
+    # Follow layout at the CI size and a large one: everything drawn for the current system (its staves plus the space
+    # up to its neighbours, where slurs, ornaments, dynamics and pedal marks go) is inside the score view, which is
+    # inside the window; the large view shows at least two whole systems. The zoom follows the view, so it re-lays out.
+    $h = [IntPtr]$script:Window.Current.NativeWindowHandle
+    $scale = [PcWin]::GetDpiForWindow($h) / 96.0
+    $r = New-Object PcWin+RECT; [void][PcWin]::GetWindowRect($h, [ref]$r)
+    foreach ($size in @(@(1044, 780, 1), @(1920, 1080, 2))) {
+        [void][PcWin]::SetWindowPos($h, [IntPtr]::Zero, 0, 0, [int]($size[0] * $scale), [int]($size[1] * $scale), 0x0016)
+        $state = Wait-Until {
+            $t = (Find 'ScoreScroller').Current.HelpText
+            if ($t -match 'current system (-?\d+)-(-?\d+) of (\d+); (\d+) systems in view' -and [int]$Matches[1] -ge 0 -and
+                [int]$Matches[2] -le [int]$Matches[3] -and [int]$Matches[4] -ge $size[2]) { $t }
+        } 20 "the whole current system in view at $($size[0])x$($size[1])"
+        $win = $script:Window.Current.BoundingRectangle
+        $view = (Find 'ScoreScroller').Current.BoundingRectangle
+        $inside = $view.Left -ge $win.Left -and $view.Top -ge $win.Top -and $view.Right -le $win.Right + 1 -and $view.Bottom -le $win.Bottom + 1
+        Check $inside "follow at $($size[0])x$($size[1]): the current system is whole in the score view, which is in the window ($state)"
+        Shot "7-follow-$($size[0])x$($size[1])" 500
+    }
+    [void][PcWin]::SetWindowPos($h, [IntPtr]::Zero, 0, 0, $r.R - $r.L, $r.B - $r.T, 0x0016)
     Click 'DemoButton'
     Wait-Until { (Text 'DemoButton') -notmatch 'Stop|Cancel' } 15 'the follow demo to stop' | Out-Null
     Click 'DeleteScoreButton'
