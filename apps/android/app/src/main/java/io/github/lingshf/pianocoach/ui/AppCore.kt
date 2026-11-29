@@ -437,6 +437,7 @@ class AppCore(
                 _ui.update { it.copy(scores = list, importError = null) }
                 if (_ui.value.selected == info) list.firstOrNull()?.let(::selectScore)
                 clearHistory(historyId(info))
+                clearInOtherProfiles(historyId(info))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -891,6 +892,29 @@ class AppCore(
         slot.entries = slot.entries.filter { it.scoreId != scoreId }
         slot.publish()
         saveHistory(slot)
+    }
+
+    /** An imported score is shared by every profile, so its sessions go from the other profiles' files too. */
+    private suspend fun clearInOtherProfiles(scoreId: String) {
+        val ids =
+            _profiles.value.list
+                ?.profiles
+                ?.map { it.id }
+                .orEmpty()
+        historyWrites.withLock {
+            for (id in ids) {
+                if (id == slot?.profileId) continue
+                try {
+                    val store = profileStore.history(id)
+                    val entries = store.load()
+                    if (entries.any { it.scoreId == scoreId }) store.save(entries.filter { it.scoreId != scoreId })
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // An unreadable history is left as it is; that profile reports it when it is opened.
+                }
+            }
+        }
     }
 
     fun dismissHistoryError() {
