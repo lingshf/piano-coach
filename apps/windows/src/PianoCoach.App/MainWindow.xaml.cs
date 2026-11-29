@@ -54,6 +54,10 @@ public sealed partial class MainWindow : Window
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _tempoTimer;
     private readonly InputInbox<QueuedInput> _played;
     private ScoreLoader? _loader;
+    private static readonly TimeSpan CloseSaveLimit = TimeSpan.FromSeconds(3);
+    private readonly PendingSaves _pendingSaves = new();
+    private bool _closeSaving;
+    private bool _closeAnyway;
     private ScoreDocument? _score;
     private PracticeSession? _session;
     private TempoSession? _tempo;
@@ -95,6 +99,7 @@ public sealed partial class MainWindow : Window
         DeviceBox.ItemsSource = new[] { MidiInputService.ComputerKeyboardDevice };
         DeviceBox.SelectionChanged += (_, _) => UpdateConnectButton();
         UpdateConnectButton();
+        Root.PreviewKeyDown += OnQuickFixKey;
         Root.PreviewKeyDown += (_, e) => OnKey(e, down: true);
         Root.PreviewKeyUp += (_, e) => OnKey(e, down: false);
         InitZoom();
@@ -105,24 +110,35 @@ public sealed partial class MainWindow : Window
                 _input.ConnectedKeyboard?.ReleaseAll(); // its key-up events go to another window now
             }
         };
-        Closed += (_, _) =>
+        Closed += (_, e) =>
         {
+            if (StoppedSave() is { } stopped)
+            {
+                _pendingSaves.Add(stopped);
+            }
+
+            if (!_closeAnyway && _pendingSaves.Any)
+            {
+                // Stopped practices are being saved (R4.4): the window stays until they are, or the player says to close anyway.
+                e.Handled = true;
+                if (!_closeSaving)
+                {
+                    _ = CloseAfterSaveAsync();
+                }
+
+                return;
+            }
+
+            LeaveQuickFixForAnotherScore();
+            (_quickFixSound as IDisposable)?.Dispose();
             _closed = true;
             _tempoTimer.Stop();
-            try
-            {
-                // The history file is written on a worker; give it a moment so a stopped practice is not lost.
-                SaveStoppedSession(closing: true)?.Wait(TimeSpan.FromSeconds(3));
-            }
-            catch (AggregateException)
-            {
-                // Could not be saved while closing (file in use or unwritable); nothing to show it on any more.
-            }
             _selection.Close();
             _demo.Dispose();
             _input.Dispose();
             _metronome.Dispose();
             _loader?.Dispose();
+            StopWatching();
             DisposeProfiles();
         };
         if (MidiInputService.FakePianoEnabled && Environment.GetEnvironmentVariable("PIANOCOACH_THEME") == "Dark")
@@ -182,6 +198,64 @@ public sealed partial class MainWindow : Window
         _ = AddImportedScoresAsync();
     }
 
+    /// <summary>
+    /// Saves every stopped practice not written yet before closing, waiting up to <see cref="CloseSaveLimit"/>; if one fails or is still
+    /// waiting, asks whether to try again or close without it ("Practice not saved").
+    /// </summary>
+    private async Task CloseAfterSaveAsync()
+    {
+        _closeSaving = true;
+        try
+        {
+            while (true)
+            {
+                ProgressText.Text = "Saving your practice…";
+                var unsaved = await _pendingSaves.TryAllAsync(CloseSaveLimit);
+                ProgressText.Text = "";
+                if (unsaved.Count == 0)
+                {
+                    break;
+                }
+
+                foreach (var popup in Microsoft.UI.Xaml.Media.VisualTreeHelper.GetOpenPopupsForXamlRoot(Root.XamlRoot))
+                {
+                    if (popup.Child is ContentDialog open)
+                    {
+                        open.Hide(); // only one dialog can be shown
+                    }
+                }
+
+                var dialog = new ContentDialog
+                {
+                    XamlRoot = Root.XamlRoot,
+                    Title = "Practice not saved",
+                    Content = new TextBlock
+                    {
+                        Text = (unsaved.Count == 1 ? "This practice" : $"{unsaved.Count} practices")
+                            + $" could not be saved to {string.Join(" and ", unsaved.Select(u => OwnerOf(u.Store)).Distinct())}'s history. "
+                            + string.Join(" ", unsaved.Select(u => u.Error).Distinct()),
+                        TextWrapping = TextWrapping.Wrap,
+                    },
+                    PrimaryButtonText = "Retry",
+                    CloseButtonText = "Close anyway",
+                    DefaultButton = ContentDialogButton.Primary,
+                };
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(dialog, "PracticeNotSaved");
+                if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+                {
+                    break;
+                }
+            }
+        }
+        finally
+        {
+            _closeSaving = false;
+        }
+
+        _closeAnyway = true;
+        Close();
+    }
+
     /// <summary>A score in the picker: bundled with the app, or imported by the user into <see cref="ImportedScoresDir"/>.</summary>
     private sealed record ScoreEntry(string Title, string Path, bool Imported, string? Attribution = null)
     {
@@ -199,11 +273,12 @@ public sealed partial class MainWindow : Window
         try
         {
             var files = await Task.Run(() => Directory.Exists(ImportedScoresDir)
-                ? Directory.EnumerateFiles(ImportedScoresDir, "*." + ScoreImport.Extension).Order(StringComparer.OrdinalIgnoreCase).ToList()
+                ? Directory.EnumerateFiles(ImportedScoresDir, "*." + ScoreImport.Extension).Order(StringComparer.OrdinalIgnoreCase)
+                    .Select(f => (File: f, Meta: ScoreMeta.Load(f))).ToList()
                 : []);
-            foreach (var file in files)
+            foreach (var (file, meta) in files)
             {
-                ScoreBox.Items.Add(new ScoreEntry(Path.GetFileNameWithoutExtension(file), file, true));
+                ScoreBox.Items.Add(new ScoreEntry(meta?.Title.Display(Path.GetFileNameWithoutExtension(file)) ?? Path.GetFileNameWithoutExtension(file), file, true));
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -211,6 +286,8 @@ public sealed partial class MainWindow : Window
             Show(InfoBarSeverity.Warning, "Could not list your imported scores", e.Message);
         }
     }
+
+    private void OnImportSplit(SplitButton sender, SplitButtonClickEventArgs e) => OnImport(sender, new RoutedEventArgs());
 
     private async void OnImport(object sender, RoutedEventArgs e)
     {
@@ -288,7 +365,11 @@ public sealed partial class MainWindow : Window
 
         try
         {
-            await Task.Run(() => File.Delete(entry.Path));
+            await Task.Run(() =>
+            {
+                File.Delete(entry.Path);
+                File.Delete(ScoreMeta.PathFor(entry.Path));
+            });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -311,7 +392,7 @@ public sealed partial class MainWindow : Window
     private async void OnScoreChanged(object sender, SelectionChangedEventArgs e)
     {
         var entry = ScoreBox.SelectedItem as ScoreEntry;
-        DeleteScoreButton.IsEnabled = entry?.Imported == true;
+        DeleteScoreButton.IsEnabled = QuickFixItem.IsEnabled = EditMuseScoreItem.IsEnabled = FixAudiverisItem.IsEnabled = SaveScoreAsItem.IsEnabled = entry?.Imported == true;
         if (_loader is not { } loader || entry is null)
         {
             return;
@@ -319,6 +400,7 @@ public sealed partial class MainWindow : Window
 
         if (!Equals(entry, _selection.CurrentKey))
         {
+            LeaveQuickFixForAnotherScore();
             if (_demo.Active)
             {
                 _demoStoppedBy = $"score change to {entry.Title}";
@@ -339,6 +421,7 @@ public sealed partial class MainWindow : Window
             if (await select == SelectOutcome.Loaded)
             {
                 CommitScore(_selection.Current!);
+                WatchSelected();
             }
         }
         catch (Exception ex) when (ex is FormatException or IOException or UnauthorizedAccessException or ObjectDisposedException)
@@ -352,7 +435,8 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private void CommitScore(ScoreDocument score)
+    /// <param name="place">Where the user was, kept when the same score reloads after an outside edit; null starts at the top.</param>
+    private void CommitScore(ScoreDocument score, PracticePlace? place = null)
     {
         var loader = _loader!;
         _score = score;
@@ -370,6 +454,15 @@ public sealed partial class MainWindow : Window
         FromPassBox.Value = 1;
         _fromPassNeeded = times > 1;
         FromPassBox.Visibility = _fromPassNeeded && !Kid ? Visibility.Visible : Visibility.Collapsed;
+        if (place?.Clamp(last, times) is { } kept)
+        {
+            SectionCheck.IsChecked = kept.Section;
+            FromBox.Value = kept.From;
+            ToBox.Value = kept.To;
+            FromPassBox.Value = kept.FromPass;
+            Score.KeepScroll(kept.ScrollOffset, kept.Following);
+        }
+
         NewSession();
     }
 
@@ -677,6 +770,12 @@ public sealed partial class MainWindow : Window
 
     private void UpdateHighlights()
     {
+        if (_quickFix is not null)
+        {
+            QuickFixHighlights();
+            return;
+        }
+
         var notes = new Dictionary<string, Color>();
         var keys = new Dictionary<int, Color>();
         string? follow = null;
@@ -1234,7 +1333,7 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private void OnKey(Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e, bool down)
     {
-        if (_input.ConnectedKeyboard is not { } keys || e.Key is < Windows.System.VirtualKey.A or > Windows.System.VirtualKey.Z)
+        if (_input.ConnectedKeyboard is not { } keys || e.Key is < Windows.System.VirtualKey.A or > Windows.System.VirtualKey.Z || (down && _quickFix is not null))
         {
             return;
         }

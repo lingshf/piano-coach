@@ -20,7 +20,8 @@ public struct TimemapEntry: Sendable, Decodable, Equatable {
 }
 
 /// What the expected-event rules need from Verovio's MEI export: staff and measure of every note,
-/// measure numbers, and which notes end a tie.
+/// measure numbers, and which notes end a tie. A cross-staff note (or chord) is written in its voice's
+/// `<staff>` with `@staff` naming the staff it is drawn on, which is the staff MusicXML gives it.
 public struct MEIIndex: Sendable {
     public private(set) var staffOfNote: [String: Int] = [:]
     public private(set) var measureOfNote: [String: Int] = [:]
@@ -50,6 +51,8 @@ public struct MEIIndex: Sendable {
     private final class Delegate: NSObject, XMLParserDelegate {
         var index = MEIIndex()
         private var staff: Int?
+        /// `@staff` of the enclosing chord, for a chord drawn on another staff.
+        private var chordStaff: Int?
         private var measure: Int?
         private var meterQuarters: Double?
         private var scoreDefs = 0
@@ -85,9 +88,11 @@ public struct MEIIndex: Sendable {
                 setMeter(count: attributes["meter.count"], unit: attributes["meter.unit"])
             case "staff":
                 staff = attributes["n"].flatMap(Int.init)
+            case "chord":
+                chordStaff = attributes["staff"].flatMap(Int.init)
             case "note":
                 if let id {
-                    index.staffOfNote[id] = staff
+                    index.staffOfNote[id] = attributes["staff"].flatMap(Int.init) ?? chordStaff ?? staff
                     index.measureOfNote[id] = measure
                 }
             case "tie":
@@ -115,6 +120,8 @@ public struct MEIIndex: Sendable {
         func parser(_ parser: XMLParser, didEndElement name: String, namespaceURI: String?, qualifiedName: String?) {
             if name == "staff" {
                 staff = nil
+            } else if name == "chord" {
+                chordStaff = nil
             } else if name == "scoreDef" {
                 inFirstScoreDef = false
             }
@@ -241,8 +248,10 @@ public enum PerformanceNoteIDs {
 
         // Verovio plays on-beat grace notes before their principal, so the principal's timemap onset can
         // come a little later than its written offset: take the nearest unused drawn note of that pitch up
-        // to half a quarter later. Each written note gets its fallback once, in written order, and reserves
-        // it; repeat occurrences reuse it.
+        // to half a quarter later (or 1/32 earlier, for written durations that do not quite add up, as in
+        // irregular cadenza runs), or, after grace notes (which Verovio may play for longer), up to the next
+        // written onset of that measure. Each written note gets its fallback once, in written order, and
+        // reserves it; repeat occurrences reuse it.
         struct FallbackKey: Hashable {
             var measure: Int
             var offset: Int
@@ -250,23 +259,32 @@ public enum PerformanceNoteIDs {
             var staves: [Int]
         }
         let late = offsetKey(0.5)
+        let early = offsetKey(1.0 / 32)
         var fallback: [FallbackKey: [Drawn]] = [:]
         let writtenOrder = events.indices.sorted {
             (events[$0].measureIndex, offsetKey(events[$0].offset), $0)
                 < (events[$1].measureIndex, offsetKey(events[$1].offset), $1)
         }
-        for i in writtenOrder {
+        for (n, i) in writtenOrder.enumerated() {
             let e = events[i]
             let staves = exact[i].staves.sorted()
             let offset = offsetKey(e.offset)
+            var limit = offset + late
+            if !e.event.graces.isEmpty {
+                let next = writtenOrder[(n + 1)...].lazy.map { events[$0] }
+                    .first { $0.measureIndex != e.measureIndex || offsetKey($0.offset) > offset }
+                limit =
+                    next.flatMap { $0.measureIndex == e.measureIndex ? offsetKey($0.offset) - 1 : nil }
+                    ?? offset + offsetKey(4)
+            }
             for pitch in e.event.pitches where exact[i].found[pitch]?.isEmpty ?? true {
                 let key = FallbackKey(measure: e.measureIndex, offset: offset, pitch: pitch, staves: staves)
                 guard fallback[key] == nil else { continue }
                 let candidates = drawn.filter {
-                    $0.key.measure == e.measureIndex && $0.key.pitch == pitch && $0.key.offset > offset
-                        && $0.key.offset <= offset + late
+                    $0.key.measure == e.measureIndex && $0.key.pitch == pitch && $0.key.offset >= offset - early
+                        && $0.key.offset <= max(limit, offset + late)
                 }
-                .sorted { $0.key.offset < $1.key.offset }
+                .sorted { abs($0.key.offset - offset) < abs($1.key.offset - offset) }
                 var pick: [Drawn] = []
                 for (_, notes) in candidates {
                     let free = notes.filter {

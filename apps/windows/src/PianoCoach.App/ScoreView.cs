@@ -57,6 +57,12 @@ public sealed partial class ScoreView : UserControl
     /// <summary>Raised with the reason when the score cannot be laid out again; it keeps its previous layout.</summary>
     public event EventHandler<string>? RenderFailed;
 
+    /// <summary>Raised with the id of the drawn note or rest nearest a click while <see cref="PickNotes"/> is on.</summary>
+    public event EventHandler<string>? NoteClicked;
+
+    /// <summary>When on, clicking the score picks the nearest note or rest (<see cref="NoteClicked"/>).</summary>
+    public bool PickNotes { get; set; }
+
     /// <summary>Raised when the zoom changes (buttons, keys, Ctrl + wheel or pinch).</summary>
     public event EventHandler? ZoomChanged;
 
@@ -74,6 +80,7 @@ public sealed partial class ScoreView : UserControl
         Content = _scroller;
         _canvas.RegionsInvalidated += OnRegionsInvalidated;
         _canvas.CreateResources += (_, _) => _documents = null;
+        _canvas.PointerPressed += OnPointerPressed;
         _scroller.SizeChanged += (_, _) => { _scrolls.LayoutStarted(); Relayout(); ShowCurrent(); ScheduleRender(); };
         _scroller.ViewChanged += OnViewChanged;
         SetZoomLimits();
@@ -264,6 +271,20 @@ public sealed partial class ScoreView : UserControl
         FollowChanged?.Invoke(this, EventArgs.Empty);
     }
 
+    /// <summary>The scroll position in DIPs, kept across a reload with <see cref="KeepScroll"/>.</summary>
+    public double ScrollOffset => _scroller.VerticalOffset;
+
+    /// <summary>After <see cref="SetPages"/> of a reloaded score: back to the old scroll position and follow state, once laid out.</summary>
+    public void KeepScroll(double offset, bool following)
+    {
+        SetFollowing(following);
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            ScrollTo(offset, disableAnimation: true);
+            ShowFollowState();
+        });
+    }
+
     private double PageTop(int page) => Enumerable.Range(0, page).Sum(PageHeight);
 
     private void BuildSystems()
@@ -417,6 +438,40 @@ public sealed partial class ScoreView : UserControl
             Apply(id, color);
         }
         _canvas.Invalidate();
+    }
+
+    private void OnPointerPressed(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+    {
+        if (!PickNotes)
+        {
+            return;
+        }
+
+        var point = e.GetCurrentPoint(_canvas).Position;
+        double top = 0;
+        for (var i = 0; i < _pages.Count; i++)
+        {
+            var h = PageHeight(i);
+            if (point.Y < top + h || i == _pages.Count - 1)
+            {
+                var w = _pages[i].Width * _draw;
+                // Nearest head within about two staff spaces (3% of the page width).
+                var nearest = (_pages[i].Heads ?? [])
+                    .Select(n => (n.Id, Distance: Math.Sqrt(Math.Pow(_left + (n.X * w) - point.X, 2) + Math.Pow(top + (n.Y * h) - point.Y, 2))))
+                    .Where(n => n.Distance <= Math.Max(12, 0.03 * w))
+                    .OrderBy(n => n.Distance)
+                    .FirstOrDefault();
+                if (nearest.Id is { } id)
+                {
+                    NoteClicked?.Invoke(this, id);
+                    e.Handled = true;
+                }
+
+                return;
+            }
+
+            top += h;
+        }
     }
 
     private double Width0 => Math.Max(1, _scroller.ActualWidth);

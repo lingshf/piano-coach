@@ -12,6 +12,8 @@
     6. Import… through the system file picker: a non-MusicXML file shows an error; a compressed .mxl (container.xml
        rootfile) is imported, listed and loaded; Delete removes it again (list and disk). Imported scores go to a scratch
        folder of this run (PIANOCOACH_SCORES_DIR, honoured only in test mode), never the user's own scores.
+    6c. From image/PDF… with a fake Audiveris (AUDIVERIS): progress, the proof-read review with title/level/tags, the
+       catalog sidecar, the fixes in the Import menu, reload after an outside edit and re-import after a new Audiveris export.
     7. Tempo mode at 80% with one early, one late and one missed event and one wrong note.
     8. History: the finished wait and tempo sessions are listed and saved (PIANOCOACH_HISTORY_DIR, a scratch folder of
        this run, test mode only); Delete removes one, which stays removed after restarting the app; Clear all empties
@@ -216,15 +218,23 @@ function Find-Picker([int[]]$Before) {
     $h = [PcWin]::FindDialog([int[]](@($proc.Id) + $hosts), [IntPtr]$script:Window.Current.NativeWindowHandle)
     if ($h -ne [IntPtr]::Zero) { $h }
 }
-# Clicks Import… and picks $Path in the system file dialog.
-function Import-File([string]$Path) {
+# Clicks Import… (or an item of its menu, such as From image/PDF…) and picks $Path in the system file dialog.
+function Import-File([string]$Path, [string]$MenuItem = '') {
     $before = [int[]]@(Get-Process PickerHost -ErrorAction SilentlyContinue | ForEach-Object Id)
-    Click 'ImportButton'
+    if ($MenuItem) { Import-Menu | Out-Null; (Wait-Until { Find-Name $MenuItem } 10 "the $MenuItem menu item").GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
+    else { Click 'ImportButton' }
     $dialog = Wait-Until { Find-Picker $before } 60 'the file picker'
     Wait-Until { [PcWin]::PickFile($dialog, $Path) } 15 'the File name box and Open button' | Out-Null
     Wait-Until { -not (Find-Picker $before) } 15 'the file picker to close' | Out-Null
 }
 # A compressed MusicXML (.mxl): the score is found through META-INF/container.xml, not by its name.
+# Opens the Import… split button's menu (image/PDF recognition and the fixes) and returns its expand/collapse pattern.
+function Import-Menu {
+    $b = Wait-Until { $e = Find 'ImportButton'; if ($e -and $e.Current.IsEnabled) { $e } } 15 'Import… enabled'
+    $menu = $b.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
+    $menu.Expand()
+    $menu
+}
 function New-Mxl([string]$Path, [string]$Xml) {
     Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
     $zip = [System.IO.Compression.ZipFile]::Open($Path, 'Create')
@@ -251,6 +261,19 @@ $env:PIANOCOACH_SCORES_DIR = $scores
 # Practice history likewise goes to this run's folder (PIANOCOACH_HISTORY_DIR, test mode only).
 $historyDir = Join-Path $work 'history'
 $env:PIANOCOACH_HISTORY_DIR = $historyDir
+# From image/PDF… runs the real tools/omr/omr.py (shipped with the app) against a fake Audiveris: it reports progress,
+# then writes the bundled twinkle.musicxml as the "recognised" score and a stand-in Audiveris book.
+$repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..\..')).Path
+$python = (Get-Command python -ErrorAction Stop).Source
+$shim = Join-Path $work 'fake-audiveris.cmd'
+Set-Content $shim "@`"$python`" `"$(Join-Path $repo 'tools\omr\tests\fake_audiveris.py')`" %*" -Encoding ascii
+$env:AUDIVERIS = $shim
+$env:FAKE_AUDIVERIS = @{
+    lines  = @('INFO  [{stem}] Book 100 | 1 sheet in {stem}', 'INFO  [{stem}] StepMonitoring 50 | HEADS', 'INFO  [{stem}] StepMonitoring 50 | SYMBOLS')
+    sleep  = 4
+    copies = @{ '{stem}.musicxml' = (Join-Path (Split-Path $App) 'Scores\twinkle.musicxml') }
+    files  = @{ '{stem}.omr' = 'book' }
+} | ConvertTo-Json -Compress
 $proc = Start-Process -FilePath $App -PassThru
 try {
     $script:Window = Wait-Until { App-Window } 60 'the app window'
@@ -499,6 +522,80 @@ try {
     Wait-Until { (Score-Items) -notcontains "e2e-import-$tag (imported)" } 15 'the imported score to be removed' | Out-Null
     Check (-not (Test-Path $stored)) 'deleting the imported score removes it from the list and from disk'
 
+    # 6c. From image/PDF… (OMR): progress, then the proof-read review with library details; Add stores the score and
+    # its catalog sidecar. Outside edits reload it at the same place, and a new export from Audiveris re-imports it.
+    Import-File (Join-Path $repo 'fixtures\omr\twinkle.png') 'From image/PDF…'
+    Wait-Until { Find-Name 'Reading "twinkle.png"' } 60 'the recognition progress dialog' | Out-Null
+    Wait-Until { (@($script:Window.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }) -like 'Recognising:*') } 30 'recognition progress' | Out-Null
+    Check $true 'From image/PDF… shows the recognition progress'
+    Shot '6c-omr-progress'
+    Wait-Until { Find-Name 'Recognised score' } 90 'the review dialog' | Out-Null
+    Check ([bool](Find-Name 'Check the score against the original')) 'the review dialog asks to proof-read the score against the original'
+    $omrTitle = "Twinkle OMR $tag"
+    Set-Text 'OmrTitleZh' '小星星'
+    Set-Text 'OmrTitleEn' $omrTitle
+    Select-Item 'OmrLevel' '1'
+    Set-Text 'OmrTags' 'Folk, kids'
+    Shot '6d-omr-review' 500
+    Click 'PrimaryButton'
+    $omrName = "小星星 · $omrTitle (imported)"
+    Wait-Until { (Text 'ProgressText') -like 'Pass 1*' } 30 'the recognised score to load' | Out-Null
+    $listed = Wait-Until { if ((Score-Items) -contains $omrName) { $true } } 15 'the recognised score in the list'
+    $omrStored = Join-Path $scores "$omrTitle.musicxml"
+    $meta = Get-Content (Join-Path $scores "$omrTitle.meta.json") -Raw | ConvertFrom-Json
+    Check ($listed -and (Test-Path $omrStored) -and $meta.title.zh -eq '小星星' -and $meta.level -eq 1 -and ($meta.tags -join ',') -eq 'folk,kids' -and $meta.source -eq 'imported' -and $meta.origin -eq 'omr') "the recognised score is added with its title, level and tags: $($meta | ConvertTo-Json -Compress)"
+    Shot '6e-omr-added' 500
+
+    $fix = Import-Menu
+    $items = Wait-Until { $m = Find-Name 'Edit in MuseScore…'; $a = Find-Name 'Fix recognition in Audiveris…'; if ($m -and $a -and $m.Current.IsEnabled -and $a.Current.IsEnabled -and (Find-Name 'Save MusicXML as…')) { $true } } 10 'the fixes in the Import menu'
+    Check $items 'for an imported score the Import menu offers fixing in MuseScore and Audiveris, and Save as'
+    $fix.Collapse()
+    Start-Sleep -Milliseconds 500
+
+    # An outside edit (as MuseScore would save it): the score reloads, keeping the place.
+    $edited = (Get-Content $omrStored -Raw) -replace '<step>C</step>', '<step>D</step>'
+    [IO.File]::WriteAllText("$omrStored.tmp", $edited); Move-Item -Force "$omrStored.tmp" $omrStored
+    Wait-Until { Find-Name "Reloaded `"小星星 · $omrTitle`"" } 30 'the reload notice' | Out-Null
+    Check $true 'an outside edit of the stored score reloads it'
+    Shot '6g-omr-reloaded' 500
+    # A new export from Audiveris (after a fix there) replaces the stored score.
+    $scale = Get-Content (Join-Path (Split-Path $App) 'Scores\c-major-scale.musicxml') -Raw
+    [IO.File]::WriteAllText($meta.export, $scale)
+    Wait-Until { if ((Get-Content $omrStored -Raw) -eq $scale) { $true } } 30 'the re-import from the Audiveris export' | Out-Null
+    Wait-Until { Find-Name "Reloaded `"小星星 · $omrTitle`"" } 30 'the reload after the re-import' | Out-Null
+    Check $true 'a new MusicXML export from Audiveris is re-imported and reloaded'
+
+    # Quick fix in the app: pick the first note, raise it a semitone, make it a half note (the measure is flagged), undo
+    # the duration, save. The stored MusicXML gets the sharp and stable note ids.
+    Import-Menu | Out-Null
+    $quick = Wait-Until { Find-Name 'Quick fix in Piano Coach' } 10 'the quick fix menu item'
+    $quick.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Wait-Until { (Text 'QuickFixNote') -like 'Measure 1: C4, quarter*' } 30 'quick fix on the first note' | Out-Null
+    function Tap-Vk([int[]]$Keys) {
+        [void][PcWin]::SetForegroundWindow([IntPtr]$script:Window.Current.NativeWindowHandle)
+        (Find 'ZoomResetButton').SetFocus()
+        Start-Sleep -Milliseconds 300
+        foreach ($k in $Keys) { [PcWin]::Tap([char]$k, 60); Start-Sleep -Milliseconds 300 }
+    }
+    Tap-Vk 0x26 # Up
+    Wait-Until { (Text 'QuickFixNote') -like 'Measure 1: C♯4, quarter*unsaved*' } 15 'the note raised to C#4' | Out-Null
+    Tap-Vk 0x32 # 2: half note
+    Wait-Until { (Text 'QuickFixIssues') -like '*measure 1 has 5 of 4 beats (too long)*' } 15 'the overfull measure flagged' | Out-Null
+    Check $true 'quick fix raises a note with ↑ and flags a measure made too long with 2 (half note)'
+    Shot '6h-quick-fix' 800
+    Click 'QuickFixUndo'
+    Wait-Until { (Text 'QuickFixIssues') -eq '' -and (Text 'QuickFixNote') -like 'Measure 1: C♯4, quarter*' } 15 'the duration undone' | Out-Null
+    Click 'QuickFixSave'
+    $saved = Wait-Until { $x = Get-Content $omrStored -Raw; if ($x -match '<accidental>sharp</accidental>' -and $x -match 'id="pcn') { $x } } 15 'the fixes saved'
+    Check ($saved -match '<step>C</step><alter>1</alter><octave>4</octave>' -or $saved -match '<step>C</step>\s*<alter>1</alter>\s*<octave>4</octave>') 'Save writes the fixed pitch and note ids to the stored MusicXML'
+    Click 'QuickFixDone'
+    Wait-Until { -not (Find 'QuickFixPanel') -or (Find 'QuickFixPanel').Current.IsOffscreen } 10 'quick fix closed' | Out-Null
+    Check $true 'Done leaves quick fix'
+    Click 'DeleteScoreButton'
+    Click 'PrimaryButton'
+    Wait-Until { (Score-Items) -notcontains $omrName } 15 'the recognised score to be removed' | Out-Null
+    Check (-not (Test-Path $omrStored) -and -not (Test-Path (Join-Path $scores "$omrTitle.meta.json"))) 'deleting it removes the score and its sidecar'
+
     Click 'AboutButton'
     $names = Wait-Until {
         $n = @($script:Window.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name })
@@ -704,8 +801,42 @@ try {
     Remove-Item "$miaFile.unreadable"
     Click 'CloseButton'
 
+    # M0 #55: a stopped practice (one completed pass, goal not reached) whose save fails is never lost silently. Me's history
+    # file is replaced by a folder, so every write to it fails.
+    $meFile = Join-Path $historyDir 'history-default.json'
+    function Stop-After-One-Pass([string]$What) {
+        (Find 'GoalBox').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern).SetValue(3)
+        Select-Device 'Fake piano (test)'
+        Click 'ConnectButton'
+        Wait-Until { (Text 'ProgressText') -like '*Pass 2*' } 180 "a completed pass ($What)" | Out-Null
+        Click 'DisconnectButton'
+    }
+    Stop-After-One-Pass 'before a profile switch'
+    Remove-Item $meFile -ErrorAction SilentlyContinue
+    New-Item -ItemType Directory $meFile | Out-Null
+    Click 'ProfileButton'
+    (Wait-Until { Find-Name '🐰 Mia' } 15 'Mia in the picker').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Wait-Until { Find-Name 'Me: Could not save this session to the history' } 30 "the failed save of Me's practice after switching to Mia" | Out-Null
+    Check $true "switching profiles reports the old profile's failed save by its name"
+    Click 'KidSwitchButton'
+    (Wait-Until { Find-Name '🙂 Me' } 15 'Me in the picker').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Wait-Until { [bool](Find 'ImportButton') } 15 'the adult layout' | Out-Null
+    # M0 #66: the practice is left by Restart (its save fails in the background) and the new one has no pass to save;
+    # closing must still wait for the earlier saves (this one and the one from the switch) and ask.
+    Stop-After-One-Pass 'before a restart'
+    Click 'RestartButton'
+    Wait-Until { (Text 'ProgressText') -like 'Pass 1*' } 15 'the restarted practice' | Out-Null
+    $script:Window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close()
+    Wait-Until { Find-Name 'Practice not saved' } 15 'the Practice not saved dialog on close' | Out-Null
+    Check (-not $proc.HasExited -and [bool](Find-Name 'Close anyway')) 'closing with a practice left unsaved by a restart keeps the window and offers Retry or Close anyway'
+    Remove-Item $meFile
+    Click 'PrimaryButton'
+    Check ($proc.WaitForExit(15000)) 'after Retry succeeds the window closes'
+    $kept = Saved-History
+    Check ($kept.Count -eq 2 -and -not ($kept | Where-Object goalReached)) "Retry saved both left practices (switch and restart) to Me's history ($($kept.Count) entries)"
+
     # Dark theme (test-only override): with two profiles the app starts on the picker; the kid home and practice follow.
-    Stop-Process -Id $proc.Id
+    if (-not $proc.HasExited) { Stop-Process -Id $proc.Id }
     $proc.WaitForExit()
     $env:PIANOCOACH_THEME = 'Dark'
     $proc = Start-Process -FilePath $App -PassThru

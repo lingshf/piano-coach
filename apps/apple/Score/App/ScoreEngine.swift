@@ -52,11 +52,6 @@ actor ScoreEngine {
 
     private var toolkit: UnsafeMutableRawPointer?
 
-    /// About two layout units per point keeps a staff roughly 36 pt tall on any screen.
-    nonisolated static func layoutWidth(forViewWidth points: Double) -> Int {
-        Int(min(2800, max(800, points * 2)) / 100) * 100
-    }
-
     /// Page height in layout units. One tall page fits the built-in scores; UI tests pass
     /// `-scorePageHeight` to split a score into several pages, as a very long score would be.
     nonisolated static var pageHeight: Int {
@@ -90,7 +85,7 @@ actor ScoreEngine {
     }
 
     /// - Parameter width: Verovio page width in layout units. Callers derive it from the view width
-    ///   (see `ScoreEngine.layoutWidth`) so systems break to fit the screen.
+    ///   (see `ScoreZoom.layoutWidth`) so systems break to fit the screen.
     func load(_ file: ScoreFile, width: Int) throws -> LoadedScore {
         let data = try Data(contentsOf: file.url)
         let tk = try handle()
@@ -163,59 +158,71 @@ actor ScoreEngine {
     }
 }
 
-/// A score in the list: bundled with the app (public domain, from fixtures/scores, plus three PDMX scores
-/// from fixtures/complex) or imported by the user into the app sandbox. Imported files never go into the
-/// repo, CI or the IPA.
+/// A score in the list: bundled with the app (the D12 catalog, fixtures/library/catalog.json, plus the C major
+/// scale) or imported by the user into the app sandbox. Imported files never go into the repo, CI or the
+/// IPA; they have no catalog record, so no level ("未分级 Unrated").
 struct ScoreFile: Identifiable, Hashable, Sendable {
     let id: String
     let url: URL
+    /// In the app's language (the catalog title), or the file's own title for an imported score.
     let title: String
     let format: ScoreFormat
     let isImported: Bool
-    /// The credit line shown under the score and on the About screen (fixtures/complex/SOURCES.md).
+    /// The credit line shown under the score and on the About screen (the catalog's attribution).
     var attribution: String? = nil
+    /// The catalog record: level, tags, both titles, key, metre and length.
+    var piece: LibraryPiece? = nil
 
-    /// The built-in PDMX scores: file name, title and the work and licence from SOURCES.md.
-    static let pdmx: [(name: String, title: String, work: String, licence: String)] = [
-        ("fur-elise", "Für Elise (Beethoven)", "Beethoven, Bagatelle in A minor WoO 59 \"Für Elise\"", "CC0 1.0"),
-        (
-            "chopin-nocturne-op9-no2", "Nocturne Op. 9 No. 2 (Chopin)",
-            "Chopin, Nocturne in E-flat major Op. 9 No. 2", "Public Domain Mark 1.0"
-        ),
-        ("satie-gymnopedie-1", "Gymnopédie No. 1 (Satie)", "Satie, Gymnopédie No. 1 (1888)", "CC0 1.0"),
-    ]
+    /// The title in the other language, shown smaller.
+    var otherTitle: String? { piece?.title.other(chinese: Self.chinese) }
 
-    static func attribution(work: String, licence: String) -> String {
-        "\(work) · from PDMX / MuseScore.com · \(licence)"
+    /// "C major · 4/4 · 0:32".
+    var details: String {
+        [piece?.key, piece?.metre, piece?.lengthText].compactMap { $0 }.joined(separator: " · ")
     }
+
+    static var chinese: Bool { Locale.preferredLanguages.first?.hasPrefix("zh") == true }
+
+    /// The catalog bundled from fixtures/library (nil only if the bundle is broken).
+    static let catalog: LibraryCatalog? = Bundle.main.url(
+        forResource: "catalog", withExtension: "json", subdirectory: "library"
+    )
+    .flatMap { try? Data(contentsOf: $0) }
+    .flatMap { try? LibraryCatalog.parse($0) }
+
+    /// The C major scale is a warm-up with no catalog entry; it opens level 1.
+    static let scale = LibraryPiece(
+        id: "c-major-scale", title: Bilingual(zh: "C大调音阶", en: "C Major Scale", pinyin: "C da diao yin jie"),
+        composer: Bilingual(zh: "练习", en: "Exercise", pinyin: "lian xi"), level: 1, tags: ["five-finger", "scales"],
+        key: "C major", metre: "4/4", file: "scores/c-major-scale.musicxml")
 
     static func bundled() -> [ScoreFile] {
-        simplified() + pdmxScores()
+        ([scale] + (catalog?.pieces ?? [])).compactMap(file)
     }
 
-    /// The PDMX files are copied to the bundle root (not `scores/`, which has a simplified `fur-elise`).
-    private static func pdmxScores() -> [ScoreFile] {
-        pdmx.compactMap { item in
-            Bundle.main.url(forResource: item.name, withExtension: "musicxml").map { url in
-                ScoreFile(
-                    id: "pdmx/\(item.name)", url: url, title: item.title, format: .musicXML, isImported: false,
-                    attribution: attribution(work: item.work, licence: item.licence))
-            }
+    /// Where a catalog piece is in the bundle. The ids of the earlier built-in scores stay as they were, so
+    /// their history and stars carry over: `scores/x` is `x`, and the PDMX scores (copied to the bundle root,
+    /// as `scores/` has a simplified `fur-elise`) are `pdmx/x`.
+    private static func file(_ piece: LibraryPiece) -> ScoreFile? {
+        guard piece.source == "bundled", let path = piece.file else {
+            return nil
         }
-    }
-
-    private static func simplified() -> [ScoreFile] {
-        let urls = Bundle.main.urls(forResourcesWithExtension: "musicxml", subdirectory: "scores") ?? []
-        let order = ["c-major-scale", "twinkle", "ode-to-joy", "minuet-in-g", "fur-elise", "canon-in-d"]
-        return
-            urls
-            .map { url in
-                let id = url.deletingPathExtension().lastPathComponent
-                let text = (try? Data(contentsOf: url)).flatMap { try? ScoreImport.decodeMusicXML($0) } ?? ""
-                return ScoreFile(
-                    id: id, url: url, title: ScoreImport.title(ofMusicXML: text) ?? id, format: .musicXML,
-                    isImported: false)
+        let name = (path as NSString).lastPathComponent
+        let stem = (name as NSString).deletingPathExtension
+        let ext = (name as NSString).pathExtension
+        let (id, directory): (String, String?) =
+            switch (path as NSString).deletingLastPathComponent {
+            case "scores": (stem, "scores")
+            case "complex/scores": ("pdmx/\(stem)", nil)
+            default: (piece.id, "library/scores")
             }
-            .sorted { (order.firstIndex(of: $0.id) ?? .max, $0.id) < (order.firstIndex(of: $1.id) ?? .max, $1.id) }
+        guard let url = Bundle.main.url(forResource: stem, withExtension: ext, subdirectory: directory),
+            let format = ScoreFormat(rawValue: ext.lowercased())
+        else {
+            return nil
+        }
+        return ScoreFile(
+            id: id, url: url, title: piece.title.inLanguage(chinese: chinese), format: format, isImported: false,
+            attribution: piece.attribution, piece: piece)
     }
 }

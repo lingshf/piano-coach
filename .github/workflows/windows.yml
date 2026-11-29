@@ -2,9 +2,9 @@ name: windows
 
 on:
   push:
-    paths: ["apps/windows/**", "spec/**", "fixtures/**", ".github/workflows/windows.yml"]
+    paths: ["apps/windows/**", "spec/**", "fixtures/**", "tools/omr/**", ".github/workflows/windows.yml"]
   pull_request:
-    paths: ["apps/windows/**", "spec/**", "fixtures/**", ".github/workflows/windows.yml"]
+    paths: ["apps/windows/**", "spec/**", "fixtures/**", "tools/omr/**", ".github/workflows/windows.yml"]
   workflow_dispatch:
 
 permissions:
@@ -38,6 +38,32 @@ jobs:
           python -m ruff check fixtures/tools
           python fixtures/tools/gen_complex.py
           git diff --exit-code -- fixtures/complex
+
+      # Audiveris (AGPL) is only used by the tests here, as the external program users install; it is never shipped.
+      - name: Cache Audiveris (OMR integration tests)
+        id: audiveris-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/audiveris
+          key: audiveris-5.11.0-windowsConsole-x86_64
+
+      - name: Unpack Audiveris
+        if: steps.audiveris-cache.outputs.cache-hit != 'true'
+        working-directory: .
+        run: |
+          $msi = Join-Path $env:RUNNER_TEMP 'audiveris.msi'
+          Invoke-WebRequest https://github.com/Audiveris/audiveris/releases/download/5.11.0/Audiveris-5.11.0-windowsConsole-x86_64.msi -OutFile $msi
+          $p = Start-Process msiexec -ArgumentList '/a', "`"$msi`"", '/qn', "TARGETDIR=`"$env:RUNNER_TEMP\audiveris`"" -Wait -PassThru
+          if ($p.ExitCode) { throw "msiexec /a failed: $($p.ExitCode)" }
+
+      - name: OMR wrapper (ruff, unit tests with a fake Audiveris, round trip with the real one)
+        working-directory: .
+        run: |
+          python -m ruff format --check --config fixtures/tools/ruff.toml tools/omr
+          python -m ruff check --config fixtures/tools/ruff.toml tools/omr
+          $env:AUDIVERIS = Join-Path $env:RUNNER_TEMP 'audiveris\Audiveris'
+          if (-not (Test-Path (Join-Path $env:AUDIVERIS 'Audiveris.exe'))) { throw "Audiveris.exe not found under $env:AUDIVERIS" }
+          python -m unittest discover -v -s tools/omr/tests
 
       - uses: actions/setup-dotnet@v4
         with:
