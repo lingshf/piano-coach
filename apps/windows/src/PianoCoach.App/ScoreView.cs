@@ -92,6 +92,19 @@ public sealed partial class ScoreView : UserControl
         _canvas.Invalidate();
     }
 
+    // Win2D throws E_INVALIDARG instead of returning null when the id is on another page.
+    private static CanvasSvgNamedElement? Find(CanvasSvgDocument doc, string id)
+    {
+        try
+        {
+            return doc.FindElementById(id);
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
+    }
+
     private void Apply(string id, Color? color)
     {
         if (_documents is null)
@@ -101,7 +114,7 @@ public sealed partial class ScoreView : UserControl
 
         foreach (var doc in _documents)
         {
-            if (doc.FindElementById(id) is not { } element)
+            if (Find(doc, id) is not { } element)
             {
                 continue;
             }

@@ -317,6 +317,25 @@ try {
     Click 'PrimaryButton'
     Wait-Until { (Score-Items) -notcontains "e2e-nested-$tag (imported)" } 15 'the nested-repeats score to be removed' | Out-Null
 
+    # A multi-page score colours notes on later pages: each page's SVG lacks the other pages' ids, which must not blank or crash the score.
+    $long = Join-Path $work "e2e-long-$tag.musicxml"
+    Copy-Item (Join-Path $fixtures 'scores\fur-elise.musicxml') $long
+    Import-File $long
+    Wait-Until { @($script:Window.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }) -like "*e2e-long-$tag.musicxml*is now in the score list*" } 90 'the long-score import' | Out-Null
+    Wait-Until { ((Text 'ProgressText') -like 'Pass 1*') -and (Find 'ImportButton').Current.IsEnabled } 30 'the long score to load' | Out-Null
+    $section.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    foreach ($b in @(@('ToBox', 80), @('FromBox', 70))) {
+        (Find $b[0]).GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern).SetValue($b[1])
+    }
+    $later = Wait-Until { $t = Text 'ProgressText'; if ($t -like '*measure 70*') { $t } } 15 'the section to start at measure 70'
+    Start-Sleep -Milliseconds 800
+    Check ([bool]$later -and -not $proc.HasExited) "a three-page score is imported and its later-page notes are coloured without a crash ($later)"
+    Shot '6-long-score'
+    $section.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    Click 'DeleteScoreButton'
+    Click 'PrimaryButton'
+    Wait-Until { (Score-Items) -notcontains "e2e-long-$tag (imported)" } 15 'the long score to be removed' | Out-Null
+
     $mxl = Join-Path $work "e2e-import-$tag.mxl"
     New-Mxl $mxl (Get-Content (Join-Path (Split-Path $App) 'Scores\twinkle.musicxml') -Raw)
     Import-File $mxl
