@@ -598,7 +598,10 @@ class EmulatorJourneyTest {
         waitFor("demo stopped, back at the section start") { !vm.ui.value.demoPlaying && vm.ui.value.followMeasure == sectionStart }
     }
 
-    /** The whole current system, as drawn (R8.11), from the top of the score view down: (top, bottom) px vs the view's height. */
+    /**
+     * The whole current system, as drawn (R8.11), is in the score view, and the next one too when both
+     * fit. The view turns (current system to the top) only when they are not, as on Windows (#43).
+     */
     private fun currentSystemInView(what: String) {
         compose.waitForIdle()
         val density = compose.activity.resources.displayMetrics.density
@@ -609,13 +612,15 @@ class EmulatorJourneyTest {
         val layouts =
             vm.ui.value.pages
                 .map { it.layout }
-        val (current, _) = ScoreFollow.spans(layouts, vm.ui.value.followMeasure!!, widthPx)!!
+        val (current, next) = ScoreFollow.spans(layouts, vm.ui.value.followMeasure!!, widthPx)!!
         val top = current.top - scrollPx
         val bottom = current.bottom - scrollPx
         assertTrue("$what: the system's top ($top px) is in view", top >= -2f)
-        assertTrue("$what: it sits at the top of the view ($top px)", top <= 16f * density)
         // A system taller than the view shows from its top; otherwise all of it is in view.
         assertTrue("$what: its bottom ($bottom px) is in the view ($heightPx px)", bottom <= heightPx + 2f || current.bottom - current.top > heightPx)
+        if (next.bottom - current.top <= heightPx) {
+            assertTrue("$what: the next system (to ${next.bottom - scrollPx} px) is in view too", next.bottom - scrollPx <= heightPx + 2f)
+        }
     }
 
     private fun zoomTo(percent: Int, how: () -> Unit) {
@@ -629,9 +634,9 @@ class EmulatorJourneyTest {
         SystemClock.sleep(800)
     }
 
-    /** AN18: zoom 50–200% re-engraves the score, which reflows; the current system stays at the top of the view. */
+    /** AN18: zoom 50–200% re-engraves the score, which reflows; the whole current system stays in view. */
     @Test
-    fun zoomReEngravesTheScoreAndKeepsTheWholeCurrentSystemAtTheTop() {
+    fun zoomReEngravesTheScoreAndKeepsTheWholeCurrentSystemInView() {
         waitFor("bundled scores listed") {
             vm.ui.value.scores
                 .isNotEmpty()
@@ -647,6 +652,8 @@ class EmulatorJourneyTest {
         connectFakePiano()
         compose.onNodeWithTag("zoomReset").assertTextEquals("100%")
         playUntilMeasure(12)
+        // The follow scroll animates after the cursor moves.
+        SystemClock.sleep(800)
         val systems = mutableMapOf<Int, Int>()
 
         currentSystemInView("100%")
