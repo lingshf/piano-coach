@@ -20,7 +20,7 @@ public sealed partial class MainWindow
     private const string ProofReadTitle = "Check the score against the original";
     private const string ProofReadText =
         "Recognition from an image (OMR) makes mistakes: wrong pitches or rhythms, missed accidentals, ties, voices or repeats. " +
-        "Proof-read it before practising. Fix mistakes with Fix ▸ Edit in MuseScore, or Fix recognition in Audiveris.";
+        "Proof-read it before practising. Fix mistakes from the arrow of Import…: Edit in MuseScore, or Fix recognition in Audiveris.";
 
     private static readonly string[] OmrTypes = [".png", ".jpg", ".jpeg", ".tif", ".tiff", ".pdf"];
 

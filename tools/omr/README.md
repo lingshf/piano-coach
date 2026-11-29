@@ -79,7 +79,7 @@ pass and scroll position. A notice says *Reloaded "…"*. If the new file can't 
 loaded and a warning says why.
 
 **MuseScore**
-1. Fix ▸ **Edit in MuseScore…** opens the file in MuseScore. If MuseScore isn't installed, the app tells you where
+1. Import ▾ ▸ **Edit in MuseScore…** opens the file in MuseScore. If MuseScore isn't installed, the app tells you where
    to get it. If it's installed somewhere unusual, set `MUSESCORE` to `MuseScore4.exe`.
 2. Correct the notes.
 3. Choose **File ▸ Export ▸ MusicXML**, uncompressed `.musicxml`. Save it over the same file, at the path the app
@@ -87,7 +87,7 @@ loaded and a warning says why.
 4. Switch back to Piano Coach. The score has already reloaded.
 
 **Audiveris**
-1. Fix ▸ **Fix recognition in Audiveris…** opens the book in the Audiveris editor. In the review dialog, before
+1. Import ▾ ▸ **Fix recognition in Audiveris…** opens the book in the Audiveris editor. In the review dialog, before
    you've added the score, this is **Open in Audiveris…**.
 2. Select the wrong symbols and correct them. Audiveris's
    [user manual](https://audiveris.github.io/audiveris/_pages/guides/main/) explains how.
@@ -103,7 +103,6 @@ Audiveris, so it runs in CI. Screenshots from that run:
 | Recognising (progress, Cancel) | ![Progress](docs/6c-omr-progress.png) |
 | Review: proof-read notice, title, level, tags | ![Review](docs/6d-omr-review.png) |
 | Added and loaded, with the proof-read reminder | ![Added](docs/6e-omr-added.png) |
-| The fix items in the Import menu | ![Import menu with the fixes](docs/6f-fix-menu.png) |
 | Reloaded after an outside edit | ![Reloaded](docs/6g-omr-reloaded.png) |
 
 ## Accuracy: what to expect

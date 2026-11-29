@@ -13,7 +13,7 @@
        rootfile) is imported, listed and loaded; Delete removes it again (list and disk). Imported scores go to a scratch
        folder of this run (PIANOCOACH_SCORES_DIR, honoured only in test mode), never the user's own scores.
     6c. From image/PDF… with a fake Audiveris (AUDIVERIS): progress, the proof-read review with title/level/tags, the
-       catalog sidecar, the Fix menu, reload after an outside edit and re-import after a new Audiveris export.
+       catalog sidecar, the fixes in the Import menu, reload after an outside edit and re-import after a new Audiveris export.
     7. Tempo mode at 80% with one early, one late and one missed event and one wrong note.
     8. History: the finished wait and tempo sessions are listed and saved (PIANOCOACH_HISTORY_DIR, a scratch folder of
        this run, test mode only); Delete removes one, which stays removed after restarting the app; Clear all empties
@@ -549,7 +549,6 @@ try {
     $fix = Import-Menu
     $items = Wait-Until { $m = Find-Name 'Edit in MuseScore…'; $a = Find-Name 'Fix recognition in Audiveris…'; if ($m -and $a -and $m.Current.IsEnabled -and $a.Current.IsEnabled -and (Find-Name 'Save MusicXML as…')) { $true } } 10 'the fixes in the Import menu'
     Check $items 'for an imported score the Import menu offers fixing in MuseScore and Audiveris, and Save as'
-    Shot '6f-fix-menu' 500
     $fix.Collapse()
     Start-Sleep -Milliseconds 500
 
