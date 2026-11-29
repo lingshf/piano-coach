@@ -60,7 +60,8 @@ final class MIDIManager {
 
     init() {
         let outputs = PianoOutputs { [weak self] message, piano in
-            self?.transmit(message, to: piano) ?? String(localized: "MIDI is unavailable.")
+            guard let self else { return String(localized: "MIDI is unavailable.") }
+            return self.transmit(message, to: piano)
         }
         outputs.onHealthChange = { [weak self] health in self?.health = health }
         self.outputs = outputs
