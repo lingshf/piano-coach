@@ -7,7 +7,7 @@ It passes the shared [fixtures](../../fixtures/README.md) for the [matching rule
 
 | Project | Context | Depends on |
 | --- | --- | --- |
-| `src/PianoCoach.Score` | Verovio (P/Invoke to `verovio.dll`), R1 expected events, tie-merged playback notes, SVG for Direct2D | — |
+| `src/PianoCoach.Score` | R8 expected events read from the original MusicXML (`PerformanceScore`: performance order, piano part, graces, ornaments, arpeggios, tempo map); Verovio (P/Invoke to `verovio.dll`) only draws and supplies note ids; tie-merged playback notes; SVG and measure boxes for Direct2D | — |
 | `src/PianoCoach.Input` | MIDI 1.0 / UMP decoding to played notes (R2), BLE-MIDI packet decoder, `ConnectionGate` (R2.3: notes from an old, switched or lost connection are dropped) | — |
 | `src/PianoCoach.Practice` | Wait mode, sections, passes, goal, report (R3–R5); tempo mode (`TempoSession`, R6/D7). The only judge (D1); plain .NET, no WinUI/WinRT | — |
 | `src/PianoCoach.Playback` | Demo schedule (`DemoPlan`) and `DemoPlayer` (lifetime: a pending start can be cancelled, a new run starts only after the old one released its notes) behind `IDemoOutput` | Score |
@@ -34,7 +34,10 @@ the app and uploads it as the `PianoCoach-win-x64` artifact: unzip and run `Pian
 
 ## Use
 
-1. Pick a score (the four built-in fixture scores), hands, optional section (measures From–To) and the clean-pass goal.
+1. Pick a score (the built-in fixture scores or one you import), hands, optional section and the clean-pass goal.
+   A section starts at measure **From** on its **Time**-th playing and runs in performance order (repeats and jumps
+   expanded, R8) until measure **To**, so it may run on through a repeat; the progress line names the playing, e.g.
+   "measure 5 (2nd time)".
    Changing any of these starts a new practice.
 2. **Piano:** press **Find devices** (lists USB/OS MIDI inputs and scans 5 s for Bluetooth LE MIDI), pick one, press
    **Connect**. Nothing is opened automatically. If the piano disconnects, the app says so and waits for you to pick
@@ -44,7 +47,9 @@ the app and uploads it as the `PianoCoach-win-x64` artifact: unzip and run `Pian
    notes) updates as you play. **Pause**/**Resume** stops the clock; **Restart** starts the section again.
 4. **Tempo mode** (Practice panel, Mode: Tempo) plays along instead of waiting: pick 50–120% of the score's marked tempo, press
    **Start**, and after a count-in of one measure (metronome clicks; **Metronome** keeps clicking while you play)
-   each event is graded on time (±100 ms), early or late (up to ±250 ms) or missed. A chord counts at its last note.
+   each event is graded on time (±100 ms), early or late (up to ±250 ms) or missed. A chord counts at its last note,
+   an arpeggiated chord at its first matched note; due times follow the score's tempo changes scaled by your percent,
+   and the count-in uses the tempo at the start.
    The report adds the timing line (on time, early, late, missed; mean offset) and lists the events that were not
    on time. **Pause** freezes the song clock.
 5. **Demo** plays the selected hands at the chosen speed and highlights notes in orange. It never counts as a pass;
@@ -55,6 +60,10 @@ the app and uploads it as the `PianoCoach-win-x64` artifact: unzip and run `Pian
    not continue on the PC; R7 lets each platform choose). If the piano's MIDI out cannot be opened, or Bluetooth
    writes start failing, the app says so and the demo does not play on the PC instead; reconnect, or Disconnect to
    play it on the PC. If releasing the notes cannot be confirmed, a warning says so. There is no demo pause on Windows.
+   The demo plays in performance order (repeats and jumps expanded).
+   **Following** (R8.11): in wait mode, tempo mode and the demo the current measure is shaded and the score scrolls
+   so the current and next system stay in view; choosing a section jumps to its start. Scrolling the score yourself
+   pauses following and shows **跟随 · Follow**; press it to return to the current measure.
 6. **Import…** adds your own MusicXML (`.musicxml`, `.xml`) or compressed `.mxl` score, up to 20 MB. The app checks
    it strictly (UTF-8 or UTF-16 with a BOM, a `score-partwise`/`score-timewise` root, the `.mxl` rootfile from
    `META-INF/container.xml`, at most 1000 ZIP entries and 20 MB unpacked), test-loads it with Verovio and keeps a copy
@@ -131,8 +140,11 @@ pressed note by note; the metronome only counts its clicks.
   and closing waits at most 500 ms for the queue to drain.
 - **USB MIDI** uses WinRT `Windows.Devices.Midi`; Windows MIDI Services (MIDI 2.0) comes later.
   A device watcher reports removal of the connected port.
-- Expected events come from Verovio's own timemap and MEI with `xmlIdSeed: 1`, so note ids match the fixtures;
-  tests check the app's layout options do not change them.
+- Expected events (pitches, measures, occurrences, quarters) come from the original MusicXML via `PerformanceScore`,
+  checked against `fixtures/complex`. Verovio (MEI with `xmlIdSeed: 1`, timemap) only draws: each written note is
+  matched to its drawn note by measure, offset, staff and pitch (an on-beat grace can delay a principal by up to half
+  a quarter; each written note keeps its own drawn note across repeats). A copy with staff counts moved up front is
+  given to Verovio, since a staff count that grows mid-part crashes it.
 
 ## Verovio and LGPL-3.0
 

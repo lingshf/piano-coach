@@ -317,6 +317,46 @@ try {
     Click 'PrimaryButton'
     Wait-Until { (Score-Items) -notcontains "e2e-nested-$tag (imported)" } 15 'the nested-repeats score to be removed' | Out-Null
 
+    # R8.11 (W15): a long score follows the current measure, pauses following on a manual scroll and resumes on 跟随.
+    $long = Join-Path $work "e2e-follow-$tag.musicxml"
+    Copy-Item (Join-Path $fixtures 'scores\fur-elise.musicxml') $long
+    Import-File $long
+    Wait-Until { @($script:Window.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }) -like "*e2e-follow-$tag.musicxml*is now in the score list*" } 90 'the long-score import' | Out-Null
+    Wait-Until { ((Text 'ProgressText') -like 'Pass 1*') -and (Find 'ImportButton').Current.IsEnabled } 30 'the long score to load' | Out-Null
+    $scroll = (Find 'ScoreScroller').GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern)
+    function Scroll-Percent { $scroll.Current.VerticalScrollPercent }
+    # A collapsed button leaves the automation tree.
+    function Follow-Hidden { $b = Find 'FollowButton'; -not $b -or $b.Current.IsOffscreen }
+    Check ((Scroll-Percent) -le 1) "the long score starts at the top ($(Scroll-Percent)%)"
+    $section.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    foreach ($b in @(@('ToBox', 80), @('FromBox', 70))) {
+        (Find $b[0]).GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern).SetValue($b[1])
+    }
+    Wait-Until { (Text 'ProgressText') -like '*measure 70*' } 15 'the section to start at measure 70' | Out-Null
+    $down = Wait-Until { $v = Scroll-Percent; if ($v -gt 20) { $v } } 15 'the score to follow to measure 70'
+    Check ([bool]$down) "section practice jumps the score to the section start and highlights its measure ($down%)"
+    Check (Follow-Hidden) 'the Follow button is hidden while following'
+    Shot '7-follow-section'
+    $scroll.SetScrollPercent(-1, 0)
+    $paused = Wait-Until { $b = Find 'FollowButton'; if ($b -and -not $b.Current.IsOffscreen) { $b } } 15 'following to pause after a manual scroll'
+    Start-Sleep -Milliseconds 500
+    Check ($paused -and (Scroll-Percent) -le 1) "a manual scroll pauses following and shows 跟随 ($(Scroll-Percent)%)"
+    Shot '7-follow-paused'
+    Click 'FollowButton'
+    $back = Wait-Until { $v = Scroll-Percent; if ($v -gt 20) { $v } } 15 'the score to return to the current measure'
+    Check ([bool]$back -and (Follow-Hidden)) "跟随 resumes following at the current measure ($back%)"
+    $section.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    Wait-Until { (Text 'ProgressText') -like '*measure 0, beat 1*' } 15 'the whole piece to start at the pickup' | Out-Null
+    Click 'DemoButton'
+    $page = Wait-Until { $v = Scroll-Percent; if ($v -gt 5) { $v } } 120 'the demo to turn the page'
+    Check ([bool]$page) "the demo follows the playing measure onto later systems ($page%)"
+    Shot '7-follow-demo'
+    Click 'DemoButton'
+    Wait-Until { (Text 'DemoButton') -notmatch 'Stop|Cancel' } 15 'the follow demo to stop' | Out-Null
+    Click 'DeleteScoreButton'
+    Click 'PrimaryButton'
+    Wait-Until { (Score-Items) -notcontains "e2e-follow-$tag (imported)" } 15 'the long score to be removed' | Out-Null
+
     $mxl = Join-Path $work "e2e-import-$tag.mxl"
     New-Mxl $mxl (Get-Content (Join-Path (Split-Path $App) 'Scores\twinkle.musicxml') -Raw)
     Import-File $mxl

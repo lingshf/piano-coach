@@ -193,16 +193,38 @@ public sealed class ScoreTimeline
 
         // Verovio plays on-beat grace notes before their principal, so the principal's timemap onset can come a little
         // later than its written offset: take the nearest unused drawn note of that pitch up to half a quarter later.
+        // Each written note gets its fallback once, in written order, and reserves it; repeat occurrences reuse it.
         var late = OffsetKey(0.5);
+        var fallback = new Dictionary<(int, long, int, string), List<(int Staff, string Id, int Seq)>>();
+        foreach (var i in Enumerable.Range(0, events.Count).OrderBy(i => events[i].MeasureIndex).ThenBy(i => OffsetKey(events[i].Offset)))
+        {
+            var e = events[i];
+            var staffKey = string.Join(',', exact[i].Staves.Order());
+            foreach (var pitch in exact[i].Found.Where(kv => kv.Value.Count == 0).Select(kv => kv.Key))
+            {
+                var key = (e.MeasureIndex, OffsetKey(e.Offset), pitch, staffKey);
+                if (fallback.ContainsKey(key))
+                {
+                    continue;
+                }
+
+                var pick = drawn.Where(d => d.Key.Item1 == e.MeasureIndex && d.Key.Item3 == pitch
+                        && d.Key.Item2 > OffsetKey(e.Offset) && d.Key.Item2 <= OffsetKey(e.Offset) + late)
+                    .OrderBy(d => d.Key.Item2)
+                    .Select(d => d.Value.Where(x => !used.Contains(x.Id) && (!staffKnown || exact[i].Staves.Contains(x.Staff)))
+                        .GroupBy(x => x.Staff).Select(g => g.MinBy(x => x.Seq)).ToList())
+                    .FirstOrDefault(l => l.Count > 0) ?? [];
+                used.UnionWith(pick.Select(x => x.Id));
+                fallback[key] = pick;
+            }
+        }
+
         return [.. events.Select((e, i) =>
         {
+            var staffKey = string.Join(',', exact[i].Staves.Order());
             var ids = exact[i].Found.SelectMany(kv => kv.Value.Count > 0
                     ? kv.Value
-                    : drawn.Where(d => d.Key.Item1 == e.MeasureIndex && d.Key.Item3 == kv.Key
-                            && d.Key.Item2 > OffsetKey(e.Offset) && d.Key.Item2 <= OffsetKey(e.Offset) + late)
-                        .OrderBy(d => d.Key.Item2)
-                        .Select(d => d.Value.Where(x => !used.Contains(x.Id) && (!staffKnown || exact[i].Staves.Contains(x.Staff))).ToList())
-                        .FirstOrDefault(l => l.Count > 0) ?? [])
+                    : fallback[(e.MeasureIndex, OffsetKey(e.Offset), kv.Key, staffKey)])
                 .OrderBy(d => d.Seq)
                 .Select(d => d.Id)
                 .ToList();
@@ -311,6 +333,110 @@ public sealed class ScoreTimeline
             notes.Add(new PlaybackNote(on, off, _pitchOf(id), _staffOf.GetValueOrDefault(id), chain));
         }
         return [.. notes.OrderBy(n => n.OnMs).ThenBy(n => n.Pitch)];
+    }
+
+    /// <summary>
+    /// Demo notes in performance order (R8.3, R8.7): each played measure sounds its written notes, timed by the score's
+    /// tempo map. Only the piano part sounds; <see cref="PlaybackNote.Staff"/> is its staff (1 = right, 2 = left).
+    /// Without MusicXML this is <see cref="PlaybackNotes"/>.
+    /// </summary>
+    public IReadOnlyList<PlaybackNote> PerformancePlaybackNotes()
+    {
+        if (Performance is not { } p)
+        {
+            return PlaybackNotes();
+        }
+
+        var ordered = _entries.OrderBy(e => e.Qstamp).ToList();
+        var measureStart = new Dictionary<int, double>();
+        var onQ = new Dictionary<string, (double Q, int Measure)>();
+        var offQ = new Dictionary<string, double>();
+        var index = -1;
+        foreach (var e in ordered)
+        {
+            if (e.MeasureOn is not null && _measureIndex.TryGetValue(e.MeasureOn, out var mi))
+            {
+                index = mi;
+                measureStart.TryAdd(mi, e.Qstamp);
+            }
+
+            foreach (var id in e.On ?? [])
+            {
+                onQ.TryAdd(id, (e.Qstamp, index));
+            }
+
+            foreach (var id in e.Off ?? [])
+            {
+                offQ[id] = e.Qstamp;
+            }
+        }
+
+        var lastQ = ordered.Count == 0 ? 0 : ordered[^1].Qstamp;
+        var before = p.PartStaves.Take(p.PianoPart).Sum();
+        var known = p.PartStaves.Sum() == _staffOrder.Count;
+        int LocalStaff(string id)
+        {
+            var staff = _staffOf.GetValueOrDefault(id);
+            if (!known)
+            {
+                return staff;
+            }
+
+            var position = _staffOrder.IndexOf(staff) - before;
+            return position >= 0 && position < p.PartStaves[p.PianoPart] ? position + 1 : 0;
+        }
+
+        // Written notes by measure: offset from the measure start and length, both in quarters.
+        var byMeasure = new Dictionary<int, List<(double Offset, double Length, int Pitch, int Staff, List<string> Ids)>>();
+        foreach (var (id, (q, measure)) in onQ)
+        {
+            var staff = LocalStaff(id);
+            if (_tieEnds.Contains(id) || measure < 0 || staff == 0)
+            {
+                continue;
+            }
+
+            var chain = new List<string> { id };
+            var last = id;
+            while (_tieStartToEnd.TryGetValue(last, out var next) && chain.Count < 64)
+            {
+                chain.Add(next);
+                last = next;
+            }
+
+            var off = offQ.TryGetValue(last, out var o) ? o : lastQ;
+            if (!byMeasure.TryGetValue(measure, out var list))
+            {
+                byMeasure[measure] = list = [];
+            }
+
+            list.Add((q - measureStart.GetValueOrDefault(measure, q), Math.Max(0, off - q), _pitchOf(id), staff, chain));
+        }
+
+        var notes = new List<PlaybackNote>();
+        foreach (var m in p.Measures)
+        {
+            foreach (var n in byMeasure.GetValueOrDefault(m.Index) ?? [])
+            {
+                var on = m.Quarter + n.Offset;
+                notes.Add(new PlaybackNote(QuarterToMs(p.TempoMap, on), QuarterToMs(p.TempoMap, on + n.Length), n.Pitch, n.Staff, n.Ids));
+            }
+        }
+
+        return [.. notes.OrderBy(n => n.OnMs).ThenBy(n => n.Pitch)];
+    }
+
+    /// <summary>Milliseconds from the start to <paramref name="quarter"/> under a tempo map (quarter-note beats).</summary>
+    public static double QuarterToMs(IReadOnlyList<TempoChange> map, double quarter)
+    {
+        double ms = 0;
+        for (var i = 0; i < map.Count && map[i].Quarter < quarter; i++)
+        {
+            var end = i + 1 < map.Count ? Math.Min(map[i + 1].Quarter, quarter) : quarter;
+            ms += (end - map[i].Quarter) * 60000 / map[i].Bpm;
+        }
+
+        return ms;
     }
 
     private sealed class TimemapEntry

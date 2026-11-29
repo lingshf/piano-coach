@@ -41,6 +41,7 @@ public sealed partial class MainWindow : Window
     private int _demoOutBefore;
     private readonly HashSet<string> _demoNotes = [];
     private readonly HashSet<int> _demoPitches = [];
+    private string? _demoFollowId;
     private readonly Dictionary<PracticeEvent, ExpectedEvent> _drawn = new(ReferenceEqualityComparer.Instance);
 
     private readonly ScoreSelection<ScoreDocument> _selection = new();
@@ -65,6 +66,7 @@ public sealed partial class MainWindow : Window
             action => DispatcherQueue.TryEnqueue(() => action()));
         _demo.ActionPlayed += OnDemoAction;
         _demo.Stopped += OnDemoStopped;
+        Score.FollowChanged += (_, _) => FollowButton.Visibility = Score.Following ? Visibility.Collapsed : Visibility.Visible;
         _demo.Failed += ex => Show(InfoBarSeverity.Error, "Demo stopped", ex.Message);
         _ = _demo.WarmUp();
         _tempoTimer = DispatcherQueue.CreateTimer();
@@ -392,6 +394,7 @@ public sealed partial class MainWindow : Window
             : null;
         var goal = double.IsNaN(GoalBox.Value) ? PracticeSession.DefaultGoal : (int)GoalBox.Value;
         RememberSetup(section, goal);
+        Score.ResumeFollow(jump: false); // R8.11: a new (section) practice jumps to its start
         try
         {
             if (TempoMode)
@@ -597,6 +600,7 @@ public sealed partial class MainWindow : Window
     {
         var notes = new Dictionary<string, Color>();
         var keys = new Dictionary<int, Color>();
+        string? follow = null;
         if (_demo.Active)
         {
             foreach (var id in _demoNotes)
@@ -608,20 +612,24 @@ public sealed partial class MainWindow : Window
             {
                 keys[p] = DemoColor;
             }
+
+            follow = _demoFollowId;
         }
         else if (_session is { Finished: false } s)
         {
-            HighlightEvent(s.CurrentEvent, s.MatchedPitches, notes, keys);
+            follow = HighlightEvent(s.CurrentEvent, s.MatchedPitches, notes, keys);
         }
         else if (_tempo is { Finished: false, NextEvent: >= 0 and var next } tempo)
         {
-            HighlightEvent(tempo.Events[next], [.. tempo.MatchedPitches(next)], notes, keys);
+            follow = HighlightEvent(tempo.Events[next], [.. tempo.MatchedPitches(next)], notes, keys);
         }
         Score.SetColors(notes);
+        Score.Follow(follow);
         Keyboard.SetColors(keys);
     }
 
-    private void HighlightEvent(PracticeEvent current, IReadOnlyCollection<int> matched, Dictionary<string, Color> notes, Dictionary<int, Color> keys)
+    /// <summary>Colors <paramref name="current"/> and returns a drawn note id to follow (R8.11), if any.</summary>
+    private string? HighlightEvent(PracticeEvent current, IReadOnlyCollection<int> matched, Dictionary<string, Color> notes, Dictionary<int, Color> keys)
     {
         var ev = _drawn[current];
         foreach (var id in ev.NoteIds)
@@ -639,10 +647,7 @@ public sealed partial class MainWindow : Window
             keys[w] = WrongKey;
         }
 
-        if (_score is not null && ev.NoteIds.Count > 0)
-        {
-            Score.ShowPage(_score.PageOf(ev.NoteIds[0]));
-        }
+        return ev.NoteIds.Count > 0 ? ev.NoteIds[0] : null;
     }
 
     private static string FormatReport(PracticeReport r)
@@ -888,7 +893,7 @@ public sealed partial class MainWindow : Window
             return;
         }
         var speed = SpeedBox.SelectedIndex switch { 0 => 0.5, 1 => 0.75, _ => 1.0 };
-        var plan = new DemoPlan(_score.Timeline.PlaybackNotes(), speed, SelectedHands);
+        var plan = new DemoPlan(_score.Timeline.PerformancePlaybackNotes(), speed, SelectedHands);
         _demoStoppedBy = "end";
         _demoPlayed = 0;
         _demoLengthMs = (int)Math.Round(plan.DurationMs);
@@ -932,9 +937,9 @@ public sealed partial class MainWindow : Window
             case DemoActionKind.NoteOn:
                 _demoNotes.UnionWith(a.NoteIds);
                 _demoPitches.Add(a.Pitch);
-                if (_score is not null && a.NoteIds.Count > 0)
+                if (a.NoteIds.Count > 0)
                 {
-                    Score.ShowPage(_score.PageOf(a.NoteIds[0]));
+                    _demoFollowId = a.NoteIds[0];
                 }
 
                 break;
@@ -946,8 +951,11 @@ public sealed partial class MainWindow : Window
         UpdateHighlights();
     }
 
+    private void OnFollow(object sender, RoutedEventArgs e) => Score.ResumeFollow();
+
     private void OnDemoStopped()
     {
+        _demoFollowId = null;
         _demoNotes.Clear();
         _demoPitches.Clear();
         DemoButton.Content = "▶ Demo";

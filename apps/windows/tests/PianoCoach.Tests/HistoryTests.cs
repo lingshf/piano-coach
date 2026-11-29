@@ -96,7 +96,7 @@ public sealed class HistoryTests : IDisposable
     public static TheoryData<string> UnsafeEntries => new()
     {
         "durationMs too long", "negative duration", "accuracy above 1", "unknown hands", "empty title",
-        "more clean passes than passes", "negative wrong notes", "reversed section", "wait without goal",
+        "more clean passes than passes", "negative wrong notes", "section occurrence 0", "wait without goal",
         "tempo without timing", "tempo percent out of range", "finished at year 1",
     };
 
@@ -113,7 +113,7 @@ public sealed class HistoryTests : IDisposable
             "empty title" => w with { ScoreTitle = " " },
             "more clean passes than passes" => w with { CleanPasses = 4 },
             "negative wrong notes" => w with { WrongNotes = -1 },
-            "reversed section" => w with { Section = new Section(5, 2) },
+            "section occurrence 0" => w with { Section = new Section(5, 2, 0) },
             "wait without goal" => w with { Goal = null },
             "tempo without timing" => tempo with { Timing = null },
             "tempo percent out of range" => tempo with { TempoPercent = 500 },
@@ -282,5 +282,31 @@ public sealed class HistoryTests : IDisposable
         Assert.Equal(["history.json"], Directory.EnumerateFiles(_dir).Select(Path.GetFileName));
         File.SetAttributes(HistoryPath, FileAttributes.Normal);
         Assert.Equal(["a"], (await store.LoadAsync()).Entries.Select(e => e.Id));
+    }
+
+    [Fact]
+    public async Task ASectionRunningOnThroughARepeatIsSaved()
+    {
+        PracticeEvent[] events = [new(1, 1, [60], 0), new(2, 1, [62], 1), new(3, 1, [64], 2), new(2, 1, [62], 3, 2), new(3, 1, [64], 4, 2)];
+        var section = new Section(3, 2);
+        var session = new PracticeSession(events, section, 1);
+        Assert.Equal([events[2], events[3]], session.Events);
+        session.Play(64, 100);
+        Assert.Equal(GradeResult.GoalReached, session.Play(62, 600));
+        var entry = PracticeHistory.FromWait("w", "s", "S", "Both", section, 1, session.Report(600), T0);
+
+        using var store = new HistoryStore(HistoryPath);
+        await store.UpdateAsync(list => PracticeHistory.Add(list, entry!));
+        Assert.Equal(section, Assert.Single((await store.LoadAsync()).Entries).Section);
+    }
+
+    [Theory]
+    [InlineData(1, 0)]
+    [InlineData(0, 1)]
+    [InlineData(1, -1)]
+    public void ANonpositiveSectionEndOrOccurrenceIsRejected(int to, int occurrence)
+    {
+        var entry = Entry("bad", 1) with { Section = new Section(2, to, occurrence) };
+        Assert.Throws<FormatException>(() => PracticeHistory.Decode(PracticeHistory.Encode([entry])));
     }
 }

@@ -546,7 +546,10 @@ def performance_order(ms: list[Measure]) -> list[int]:
                 i = enter(span.last + 1)
                 continue
         if len(order) == MAX_MEASURES_PLAYED:
-            raise Unsupported("the performance order does not end")
+            raise Unsupported(
+                f"measure {ms[i].number}: the performance order passes"
+                f" {MAX_MEASURES_PLAYED} played measures"
+            )
         order.append(i)
         m = ms[i]
         if m.backward is not None and not jumped:
