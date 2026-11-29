@@ -43,6 +43,21 @@ class PracticeHistoryTest {
         assertEquals(42, e.finishedAtMs)
         assertEquals(Section(1, 2), e.section)
         assertEquals(HandSelection.RIGHT, e.hands)
+        assertEquals("75 % first try is one star (R9)", 1, e.stars)
+    }
+
+    @Test
+    fun bestStarsPerScoreAndSessionsFromBeforeStars() {
+        val all = listOf(entry("a", 1, 0.95), entry("b", 2, 0.8, Section(1, 1)), entry("c", 3, 1.0, score = "bundled:other"))
+        assertEquals(3, PracticeHistory.bestStars(all, "bundled:a"))
+        assertEquals(0, PracticeHistory.bestStars(all, "bundled:none"))
+        // A file written before AN17 has no stars: they come from the saved accuracy, without rounding.
+        val old = PracticeHistory.encode(all).replace(Regex(",\"stars\":\\d"), "")
+        assertTrue("stars" !in old)
+        assertEquals(listOf(3, 2, 3), PracticeHistory.decode(old).map { it.stars })
+        assertEquals(listOf(0, 1, 1, 2, 2, 3, 0), listOf(0.5999999, 0.6, 0.7999999, 0.8, 0.9499999, 0.95, Double.NaN).map { Stars.forLegacy(it, 1) })
+        assertEquals(0, Stars.forLegacy(1.0, 0))
+        assertEquals(19.0 / 20, 0.95, 0.0)
     }
 
     @Test

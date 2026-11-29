@@ -1,0 +1,85 @@
+package pianocoach.profile
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.random.Random
+
+class ProfilesTest {
+    private val one = ProfileList(listOf(Profiles.legacyDefault()), null)
+
+    private fun six(): ProfileList =
+        (2..6).fold(one) { l, i -> Profiles.add(l, "p$i", "Kid $i", "cat", ProfileMode.KID) }
+
+    @Test
+    fun createRenameAndDelete() {
+        var l = Profiles.add(one, "k", "  Mia ", "fox", ProfileMode.KID)
+        assertEquals(Profile("k", "Mia", "fox", ProfileMode.KID), l.profiles.last())
+        l = Profiles.update(Profiles.select(l, "k"), "k", "Mimi", "owl", ProfileMode.ADULT)
+        assertEquals(Profile("k", "Mimi", "owl", ProfileMode.ADULT), l.active)
+        l = Profiles.remove(l, "k")
+        assertEquals(listOf(Profiles.legacyDefault()), l.profiles)
+        assertNull("deleting the active profile leaves none active", l.activeId)
+    }
+
+    @Test
+    fun oneToSixProfilesAndTheLastCannotBeDeleted() {
+        val full = six()
+        assertEquals(6, full.profiles.size)
+        assertThrows(IllegalArgumentException::class.java) { Profiles.add(full, "p7", "Seven", "cat", ProfileMode.KID) }
+        assertThrows(IllegalArgumentException::class.java) { Profiles.remove(one, Profiles.DEFAULT_ID) }
+    }
+
+    @Test
+    fun nicknamesAreShortDistinctAndPresetPicturesOnly() {
+        for (bad in listOf("", "   ", "x".repeat(21), "a\nb")) {
+            assertThrows(bad, IllegalArgumentException::class.java) { Profiles.add(one, "k", bad, "cat", ProfileMode.KID) }
+        }
+        assertEquals("🎹".repeat(20), Profiles.nickname("🎹".repeat(20)))
+        assertThrows(IllegalArgumentException::class.java) { Profiles.add(one, "k", "player", "cat", ProfileMode.KID) }
+        assertThrows(IllegalArgumentException::class.java) { Profiles.add(one, "k", "Mia", "photo.jpg", ProfileMode.KID) }
+        // Renaming to its own name in another case is fine.
+        assertEquals("PLAYER", Profiles.update(one, Profiles.DEFAULT_ID, "PLAYER", "smile", ProfileMode.ADULT).profiles[0].nickname)
+    }
+
+    @Test
+    fun theAppOpensTheOnlyProfileOrThePicker() {
+        assertEquals(Profiles.legacyDefault(), Profiles.startProfile(one))
+        assertNull(Profiles.startProfile(Profiles.add(one, "k", "Mia", "fox", ProfileMode.KID)))
+    }
+
+    @Test
+    fun dailyGoalsByMode() {
+        assertEquals(10, Profiles.dailyGoalMinutes(ProfileMode.KID))
+        assertEquals(20, Profiles.dailyGoalMinutes(ProfileMode.ADULT))
+    }
+
+    @Test
+    fun encodeDecodeRoundTripsAndRejectsBadFiles() {
+        val l = Profiles.select(six(), "p3")
+        assertEquals(l, Profiles.decode(Profiles.encode(l)))
+        for (bad in listOf("", "{}", """{"version":1,"active":null,"profiles":[]}""", """{"version":2,"profiles":[]}""")) {
+            assertThrows(bad, IllegalArgumentException::class.java) { Profiles.decode(bad) }
+        }
+        val dup = Profiles.encode(one).replace("]", ""","${Profiles.encode(one).substringAfter("[").substringBefore("]")}]""")
+        assertThrows(IllegalArgumentException::class.java) { Profiles.decode(dup) }
+        // An active id that is not listed is dropped, not trusted.
+        assertNull(Profiles.decode(Profiles.encode(one.copy(activeId = "gone"))).activeId)
+    }
+
+    @Test
+    fun theParentGateAsksATwoDigitSum() {
+        val r = Random(7)
+        repeat(200) {
+            val g = ParentGate.next(r)
+            assertTrue(g.a in 10..99 && g.b in 10..99)
+            assertTrue(g.accepts(" ${g.a + g.b} "))
+            assertFalse(g.accepts("${g.a + g.b + 1}"))
+            assertFalse(g.accepts(""))
+            assertFalse(g.accepts("${g.a}+${g.b}"))
+        }
+    }
+}
