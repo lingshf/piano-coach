@@ -212,6 +212,9 @@ fun PianoCoachScreen(
                                 onViewport = { w, h -> core.setViewport(w, h, verovioScaleFor(widthDp)) },
                                 modifier = Modifier.fillMaxSize(),
                                 onPageError = core::pageFailed,
+                                zoom = state.zoom,
+                                onZoom = core::setZoom,
+                                kid = kid,
                             )
                             if (state.loading) CircularProgressIndicator(Modifier.align(Alignment.Center))
                             selected?.attribution?.let {
