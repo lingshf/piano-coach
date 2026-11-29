@@ -919,24 +919,20 @@ class EmulatorJourneyTest {
     }
 
     /**
-     * Cross-staff notes (a hand's notes engraved on the other staff) are highlighted: in these library
-     * pieces every expected pitch, for each hand choice, links to an engraved note.
+     * Every note of every library piece links to its engraved note, for each hand choice: this covers
+     * cross-staff notes (K545, Moonlight III, Clair de lune, Arabesque 1, Liebestraum 3, the C# minor
+     * Nocturne), principal notes after graces and cadenza runs (Apple #67's cases).
      */
     @Test
-    fun crossStaffNotesInLibraryPiecesLinkToTheirEngravedNotes() {
+    fun everyLibraryNoteLinksToItsEngravedNote() {
         waitFor("bundled scores listed") {
             vm.ui.value.scores
                 .isNotEmpty()
         }
         val pieces =
-            listOf(
-                "mozart-sonata-k545-1",
-                "beethoven-moonlight-3",
-                "debussy-clair-de-lune",
-                "debussy-arabesque-1",
-                "liszt-liebestraum-3",
-                "chopin-nocturne-c-sharp-minor",
-            )
+            vm.ui.value.scores
+                .mapNotNull { it.piece?.id }
+        assertEquals(43, pieces.size)
         val problems = mutableListOf<String>()
         for (id in pieces) {
             val info =
