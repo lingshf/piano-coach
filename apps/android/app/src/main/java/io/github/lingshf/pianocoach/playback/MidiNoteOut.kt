@@ -1,15 +1,27 @@
 package io.github.lingshf.pianocoach.playback
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
 /**
  * Plays on a connected piano over MIDI out (AN14): MIDI 1.0 note messages on channel 1, as raw
  * bytes or, for a MIDI 2.0 connection, as UMP MIDI 1.0 channel voice packets. It never makes a
- * local sound. [allNotesOff] releases every note it started and then sends CC123 (All Notes Off).
- * [send] failures (a port that went away) are ignored. Thread-safe.
+ * local sound. [allNotesOff] tries to release every note it started and then sends CC123 (All
+ * Notes Off), even when some of those sends fail. A [send] that throws never escapes; it is
+ * reported in [failure] instead. Thread-safe.
  */
 class MidiNoteOut(private val ump: Boolean = false, private val send: (ByteArray) -> Unit) : Synth {
     private val sounding = LinkedHashSet<Int>()
+    private val _failure = MutableStateFlow<String?>(null)
 
-    override fun start(): String? = null
+    /**
+     * Why the last failed send did not reach the piano, or null while every send did. Once set it
+     * stays set: the port is not trusted again (the user reconnects the piano).
+     */
+    val failure: StateFlow<String?> = _failure.asStateFlow()
+
+    override fun start(): String? = _failure.value
 
     override fun stop() = allNotesOff()
 
@@ -17,28 +29,30 @@ class MidiNoteOut(private val ump: Boolean = false, private val send: (ByteArray
         pitch: Int,
         velocity: Int,
     ) = synchronized(this) {
+        // Tracked even when the send fails: it may have sounded, so it is released later.
         sounding += pitch
-        message(NOTE_ON, pitch, velocity.coerceIn(1, 127))
+        message(NOTE_ON, pitch, velocity.coerceIn(1, 127), "a note")
+        Unit
     }
 
     override fun noteOff(pitch: Int) =
         synchronized(this) {
-            sounding -= pitch
-            message(NOTE_OFF, pitch, 0)
+            if (message(NOTE_OFF, pitch, 0, "a note release")) sounding -= pitch
         }
 
     override fun allNotesOff() =
         synchronized(this) {
-            sounding.toList().forEach { message(NOTE_OFF, it, 0) }
-            sounding.clear()
-            message(CONTROL_CHANGE, ALL_NOTES_OFF, 0)
+            sounding.toList().forEach { if (message(NOTE_OFF, it, 0, "a note release")) sounding -= it }
+            if (message(CONTROL_CHANGE, ALL_NOTES_OFF, 0, "all notes off")) sounding.clear()
         }
 
+    /** Sends one message; false (and [failure] set) when it did not reach the piano. */
     private fun message(
         status: Int,
         data1: Int,
         data2: Int,
-    ) {
+        what: String,
+    ): Boolean {
         val bytes =
             if (ump) {
                 // UMP message type 2 (MIDI 1.0 channel voice), group 0, big-endian word.
@@ -46,7 +60,13 @@ class MidiNoteOut(private val ump: Boolean = false, private val send: (ByteArray
             } else {
                 byteArrayOf(status.toByte(), data1.toByte(), data2.toByte())
             }
-        runCatching { send(bytes) }
+        return try {
+            send(bytes)
+            true
+        } catch (e: Exception) {
+            _failure.value = "$what did not reach the piano (${e.message ?: e::class.java.simpleName})"
+            false
+        }
     }
 
     companion object {

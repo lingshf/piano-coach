@@ -5,6 +5,9 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import io.github.lingshf.pianocoach.input.ConnectionState
+import io.github.lingshf.pianocoach.input.FakePiano
+import io.github.lingshf.pianocoach.input.FakeStep
 import io.github.lingshf.pianocoach.input.OutMessage
 import io.github.lingshf.pianocoach.playback.DemoSchedule
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -206,6 +209,101 @@ class DemoOutputJourneyTest {
                 .sounding(),
         )
         assertEquals(emptyList<Int>(), rig.synth.played)
+        rig.close()
+    }
+
+    @Test
+    fun aPianoThatStopsTakingMessagesStopsTheDemoAndSaysSo() {
+        val rig = rig(connected = true)
+        rig.startDemo()
+        rig.piano.sendFault = "port closed"
+        rig.scope.advanceTimeBy(1000)
+        rig.settle()
+        assertFalse("a demo nobody hears is not shown as playing", rig.core.ui.value.demoPlaying)
+        compose.onNodeWithTag("piano-error").assertTextContains("The demo stopped: a note did not reach the piano (port closed)", substring = true)
+        rig.shot("an14-piano-stopped-taking-midi")
+        rig.finishDemo()
+        assertEquals("it does not move to this device unasked", emptyList<Int>(), rig.synth.played)
+
+        // Until the piano is reconnected, the demo is refused rather than played silently.
+        compose.onNodeWithTag("demo").performClick()
+        rig.settle()
+        assertFalse(rig.core.ui.value.demoPlaying)
+        compose.onNodeWithTag("piano-error").assertTextContains("The demo cannot play on the piano", substring = true)
+
+        rig.piano.sendFault = null
+        rig.connect()
+        compose.onNodeWithTag("piano-error").assertDoesNotExist()
+        rig.piano.clearReceived()
+        rig.startDemo()
+        assertTrue(rig.core.ui.value.demoOnPiano)
+        assertTrue(
+            rig.piano.received.value
+                .ons()
+                .isNotEmpty(),
+        )
+        rig.close()
+    }
+
+    @Test
+    fun aReleaseThatDoesNotReachThePianoIsShown() {
+        val rig = rig(connected = true)
+        rig.startDemo()
+        rig.piano.sendFault = "port closed"
+        compose.onNodeWithTag("demo").performClick()
+        rig.settle()
+        assertFalse(rig.core.ui.value.demoPlaying)
+        compose.onNodeWithTag("piano-error").assertTextContains("notes may still sound on the piano", substring = true)
+        assertEquals(emptyList<Int>(), rig.synth.played)
+        rig.close()
+    }
+
+    @Test
+    fun aPianoWhoseMidiInIsBusyKeepsItsKeysButRefusesTheDemo() = midiInUnavailable(FakePiano.MidiIn.BUSY)
+
+    @Test
+    fun aPianoWhoseMidiInFailsToOpenKeepsItsKeysButRefusesTheDemo() = midiInUnavailable(FakePiano.MidiIn.BROKEN)
+
+    private fun midiInUnavailable(midiIn: FakePiano.MidiIn) {
+        val rig = rig(connected = false)
+        rig.piano.midiIn = midiIn
+        rig.connect()
+        assertEquals(ConnectionState.Connected(rig.piano.name), rig.midi.state.value)
+        compose.onNodeWithTag("piano-error").assertTextContains("The demo cannot play on the piano: its MIDI in", substring = true)
+
+        // Its keys still play the practice.
+        val seq = rig.view.feedbackSeq
+        rig.send(
+            FakeStep(
+                1000,
+                FakeStep.Type.ON,
+                rig.view.current.pitches
+                    .first(),
+                80,
+            ),
+        )
+        rig.settle()
+        assertTrue(rig.view.feedbackSeq > seq)
+
+        compose.onNodeWithTag("demo").performClick()
+        rig.settle()
+        assertFalse(rig.core.ui.value.demoPlaying)
+        rig.scope.advanceUntilIdle()
+        assertEquals("no silent or unexpected local demo", emptyList<Int>(), rig.synth.played)
+        rig.shot("an14-piano-midi-in-${midiIn.name.lowercase()}")
+        rig.close()
+    }
+
+    @Test
+    fun aKeyboardWithoutMidiInPlaysTheDemoOnThisDevice() {
+        val rig = rig(connected = false)
+        rig.piano.midiIn = FakePiano.MidiIn.ABSENT
+        rig.connect()
+        compose.onNodeWithTag("piano-error").assertDoesNotExist()
+        rig.startDemo()
+        assertFalse(rig.core.ui.value.demoOnPiano)
+        rig.finishDemo()
+        assertEquals(schedule.flatMap { it.on }, rig.synth.played)
         rig.close()
     }
 }

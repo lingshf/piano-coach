@@ -53,6 +53,33 @@ class FakePiano(val name: String = "Fake piano (debug)", val kind: SourceKind = 
 
     internal var socket: Socket? = null
 
+    /** The piano's MIDI in, which the demo plays on (AN14); takes effect on the next connection. */
+    enum class MidiIn {
+        WORKS,
+
+        /** An input-only keyboard: the demo plays on the device. */
+        ABSENT,
+
+        /** Advertised, but opening it gives nothing (in use elsewhere). */
+        BUSY,
+
+        /** Advertised, but opening it throws. */
+        BROKEN,
+    }
+
+    @Volatile var midiIn = MidiIn.WORKS
+
+    /** When set, every MIDI message the app sends fails with this reason (a port that broke). */
+    @Volatile var sendFault: String? = null
+
+    internal fun openMidiIn(): Unit? =
+        when (midiIn) {
+            MidiIn.WORKS -> Unit
+            MidiIn.BUSY -> null
+            MidiIn.BROKEN -> throw java.io.IOException("the port failed to open")
+            MidiIn.ABSENT -> error("this piano has no MIDI in")
+        }
+
     private val lock = Any()
     private val history = mutableListOf<Link>()
     private val _plugged = MutableStateFlow(true)
@@ -144,8 +171,12 @@ class FakePiano(val name: String = "Fake piano (debug)", val kind: SourceKind = 
         _received.value = emptyList()
     }
 
-    /** MIDI 1.0 bytes the app sent on [link]; kept only while that link is open and the cable is in. */
+    /**
+     * MIDI 1.0 bytes the app sent on [link]; kept only while that link is open and the cable is in.
+     * Throws while [sendFault] is set, like a port that broke.
+     */
     internal fun receive(link: Link, bytes: ByteArray) {
+        sendFault?.let { throw java.io.IOException(it) }
         if (bytes.size < 3) return
         val status = bytes[0].toInt() and 0xF0
         val data1 = bytes[1].toInt()
