@@ -5,6 +5,22 @@ namespace PianoCoach.Tests;
 
 public class PianoOutTests
 {
+    // The FP-10 over Bluetooth: an unpaired PC's writes without response "succeed" but nothing sounds; only the check
+    // write with response shows the refusal (ATT 0x05), and after in-app pairing it succeeds.
+    [Fact]
+    public void ABluetoothPianoThatRefusesMidiFromAnUnpairedPcIsReported()
+    {
+        Assert.Null(BleMidiOutCheck.Problem(success: true, reachable: true, protocolError: null, paired: true));
+        Assert.Equal("it only takes MIDI from a paired PC and pairing did not succeed",
+            BleMidiOutCheck.Problem(success: false, reachable: true, BleMidiOutCheck.InsufficientAuthentication, paired: false));
+        Assert.Equal("it refuses MIDI from this PC even though it is paired",
+            BleMidiOutCheck.Problem(success: false, reachable: true, BleMidiOutCheck.InsufficientEncryption, paired: true));
+        Assert.Equal("it did not answer a test MIDI write", BleMidiOutCheck.Problem(success: false, reachable: false, null, paired: true));
+        // A piano that only supports writes without response (Write Not Permitted / Request Not Supported) still plays.
+        Assert.Null(BleMidiOutCheck.Problem(success: false, reachable: true, protocolError: 0x03, paired: false));
+        Assert.Null(BleMidiOutCheck.Problem(success: false, reachable: true, protocolError: 0x06, paired: false));
+    }
+
     [Fact]
     public void ReleaseAllAttemptsEveryHeldNoteAndCc123BeforeReportingFailure()
     {
