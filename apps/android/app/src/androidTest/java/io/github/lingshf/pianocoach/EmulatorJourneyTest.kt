@@ -553,7 +553,7 @@ class EmulatorJourneyTest {
         }
         val prelude =
             vm.ui.value.scores
-                .first { it.asset.contains("prelude") }
+                .first { it.asset == "prelude-in-c.musicxml" }
         onUi { vm.selectScore(prelude) }
         waitFor("Prelude loaded and rendered", 90_000) {
             val s = vm.ui.value
@@ -657,7 +657,7 @@ class EmulatorJourneyTest {
         }
         val prelude =
             vm.ui.value.scores
-                .first { it.asset.contains("prelude") }
+                .first { it.asset == "prelude-in-c.musicxml" }
         onUi { vm.selectScore(prelude) }
         waitFor("Prelude loaded and rendered", 90_000) {
             val s = vm.ui.value
@@ -714,7 +714,7 @@ class EmulatorJourneyTest {
         }
         val prelude =
             vm.ui.value.scores
-                .first { it.asset.contains("prelude") }
+                .first { it.asset == "prelude-in-c.musicxml" }
         onUi { vm.selectScore(prelude) }
         waitFor("Prelude loaded and rendered", 90_000) {
             val s = vm.ui.value

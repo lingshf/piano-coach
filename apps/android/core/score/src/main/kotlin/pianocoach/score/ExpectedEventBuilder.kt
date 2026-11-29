@@ -21,9 +21,16 @@ import javax.xml.parsers.DocumentBuilderFactory
 object ExpectedEventBuilder {
     /**
      * Facts about one MEI note that R1 needs. [staff] is the hand within the piano part (R8.1): 1 for
-     * its upper (or only) staff, 2 for its lower one and 0 for notes of other parts.
+     * its upper (or only) staff, 2 for its lower one and 0 for notes of other parts; a cross-staff
+     * note (`note@staff` or `chord@staff`) counts for the staff it is drawn on. [grace] marks grace notes.
      */
-    data class MeiNote(val staff: Int, val measureId: String, val measureNumber: Int, val tieEnd: Boolean)
+    data class MeiNote(
+        val staff: Int,
+        val measureId: String,
+        val measureNumber: Int,
+        val tieEnd: Boolean,
+        val grace: Boolean = false,
+    )
 
     /**
      * The notes, every measure's number by id (also measures without notes) and the measure ids in
@@ -163,8 +170,15 @@ object ExpectedEventBuilder {
         val groups = HashMap<String, List<String>>()
         val arpeggios = ArrayList<List<String>>()
 
-        fun walk(node: Node, staff: Int, measureId: String, measureNumber: Int) {
+        fun walk(
+            node: Node,
+            staff: Int,
+            measureId: String,
+            measureNumber: Int,
+            grace: Boolean = false,
+        ) {
             var s = staff
+            var g = grace
             var mId = measureId
             var mN = measureNumber
             if (node is Element) {
@@ -183,11 +197,14 @@ object ExpectedEventBuilder {
                             .removePrefix("#")
                             .takeIf { it.isNotEmpty() }
                             ?.let { tieEnds += it }
-                    "chord" ->
+                    "chord" -> {
+                        node.getAttribute("staff").toIntOrNull()?.let { s = hand(it) }
+                        if (node.hasAttribute("grace")) g = true
                         node.xmlId()?.let { id ->
                             val l = node.getElementsByTagNameNS("*", "note")
                             groups[id] = (0 until l.length).mapNotNull { (l.item(it) as Element).xmlId() }
                         }
+                    }
                     "arpeg" ->
                         arpeggios +=
                             node
@@ -198,13 +215,14 @@ object ExpectedEventBuilder {
                     "note" ->
                         node.xmlId()?.let { id ->
                             val tieAttr = node.getAttribute("tie")
-                            notes[id] = MeiNote(s, mId, mN, tieAttr == "t" || tieAttr == "m")
+                            val drawnOn = node.getAttribute("staff").toIntOrNull()?.let(::hand) ?: s
+                            notes[id] = MeiNote(drawnOn, mId, mN, tieAttr == "t" || tieAttr == "m", g || node.hasAttribute("grace"))
                         }
                 }
             }
             var child = node.firstChild
             while (child != null) {
-                walk(child, s, mId, mN)
+                walk(child, s, mId, mN, g)
                 child = child.nextSibling
             }
         }

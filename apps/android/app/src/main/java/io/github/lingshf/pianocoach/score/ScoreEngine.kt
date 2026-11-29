@@ -101,9 +101,13 @@ object EngravedNotes {
     private const val EPS = 1e-3
 
     /**
-     * Gives each event the ids of the notes Verovio engraved at its beat in its written measure
+     * Gives each event the ids of the notes Verovio engraved in its written measure
      * ([ExpectedEvent.measureIndex]) with its pitches, plus those written together with them (an
-     * arpeggio's later notes, R8.4); an event Verovio has no such notes for keeps none.
+     * arpeggio's later notes, R8.4). A pitch is matched at the event's beat; where Verovio puts it
+     * elsewhere (a principal note it delays after grace notes, a cadenza whose written durations do
+     * not add up) the measure's remaining notes of that pitch are paired with its remaining beats in
+     * order, each to the nearest. Grace notes are not events and are never matched; a cross-staff
+     * note belongs to the staff it is drawn on. An event Verovio has no such notes for keeps none.
      */
     fun link(
         events: List<ExpectedEvent>,
@@ -112,30 +116,75 @@ object EngravedNotes {
         pitches: Map<String, Int>,
         hands: HandSelection,
     ): List<ExpectedEvent> {
+        fun usable(note: String): Boolean {
+            val n = mei.notes[note] ?: return false
+            return n.staff in hands.staves && !n.tieEnd && !n.grace
+        }
         val start = HashMap<String, Double>()
         timemap.forEach { e -> e.measureOn?.let { start.putIfAbsent(it, e.qstamp) } }
-        val onsets = HashMap<String, MutableList<Pair<Double, String>>>()
-        val seen = HashSet<String>()
+        // Per measure and pitch: the onsets (quarters after the measure start) with their notes.
+        val onsets = HashMap<String, HashMap<Int, MutableList<Pair<Double, MutableList<String>>>>>()
+        val order = HashMap<String, Int>()
         for (e in timemap.sortedBy { it.qstamp }) {
             for (id in e.on) {
-                if (!seen.add(id)) continue
-                val n = mei.notes[id] ?: continue
-                if (n.staff !in hands.staves || n.tieEnd) continue
+                if (order.putIfAbsent(id, order.size) != null || !usable(id)) continue
+                val n = mei.notes.getValue(id)
+                val pitch = pitches[id] ?: continue
                 val s = start[n.measureId] ?: continue
-                onsets.getOrPut(n.measureId) { ArrayList() } += (e.qstamp - s) to id
+                val q = e.qstamp - s
+                val list = onsets.getOrPut(n.measureId) { HashMap() }.getOrPut(pitch) { ArrayList() }
+                list.firstOrNull { abs(it.first - q) < EPS }?.second?.add(id) ?: list.add(q to mutableListOf(id))
+            }
+        }
+        // (measure index, beat key, pitch) -> engraved notes.
+        val found = HashMap<Triple<Int, Long, Int>, List<String>>()
+        for ((index, group) in events.groupBy { it.measureIndex }) {
+            val measure = mei.measureOrder.getOrNull(index) ?: continue
+            val byPitch = onsets[measure] ?: continue
+            for (pitch in group.flatMap { it.pitches }.toSet()) {
+                val notes = byPitch[pitch] ?: continue
+                val beats =
+                    group
+                        .filter { pitch in it.pitches }
+                        .map { it.beat - 1 }
+                        .distinctBy(::key)
+                        .sorted()
+                val chosen = arrayOfNulls<Pair<Double, MutableList<String>>>(beats.size)
+                val used = HashSet<Int>()
+                beats.forEachIndexed { i, b ->
+                    val k = notes.indexOfFirst { abs(it.first - b) < EPS }
+                    if (k >= 0) {
+                        chosen[i] = notes[k]
+                        used += k
+                    }
+                }
+                var previous = Double.NEGATIVE_INFINITY
+                beats.forEachIndexed { i, b ->
+                    chosen[i]?.let {
+                        previous = it.first
+                        return@forEachIndexed
+                    }
+                    val next = (i + 1 until beats.size).firstNotNullOfOrNull { chosen[it] }?.first ?: Double.POSITIVE_INFINITY
+                    val k =
+                        notes.indices
+                            .filter { it !in used && notes[it].first > previous + EPS && notes[it].first < next - EPS }
+                            .minByOrNull { abs(notes[it].first - b) }
+                            ?: return@forEachIndexed
+                    chosen[i] = notes[k]
+                    used += k
+                    previous = notes[k].first
+                }
+                beats.forEachIndexed { i, b -> chosen[i]?.let { found[Triple(index, key(b), pitch)] = it.second } }
             }
         }
         return events.map { ev ->
-            val id = mei.measureOrder.getOrNull(ev.measureIndex) ?: return@map ev
-            val ids = onsets[id].orEmpty().filter { (q, note) -> abs(q - (ev.beat - 1)) < EPS && pitches[note] in ev.pitches }.map { it.second }
-            val with =
-                ids.flatMap { mei.together[it].orEmpty() }.filter { note ->
-                    val n = mei.notes[note]
-                    n != null && n.staff in hands.staves && !n.tieEnd && pitches[note] in ev.pitches
-                }
+            val ids = ev.pitches.flatMap { found[Triple(ev.measureIndex, key(ev.beat - 1), it)].orEmpty() }.sortedBy { order[it] }
+            val with = ids.flatMap { mei.together[it].orEmpty() }.filter { usable(it) && pitches[it] in ev.pitches }
             ev.copy(noteIds = (ids + with).distinct())
         }
     }
+
+    private fun key(beat: Double): Long = Math.round(beat * 1e4)
 }
 
 /** One engraved page; [svg] comes straight from Verovio, [layout] says where its systems and measures are. */
