@@ -533,6 +533,7 @@ class EmulatorJourneyTest {
                     vm.practice.view.value!!
                         .cursor == i
                 }
+                waitFor("event $i's measure ${event.measure} followed") { vm.ui.value.followMeasure == idOf.getValue(event.measure) }
                 event.pitches.forEach { assertTrue(piano.noteOn(it)) }
                 waitFor("event $i matched") {
                     vm.practice.view.value!!
@@ -540,7 +541,6 @@ class EmulatorJourneyTest {
                         vm.ui.value.report != null
                 }
                 event.pitches.forEach { piano.noteOff(it) }
-                if (i == 2) assertEquals(idOf.getValue(3), vm.ui.value.followMeasure)
             }
             waitFor("the section reached its goal") { vm.ui.value.report != null }
             shot("emu-an16-4-section-report")
