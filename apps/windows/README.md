@@ -34,7 +34,7 @@ the app and uploads it as the `PianoCoach-win-x64` artifact: unzip and run `Pian
 
 ## Use
 
-1. Pick a score (the built-in fixture scores or one you import), hands, optional section and the clean-pass goal.
+1. Pick a score (a song-library piece or one you import), hands, optional section and the clean-pass goal.
    A section starts at measure **From** on its **Time**-th playing and runs in performance order (repeats and jumps
    expanded, R8) until measure **To**, so it may run on through a repeat; the progress line names the playing, e.g.
    "measure 5 (2nd time)".
@@ -83,11 +83,15 @@ the app and uploads it as the `PianoCoach-win-x64` artifact: unzip and run `Pian
    **跟随 · Follow**, also in the middle of a zoom or re-layout (the view tells its own scrolls apart by where they land, not
    by time) and you keep your place; press it to return to the current measure. If Verovio cannot lay the score out for a
    new width or zoom, an error says so and the previous layout stays.
-   **Bundled full pieces**: besides the short examples, the score list has three complete public-domain pieces from
-   the shared complex fixtures — Für Elise, Chopin's Nocturne Op. 9 No. 2 and Satie's Gymnopédie No. 1 (from PDMX /
-   MuseScore.com, CC0 1.0 or Public Domain Mark 1.0; see `fixtures/complex/SOURCES.md`). While one is loaded a line
-   under the score names the work, the source and the licence; kid shelf cards show it as a tooltip, and About lists
-   them. The synthetic and rejected test scores are not bundled.
+   **Song library** (D12, `fixtures/library/catalog.json`): the score list holds the catalog's pieces in level order,
+   each shown as "English · 中文". The **📚** (Library) button next to the score list browses them by level (or all levels), with tag and length chips
+   (OR within a group, AND across groups), a search that matches Chinese, English, pinyin or pinyin initials
+   (`mlh` → 茉莉花) and sorting by level, title or last practised; **Open** loads the piece. In kid mode the home
+   screen has one shelf per level (big Chinese title, small English title, best stars) plus "未分级 Unrated" for
+   imported scores, scrolled to the kid's current level; kids pick from the shelves, not the Library dialog. While a
+   piece is loaded a line under the score names the work, the source and the licence; About lists every piece's
+   attribution. The short test examples (e.g. `c-major-scale`) are listed only in test mode. Known gaps: imported
+   scores carry no titles, level or tags yet, and the parent area cannot hide levels.
 6. **Import…** adds your own MusicXML (`.musicxml`, `.xml`) or compressed `.mxl` score, up to 20 MB. The app checks
    it strictly (UTF-8 or UTF-16 with a BOM, a `score-partwise`/`score-timewise` root, the `.mxl` rootfile from
    `META-INF/container.xml`, at most 1000 ZIP entries and 20 MB unpacked), test-loads it with Verovio and keeps a copy

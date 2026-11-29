@@ -19,6 +19,7 @@ import io.github.lingshf.pianocoach.score.ScorePage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -31,9 +32,11 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import pianocoach.input.KeyEvent
 import pianocoach.practice.HistoryEntry
 import pianocoach.practice.PracticeHistory
@@ -160,6 +163,8 @@ class AppCore(
     private val newProfileId: () -> String = { UUID.randomUUID().toString() },
 ) {
     companion object {
+        private const val CLOSE_SAVE_MS = 3_000L
+
         private const val PARENT_FIRST = "Ask a grown-up to open the parent area first"
         private const val NEXT_ON_DEVICE = "The next demo plays on this device until the piano is reconnected."
 
@@ -265,6 +270,17 @@ class AppCore(
 
     private var slot: Slot? = null
     private val slots = mutableMapOf<String, Slot>()
+
+    /** The wait-mode practice under way and where its report belongs, kept until it is left (R4.4). */
+    private class WaitRun(
+        val info: ScoreInfo,
+        val hands: HandSelection,
+        val section: Section?,
+        val goal: Int,
+        val slot: Slot,
+    )
+
+    private var waitRun: WaitRun? = null
 
     /** Histories set aside while another profile was active; shown when their profile is chosen. */
     private val setAsideNotices = mutableMapOf<String, String>()
@@ -385,6 +401,7 @@ class AppCore(
     }
 
     fun selectScore(info: ScoreInfo) {
+        saveStoppedPractice()
         stopDemo()
         loadJob?.cancel()
         renderJob?.cancel()
@@ -479,7 +496,11 @@ class AppCore(
                 backend.deleteScore(info)
                 val list = backend.listScores()
                 _ui.update { it.copy(scores = list, importError = null) }
-                if (_ui.value.selected == info) list.firstOrNull()?.let(::selectScore)
+                if (_ui.value.selected == info) {
+                    // A practice of the deleted score is not saved.
+                    waitRun = null
+                    list.firstOrNull()?.let(::selectScore)
+                }
                 clearHistory(historyId(info))
                 val failed = clearInOtherProfiles(historyId(info))
                 if (failed != null) {
@@ -629,6 +650,7 @@ class AppCore(
     }
 
     fun restartPractice() {
+        saveStoppedPractice()
         stopDemo()
         val score = loaded ?: return
         val s = _ui.value
@@ -649,6 +671,7 @@ class AppCore(
             tempo.prepare(events, s.section, score.tempoMap.first().bpm, s.tempoPercent, countIn, score.tempoMap)
         } else {
             practice.start(events, s.section, s.goal)
+            waitRun = s.selected?.let { info -> slot?.let { WaitRun(info, s.hands, s.section, s.goal, it) } }
         }
         follow(practiceEvent())
     }
@@ -948,6 +971,37 @@ class AppCore(
         follow(practiceEvent())
     }
 
+    /**
+     * Saves the wait-mode practice being left (restart, another score, setting or profile, closing)
+     * as a partial report with its stars if at least one pass was completed and it has not finished
+     * (R4.4, R9.1); a finished one was saved when it finished. Returns the slot to write, if any.
+     */
+    private fun stoppedPracticeSlot(): Slot? {
+        val run = waitRun ?: return null
+        waitRun = null
+        val report = practice.report() ?: return null
+        if (report.finished || run.slot.retired) return null
+        val entry =
+            PracticeHistory.entry(
+                id = UUID.randomUUID().toString(),
+                scoreId = historyId(run.info),
+                scoreTitle = run.info.title,
+                hands = run.hands,
+                section = run.section,
+                goal = run.goal,
+                report = report,
+                finishedAtMs = wallClockMs(),
+                stopped = true,
+            ) ?: return null
+        run.slot.entries = PracticeHistory.add(run.slot.entries, entry)
+        run.slot.publish()
+        return run.slot
+    }
+
+    private fun saveStoppedPractice() {
+        stoppedPracticeSlot()?.let(::saveHistory)
+    }
+
     private fun record(report: PracticeReport) {
         val s = _ui.value
         val info = s.selected ?: return
@@ -1144,6 +1198,7 @@ class AppCore(
     /** Back to the picker: no profile is active and none of their history is shown. */
     fun showProfilePicker() {
         val list = _profiles.value.list ?: return
+        saveStoppedPractice()
         stopDemo()
         stopTempo()
         practice.stop()
@@ -1313,6 +1368,16 @@ class AppCore(
     }
 
     fun close() {
+        // The scope is going away, so a stopped practice is written here, waiting a moment at most.
+        stoppedPracticeSlot()?.let { s ->
+            runCatching {
+                runBlocking(Dispatchers.IO) {
+                    withTimeoutOrNull(CLOSE_SAVE_MS) {
+                        if (s.loaded.await()) historyWrites.withLock { if (!s.retired) s.store.save(s.entries) }
+                    }
+                }
+            }
+        }
         stopDemo()
         tempoJob?.cancel()
         loadJob?.cancel()
