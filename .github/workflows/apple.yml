@@ -207,7 +207,15 @@ jobs:
           name: PianoCoach-mac-${{ github.sha }}
           path: apps/apple/PianoCoach-mac.zip
           retention-days: 14
-
+      # Full log and result bundle of a failed run, to find the cause rather than rerun (A14b).
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: PianoCoach-e2e-failure-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            apps/apple/test.log
+            apps/apple/TestResults.xcresult
+          retention-days: 14
   e2e:
     name: E2E on iOS Simulator (fake piano)
     needs: core-tests

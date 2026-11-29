@@ -35,6 +35,7 @@ final class FakePiano {
     @ObservationIgnored private var source = MIDIEndpointRef()
     @ObservationIgnored private var destination = MIDIEndpointRef()
     @ObservationIgnored private var playTask: Task<Void, Never>?
+    @ObservationIgnored private var runner: FakeScriptRunner?
     /// Drops destination messages from an unplugged endpoint or from callbacks that began before a clear.
     @ObservationIgnored private let recordGate = RecordGate()
 
@@ -106,22 +107,36 @@ final class FakePiano {
             return
         }
         playing = script.name
-        playTask = Task { [weak self] in
-            let clock = ContinuousClock()
-            var begin = clock.now
-            for step in script.steps {
-                try? await clock.sleep(until: begin + .milliseconds(step.atMs))
-                guard !Task.isCancelled, let self else { return }
-                self.perform(step.action)
-                // Like a player who counts from the count-in, later steps follow the moment the app
-                // actually started (starting can take a while, e.g. while the speaker starts up).
-                if case .start = step.action { begin = clock.now - .milliseconds(step.atMs) }
+        let runner = FakeScriptRunner()
+        self.runner = runner
+        let source = self.source
+        // Detached: notes are sent off the main thread (see FakeScriptRunner).
+        playTask = Task.detached { [weak self] in
+            await runner.run(
+                script, clock: ContinuousClock(),
+                send: { action in
+                    let status = Self.send(action.midiWords, from: source)
+                    DispatchQueue.main.async {
+                        MainActor.assumeIsolated { self?.sent(action, status: status) }
+                    }
+                },
+                control: { action in
+                    await MainActor.run {
+                        guard !runner.isCancelled else { return }
+                        self?.onControl?(action)
+                    }
+                })
+            await MainActor.run {
+                guard let self, self.runner === runner else { return }
+                self.playing = nil
+                self.runner = nil
             }
-            self?.playing = nil
         }
     }
 
     func stop() {
+        runner?.cancel()
+        runner = nil
         playTask?.cancel()
         playTask = nil
         playing = nil
@@ -137,19 +152,16 @@ final class FakePiano {
         received += messages
     }
 
-    private func perform(_ action: FakePianoScript.Action) {
-        switch action {
-        case .start, .pause, .resume:
-            onControl?(action)
-        case .noteOn, .noteOff:
-            guard isPlugged else { return }
-            if case .noteOn = action { sentNotes += 1 }
-            let status = sendFromSource(action.midiWords)
-            if status != noErr { error = "Could not send from the fake piano (\(status))." }
+    private func sent(_ action: FakePianoScript.Action, status: OSStatus) {
+        if status != noErr {
+            error = "Could not send from the fake piano (\(status))."
+        } else if case .noteOn = action {
+            sentNotes += 1
         }
     }
 
-    private func sendFromSource(_ words: [UInt32]) -> OSStatus {
+    /// Called on the script's own task; `unplug` cancels the script before disposing `source`.
+    private nonisolated static func send(_ words: [UInt32], from source: MIDIEndpointRef) -> OSStatus {
         var list = MIDIEventList()
         return withUnsafeMutablePointer(to: &list) { pointer -> OSStatus in
             let packet = MIDIEventListInit(pointer, ._1_0)
