@@ -11,6 +11,8 @@ struct ReportView: View {
         NavigationStack {
             List {
                 SwiftUI.Section {
+                    LabeledContent("Stars") { StarsView(count: Stars.of(report), size: 18) }
+                        .accessibilityIdentifier("reportStars")
                     LabeledContent("Accuracy", value: report.accuracy.formatted(.percent.precision(.fractionLength(0))))
                     LabeledContent("Events completed", value: "\(report.completedEvents)")
                     LabeledContent("Right first time", value: "\(report.firstTryEvents)")
