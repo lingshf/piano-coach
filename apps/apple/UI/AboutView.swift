@@ -11,8 +11,8 @@ struct AboutView: View {
         self.privatePieces = privatePieces
     }
 
-    private static let repository = URL(string: "https://github.com/lingshf/piano-coach")!
-    private static let buildInstructions = URL(string: "https://github.com/lingshf/piano-coach/tree/main/apps/apple")!
+    private static let repository = URL(string: "https://github.com/lingwindstudio/piano-coach")!
+    private static let buildInstructions = URL(string: "https://github.com/lingwindstudio/piano-coach/tree/main/apps/apple")!
 
     var body: some View {
         List {
