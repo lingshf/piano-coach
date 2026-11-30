@@ -33,7 +33,7 @@ public enum LibrarySort
 }
 
 /// <summary>
-/// One library piece (D12). <see cref="Level"/> is null only for an imported score (the "未分级 Unrated" shelf).
+/// One library piece (D12). <see cref="Level"/> is null only for an imported score ("未分级 Unrated" in the Library).
 /// </summary>
 public sealed record Piece(string Id, Named Title, Named Composer, int? Level, IReadOnlyList<string> Tags, string Key, string Metre,
     double Tempo, int Measures, int DurationSeconds, string Source, string File, string Licence, string LicenceUrl, string Attribution)
@@ -43,7 +43,7 @@ public sealed record Piece(string Id, Named Title, Named Composer, int? Level, I
 
     /// <summary>
     /// A user's own score: the titles, level and tags given on import (a missing title takes the other, or the file name;
-    /// no level puts it on the "未分级 Unrated" shelf), and the composer, key, metre, tempo, measures and length read from
+    /// no level puts it under "未分级 Unrated"), and the composer, key, metre, tempo, measures and length read from
     /// the file (<paramref name="details"/>), so it browses, filters and searches like a built-in piece.
     /// </summary>
     public static Piece Imported(string id, string name, string file, string zh = "", string en = "", int? level = null,
@@ -155,7 +155,7 @@ public sealed class Catalog
 public sealed record LibraryFilter(int? Level = null, IReadOnlyCollection<string>? Tags = null, IReadOnlyCollection<PieceLength>? Lengths = null,
     string Query = "");
 
-/// <summary>Search, filters, sort and kid shelves of the library (docs/ux.md "Library").</summary>
+/// <summary>Search, filters and sort of the library (docs/ux.md "Library").</summary>
 public static class LibraryBrowse
 {
     /// <summary>
@@ -205,18 +205,6 @@ public static class LibraryBrowse
             _ => byLevel,
         };
     }
-
-    /// <summary>
-    /// The kid shelves: one per level from 启蒙 upwards that has pieces, then 未分级 Unrated (level null) if any; levels in
-    /// <paramref name="hidden"/> (hidden by the parent) are left out.
-    /// </summary>
-    public static IReadOnlyList<(int? Level, IReadOnlyList<Piece> Pieces)> Shelves(IEnumerable<Piece> pieces, IReadOnlyCollection<int>? hidden = null) =>
-        pieces.Where(p => p.Level is not { } l || hidden?.Contains(l) != true).GroupBy(p => p.Level).OrderBy(g => g.Key ?? int.MaxValue)
-            .Select(g => (g.Key, (IReadOnlyList<Piece>)Sort(g, LibrarySort.Level, _ => null, chinese: true).ToList())).ToList();
-
-    /// <summary>The shelf the kid home opens at: the highest level with a starred piece, else 启蒙 (level 1).</summary>
-    public static int StartLevel(IEnumerable<Piece> pieces, Func<Piece, int> bestStars) =>
-        pieces.Where(p => p.Level is not null && bestStars(p) > 0).Select(p => p.Level!.Value).DefaultIfEmpty(1).Max();
 
     /// <summary>Lower case with accents, spaces and punctuation removed.</summary>
     public static string Fold(string text)

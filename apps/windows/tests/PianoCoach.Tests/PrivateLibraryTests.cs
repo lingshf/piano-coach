@@ -50,7 +50,7 @@ public sealed class PrivateLibraryTests : IDisposable
         Assert.Equal("castle-in-the-sky", piece.Id);
         Assert.Equal(Path.Combine(_root, "scores", "castle-in-the-sky.musicxml"), piece.File);
         Assert.Equal(["castle-in-the-sky"], LibraryBrowse.Apply(Shared, [.. Shared.Pieces, piece], new LibraryFilter(Query: "tkzc")).Select(p => p.Id));
-        Assert.Contains(piece, LibraryBrowse.Shelves([piece]).Single(s => s.Level == 3).Pieces);
+        Assert.Equal([piece], LibraryBrowse.Apply(Shared, [piece], new LibraryFilter(Level: 3)));
     }
 
     [Theory]

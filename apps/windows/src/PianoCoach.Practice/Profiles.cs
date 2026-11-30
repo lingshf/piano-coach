@@ -4,37 +4,19 @@ using System.Text.RegularExpressions;
 
 namespace PianoCoach.Practice;
 
-public enum ProfileMode
-{
-    Kid,
-    Adult,
-}
-
 /// <summary>
-/// A local player profile (W16): a nickname, a preset avatar and a mode. No real name, birthday or contact details are kept.
-/// Each profile has its own history file, and with it its own stars, streak and daily-goal progress.
-/// <see cref="HiddenLevels"/> are the levels (1..6) the parent hid from the kid's shelves (docs/ux.md); null or empty hides none.
+/// A local player profile (W16, D11): a nickname and a preset avatar. No real name, birthday or contact details are kept.
+/// Each profile has its own history file, and with it its own stars, streak and daily-goal progress. Every profile sees the
+/// same app; the <c>mode</c> and <c>hiddenLevels</c> fields of older profiles files are ignored when read.
 /// </summary>
-public sealed record Profile(string Id, string Name, string Avatar, ProfileMode Mode, int DailyGoalMinutes, IReadOnlyList<int>? HiddenLevels = null)
-{
-    /// <summary>The hidden levels, ascending; empty when none are hidden.</summary>
-    [System.Text.Json.Serialization.JsonIgnore]
-    public IReadOnlyList<int> Hidden => HiddenLevels ?? [];
-
-    public bool Equals(Profile? other) =>
-        other is not null && (Id, Name, Avatar, Mode, DailyGoalMinutes) == (other.Id, other.Name, other.Avatar, other.Mode, other.DailyGoalMinutes)
-        && Hidden.SequenceEqual(other.Hidden);
-
-    public override int GetHashCode() => HashCode.Combine(Id, Name, Avatar, Mode, DailyGoalMinutes, Hidden.Count);
-}
+public sealed record Profile(string Id, string Name, string Avatar, int DailyGoalMinutes);
 
 /// <summary>Profile rules: at most <see cref="MaxProfiles"/> on this PC, unique nicknames, avatars from <see cref="Avatars"/>.</summary>
 public static partial class Profiles
 {
     public const int MaxProfiles = 6;
     public const int MaxNameLength = 20;
-    public const int KidGoalMinutes = 10;
-    public const int AdultGoalMinutes = 20;
+    public const int DefaultGoalMinutes = 20;
 
     /// <summary>The profile that keeps the history from before profiles existed.</summary>
     public const string DefaultId = "default";
@@ -43,14 +25,11 @@ public static partial class Profiles
     /// <summary>Preset avatars (animals and faces); a profile cannot use anything else.</summary>
     public static readonly IReadOnlyList<string> Avatars = ["🐱", "🐶", "🐰", "🐼", "🦊", "🐸", "🐯", "🐵", "🐧", "🐨", "🙂", "😎"];
 
-    public static int DefaultGoal(ProfileMode mode) => mode == ProfileMode.Kid ? KidGoalMinutes : AdultGoalMinutes;
-
     private const int Version = 1;
 
     private static readonly JsonSerializerOptions Json = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        Converters = { new JsonStringEnumConverter() },
         RespectNullableAnnotations = true,
         RespectRequiredConstructorParameters = true,
     };
@@ -77,8 +56,7 @@ public static partial class Profiles
 
     public static bool IsValid(Profile p) =>
         IdPattern().IsMatch(p.Id) && p.Name is not null && p.Name == p.Name.Trim() && p.Name.Length is >= 1 and <= MaxNameLength
-        && !p.Name.Any(char.IsControl) && Avatars.Contains(p.Avatar) && Enum.IsDefined(p.Mode) && p.DailyGoalMinutes is >= 1 and <= 240
-        && p.Hidden.All(l => l is >= 1 and <= 6) && p.Hidden.SequenceEqual(p.Hidden.Distinct().Order());
+        && !p.Name.Any(char.IsControl) && Avatars.Contains(p.Avatar) && p.DailyGoalMinutes is >= 1 and <= 240;
 
     /// <summary>A list the app can keep: 1 to <see cref="MaxProfiles"/> valid profiles with unique ids and nicknames.</summary>
     public static bool IsValidList(IReadOnlyList<Profile> list) =>
@@ -87,35 +65,25 @@ public static partial class Profiles
         && list.Select(p => p.Name).Distinct(StringComparer.CurrentCultureIgnoreCase).Count() == list.Count;
 
     /// <summary><paramref name="list"/> plus a new profile; throws <see cref="ArgumentException"/> if it is full or the nickname is taken or invalid.</summary>
-    public static IReadOnlyList<Profile> Add(IReadOnlyList<Profile> list, string id, string name, string avatar, ProfileMode mode)
+    public static IReadOnlyList<Profile> Add(IReadOnlyList<Profile> list, string id, string name, string avatar)
     {
         if (list.Count >= MaxProfiles)
         {
             throw new ArgumentException($"This PC already has {MaxProfiles} profiles. Delete one first.", nameof(list));
         }
 
-        return Checked([.. list, new Profile(id, CleanName(name), avatar, mode, DefaultGoal(mode))], name);
+        return Checked([.. list, new Profile(id, CleanName(name), avatar, DefaultGoalMinutes)], name);
     }
 
-    /// <summary>The list with profile <paramref name="id"/> renamed, given a new avatar or mode (its daily goal follows a mode change).</summary>
-    public static IReadOnlyList<Profile> Change(IReadOnlyList<Profile> list, string id, string name, string avatar, ProfileMode mode)
+    /// <summary>The list with profile <paramref name="id"/> renamed or given a new avatar.</summary>
+    public static IReadOnlyList<Profile> Change(IReadOnlyList<Profile> list, string id, string name, string avatar)
     {
-        var old = list.SingleOrDefault(p => p.Id == id) ?? throw new ArgumentException("That profile no longer exists.", nameof(id));
-        var goal = old.Mode == mode ? old.DailyGoalMinutes : DefaultGoal(mode);
-        return Checked([.. list.Select(p => p.Id == id ? p with { Name = CleanName(name), Avatar = avatar, Mode = mode, DailyGoalMinutes = goal } : p)], name);
-    }
-
-    /// <summary>The list with the levels (1..6) profile <paramref name="id"/> keeps off the kid shelves set to <paramref name="levels"/>.</summary>
-    public static IReadOnlyList<Profile> HideLevels(IReadOnlyList<Profile> list, string id, IEnumerable<int> levels)
-    {
-        var old = list.SingleOrDefault(p => p.Id == id) ?? throw new ArgumentException("That profile no longer exists.", nameof(id));
-        var hidden = levels.Distinct().Order().ToList();
-        if (hidden.Any(l => l is < 1 or > 6))
+        if (list.All(p => p.Id != id))
         {
-            throw new ArgumentException("Levels are 1 to 6.", nameof(levels));
+            throw new ArgumentException("That profile no longer exists.", nameof(id));
         }
 
-        return Checked([.. list.Select(p => p.Id == id ? p with { HiddenLevels = hidden.Count > 0 ? hidden : null } : p)], old.Name);
+        return Checked([.. list.Select(p => p.Id == id ? p with { Name = CleanName(name), Avatar = avatar } : p)], name);
     }
 
     /// <summary>The list without profile <paramref name="id"/>; the last profile cannot be deleted.</summary>

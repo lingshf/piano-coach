@@ -47,7 +47,7 @@ the app and uploads it as the `PianoCoach-win-x64` artifact: unzip and run `Pian
    **No MIDI piano?** Pick **Computer keyboard (QWERTY)** (always in the list) and Connect: A W S E D F T G Y H U J K
    play C to the next C with the sharps on the top row, Z/X shift the octave (C1–C8), velocity is fixed at 80. The
    keys send MIDI through the same input path as a piano, so practice rules are unchanged. The letters are drawn on
-   the on-screen keys, and the map is shown under Piano (and on the kid toolbar). Keys are ignored while typing in a
+   the on-screen keys, and the map is shown under Piano. Keys are ignored while typing in a
    box or holding Ctrl/Alt; held keys are released when the window loses focus.
 3. Play. The current event is blue in the score and on the keyboard; matched keys turn green, a wrong note red.
    The score waits until the whole event is played. The report (accuracy, passes, errors by measure, last wrong
@@ -75,7 +75,7 @@ the app and uploads it as the `PianoCoach-win-x64` artifact: unzip and run `Pian
    with its slurs, ornaments, dynamics, ledger lines and pedal marks — goes to the top of the view, and a tall window
    shows the following systems below it. Verovio lays the score out for the view's width, so resizing reflows the
    systems and returns to the current one.
-   **Zoom**: − / % / + under the score (56 px in kid mode), Ctrl + mouse wheel, Ctrl +/−, or a trackpad pinch, from
+   **Zoom**: − / % / + under the score, Ctrl + mouse wheel, Ctrl +/−, or a trackpad pinch, from
    50% to 200%; Ctrl+0 or the % button goes back to 100%, which fits the width. Verovio re-renders at the new size and
    reflows the systems (no bitmap stretching), the current measure stays in view, and each profile remembers its zoom (`zoom.json` next to the history; a file
    that cannot be read is never overwritten, and one that is not a zoom map is kept as `zoom.json.unreadable`; a zoom that cannot be
@@ -86,14 +86,11 @@ the app and uploads it as the `PianoCoach-win-x64` artifact: unzip and run `Pian
    **Song library** (D12, `fixtures/library/catalog.json`): the score list holds the catalog's pieces in level order,
    each shown as "English · 中文". The **📚** (Library) button next to the score list browses them by level (or all levels), with tag and length chips
    (OR within a group, AND across groups), a search that matches Chinese, English, pinyin or pinyin initials
-   (`mlh` → 茉莉花) and sorting by level, title or last practised; **Open** loads the piece. In kid mode the home
-   screen has one shelf per level (big Chinese title, small English title, best stars) plus "未分级 Unrated" for
-   imported scores, scrolled to the kid's current level; kids pick from the shelves, not the Library dialog. While a
+   (`mlh` → 茉莉花) and sorting by level, title or last practised; **Open** loads the piece. Imported scores
+   with no level are listed as "未分级 Unrated". While a
    piece is loaded a line under the score names the work, the source and the licence; About lists every piece's
    attribution. The short test examples (e.g. `c-major-scale`) are listed only in test mode. Imported scores browse,
-   filter and search like built-in pieces (see Import… below). In the parent area
-   ("Hide these levels from the kid's shelves") a parent can hide levels per profile; the "未分级 Unrated" shelf is
-   always shown and practice in progress is not interrupted.
+   filter and search like built-in pieces (see Import… below).
    **Private scores** (docs/ux.md Library): pieces from a local checkout of the private `lingshf/scores` repo join
    the library like built-in ones (marked "private"), read in place and never copied into the app or its builds. The
    app uses the folder in `PIANOCOACH_PRIVATE_SCORES`, else a `scores` folder with a `catalog.json` beside the
@@ -122,15 +119,16 @@ the app and uploads it as the `PianoCoach-win-x64` artifact: unzip and run `Pian
    renamed into place. Each change reads the file afresh under a lock for that file, so two windows or app instances
    never undo each other's changes. A file that cannot be read, or holds impossible values, is kept as
    `….unreadable` with a warning and a new history starts.
-8. **Profiles** (W16; up to 6, only on this PC, no account): each has a nickname, a picture (preset animals/faces) and a
-   mode, plus its own history, stars, practice days and daily goal (kid 10 min, adult 20 min). With one profile the
-   app opens it; with more it starts on **Who's practising?**. The **🔒 Parent** area (add, rename, delete with a
-   second click to confirm, kid/adult mode, show import and piano setup for a kid) opens only after a two-number sum
-   (a wrong answer gets a new question; it stays open for 5 minutes, and switching to a kid profile closes it).
+8. **Profiles** (W16; up to 6, only on this PC, no account): each has a nickname, a picture (preset animals/faces),
+   its own history, stars, practice days and a 20-minute daily goal; every profile sees the same app (W23: no kid or
+   parent modes; `mode` and `hiddenLevels` in an older `profiles.json` are ignored and dropped on the next save). With
+   one profile the app opens it; with more it starts on **Who's practising?**. Today's minutes against the goal and the
+   streak are shown above the history. **👥 Profiles** (in the toolbar and on the picker) adds, renames and deletes
+   them (a second click confirms a delete); a new name does not interrupt the practice.
    Choosing a profile there also shows its **Progress**: sessions, time practised, today against the daily goal, days
    this week, streak, total stars, each song's best stars with its session count and last date, and the latest 10
    sessions. It reads that profile's own history file only.
-   Upgrading moves an existing `history.json` into the default profile **🙂 Me** (adult); nothing is lost. The move
+   Upgrading moves an existing `history.json` into the default profile **🙂 Me**; nothing is lost. The move
    holds the old file's lock (a save already running is copied too) and retires the old name before the profile list
    is written, so a later save to it from an old window fails instead of being lost; if any step fails (or the app
    stops) before the list is written, nothing counts as migrated and the next start copies the old file again.
@@ -140,13 +138,8 @@ the app and uploads it as the `PianoCoach-win-x64` artifact: unzip and run `Pian
    list itself has to be rebuilt; a finished delete is marked as such and stays deleted).
    **Stars** for a finished session (R9): first-try events ≥ 60% one, ≥ 80% two, ≥ 95% three, compared in whole numbers.
    Wait mode counts the completed events of all passes; tempo mode counts every event, so a missed one counts against
-   you. Each piece shows the profile's best.
-   **Kid mode**: a home with one big **Continue** card, the piece shelf with stars, this week's stickers, streak and
-   today's goal; practice is wait mode for one clean pass with the hands (🙌 双手, ✋ 右手, 🤚 左手) and demo speed
-   (🐢 50%, 🐇 75%, 🐇🐇 100%) as large buttons on a second toolbar row (every kid target is at least 56 px high); a wrong key is orange with "再试一次 · Try again" (no red, no
-   "wrong"), a right one green, and the end shows the stars (animated unless Windows animations are off).
-   **Adult mode** keeps the layout above and adds stars to the result and the history rows. Colours come from one
-   light/dark/high-contrast palette (`App.xaml`).
+   you. Each piece shows the profile's best. The stars follow the result line ("New best!" when they beat it) and
+   show in the history rows. The page colour comes from one light/dark/high-contrast palette (`App.xaml`).
 
 ### Roland FP-10
 
@@ -189,12 +182,12 @@ pressed note by note; the metronome only counts its clicks.
 - `tests/ui/FakePianoE2E.ps1` drives the published app with UI Automation (find, practise to the goal, demo-out
   count from the score, lost notice, reconnect, Import… of a bad file and of an `.mxl` through the real file picker,
   Delete, About with the Verovio notices, tempo mode at 80% with one early/late/missed event, history: the three sessions
-  listed and saved, delete one and restart, clear all; W16: the parent check refuses a wrong answer, add a kid
-  profile, picker, kid home, kid practice and stars on the fake piano, history only in the kid's file, switching back
-  shows none of it, at 1044x780 every kid toolbar target is whole, inside the window and 56 px high and the computer
-  keyboard's key map is drawn to its end, the parent area's progress shows the kid's session and stars and none for Me;
+  listed and saved, delete one and restart, clear all; W16/W23: add a plain profile in 👥 Profiles,
+  picker, the same app for it, its practice and stars on the fake piano, today and streak, history only in its file,
+  switching back shows none of it, Profiles' progress shows its session and stars and none for Me, rename and delete
+  with a second click;
   5b: the right hand of the scale played with real key presses on the computer keyboard only,
-  restart on the picker in the dark theme) and saves screenshots (12–18 are the profile/kid
+  restart on the picker in the dark theme) and saves screenshots (12–17 are the profile
   screens, each taken after its scene is drawn); CI runs it after publishing and uploads `ui-screenshots`. The picker is hosted by
   `PickerHost.exe`, which UI Automation cannot drive across processes, so the script types into it with window messages;
   it only touches a dialog owned by the app's window (in-process or from a PickerHost started after the click). In test

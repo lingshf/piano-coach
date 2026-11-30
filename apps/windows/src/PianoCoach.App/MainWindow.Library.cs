@@ -8,8 +8,8 @@ using PianoCoach.Practice;
 namespace PianoCoach.App;
 
 /// <summary>
-/// The song library (D12, docs/ux.md "Library"): the adult browser with levels, tag and length filters, search in
-/// Chinese, English or pinyin and sorting, and the kid home's shelf per level.
+/// The song library (D12, docs/ux.md "Library"): levels, tag and length filters, search in Chinese,
+/// English or pinyin, and sorting.
 /// </summary>
 public sealed partial class MainWindow
 {
@@ -185,77 +185,5 @@ public sealed partial class MainWindow
         return panel;
     }
 
-    /// <summary>
-    /// The kid home's shelves: one per level from 启蒙 upwards, then 未分级 Unrated, without the levels the parent hid for
-    /// this profile; opens at <see cref="LibraryBrowse.StartLevel"/> of what is shown.
-    /// </summary>
-    private void FillShelves()
-    {
-        Shelf.Children.Clear();
-        var byPiece = Scores.ToDictionary(s => s.Piece);
-        int Best(Piece p) => Stars.Best(_entries, ScoreIdOf(byPiece[p]));
-        var shelves = LibraryBrowse.Shelves(byPiece.Keys, _profile?.Hidden);
-        var start = LibraryBrowse.StartLevel(shelves.SelectMany(s => s.Pieces), Best);
-        FrameworkElement? startHeader = null;
-        foreach (var (level, pieces) in shelves)
-        {
-            var name = _catalog?.Level(level) is { } l ? $"{l.Level} {l.Name.Zh} · {l.Name.En}" : "未分级 · Unrated";
-            var header = new TextBlock { Text = name, FontSize = 24, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Margin = new Thickness(8, 12, 0, 0) };
-            AutomationProperties.SetAutomationId(header, level is { } n ? $"ShelfLevel{n}" : "ShelfUnrated");
-            AutomationProperties.SetHeadingLevel(header, Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel.Level2);
-            Shelf.Children.Add(header);
-            if (level == start)
-            {
-                startHeader = header;
-            }
-
-            var grid = new VariableSizedWrapGrid { Orientation = Orientation.Horizontal, ItemWidth = 250, ItemHeight = 150 };
-            foreach (var piece in pieces)
-            {
-                grid.Children.Add(ShelfCard(byPiece[piece], Stars.Text(Best(piece))));
-            }
-
-            Shelf.Children.Add(grid);
-        }
-
-        if (startHeader is not null)
-        {
-            ShelfScroll.UpdateLayout();
-            var top = startHeader.TransformToVisual(Shelf).TransformPoint(default).Y;
-            ShelfScroll.ChangeView(null, top, null, disableAnimation: true);
-        }
-    }
-
-    /// <summary>A big kid card: Chinese title large, English under it, best stars.</summary>
-    private Button ShelfCard(ScoreEntry score, string stars)
-    {
-        var title = score.Piece.Title;
-        var content = new StackPanel { Spacing = 4 };
-        content.Children.Add(new TextBlock { Text = title.Zh, FontSize = 22, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, MaxLines = 2 });
-        if (title.En != title.Zh)
-        {
-            content.Children.Add(new TextBlock { Text = title.En, FontSize = 14, TextWrapping = TextWrapping.Wrap, MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis });
-        }
-
-        content.Children.Add(new TextBlock { Text = stars, FontSize = 28, Foreground = (Brush)Application.Current.Resources["PcStarBrush"] });
-        var card = new Button
-        {
-            Style = (Style)Application.Current.Resources["PcKidButton"],
-            Margin = new Thickness(8),
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            VerticalAlignment = VerticalAlignment.Stretch,
-            HorizontalContentAlignment = HorizontalAlignment.Left,
-            Tag = score,
-            Content = content,
-        };
-        AutomationProperties.SetName(card, $"{(title.En != title.Zh ? $"{title.Zh} {title.En}" : title.Zh)} {stars}");
-        if (score.Attribution is { } attribution)
-        {
-            ToolTipService.SetToolTip(card, attribution);
-        }
-
-        AutomationProperties.SetAutomationId(card, "ShelfCard");
-        card.Click += OnShelfCard;
-        return card;
-    }
+    private IEnumerable<ScoreEntry> Scores => ScoreBox.Items.OfType<ScoreEntry>();
 }

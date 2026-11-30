@@ -2,7 +2,7 @@ using PianoCoach.Practice;
 
 namespace PianoCoach.Tests;
 
-/// <summary>W16: local profiles with their own history, the default profile for the history from before, stars, practice days and the parent check.</summary>
+/// <summary>W16: local profiles with their own history, the default profile for the history from before, stars and practice days.</summary>
 public sealed class ProfileTests : IDisposable
 {
     private static readonly DateTimeOffset T0 = new(2026, 11, 25, 18, 0, 0, TimeSpan.Zero); // a Wednesday
@@ -12,17 +12,8 @@ public sealed class ProfileTests : IDisposable
 
     private static HistoryEntry Entry(string id, double accuracy = 1, string score = "bundled:a.musicxml", int days = 0, int passes = 1, long ms = 60_000) =>
         new(id, score, "A", PracticeMode.Wait, "Both", null, 1, null, passes, passes, true, accuracy, 0, null, ms, T0.AddDays(days));
-
-    private static ParentGate OpenGate()
-    {
-        var gate = new ParentGate(random: new Random(1));
-        gate.Ask();
-        Assert.True(gate.TryAnswer((gate.A + gate.B).ToString(System.Globalization.CultureInfo.InvariantCulture)));
-        return gate;
-    }
-
     [Fact]
-    public void TheParentProgressSummarisesOneProfilesHistory()
+    public void TheProgressSummarisesOneProfilesHistory()
     {
         var today = DateOnly.FromDateTime(T0.UtcDateTime);
         var b = "bundled:b.musicxml";
@@ -47,7 +38,7 @@ public sealed class ProfileTests : IDisposable
     }
 
     [Fact]
-    public void TheParentProgressOfANewProfileIsEmptyAndRecentIsCapped()
+    public void TheProgressOfANewProfileIsEmptyAndRecentIsCapped()
     {
         var today = DateOnly.FromDateTime(T0.UtcDateTime);
         var empty = ProfileProgress.Summarize([], today, TimeZoneInfo.Utc);
@@ -74,7 +65,7 @@ public sealed class ProfileTests : IDisposable
 
         Assert.True(state.Migrated);
         var me = Assert.Single(state.Profiles);
-        Assert.Equal((Profiles.DefaultId, ProfileMode.Adult), (me.Id, me.Mode));
+        Assert.Equal((Profiles.DefaultId, Profiles.DefaultGoalMinutes), (me.Id, me.DailyGoalMinutes));
         using var history = new HistoryStore(store.HistoryPath(me));
         Assert.Equal("e1", Assert.Single((await history.LoadAsync()).Entries).Id);
         Assert.False(File.Exists(store.LegacyHistoryPath));
@@ -111,69 +102,34 @@ public sealed class ProfileTests : IDisposable
         Assert.Equal(Profiles.DefaultName, Assert.Single(state.Profiles).Name);
     }
 
-    /// <summary>docs/ux.md: the parent area can hide levels from a kid's shelves; kept per profile, through renames and reloads.</summary>
+    /// <summary>D11: there are no kid or parent modes; a profiles file from before keeps its players, goals and histories and its old fields are ignored.</summary>
     [Fact]
-    public async Task TheParentHidesLevelsPerProfile()
+    public async Task AProfilesFileWithKidModeAndHiddenLevelsStillLoads()
     {
-        using var store = new ProfileStore(_dir);
-        await store.LoadAsync();
-        var gate = OpenGate();
-        var kid = (await store.CreateAsync(gate, "Mia", "🐰", ProfileMode.Kid)).Profiles[^1];
-        Assert.Empty(kid.Hidden);
-
-        var hid = (await store.HideLevelsAsync(gate, kid.Id, [5, 3, 5])).Profiles.Single(p => p.Id == kid.Id);
-        Assert.Equal([3, 5], hid.Hidden);
-        Assert.Equal([3, 5], (await store.ChangeAsync(gate, kid.Id, "Mimi", "🐼", ProfileMode.Kid)).Profiles.Single(p => p.Id == kid.Id).Hidden);
-        Assert.Empty((await store.LoadAsync()).Profiles.Single(p => p.Id != kid.Id).Hidden);
-
-        using (var again = new ProfileStore(_dir))
+        File.WriteAllText(Path.Combine(_dir, "profiles.json"), """
+            {"version":1,"profiles":[
+              {"id":"default","name":"Me","avatar":"🙂","mode":"Adult","dailyGoalMinutes":20},
+              {"id":"abc123","name":"Mia","avatar":"🐰","mode":"Kid","dailyGoalMinutes":10,"hiddenLevels":[2,5]}]}
+            """);
+        using (var h = new HistoryStore(Path.Combine(_dir, "history-abc123.json")))
         {
-            var reloaded = (await again.LoadAsync()).Profiles.Single(p => p.Id == kid.Id);
-            Assert.Equal(hid with { Name = "Mimi", Avatar = "🐼" }, reloaded);
+            await h.UpdateAsync(l => PracticeHistory.Add(l, Entry("m1")));
         }
 
-        await Assert.ThrowsAsync<ArgumentException>(() => store.HideLevelsAsync(gate, kid.Id, [0]));
-        await Assert.ThrowsAsync<ArgumentException>(() => store.HideLevelsAsync(gate, kid.Id, [7]));
-        Assert.Empty((await store.HideLevelsAsync(gate, kid.Id, [])).Profiles.Single(p => p.Id == kid.Id).Hidden);
-        gate.Close();
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => store.HideLevelsAsync(gate, kid.Id, [1]));
-    }
-
-    /// <summary>M0 #80 R1: Save is one checked write; locking the parent area while it waits for the file saves both changes, never half.</summary>
-    [Fact]
-    public async Task SavingANameAndHiddenLevelsIsOneWrite()
-    {
         using var store = new ProfileStore(_dir);
-        var me = (await store.LoadAsync()).Profiles[0];
-        var gate = OpenGate();
-        await store.HideLevelsAsync(gate, me.Id, [2]);
+        var state = await store.LoadAsync();
 
-        var mutexName = @"Local\PianoCoach.Profiles." + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Path.GetFullPath(store.FilePath).ToUpperInvariant())));
-        using var held = new ManualResetEventSlim();
-        using var release = new ManualResetEventSlim();
-        var holder = new Thread(() =>
-        {
-            using var mutex = new Mutex(false, mutexName);
-            mutex.WaitOne();
-            held.Set();
-            release.Wait();
-            mutex.ReleaseMutex();
-        });
-        holder.Start();
-        held.Wait();
-        var save = store.ChangeAsync(gate, me.Id, "MeNew", me.Avatar, me.Mode, [3]);
-        await Task.Delay(300);
-        gate.Close();
-        release.Set();
-        holder.Join();
+        Assert.Null(state.SetAsideAs);
+        Assert.Equal([new Profile("default", "Me", "🙂", 20), new Profile("abc123", "Mia", "🐰", 10)], state.Profiles);
+        using var history = new HistoryStore(store.HistoryPath(state.Profiles[1]));
+        Assert.Equal("m1", Assert.Single((await history.LoadAsync()).Entries).Id);
 
-        var saved = (await save).Profiles.Single(p => p.Id == me.Id);
-        Assert.Equal("MeNew", saved.Name);
-        Assert.Equal([3], saved.Hidden);
+        await store.ChangeAsync("abc123", "Mimi", "🐼");
+        var saved = File.ReadAllText(store.FilePath);
+        Assert.DoesNotContain("mode", saved, StringComparison.Ordinal);
+        Assert.DoesNotContain("hiddenLevels", saved, StringComparison.Ordinal);
         using var again = new ProfileStore(_dir);
-        Assert.Equal(saved, (await again.LoadAsync()).Profiles.Single(p => p.Id == me.Id));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => store.ChangeAsync(gate, me.Id, "Late", me.Avatar, me.Mode, [4]));
-        Assert.Equal(saved, (await store.LoadAsync()).Profiles.Single(p => p.Id == me.Id));
+        Assert.Equal(new Profile("abc123", "Mimi", "🐼", 10), (await again.LoadAsync()).Profiles[1]);
     }
 
     [Fact]
@@ -181,23 +137,21 @@ public sealed class ProfileTests : IDisposable
     {
         using var store = new ProfileStore(_dir);
         await store.LoadAsync();
-        var gate = OpenGate();
 
-        var kid = (await store.CreateAsync(gate, "  Mia ", "🐰", ProfileMode.Kid)).Profiles[^1];
-        Assert.Equal(("Mia", ProfileMode.Kid, Profiles.KidGoalMinutes), (kid.Name, kid.Mode, kid.DailyGoalMinutes));
+        var mia = (await store.CreateAsync("  Mia ", "🐰")).Profiles[^1];
+        Assert.Equal(("Mia", Profiles.DefaultGoalMinutes), (mia.Name, mia.DailyGoalMinutes));
 
-        var renamed = (await store.ChangeAsync(gate, kid.Id, "Mimi", "🐼", ProfileMode.Kid)).Profiles.Single(p => p.Id == kid.Id);
-        Assert.Equal(("Mimi", "🐼"), (renamed.Name, renamed.Avatar));
-        Assert.Equal(Profiles.AdultGoalMinutes, (await store.ChangeAsync(gate, kid.Id, "Mimi", "🐼", ProfileMode.Adult)).Profiles.Single(p => p.Id == kid.Id).DailyGoalMinutes);
+        var renamed = (await store.ChangeAsync(mia.Id, "Mimi", "🐼")).Profiles.Single(p => p.Id == mia.Id);
+        Assert.Equal(("Mimi", "🐼", Profiles.DefaultGoalMinutes), (renamed.Name, renamed.Avatar, renamed.DailyGoalMinutes));
 
-        using (var h = new HistoryStore(store.HistoryPath(kid)))
+        using (var h = new HistoryStore(store.HistoryPath(mia)))
         {
             await h.UpdateAsync(l => PracticeHistory.Add(l, Entry("k1")));
         }
 
-        var left = await store.DeleteAsync(gate, kid.Id);
-        Assert.DoesNotContain(left.Profiles, p => p.Id == kid.Id);
-        Assert.False(File.Exists(store.HistoryPath(kid)));
+        var left = await store.DeleteAsync(mia.Id);
+        Assert.DoesNotContain(left.Profiles, p => p.Id == mia.Id);
+        Assert.False(File.Exists(store.HistoryPath(mia)));
         using var reopened = new ProfileStore(_dir);
         Assert.Equal(left.Profiles, (await reopened.LoadAsync()).Profiles);
     }
@@ -207,16 +161,16 @@ public sealed class ProfileTests : IDisposable
     {
         using var profiles = new ProfileStore(_dir);
         await profiles.LoadAsync();
-        var kid = (await profiles.CreateAsync(OpenGate(), "Mia", "🐱", ProfileMode.Kid)).Profiles[^1];
-        var path = profiles.HistoryPath(kid);
+        var mia = (await profiles.CreateAsync("Mia", "🐱")).Profiles[^1];
+        var path = profiles.HistoryPath(mia);
         using var history = new HistoryStore(path);
         await history.UpdateAsync(list => PracticeHistory.Add(list, Entry("kept")));
         using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
         {
-            await Assert.ThrowsAnyAsync<IOException>(() => profiles.DeleteAsync(OpenGate(), kid.Id));
+            await Assert.ThrowsAnyAsync<IOException>(() => profiles.DeleteAsync(mia.Id));
         }
 
-        Assert.Contains((await profiles.LoadAsync()).Profiles, p => p.Id == kid.Id);
+        Assert.Contains((await profiles.LoadAsync()).Profiles, p => p.Id == mia.Id);
         Assert.Equal("kept", Assert.Single((await history.LoadAsync()).Entries).Id);
         await history.UpdateAsync(list => PracticeHistory.Add(list, Entry("after")));
     }
@@ -226,8 +180,8 @@ public sealed class ProfileTests : IDisposable
     {
         using var profiles = new ProfileStore(_dir);
         await profiles.LoadAsync();
-        var kid = (await profiles.CreateAsync(OpenGate(), "Mia", "🐱", ProfileMode.Kid)).Profiles[^1];
-        var path = profiles.HistoryPath(kid);
+        var mia = (await profiles.CreateAsync("Mia", "🐱")).Profiles[^1];
+        var path = profiles.HistoryPath(mia);
         using var history = new HistoryStore(path);
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var release = new ManualResetEventSlim();
@@ -238,7 +192,7 @@ public sealed class ProfileTests : IDisposable
             return PracticeHistory.Add(list, Entry("running"));
         });
         await entered.Task;
-        var deleting = profiles.DeleteAsync(OpenGate(), kid.Id);
+        var deleting = profiles.DeleteAsync(mia.Id);
         await Task.Delay(500);
         Assert.False(deleting.IsCompleted);
         release.Set();
@@ -283,15 +237,15 @@ public sealed class ProfileTests : IDisposable
     {
         using var profiles = new ProfileStore(_dir);
         await profiles.LoadAsync();
-        var kid = (await profiles.CreateAsync(OpenGate(), "Mia", "🐱", ProfileMode.Kid)).Profiles[^1];
-        var path = profiles.HistoryPath(kid);
+        var mia = (await profiles.CreateAsync("Mia", "🐱")).Profiles[^1];
+        var path = profiles.HistoryPath(mia);
         using var history = new HistoryStore(path);
         await history.UpdateAsync(list => PracticeHistory.Add(list, Entry("kept")));
         Directory.CreateDirectory(path + ".retired"); // the marker cannot be written
 
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => profiles.DeleteAsync(OpenGate(), kid.Id));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => profiles.DeleteAsync(mia.Id));
 
-        Assert.Contains((await profiles.LoadAsync()).Profiles, p => p.Id == kid.Id);
+        Assert.Contains((await profiles.LoadAsync()).Profiles, p => p.Id == mia.Id);
         Assert.False(File.Exists(path + ".deleting"));
         await history.UpdateAsync(list => PracticeHistory.Add(list, Entry("after")));
         Assert.Equal(["after", "kept"], (await history.LoadAsync()).Entries.Select(e => e.Id).Order(StringComparer.Ordinal));
@@ -300,13 +254,13 @@ public sealed class ProfileTests : IDisposable
     [Fact]
     public async Task ADeleteCutShortBeforeTheListIsWrittenIsUndoneOnTheNextLoad()
     {
-        Profile kid;
+        Profile mia;
         string path;
         using (var profiles = new ProfileStore(_dir))
         {
             await profiles.LoadAsync();
-            kid = (await profiles.CreateAsync(OpenGate(), "Mia", "🐱", ProfileMode.Kid)).Profiles[^1];
-            path = profiles.HistoryPath(kid);
+            mia = (await profiles.CreateAsync("Mia", "🐱")).Profiles[^1];
+            path = profiles.HistoryPath(mia);
         }
 
         using var history = new HistoryStore(path);
@@ -315,7 +269,7 @@ public sealed class ProfileTests : IDisposable
         File.Move(path, path + ".deleting");
 
         using var reopened = new ProfileStore(_dir);
-        Assert.Contains((await reopened.LoadAsync()).Profiles, p => p.Id == kid.Id);
+        Assert.Contains((await reopened.LoadAsync()).Profiles, p => p.Id == mia.Id);
         await history.UpdateAsync(list => PracticeHistory.Add(list, Entry("after")));
         Assert.Equal(["after", "kept"], (await history.LoadAsync()).Entries.Select(e => e.Id).Order(StringComparer.Ordinal));
         Assert.False(File.Exists(path + ".deleting"));
@@ -326,13 +280,13 @@ public sealed class ProfileTests : IDisposable
     [InlineData(true)]
     public async Task WithAnUnreadableListAnUnfinishedDeleteIsUndoneButACommittedOneStaysDeleted(bool committed)
     {
-        Profile kid;
+        Profile mia;
         string path;
         using (var profiles = new ProfileStore(_dir))
         {
             await profiles.LoadAsync();
-            kid = (await profiles.CreateAsync(OpenGate(), "Mia", "🐱", ProfileMode.Kid)).Profiles[^1];
-            path = profiles.HistoryPath(kid);
+            mia = (await profiles.CreateAsync("Mia", "🐱")).Profiles[^1];
+            path = profiles.HistoryPath(mia);
             using var history = new HistoryStore(path);
             await history.UpdateAsync(list => PracticeHistory.Add(list, Entry("kept")));
             File.WriteAllBytes(path + ".retired", []);
@@ -348,7 +302,7 @@ public sealed class ProfileTests : IDisposable
         using var reopened = new ProfileStore(_dir);
         var state = await reopened.LoadAsync();
         Assert.NotNull(state.SetAsideAs);
-        Assert.Equal(!committed, state.Profiles.Any(p => p.Id == kid.Id));
+        Assert.Equal(!committed, state.Profiles.Any(p => p.Id == mia.Id));
         Assert.Equal(!committed, File.Exists(path));
         Assert.Equal(committed, File.Exists(path + ".retired"));
         if (!committed)
@@ -390,7 +344,7 @@ public sealed class ProfileTests : IDisposable
         using var store = new ProfileStore(_dir);
         await store.LoadAsync();
 
-        await Assert.ThrowsAsync<ArgumentException>(() => store.CreateAsync(OpenGate(), name, avatar, ProfileMode.Kid));
+        await Assert.ThrowsAsync<ArgumentException>(() => store.CreateAsync(name, avatar));
         Assert.Single((await store.LoadAsync()).Profiles);
     }
 
@@ -398,59 +352,29 @@ public sealed class ProfileTests : IDisposable
     public async Task AtMostSixProfilesAndNeverNone()
     {
         using var store = new ProfileStore(_dir);
-        var gate = OpenGate();
         var state = await store.LoadAsync();
         for (var i = 2; i <= Profiles.MaxProfiles; i++)
         {
-            state = await store.CreateAsync(gate, $"P{i}", "🐱", ProfileMode.Kid);
+            state = await store.CreateAsync($"P{i}", "🐱");
         }
 
-        await Assert.ThrowsAsync<ArgumentException>(() => store.CreateAsync(gate, "P7", "🐱", ProfileMode.Kid));
+        await Assert.ThrowsAsync<ArgumentException>(() => store.CreateAsync("P7", "🐱"));
         foreach (var p in state.Profiles.Skip(1))
         {
-            state = await store.DeleteAsync(gate, p.Id);
+            state = await store.DeleteAsync(p.Id);
         }
 
-        await Assert.ThrowsAsync<ArgumentException>(() => store.DeleteAsync(gate, state.Profiles[0].Id));
+        await Assert.ThrowsAsync<ArgumentException>(() => store.DeleteAsync(state.Profiles[0].Id));
     }
-
-    [Fact]
-    public async Task TheParentCheckStopsChangesUntilItIsAnswered()
-    {
-        using var store = new ProfileStore(_dir);
-        var me = Assert.Single((await store.LoadAsync()).Profiles);
-        var now = T0;
-        var gate = new ParentGate(() => now, new Random(7));
-
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => store.CreateAsync(gate, "Kid", "🐱", ProfileMode.Kid));
-        gate.Ask();
-        var (a, b) = (gate.A, gate.B);
-        Assert.InRange(a, 10, 99);
-        Assert.InRange(b, 10, 99);
-        Assert.False(gate.TryAnswer((a + b + 1).ToString(System.Globalization.CultureInfo.InvariantCulture)));
-        Assert.NotEqual((a, b), (gate.A, gate.B)); // a wrong answer asks a new question
-        Assert.False(gate.IsOpen);
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => store.DeleteAsync(gate, me.Id));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => store.ChangeAsync(gate, me.Id, "X", "🐱", ProfileMode.Kid));
-
-        gate.Ask();
-        Assert.True(gate.TryAnswer($" {gate.A + gate.B} "));
-        Assert.Equal(2, (await store.CreateAsync(gate, "Kid", "🐱", ProfileMode.Kid)).Profiles.Count);
-
-        now += ParentGate.OpenFor;
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => store.CreateAsync(gate, "Kid2", "🐱", ProfileMode.Kid));
-        Assert.Equal(2, (await store.LoadAsync()).Profiles.Count);
-    }
-
     [Fact]
     public async Task EachProfileSeesOnlyItsOwnHistory()
     {
         using var store = new ProfileStore(_dir);
         await store.LoadAsync();
-        var state = await store.CreateAsync(OpenGate(), "Kid", "🐱", ProfileMode.Kid);
-        var (me, kid) = (state.Profiles[0], state.Profiles[1]);
+        var state = await store.CreateAsync("Mia", "🐱");
+        var (me, mia) = (state.Profiles[0], state.Profiles[1]);
 
-        using (var h = new HistoryStore(store.HistoryPath(kid)))
+        using (var h = new HistoryStore(store.HistoryPath(mia)))
         {
             await h.UpdateAsync(l => PracticeHistory.Add(l, Entry("k1", 0.97)));
         }
@@ -466,8 +390,8 @@ public sealed class ProfileTests : IDisposable
     {
         using var store = new ProfileStore(_dir);
         await store.LoadAsync();
-        var kid = (await store.CreateAsync(OpenGate(), "Kid", "🐱", ProfileMode.Kid)).Profiles[1];
-        using (var h = new HistoryStore(store.HistoryPath(kid)))
+        var mia = (await store.CreateAsync("Mia", "🐱")).Profiles[1];
+        using (var h = new HistoryStore(store.HistoryPath(mia)))
         {
             await h.UpdateAsync(l => PracticeHistory.Add(l, Entry("k1")));
         }
@@ -476,7 +400,7 @@ public sealed class ProfileTests : IDisposable
         var state = await store.LoadAsync();
 
         Assert.Equal("profiles.json.unreadable", state.SetAsideAs);
-        Assert.Contains(state.Profiles, p => p.Id == kid.Id);
+        Assert.Contains(state.Profiles, p => p.Id == mia.Id);
         Assert.Equal("{ not json", File.ReadAllText(store.FilePath + ".unreadable"));
     }
 
