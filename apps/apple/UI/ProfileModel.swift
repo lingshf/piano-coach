@@ -56,9 +56,26 @@ final class ProfileModel {
         loaded = true
         if profiles.count == 1 {
             select(profiles[0].id)
+            seedLastPieceForUITests()
         } else {
             choosing = true
         }
+    }
+
+    /// UI tests (`-uiTestLastPiece <score id>`): one five-minute session of that piece finished just now, so
+    /// Home has a piece to continue.
+    private func seedLastPieceForUITests() {
+        guard let scoreId = UserDefaults.standard.string(forKey: "uiTestLastPiece"), let history else { return }
+        let now = Self.nowMs()
+        let json: [String: Any] = [
+            "id": "uitest-last-piece", "scoreId": scoreId, "scoreTitle": scoreId, "mode": "wait", "hands": "right",
+            "totalEvents": 16, "completedEvents": 16, "firstTryEvents": 15, "accuracy": 15.0 / 16.0,
+            "wrongNotes": 1, "finishedAtMs": now, "durationMs": 5 * 60 * 1000,
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: json),
+            let entry = try? JSONDecoder().decode(HistoryEntry.self, from: data)
+        else { return }
+        history.add(entry)
     }
 
     func select(_ id: String) {
