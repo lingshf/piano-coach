@@ -173,8 +173,8 @@ final class ScoreFollowUITests: XCTestCase {
 
     /// The library is long: search for the simplified piece (level 2) rather than scroll to it.
     private func openFurElise() {
+        app.openLibrary()
         let search = app.searchFields.firstMatch
-        XCTAssertTrue(search.waitForExistence(timeout: 30))
         search.tap()
         search.typeText("Elise")
         let row = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Für Elise (easy)'")).firstMatch
