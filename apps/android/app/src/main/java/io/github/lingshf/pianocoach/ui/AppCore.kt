@@ -63,7 +63,16 @@ import kotlin.coroutines.EmptyCoroutineContext
 /** Wait mode waits for each note (D1–D4); tempo mode plays the section once against the clock (D7). */
 enum class PracticeMode { WAIT, TEMPO }
 
+/**
+ * Where the player is (docs/ux.md "Navigation"): the top-level destinations, then the practice
+ * screen, which is full screen and goes back to where it was opened from.
+ */
+enum class Screen { HOME, LIBRARY, HISTORY, SETTINGS, PRACTICE }
+
 data class AppUiState(
+    val screen: Screen = Screen.HOME,
+    /** The top-level screen the practice screen goes back to. */
+    val backTo: Screen = Screen.HOME,
     val scores: List<ScoreInfo> = emptyList(),
     /** The library catalog (D12) and what the adult library shows (docs/ux.md "Library"). */
     val library: LibraryCatalog? = null,
@@ -646,6 +655,35 @@ class AppCore(
     private fun follow(event: ExpectedEvent?) {
         if (_ui.value.demoPlaying) return
         loaded?.measureIdOf(event)?.let { m -> _ui.update { it.copy(followMeasure = m) } }
+    }
+
+    /**
+     * Goes to [to]. Leaving the practice screen stops the demo and pauses the run, which waits
+     * there to be resumed.
+     */
+    fun navigate(to: Screen) {
+        val from = _ui.value.screen
+        if (from == to) return
+        if (from == Screen.PRACTICE) leavePractice()
+        _ui.update { it.copy(screen = to, backTo = if (to == Screen.PRACTICE) from else it.backTo) }
+    }
+
+    /** Back from the practice screen to where it was opened. */
+    fun back() = navigate(_ui.value.backTo)
+
+    /** Opens [info] for practice (the one already loaded stays as it is). */
+    fun practise(info: ScoreInfo) {
+        if (info != _ui.value.selected) selectScore(info)
+        navigate(Screen.PRACTICE)
+    }
+
+    private fun leavePractice() {
+        stopDemo()
+        if (_ui.value.mode == PracticeMode.TEMPO) {
+            tempo.view.value?.takeIf { it.started && !it.paused && !it.finished }?.let { tempo.pause() }
+        } else {
+            practice.view.value?.takeIf { !it.paused && !it.finished }?.let { practice.pause() }
+        }
     }
 
     /** The user scrolled the score by hand: it stays where they put it until [resumeFollow]. */
