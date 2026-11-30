@@ -51,15 +51,16 @@ final class FakePianoUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Pass 3 · Clean in a row 1/3"].waitForExistence(timeout: 30))
         snapshot("3-practice-clean-pass")
 
-        // The whole demo reaches the fake piano: exactly the right-hand notes, each released, then CC123.
+        // The whole demo reaches the fake piano: the output check (CC123), exactly the right-hand notes,
+        // each released, then CC123.
         tap(app.buttons["Demo"])
         playFromMenu("Clear demo-out log")
         tap(app.buttons["Play"])
         XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 40), "the demo did not finish")
-        let fullDemo = waitForLog(timeout: 5) { $0 == Self.scaleDemoLog + " cc123" }
+        let fullDemo = waitForLog(timeout: 5) { $0 == "cc123 " + Self.scaleDemoLog + " cc123" }
         snapshot("4-demo-through-fake-piano")
-        XCTAssertEqual(fullDemo, Self.scaleDemoLog + " cc123")
+        XCTAssertEqual(fullDemo, "cc123 " + Self.scaleDemoLog + " cc123")
 
         // Playing the fake piano during the demo does not count as practice.
         playFromMenu("Play this piece")
@@ -185,7 +186,7 @@ final class FakePianoUITests: XCTestCase {
         tap(app.buttons["Pause"])
         let paused = waitForLog(timeout: 5, Self.isBalanced)
         XCTAssertTrue(Self.isBalanced(paused), "Pause did not release everything with CC123: \(paused)")
-        XCTAssertTrue(paused.hasPrefix("+48 +60 "), "the demo did not start on the piano: \(paused)")
+        XCTAssertTrue(paused.hasPrefix("cc123 +48 +60 "), "the demo did not start on the piano: \(paused)")
         snapshot("11-demo-on-piano-paused")
 
         // The rest uses Twinkle (about 30 s), so the demo is still playing (and has some left after a
@@ -209,8 +210,9 @@ final class FakePianoUITests: XCTestCase {
         XCTAssertTrue(textContaining("The piano disconnected. Demo paused").exists)
         let released = waitForLog(timeout: 5, Self.isBalanced)
         XCTAssertTrue(Self.isBalanced(released), "notes left sounding on the piano: \(released)")
-        // Disconnecting retires the run at once: no note-on reaches the piano after its release.
-        let afterRelease = released.split(separator: " ").drop { $0 != "cc123" }
+        // Disconnecting retires the run at once: no note-on reaches the piano after its release (the
+        // first CC123 is the output check before the demo).
+        let afterRelease = released.split(separator: " ").dropFirst().drop { $0 != "cc123" }
         XCTAssertFalse(afterRelease.contains { $0.hasPrefix("+") }, "a note-on followed the release: \(released)")
         snapshot("12-demo-paused-on-disconnect")
 
@@ -297,6 +299,68 @@ final class FakePianoUITests: XCTestCase {
         XCTAssertTrue(routeLabel("Plays on this device").waitForExistence(timeout: 5))
         tap(app.buttons["Done"])
         XCTAssertTrue(waitUntilGone(cleanup), "the cleanup warning stayed after all notes off reached the piano")
+    }
+
+    /// R7.1 (A20): the piano's output is checked before each demo; refused, the demo plays here with a
+    /// notice. A fault mid-demo stops that demo, and later demos play here until the piano is reconnected.
+    func testDemoPlaysHereWhenThePianoOutputFails() {
+        continueAfterFailure = false
+        app = XCUIApplication()
+        app.launchArguments = ["-fakePiano", "YES"]
+        app.launch()
+        openScore("Twinkle")
+        tap(app.buttons["Demo"])
+        tap(routeLabel("Plays on this device"))
+        tap(app.buttons["source.Fake Piano"])
+        XCTAssertTrue(routeLabel("Plays on Fake Piano").waitForExistence(timeout: 5))
+        tap(app.buttons["Done"])
+        let failOutput = app.buttons["fakePianoFailOutput"]
+
+        // Refused at the check: the demo plays on this device, saying why; the piano gets nothing.
+        tap(failOutput)
+        playFromMenu("Clear demo-out log")
+        tap(app.buttons["Play"])
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5), "the demo did not play here")
+        XCTAssertTrue(textContaining("output can't be used").waitForExistence(timeout: 5))
+        sleep(1)
+        XCTAssertFalse(demoLog.contains("+"), "a refused piano received the demo: \(demoLog)")
+        snapshot("28-demo-output-refused")
+        tap(app.buttons["Stop"])
+
+        // The output works again: the next demo checks it and plays on the piano.
+        tap(failOutput)
+        tap(app.buttons["Play"])
+        XCTAssertTrue(waitForLog(timeout: 5) { $0.contains("+") }.contains("+"), "the demo did not go to the piano")
+
+        // It fails mid-demo: that demo stops with a notice.
+        tap(failOutput)
+        XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 5), "the demo kept playing after a fault")
+        XCTAssertTrue(textContaining("Demo stopped; the next demo plays on this device").exists)
+        XCTAssertTrue(routeLabel("Plays on this device").exists)
+        snapshot("29-demo-output-fault")
+
+        // Even with the output working again, the next demo plays here until the piano is reconnected.
+        tap(failOutput)
+        playFromMenu("Clear demo-out log")
+        tap(app.buttons["Play"])
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
+        XCTAssertTrue(textContaining("until you reconnect it").exists)
+        sleep(1)
+        XCTAssertFalse(demoLog.contains("+"), "a faulted piano received the next demo: \(demoLog)")
+        tap(app.buttons["Stop"])
+
+        // Reconnect: the demo goes back to the piano.
+        tap(routeLabel("Plays on this device"))
+        tap(app.buttons["source.Fake Piano"])
+        tap(app.buttons["source.Fake Piano"])
+        XCTAssertTrue(routeLabel("Plays on Fake Piano").waitForExistence(timeout: 5))
+        tap(app.buttons["Done"])
+        playFromMenu("Clear demo-out log")
+        tap(app.buttons["Play"])
+        XCTAssertTrue(
+            waitForLog(timeout: 5) { $0.contains("+") }.contains("+"), "the reconnected piano got no demo")
+        tap(app.buttons["Stop"])
+        XCTAssertTrue(Self.isBalanced(waitForLog(timeout: 5, Self.isBalanced)), "Stop left notes on the piano")
     }
 
     private func waitUntilGone(_ element: XCUIElement, timeout: TimeInterval = 5) -> Bool {
