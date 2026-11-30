@@ -25,8 +25,8 @@ that needs an account or the network.
 ## Practice screen
 
 One practice screen for everyone: score, hands, section, goal, wait or tempo mode with tempo percent, and the report.
-A finished practice shows its stars with a short animation and says when it beats the profile's best; with the
-system's reduce-motion setting on, nothing animates.
+A finished practice shows its stars in the report and says when it beats the profile's best. Anything animated
+stays still with the system's reduce-motion setting on.
 
 ## Library
 
