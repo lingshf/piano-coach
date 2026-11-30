@@ -48,6 +48,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -61,13 +63,13 @@ import androidx.compose.ui.window.DialogProperties
 import io.github.lingshf.pianocoach.score.ScoreInfo
 import pianocoach.practice.HistoryEntry
 import pianocoach.practice.PracticeDays
-import pianocoach.practice.PracticeHistory
 import pianocoach.practice.PracticeReport
 import pianocoach.practice.Stars
 import pianocoach.profile.Profile
 import pianocoach.profile.ProfileMode
 import pianocoach.profile.Profiles
 import pianocoach.score.HandSelection
+import pianocoach.score.LibraryCatalog
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -339,7 +341,6 @@ private fun ProfileEditor(
 }
 
 /** Kid home (docs/ux.md): Continue, the shelf with best stars, this week's stickers and today's goal. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun KidHome(
     profile: Profile,
@@ -350,9 +351,21 @@ fun KidHome(
     modifier: Modifier = Modifier,
     today: LocalDate = LocalDate.now(),
     zone: ZoneId = ZoneId.systemDefault(),
+    catalog: LibraryCatalog? = null,
 ) {
     val last = history.firstOrNull()?.let { e -> scores.firstOrNull { AppCore.historyId(it) == e.scoreId } } ?: current ?: scores.firstOrNull()
-    Column(modifier.verticalScroll(rememberScrollState()).testTag("kidHome"), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    val scroll = rememberScrollState()
+    // Opens at the highest level with a starred piece; the first level is already in view (docs/ux.md).
+    val start = remember(profile.id, catalog != null) { kidStartLevel(scores, catalog, history)?.takeIf { it != catalog?.levels?.firstOrNull()?.level } }
+    var startY by remember(profile.id) { mutableStateOf<Int?>(null) }
+    var scrolled by remember(profile.id) { mutableStateOf(false) }
+    LaunchedEffect(startY) {
+        startY?.takeIf { !scrolled }?.let {
+            scroll.scrollTo(it)
+            scrolled = true
+        }
+    }
+    Column(modifier.verticalScroll(scroll).testTag("kidHome"), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         last?.let { s ->
             Card(
                 Modifier
@@ -394,22 +407,8 @@ fun KidHome(
                 color = KidStyle.Good,
             )
         }
-        Text("Songs", style = MaterialTheme.typography.titleLarge)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            scores.forEach { s ->
-                Card(
-                    Modifier
-                        .width(200.dp)
-                        .heightIn(min = 96.dp)
-                        .clickable { onOpen(s) }
-                        .testTag("shelf-${s.asset}"),
-                ) {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(s.title, style = MaterialTheme.typography.titleMedium)
-                        StarsRow(PracticeHistory.bestStars(history, AppCore.historyId(s)) ?: 0, size = 24)
-                    }
-                }
-            }
+        KidShelves(scores, catalog, history, onOpen) { level ->
+            if (level != null && level == start) Modifier.onGloballyPositioned { startY = it.positionInParent().y.toInt() } else Modifier
         }
     }
 }

@@ -59,6 +59,7 @@ public sealed partial class MainWindow : Window
     private bool _closeSaving;
     private bool _closeAnyway;
     private bool _closeRequested;
+    private Catalog? _catalog;
     private ScoreDocument? _score;
     private PracticeSession? _session;
     private TempoSession? _tempo;
@@ -115,12 +116,12 @@ public sealed partial class MainWindow : Window
         {
             if (!_closeRequested)
             {
-                // Closing ends the practice: input played so far counts, nothing after it (so the saves waited for below are
-                // everything there is to save).
+                // Closing ends the practice at this moment: input that arrived before it counts, nothing after it, and time
+                // stops there (so the saves waited for below are everything there is to save).
                 _closeRequested = true;
-                Advance();
                 _played.Close();
                 _tempoTimer.Stop();
+                Advance();
             }
 
             if (StoppedSave() is { } stopped)
@@ -194,10 +195,35 @@ public sealed partial class MainWindow : Window
             return;
         }
         var dir = Path.Combine(AppContext.BaseDirectory, "Scores");
-        foreach (var file in Directory.EnumerateFiles(dir, "*.musicxml").Order())
+        try
         {
-            var full = ThirdPartyNotices.BundledScores.FirstOrDefault(s => s.File == Path.GetFileName(file));
-            ScoreBox.Items.Add(new ScoreEntry(full?.Title ?? Path.GetFileNameWithoutExtension(file), file, false, full?.Attribution));
+            _catalog = Catalog.Load(Path.Combine(AppContext.BaseDirectory, "Library", "catalog.json"));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException)
+        {
+            Show(InfoBarSeverity.Error, "The song library could not be read", e.Message);
+        }
+
+        // Test mode first lists the bundled fixture scores that are not library pieces (the scale the UI test starts on).
+        var catalogued = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var piece in LibraryBrowse.Sort(_catalog?.Pieces ?? [], LibrarySort.Level, _ => null))
+        {
+            var file = Path.Combine(dir, AppFileOf(piece));
+            if (File.Exists(file))
+            {
+                catalogued.Add(Path.GetFileName(file));
+                ScoreBox.Items.Add(new ScoreEntry(piece.Title.En, file, false, piece));
+            }
+        }
+
+        if (MidiInputService.FakePianoEnabled || _catalog is null)
+        {
+            var extras = Directory.EnumerateFiles(dir, "*.musicxml").Where(f => !catalogued.Contains(Path.GetFileName(f))).Order().ToList();
+            for (var i = 0; i < extras.Count; i++)
+            {
+                var name = Path.GetFileNameWithoutExtension(extras[i]);
+                ScoreBox.Items.Insert(i, new ScoreEntry(name, extras[i], false, Piece.Imported("bundled:" + Path.GetFileName(extras[i]), name, extras[i])));
+            }
         }
 
         if (ScoreBox.Items.Count > 0)
@@ -266,12 +292,43 @@ public sealed partial class MainWindow : Window
 
         Close(); // closes now unless something new is waiting to be saved
     }
-
-    /// <summary>A score in the picker: bundled with the app, or imported by the user into <see cref="ImportedScoresDir"/>.</summary>
-    private sealed record ScoreEntry(string Title, string Path, bool Imported, string? Attribution = null)
+    /// <summary>
+    /// A score in the picker: a library piece bundled with the app, or imported by the user into <see cref="ImportedScoresDir"/>
+    /// (a piece with no level: the "未分级 Unrated" shelf). <see cref="Title"/> is the English title.
+    /// </summary>
+    private sealed record ScoreEntry(string Title, string Path, bool Imported, Piece Piece)
     {
-        public override string ToString() => Imported ? $"{Title} (imported)" : Title;
+        /// <summary>
+        /// An imported score with the titles, composer, level and tags given on import (<see cref="ScoreMeta"/>), if any,
+        /// and the key, metre, tempo, measures and length read from the file (<paramref name="facts"/>).
+        /// </summary>
+        public static ScoreEntry Import(string path, ScoreMeta? meta, ScoreFacts facts)
+        {
+            var name = System.IO.Path.GetFileNameWithoutExtension(path);
+            var composer = meta?.Composer ?? new BilingualTitle("", facts.Composer);
+            var details = new ImportedDetails(composer.Zh.Trim(), composer.En.Trim(), facts.Key, facts.Metre, facts.Tempo, facts.Measures, facts.DurationSeconds);
+            var piece = Piece.Imported("imported:" + System.IO.Path.GetFileName(path), name, path,
+                meta?.Title.Zh.Trim() ?? "", meta?.Title.En.Trim() ?? "", meta?.Level, meta?.Tags, details);
+            var t = piece.Title;
+            return new(t.Zh != t.En ? $"{t.Zh} · {t.En}" : t.En, path, true, piece);
+        }
+
+        public string? Attribution => Piece.Attribution is { Length: > 0 } a ? a : null;
+
+        /// <summary>Both titles when they differ ("Jasmine Flower · 茉莉花"); an imported score's <see cref="Title"/> has both already.</summary>
+        public string Both => !Imported && Piece.Title.Zh is { Length: > 0 } zh && zh != Title ? $"{Title} · {zh}" : Title;
+
+        /// <summary>An imported score shows its titles as given on import, Chinese first ("小星星 · Twinkle (imported)").</summary>
+        public override string ToString() => Imported ? $"{Title} (imported)" : Both;
     }
+
+    /// <summary>The file name a catalog piece is bundled under: its own, except the full Für Elise (the easy one has its name).</summary>
+    private static string AppFileOf(Piece piece) =>
+        ThirdPartyNotices.BundledScores.FirstOrDefault(b => "complex/scores/" + b.Fixture == piece.File)?.File ?? Path.GetFileName(piece.File);
+
+    /// <summary>Imported scores come after the test-only extras and before the library pieces, in the order they were added.</summary>
+    private void AddImported(ScoreEntry entry) =>
+        ScoreBox.Items.Insert(Scores.TakeWhile(s => s.Imported || s.Piece.Level is null).Count(), entry);
 
     /// <summary>%LOCALAPPDATA%\PianoCoach\Scores; in test mode (fake piano) PIANOCOACH_SCORES_DIR can point it at a scratch folder.</summary>
     private static string ImportedScoresDir { get; } =
@@ -285,16 +342,29 @@ public sealed partial class MainWindow : Window
         {
             var files = await Task.Run(() => Directory.Exists(ImportedScoresDir)
                 ? Directory.EnumerateFiles(ImportedScoresDir, "*." + ScoreImport.Extension).Order(StringComparer.OrdinalIgnoreCase)
-                    .Select(f => (File: f, Meta: ScoreMeta.Load(f))).ToList()
+                    .Select(f => (File: f, Meta: ScoreMeta.Load(f), Facts: FactsOf(f))).ToList()
                 : []);
-            foreach (var (file, meta) in files)
+            foreach (var (file, meta, facts) in files)
             {
-                ScoreBox.Items.Add(new ScoreEntry(meta?.Title.Display(Path.GetFileNameWithoutExtension(file)) ?? Path.GetFileNameWithoutExtension(file), file, true));
+                AddImported(ScoreEntry.Import(file, meta, facts));
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             Show(InfoBarSeverity.Warning, "Could not list your imported scores", e.Message);
+        }
+    }
+
+    /// <summary>The library details of a stored score; none if it cannot be read (it then shows no key, metre or length).</summary>
+    private static ScoreFacts FactsOf(string path)
+    {
+        try
+        {
+            return ScoreFacts.Read(File.ReadAllText(path));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return ScoreFacts.None;
         }
     }
 
@@ -336,9 +406,36 @@ public sealed partial class MainWindow : Window
                 throw new FormatException("The score has no notes to practise.");
             }
 
-            var path = await Task.Run(() => ScoreImport.Store(ImportedScoresDir, file.Name, text));
-            var entry = new ScoreEntry(Path.GetFileNameWithoutExtension(path), path, true);
-            ScoreBox.Items.Add(entry);
+            // Like a recognised score: the titles, composer, level and tags, prefilled from the file (docs/ux.md).
+            var facts = await Task.Run(() => ScoreFacts.Read(text));
+            var form = new ImportForm(facts.Title.Length > 0 ? facts.Title : Path.GetFileNameWithoutExtension(file.Name), facts.Composer);
+            var panel = new StackPanel { Spacing = 10, Width = 520 };
+            panel.Children.Add(new TextBlock { Text = ImportFactsText(facts), TextWrapping = TextWrapping.Wrap, Opacity = 0.8 });
+            form.AddTo(panel);
+            var add = new ContentDialog
+            {
+                XamlRoot = Content.XamlRoot,
+                RequestedTheme = Root.RequestedTheme,
+                Title = "Add score",
+                Content = new ScrollViewer { Content = panel, MaxHeight = 560 },
+                PrimaryButtonText = "Add to my scores",
+                CloseButtonText = "Cancel",
+                DefaultButton = ContentDialogButton.Primary,
+            };
+            if (await add.ShowAsync() != ContentDialogResult.Primary)
+            {
+                return;
+            }
+
+            var meta = form.Meta("musicxml");
+            var path = await Task.Run(() =>
+            {
+                var stored = ScoreImport.Store(ImportedScoresDir, file.Name, text);
+                meta.Save(stored);
+                return stored;
+            });
+            var entry = ScoreEntry.Import(path, meta, facts);
+            AddImported(entry);
             ScoreBox.SelectedItem = entry;
             Show(InfoBarSeverity.Success, "Score imported", $"\"{file.Name}\" is now in the score list.");
         }
@@ -404,6 +501,7 @@ public sealed partial class MainWindow : Window
     {
         var entry = ScoreBox.SelectedItem as ScoreEntry;
         DeleteScoreButton.IsEnabled = QuickFixItem.IsEnabled = EditMuseScoreItem.IsEnabled = FixAudiverisItem.IsEnabled = SaveScoreAsItem.IsEnabled = entry?.Imported == true;
+        ToolTipService.SetToolTip(ScoreBox, entry?.ToString()); // the picker is narrower than long titles
         if (_loader is not { } loader || entry is null)
         {
             return;
@@ -1521,6 +1619,27 @@ public sealed partial class MainWindow : Window
                 Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(notices, "VerovioNotices");
                 panel.Children.Add(notices);
             }
+        }
+
+        if (_catalog is { } catalog)
+        {
+            // docs/ux.md: each library piece's attribution line is on the About screen.
+            var credits = new Expander
+            {
+                Header = $"The {catalog.Pieces.Count} pieces of the song library",
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                Margin = new Thickness(0, 12, 0, 0),
+                Content = new TextBlock
+                {
+                    Text = string.Join("\n", catalog.Pieces.Select(p => $"{p.Title.En} ({p.Title.Zh}): {p.Attribution}")),
+                    TextWrapping = TextWrapping.Wrap,
+                    IsTextSelectionEnabled = true,
+                    FontSize = 12,
+                },
+            };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(credits, "LibraryCredits");
+            panel.Children.Add(credits);
         }
 
         await new ContentDialog

@@ -33,6 +33,11 @@ final class MIDIManager {
     /// Pianos whose notes could not be confirmed released, and all-notes-off that could not be sent
     /// (each kept until a CC123 reaches that piano).
     private(set) var health = OutputHealth()
+    /// Pianos whose output failed during a demo (cause by destination ID); demos play on this device
+    /// until the piano is reconnected (R7.1).
+    private(set) var outputFaults: [MIDIUniqueID: String] = [:]
+    /// Testing only: a refusal for a destination's output (the fake piano), as if the piano refused it.
+    @ObservationIgnored var outputRefusal: (@MainActor (MIDIUniqueID) -> String?)?
 
     /// Called on the main actor with each callback's decoded note messages, in arrival order, and the
     /// arrival receipt `inputTimeline` stamped in the CoreMIDI callback before decoding and the
@@ -64,6 +69,7 @@ final class MIDIManager {
             return self.transmit(message, to: piano)
         }
         outputs.onHealthChange = { [weak self] health in self?.health = health }
+        outputs.onFaultsChange = { [weak self] faults in self?.outputFaults = faults }
         self.outputs = outputs
         // CoreMIDI calls these blocks on its own threads, hence @Sendable and the hop to main.
         let status = MIDIClientCreateWithBlock("PianoCoach" as CFString, &client) {
@@ -131,6 +137,7 @@ final class MIDIManager {
         setupError = nil
         connectedEndpoint = endpoint
         connection = .connected(source)
+        outputs?.reconnected()
         UserDefaults.standard.set(source.name, forKey: Self.lastSourceKey)
     }
 
@@ -161,6 +168,17 @@ final class MIDIManager {
         return destinations.first { $0.id == id }
     }
 
+    /// The connected piano's output unless it failed during a demo since it was connected: where the
+    /// demo is expected to play.
+    var demoPiano: MIDIEndpointInfo? {
+        demoDestination.flatMap { outputFaults[$0.id] == nil ? $0 : nil }
+    }
+
+    /// Where the next demo plays: the piano's output is checked first (R7.1).
+    func demoOutput() -> DemoOutput {
+        outputs?.demoOutput(for: demoDestination?.demoEndpoint) ?? .device(notice: nil)
+    }
+
     /// A demo run on a piano. `cleanUp` retires it.
     func startRun(on destination: MIDIEndpointInfo) -> PianoRun? {
         outputs?.startRun(on: destination.demoEndpoint)
@@ -187,6 +205,9 @@ final class MIDIManager {
         case .noteOn(let pitch, let velocity): word = MIDIEncoder.noteOn(pitch: pitch, velocity: velocity)
         case .noteOff(let pitch): word = MIDIEncoder.noteOff(pitch: pitch)
         case .allNotesOff: word = MIDIEncoder.allNotesOff()
+        }
+        if let refusal = outputRefusal?(destination.id) {
+            return refusal
         }
         guard let endpoint = Self.endpoint(destination.id, sources: false) else {
             return String(localized: "The MIDI output of \(destination.name) is no longer available.")

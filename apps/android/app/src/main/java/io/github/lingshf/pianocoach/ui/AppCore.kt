@@ -19,6 +19,7 @@ import io.github.lingshf.pianocoach.score.ScorePage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -31,9 +32,11 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import pianocoach.input.KeyEvent
 import pianocoach.practice.HistoryEntry
 import pianocoach.practice.PracticeHistory
@@ -43,12 +46,15 @@ import pianocoach.practice.Section
 import pianocoach.practice.TempoReport
 import pianocoach.practice.TempoSession
 import pianocoach.profile.ParentGate
+import pianocoach.profile.Profile
 import pianocoach.profile.ProfileList
 import pianocoach.profile.ProfileMode
 import pianocoach.profile.Profiles
 import pianocoach.profile.ScoreZoom
 import pianocoach.score.ExpectedEvent
 import pianocoach.score.HandSelection
+import pianocoach.score.LibraryCatalog
+import pianocoach.score.LibraryFilter
 import pianocoach.score.PerformanceScore
 import java.io.InputStream
 import java.util.UUID
@@ -60,6 +66,9 @@ enum class PracticeMode { WAIT, TEMPO }
 
 data class AppUiState(
     val scores: List<ScoreInfo> = emptyList(),
+    /** The library catalog (D12) and what the adult library shows (docs/ux.md "Library"). */
+    val library: LibraryCatalog? = null,
+    val libraryFilter: LibraryFilter = LibraryFilter(),
     val selected: ScoreInfo? = null,
     val loading: Boolean = true,
     val error: String? = null,
@@ -154,6 +163,8 @@ class AppCore(
     private val newProfileId: () -> String = { UUID.randomUUID().toString() },
 ) {
     companion object {
+        private const val CLOSE_SAVE_MS = 3_000L
+
         private const val PARENT_FIRST = "Ask a grown-up to open the parent area first"
         private const val NEXT_ON_DEVICE = "The next demo plays on this device until the piano is reconnected."
 
@@ -260,8 +271,31 @@ class AppCore(
     private var slot: Slot? = null
     private val slots = mutableMapOf<String, Slot>()
 
+    /** The wait-mode practice under way and where its report belongs, kept until it is left (R4.4). */
+    private class WaitRun(
+        val info: ScoreInfo,
+        val hands: HandSelection,
+        val section: Section?,
+        val goal: Int,
+        val slot: Slot,
+    )
+
+    private var waitRun: WaitRun? = null
+
     /** Histories set aside while another profile was active; shown when their profile is chosen. */
     private val setAsideNotices = mutableMapOf<String, String>()
+
+    /**
+     * The profile list as last written to disk. Every write starts from it, under [historyWrites],
+     * so a change never writes back a list captured before another change failed or was undone.
+     */
+    private var savedProfiles: ProfileList? = null
+
+    private suspend fun saveProfiles(list: ProfileList) {
+        val disk = list.copy(activeId = null)
+        profileStore.save(disk)
+        savedProfiles = disk
+    }
 
     /** Every history and profile list write, in order, so a deleted profile's file is never written after it went. */
     private val historyWrites = Mutex()
@@ -298,6 +332,7 @@ class AppCore(
         scope.launch {
             try {
                 val list = profileStore.load()
+                savedProfiles = list.copy(activeId = null)
                 // With more than one profile the app opens on the picker (D11).
                 _profiles.update { it.copy(list = list.copy(activeId = null), loading = false) }
                 Profiles.startProfile(list)?.let { selectProfile(it.id) }
@@ -354,7 +389,8 @@ class AppCore(
         scope.launch {
             try {
                 val list = backend.listScores()
-                _ui.update { it.copy(scores = list) }
+                val catalog = backend.catalog()
+                _ui.update { it.copy(scores = list, library = catalog) }
                 list.firstOrNull()?.let(::selectScore) ?: _ui.update { it.copy(loading = false, error = "No scores bundled") }
             } catch (e: CancellationException) {
                 throw e
@@ -365,6 +401,7 @@ class AppCore(
     }
 
     fun selectScore(info: ScoreInfo) {
+        saveStoppedPractice()
         stopDemo()
         loadJob?.cancel()
         renderJob?.cancel()
@@ -459,7 +496,11 @@ class AppCore(
                 backend.deleteScore(info)
                 val list = backend.listScores()
                 _ui.update { it.copy(scores = list, importError = null) }
-                if (_ui.value.selected == info) list.firstOrNull()?.let(::selectScore)
+                if (_ui.value.selected == info) {
+                    // A practice of the deleted score is not saved.
+                    waitRun = null
+                    list.firstOrNull()?.let(::selectScore)
+                }
                 clearHistory(historyId(info))
                 val failed = clearInOtherProfiles(historyId(info))
                 if (failed != null) {
@@ -474,6 +515,8 @@ class AppCore(
             }
         }
     }
+
+    fun setLibraryFilter(filter: LibraryFilter) = _ui.update { it.copy(libraryFilter = filter) }
 
     fun dismissImportError() {
         _ui.update { it.copy(importError = null) }
@@ -529,10 +572,10 @@ class AppCore(
         scope.launch {
             historyWrites.withLock {
                 // A profile deleted meanwhile is not written back.
-                val now = _profiles.value.list ?: return@withLock
-                if (now.profiles.none { it.id == id }) return@withLock
+                val base = savedProfiles ?: return@withLock
+                if (base.profiles.none { it.id == id }) return@withLock
                 try {
-                    profileStore.save(now.copy(activeId = null))
+                    saveProfiles(Profiles.setZoom(base, id, zoom))
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -607,6 +650,7 @@ class AppCore(
     }
 
     fun restartPractice() {
+        saveStoppedPractice()
         stopDemo()
         val score = loaded ?: return
         val s = _ui.value
@@ -627,6 +671,7 @@ class AppCore(
             tempo.prepare(events, s.section, score.tempoMap.first().bpm, s.tempoPercent, countIn, score.tempoMap)
         } else {
             practice.start(events, s.section, s.goal)
+            waitRun = s.selected?.let { info -> slot?.let { WaitRun(info, s.hands, s.section, s.goal, it) } }
         }
         follow(practiceEvent())
     }
@@ -926,6 +971,37 @@ class AppCore(
         follow(practiceEvent())
     }
 
+    /**
+     * Saves the wait-mode practice being left (restart, another score, setting or profile, closing)
+     * as a partial report with its stars if at least one pass was completed and it has not finished
+     * (R4.4, R9.1); a finished one was saved when it finished. Returns the slot to write, if any.
+     */
+    private fun stoppedPracticeSlot(): Slot? {
+        val run = waitRun ?: return null
+        waitRun = null
+        val report = practice.report() ?: return null
+        if (report.finished || run.slot.retired) return null
+        val entry =
+            PracticeHistory.entry(
+                id = UUID.randomUUID().toString(),
+                scoreId = historyId(run.info),
+                scoreTitle = run.info.title,
+                hands = run.hands,
+                section = run.section,
+                goal = run.goal,
+                report = report,
+                finishedAtMs = wallClockMs(),
+                stopped = true,
+            ) ?: return null
+        run.slot.entries = PracticeHistory.add(run.slot.entries, entry)
+        run.slot.publish()
+        return run.slot
+    }
+
+    private fun saveStoppedPractice() {
+        stoppedPracticeSlot()?.let(::saveHistory)
+    }
+
     private fun record(report: PracticeReport) {
         val s = _ui.value
         val info = s.selected ?: return
@@ -1122,6 +1198,7 @@ class AppCore(
     /** Back to the picker: no profile is active and none of their history is shown. */
     fun showProfilePicker() {
         val list = _profiles.value.list ?: return
+        saveStoppedPractice()
         stopDemo()
         stopTempo()
         practice.stop()
@@ -1156,11 +1233,7 @@ class AppCore(
     }
 
     /** Runs a parent-area change on the list and saves it; refused unless the parent area is open. */
-    private fun changeProfiles(
-        change: (ProfileList) -> ProfileList,
-        before: suspend () -> Unit = {},
-        after: suspend (ProfileList) -> Unit = {},
-    ): Boolean {
+    private fun changeProfiles(change: (ProfileList) -> ProfileList): Boolean {
         val state = _profiles.value
         val list = state.list ?: return false
         if (!state.parentOpen) {
@@ -1178,9 +1251,7 @@ class AppCore(
         scope.launch {
             historyWrites.withLock {
                 try {
-                    before()
-                    profileStore.save(next.copy(activeId = null))
-                    after(next)
+                    saveProfiles(change(savedProfiles ?: next))
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -1195,7 +1266,10 @@ class AppCore(
         nickname: String,
         picture: String,
         mode: ProfileMode,
-    ) = changeProfiles({ Profiles.add(it, newProfileId(), nickname, picture, mode) })
+    ): Boolean {
+        val id by lazy { newProfileId() }
+        return changeProfiles({ Profiles.add(it, id, nickname, picture, mode) })
+    }
 
     fun updateProfile(
         id: String,
@@ -1242,9 +1316,11 @@ class AppCore(
         }
         scope.launch {
             historyWrites.withLock {
+                val base = savedProfiles ?: next
+                val onDisk = base.profiles.firstOrNull { it.id == id } ?: profile
                 var unlisted = false
                 try {
-                    profileStore.save(next.copy(activeId = null))
+                    if (base.profiles.any { it.id == id }) saveProfiles(Profiles.remove(base, id))
                     unlisted = true
                     profileStore.deleteHistory(id)
                     // Inside the lock, so no queued save of this profile writes its file again.
@@ -1253,22 +1329,14 @@ class AppCore(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    var back: ProfileList? = null
                     _profiles.update { s ->
                         val now = s.list ?: return@update s
-                        val restored =
-                            if (now.profiles.any { it.id == id }) {
-                                now
-                            } else {
-                                now.copy(profiles = now.profiles.toMutableList().apply { add(minOf(index, size), profile) })
-                            }
-                        back = restored
-                        s.copy(list = restored)
+                        if (now.profiles.any { it.id == id }) s else s.copy(list = withProfileAt(now, profile, index))
                     }
                     val relisted =
                         !unlisted ||
                             try {
-                                back?.let { profileStore.save(it.copy(activeId = null)) }
+                                savedProfiles?.let { if (it.profiles.none { p -> p.id == id }) saveProfiles(withProfileAt(it, onDisk, index)) }
                                 true
                             } catch (e: CancellationException) {
                                 throw e
@@ -1289,11 +1357,27 @@ class AppCore(
         return true
     }
 
+    private fun withProfileAt(
+        list: ProfileList,
+        profile: Profile,
+        index: Int,
+    ) = list.copy(profiles = list.profiles.toMutableList().apply { add(minOf(index, size), profile) })
+
     fun dismissProfileError() {
         _profiles.update { it.copy(error = null) }
     }
 
     fun close() {
+        // The scope is going away, so a stopped practice is written here, waiting a moment at most.
+        stoppedPracticeSlot()?.let { s ->
+            runCatching {
+                runBlocking(Dispatchers.IO) {
+                    withTimeoutOrNull(CLOSE_SAVE_MS) {
+                        if (s.loaded.await()) historyWrites.withLock { if (!s.retired) s.store.save(s.entries) }
+                    }
+                }
+            }
+        }
         stopDemo()
         tempoJob?.cancel()
         loadJob?.cancel()

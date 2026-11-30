@@ -252,24 +252,8 @@ public sealed partial class MainWindow
             panel.Children.Add(new InfoBar { IsOpen = true, IsClosable = false, Severity = InfoBarSeverity.Informational, Message = string.Join("\n", result.Warnings.Take(4)) });
         }
 
-        var zh = new TextBox { Header = "中文标题 · Chinese title", PlaceholderText = "小星星" };
-        var en = new TextBox { Header = "English title", Text = stem };
-        var level = new ComboBox { Header = "Level", SelectedIndex = 0, MinWidth = 160 };
-        level.Items.Add("未分级 · Unrated");
-        for (var l = 1; l <= 6; l++)
-        {
-            level.Items.Add(string.Create(CultureInfo.InvariantCulture, $"{l}"));
-        }
-
-        var tags = new TextBox { Header = "Tags", PlaceholderText = "folk, hands-together" };
-        AutomationProperties.SetAutomationId(zh, "OmrTitleZh");
-        AutomationProperties.SetAutomationId(en, "OmrTitleEn");
-        AutomationProperties.SetAutomationId(level, "OmrLevel");
-        AutomationProperties.SetAutomationId(tags, "OmrTags");
-        panel.Children.Add(zh);
-        panel.Children.Add(en);
-        panel.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { level, tags } });
-        tags.MinWidth = 340;
+        var form = new ImportForm(stem, ScoreFacts.Read(scores[0].Text).Composer);
+        form.AddTo(panel);
 
         var saveAs = new Button { Content = "Save MusicXML as…" };
         saveAs.Click += async (_, _) =>
@@ -308,7 +292,8 @@ public sealed partial class MainWindow
             return null;
         }
 
-        var title = new BilingualTitle(zh.Text.Trim(), en.Text.Trim());
+        var given = form.Meta("omr");
+        var title = given.Title;
         ScoreEntry? first = null;
         try
         {
@@ -316,26 +301,23 @@ public sealed partial class MainWindow
             {
                 var suffix = scores.Count > 1 && output.Movement > 0 ? $" {output.Movement}" : "";
                 var baseName = (title.En.Length > 0 ? title.En : title.Zh.Length > 0 ? title.Zh : stem) + suffix;
-                var meta = new ScoreMeta
+                var meta = given with
                 {
                     Title = scores.Count > 1 && output.Movement > 0
                         ? new BilingualTitle(title.Zh.Length > 0 ? $"{title.Zh} {output.Movement}" : "", title.En.Length > 0 ? $"{title.En} {output.Movement}" : "")
                         : title,
-                    Level = level.SelectedIndex > 0 ? level.SelectedIndex : null,
-                    Tags = ScoreMeta.ParseTags(tags.Text),
-                    Origin = "omr",
                     Original = original.Path,
                     Book = result.Book,
                     Export = output.Path,
                 };
-                var path = await Task.Run(() =>
+                var (path, facts) = await Task.Run(() =>
                 {
                     var stored = ScoreImport.Store(ImportedScoresDir, baseName + "." + ScoreImport.Extension, text);
                     meta.Save(stored);
-                    return stored;
+                    return (stored, ScoreFacts.Read(text));
                 });
-                var entry = new ScoreEntry(meta.Title.Display(Path.GetFileNameWithoutExtension(path)), path, true);
-                ScoreBox.Items.Add(entry);
+                var entry = ScoreEntry.Import(path, meta, facts);
+                AddImported(entry);
                 first ??= entry;
             }
         }
@@ -587,5 +569,89 @@ public sealed partial class MainWindow
         {
             // A leftover recognition folder is harmless.
         }
+    }
+
+    /// <summary>What the file says, above the import form: "4/4 · C major · 16 measures · 1:04 at 60 BPM".</summary>
+    private static string ImportFactsText(ScoreFacts facts)
+    {
+        var parts = new List<string> { facts.Metre };
+        if (facts.Key.Length > 0)
+        {
+            parts.Add(facts.Key);
+        }
+
+        if (facts.Measures > 0)
+        {
+            parts.Add(string.Create(CultureInfo.InvariantCulture, $"{facts.Measures} measures"));
+            parts.Add(string.Create(CultureInfo.InvariantCulture, $"{facts.DurationSeconds / 60}:{facts.DurationSeconds % 60:00} at {facts.Tempo:0.#} BPM"));
+        }
+
+        return string.Join(" · ", parts);
+    }
+
+    /// <summary>
+    /// The library details asked for on import (docs/ux.md): both titles, composer, level and tags. A prefilled title or
+    /// composer goes in the Chinese box if it has Chinese characters, else the English one; "小星星 / Twinkle" fills both.
+    /// </summary>
+    private sealed class ImportForm
+    {
+        private readonly TextBox _zh = new() { Header = "中文标题 · Chinese title", PlaceholderText = "小星星" };
+        private readonly TextBox _en = new() { Header = "English title" };
+        private readonly TextBox _composerZh = new() { Header = "作曲 · Composer (Chinese)" };
+        private readonly TextBox _composerEn = new() { Header = "Composer", PlaceholderText = "Traditional" };
+        private readonly ComboBox _level = new() { Header = "Level", MinWidth = 160 };
+        private readonly TextBox _tags = new() { Header = "Tags", PlaceholderText = "folk, hands-together", MinWidth = 340 };
+
+        public ImportForm(string title, string composer)
+        {
+            Fill(_zh, _en, title);
+            Fill(_composerZh, _composerEn, composer);
+            _level.Items.Add("未分级 · Unrated");
+            for (var l = 1; l <= 6; l++)
+            {
+                _level.Items.Add(string.Create(CultureInfo.InvariantCulture, $"{l}"));
+            }
+
+            _level.SelectedIndex = 0;
+            AutomationProperties.SetAutomationId(_zh, "OmrTitleZh");
+            AutomationProperties.SetAutomationId(_en, "OmrTitleEn");
+            AutomationProperties.SetAutomationId(_composerZh, "OmrComposerZh");
+            AutomationProperties.SetAutomationId(_composerEn, "OmrComposerEn");
+            AutomationProperties.SetAutomationId(_level, "OmrLevel");
+            AutomationProperties.SetAutomationId(_tags, "OmrTags");
+        }
+
+        public void AddTo(Panel panel)
+        {
+            panel.Children.Add(_zh);
+            panel.Children.Add(_en);
+            panel.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { _composerEn, _composerZh } });
+            panel.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { _level, _tags } });
+            _composerEn.MinWidth = _composerZh.MinWidth = 250;
+        }
+
+        public ScoreMeta Meta(string origin) => new()
+        {
+            Title = new BilingualTitle(_zh.Text.Trim(), _en.Text.Trim()),
+            Composer = new BilingualTitle(_composerZh.Text.Trim(), _composerEn.Text.Trim()),
+            Level = _level.SelectedIndex > 0 ? _level.SelectedIndex : null,
+            Tags = ScoreMeta.ParseTags(_tags.Text),
+            Origin = origin,
+        };
+
+        private static void Fill(TextBox zh, TextBox en, string text)
+        {
+            var halves = text.Split('/', 2, StringSplitOptions.TrimEntries);
+            if (halves.Length == 2 && HasChinese(halves[0]) && !HasChinese(halves[1]))
+            {
+                (zh.Text, en.Text) = (halves[0], halves[1]);
+            }
+            else
+            {
+                (HasChinese(text) ? zh : en).Text = text;
+            }
+        }
+
+        private static bool HasChinese(string text) => text.Any(c => c is >= '\u4e00' and <= '\u9fff' or >= '\u3400' and <= '\u4dbf');
     }
 }

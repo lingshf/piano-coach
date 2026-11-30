@@ -7,6 +7,7 @@ import io.github.lingshf.pianocoach.practice.PracticeController
 import io.github.lingshf.pianocoach.score.ScoreBackend
 import io.github.lingshf.pianocoach.score.ScoreInfo
 import io.github.lingshf.pianocoach.ui.AppCore
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.TestScope
@@ -157,6 +158,52 @@ class ProfileDeletionTest {
                     core.ui.value.historyError
                         ?.contains("history-k1.json.unreadable") == true,
                 )
+            } finally {
+                core.close()
+            }
+        }
+
+    @Test
+    fun aDeletionQueuedBehindAFailedOneKeepsTheRestoredPlayerListed() =
+        runTest(UnconfinedTestDispatcher()) {
+            val dir = tmp.newFolder()
+            val base = FileProfileStore(dir, UnconfinedTestDispatcher(testScheduler))
+            base.save(Profiles.add(players(), "k2", "Second kid", "dog", ProfileMode.KID))
+            base.history("k1").save(listOf(entry()))
+            val gate = CompletableDeferred<Unit>()
+            var saves = 0
+            val failing =
+                object : ProfileStore by base {
+                    override suspend fun save(list: ProfileList) {
+                        if (saves++ == 0) gate.await()
+                        base.save(list)
+                    }
+
+                    override suspend fun deleteHistory(id: String) {
+                        if (id == "k1") throw IOException("k1 delete failed")
+                        base.deleteHistory(id)
+                    }
+                }
+            val core = core(this, failing)
+            try {
+                runCurrent()
+                core.selectProfile("p1")
+                runCurrent()
+                openParent(core)
+                assertTrue(core.deleteProfile("k1"))
+                runCurrent()
+                assertTrue(core.deleteProfile("k2"))
+                runCurrent()
+                gate.complete(Unit)
+                runCurrent()
+                val ui =
+                    core.profiles.value.list!!
+                        .profiles
+                        .map { it.id }
+                val disk = base.load().profiles.map { it.id }
+                assertEquals(listOf("p1", "k1"), ui)
+                assertEquals(listOf("p1", "k1"), disk)
+                assertTrue(File(dir, "history-k1.json").exists())
             } finally {
                 core.close()
             }

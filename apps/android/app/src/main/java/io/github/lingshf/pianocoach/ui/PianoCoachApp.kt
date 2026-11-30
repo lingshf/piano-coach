@@ -106,9 +106,25 @@ fun PianoCoachScreen(
     val context = LocalContext.current
     val licenseDocs = remember(context) { LicenseDocs(context.assets) }
     var showLicenses by rememberSaveable { mutableStateOf(false) }
-    if (showLicenses) LicensesScreen(licenseDocs, onClose = { showLicenses = false })
+    if (showLicenses) {
+        val credits = remember(state.scores) { state.scores.mapNotNull { it.piece?.attribution ?: it.attribution }.distinct() }
+        LicensesScreen(licenseDocs, onClose = { showLicenses = false }, credits = credits)
+    }
     val history by core.history.collectAsState()
     var showHistory by rememberSaveable { mutableStateOf(false) }
+    var showLibrary by rememberSaveable { mutableStateOf(false) }
+    if (showLibrary && !kid) {
+        LibraryScreen(
+            state.scores,
+            state.library,
+            state.libraryFilter,
+            history,
+            state.selected,
+            onFilter = core::setLibraryFilter,
+            onOpen = core::selectScore,
+            onClose = { showLibrary = false },
+        )
+    }
     val selected = state.selected
     if (showHistory && selected != null) {
         val scoreId = AppCore.historyId(selected)
@@ -163,7 +179,7 @@ fun PianoCoachScreen(
                             PracticeControls(
                                 state,
                                 view,
-                                onScore = core::selectScore,
+                                onLibrary = { showLibrary = true },
                                 onImport = onImport,
                                 onDelete = core::deleteScore,
                                 onDismissImportError = core::dismissImportError,
@@ -258,6 +274,7 @@ fun PianoCoachScreen(
                                     kidHome = false
                                 },
                                 modifier = Modifier.weight(1f).padding(16.dp),
+                                catalog = state.library,
                             )
                         } else {
                             if (wide) {

@@ -2,7 +2,6 @@ package io.github.lingshf.pianocoach.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -21,8 +20,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -65,7 +62,7 @@ private fun beatText(beat: Double) = if (beat % 1.0 == 0.0) beat.toInt().toStrin
 fun PracticeControls(
     state: AppUiState,
     view: PracticeView?,
-    onScore: (ScoreInfo) -> Unit,
+    onLibrary: () -> Unit,
     onImport: () -> Unit,
     onDelete: (ScoreInfo) -> Unit,
     onDismissImportError: () -> Unit,
@@ -86,21 +83,10 @@ fun PracticeControls(
 ) {
     val tempoMode = state.mode == PracticeMode.TEMPO
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        var open by remember { mutableStateOf(false) }
         var confirmDelete by remember { mutableStateOf<ScoreInfo?>(null) }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.Center) {
-            Box {
-                OutlinedButton(onClick = { open = true }, modifier = Modifier.testTag("scorePicker")) {
-                    Text(state.selected?.title ?: "Choose a score")
-                }
-                DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                    state.scores.forEach { s ->
-                        DropdownMenuItem(text = { Text(if (s.imported) "${s.title} (imported)" else s.title) }, onClick = {
-                            open = false
-                            onScore(s)
-                        })
-                    }
-                }
+            OutlinedButton(onClick = onLibrary, modifier = Modifier.testTag("scorePicker")) {
+                Text(state.selected?.title?.let { "♪ $it" } ?: "Choose a score")
             }
             TextButton(onClick = onImport, enabled = !state.importing, modifier = Modifier.testTag("importScore")) {
                 Text(if (state.importing) "Importing…" else "Import score")

@@ -34,7 +34,8 @@ object ScoreFollow {
     /**
      * The scroll position that brings [current] and [next] into a [viewport] px high view scrolled to
      * [scroll], or null when both are already in view. The whole current system goes to the top,
-     * [margin] px below it, so a new system turns in at once and the music never creeps line by line.
+     * [margin] px below it (less when the margin would cut the system off), so a new system turns in
+     * at once and the music never creeps line by line.
      */
     fun target(
         scroll: Int,
@@ -43,7 +44,8 @@ object ScoreFollow {
         next: Span,
         margin: Float = 0f,
     ): Int? {
-        val top = (current.top - margin).coerceAtLeast(0f)
+        val room = (viewport - (current.bottom - current.top)).coerceAtLeast(0f)
+        val top = (current.top - margin.coerceAtMost(room)).coerceAtLeast(0f)
         if (top >= scroll && next.bottom <= scroll + viewport) return null
         return top.toInt()
     }

@@ -34,12 +34,21 @@ val fetchVerovio by tasks.registering {
 val generatedAssets = layout.buildDirectory.dir("generated/pianocoach-assets")
 val generatedVerovioAssets = layout.buildDirectory.dir("generated/verovio-assets")
 
-// Bundles the shared example scores, the Android-only long ones (AN15) and the three PDMX pieces
-// from fixtures/complex (AN17; names and attribution in BundledScores.kt), as assets.
+// Bundles the shared example scores, the Android-only long ones (AN15), the three PDMX pieces
+// from fixtures/complex (AN17; names and attribution in BundledScores.kt) and the library catalog
+// with its pieces (D12; file paths mapped to asset names in LibraryAssets.kt), as assets.
 val syncAssets by tasks.registering(Sync::class) {
     from(rootProject.file("../../fixtures/scores")) {
         include("*.musicxml")
         into("scores")
+    }
+    from(rootProject.file("../../fixtures/library/scores")) {
+        include("*.musicxml")
+        into("scores")
+    }
+    from(rootProject.file("../../fixtures/library")) {
+        include("catalog.json")
+        into("library")
     }
     from(rootProject.file("scores")) {
         include("*.musicxml")

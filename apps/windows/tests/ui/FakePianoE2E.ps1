@@ -128,11 +128,21 @@ function Select-Item([string]$Id, [string]$Name) {
     $box = Find $Id
     $expand = $box.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
     $expand.Expand()
-    $item = Wait-Until {
-        $box.FindAll('Descendants', (New-Object $PC ($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem))) |
+    # Find and select together: a virtualized item can be recycled between the two, so try again.
+    Wait-Until {
+        $found = $box.FindAll('Descendants', (New-Object $PC ($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem))) |
             Where-Object { $_.Current.Name -eq $Name } | Select-Object -First 1
-    } 10 "'$Name' in $Id"
-    $item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+        if (-not $found) {
+            # A long list (the song library) is virtualized: realize the item the way a scrolling user would.
+            $containers = $box.GetCurrentPattern([System.Windows.Automation.ItemContainerPattern]::Pattern)
+            $found = $containers.FindItemByProperty($null, $AE::NameProperty, $Name)
+            if ($found) { $found.GetCurrentPattern([System.Windows.Automation.VirtualizedItemPattern]::Pattern).Realize() }
+        }
+        if ($found) {
+            try { $found.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); $true }
+            catch [System.Windows.Automation.ElementNotAvailableException] { $null }
+        }
+    } 10 "'$Name' in $Id" | Out-Null
     $expand.Collapse()
     Start-Sleep -Milliseconds 800
 }
@@ -181,6 +191,10 @@ function Score-Items {
     Start-Sleep -Milliseconds 300
     return $names
 }
+function Library-Rows {
+    $list = Find 'LibraryList'
+    @($list.FindAll('Children', (New-Object $PC ($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem))))
+}
 function History-Items {
     $list = Find 'HistoryList'
     , @($list.FindAll('Descendants', (New-Object $PC ($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem))) |
@@ -227,6 +241,14 @@ function Import-File([string]$Path, [string]$MenuItem = '') {
     Wait-Until { [PcWin]::PickFile($dialog, $Path) } 15 'the File name box and Open button' | Out-Null
     Wait-Until { -not (Find-Picker $before) } 15 'the file picker to close' | Out-Null
 }
+# A MusicXML import asks for the library details (docs/ux.md); adds it under the English title $En (file name titles).
+function Accept-Import([string]$En) {
+    Wait-Until { Find-Name 'Add score' } 60 'the Add score dialog' | Out-Null
+    Set-Text 'OmrTitleZh' ''
+    Set-Text 'OmrTitleEn' $En
+    Click 'PrimaryButton'
+}
+function Value([string]$Id) { (Wait-Until { Find $Id } 15 "box $Id").GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value }
 # A compressed MusicXML (.mxl): the score is found through META-INF/container.xml, not by its name.
 # Opens the Import… split button's menu (image/PDF recognition and the fixes) and returns its expand/collapse pattern.
 function Import-Menu {
@@ -413,6 +435,7 @@ try {
     $nested = Join-Path $work "e2e-nested-$tag.musicxml"
     Copy-Item (Join-Path $fixtures 'scores\synthetic-nested-repeats.musicxml') $nested
     Import-File $nested
+    Accept-Import "e2e-nested-$tag"
     Wait-Until { Find-Name 'Score imported' } 60 'the nested-repeats import' | Out-Null
     Wait-Until { (Text 'ProgressText') -like 'Pass 1*' } 30 'the nested-repeats score to load' | Out-Null
     $passBox = Wait-Until { $b = Find 'FromPassBox'; if ($b -and -not $b.Current.IsOffscreen) { $b } } 15 'the section Time box'
@@ -434,6 +457,7 @@ try {
     $long = Join-Path $work "e2e-follow-$tag.musicxml"
     Copy-Item (Join-Path $fixtures 'scores\fur-elise.musicxml') $long
     Import-File $long
+    Accept-Import "e2e-follow-$tag"
     Wait-Until { @($script:Window.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }) -like "*e2e-follow-$tag.musicxml*is now in the score list*" } 90 'the long-score import' | Out-Null
     Wait-Until { ((Text 'ProgressText') -like 'Pass 1*') -and (Find 'ImportButton').Current.IsEnabled } 30 'the long score to load' | Out-Null
     $scroll = (Find 'ScoreScroller').GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern)
@@ -509,6 +533,11 @@ try {
     $mxl = Join-Path $work "e2e-import-$tag.mxl"
     New-Mxl $mxl (Get-Content (Join-Path (Split-Path $App) 'Scores\twinkle.musicxml') -Raw)
     Import-File $mxl
+    Wait-Until { Find-Name 'Add score' } 60 'the Add score dialog' | Out-Null
+    $prefill = (Value 'OmrTitleZh'), (Value 'OmrTitleEn'), (Value 'OmrComposerEn')
+    Check (($prefill -join '|') -eq '小星星|Twinkle, Twinkle, Little Star|Traditional') "the import form is prefilled with both titles and the composer from the file ($($prefill -join ' | '))"
+    Set-Text 'OmrComposerZh' '传统'
+    Accept-Import "e2e-import-$tag"
     Wait-Until { Find-Name 'Score imported' } 60 'the import success notice' | Out-Null
     Wait-Until { (Text 'ProgressText') -like 'Pass 1*' } 30 'the imported score to load' | Out-Null
     # The drop-down's items are read while it is open; a read can come back incomplete, so look again until it lists it.
@@ -517,6 +546,8 @@ try {
     Shot '6-imported'
     $stored = Join-Path $scores "e2e-import-$tag.musicxml"
     Check ((Test-Path $stored) -and -not (Get-ChildItem $scores -Filter *.partial)) 'the imported copy is a complete file in the test scores folder'
+    $meta = Get-Content (Join-Path $scores "e2e-import-$tag.meta.json") -Raw | ConvertFrom-Json
+    Check ($meta.composer.en -eq 'Traditional' -and $meta.composer.zh -eq '传统' -and $meta.origin -eq 'musicxml') "a MusicXML import keeps its composer in the sidecar: $($meta | ConvertTo-Json -Compress)"
     Click 'DeleteScoreButton'
     Click 'PrimaryButton'
     Wait-Until { (Score-Items) -notcontains "e2e-import-$tag (imported)" } 15 'the imported score to be removed' | Out-Null
@@ -545,6 +576,14 @@ try {
     $meta = Get-Content (Join-Path $scores "$omrTitle.meta.json") -Raw | ConvertFrom-Json
     Check ($listed -and (Test-Path $omrStored) -and $meta.title.zh -eq '小星星' -and $meta.level -eq 1 -and ($meta.tags -join ',') -eq 'folk,kids' -and $meta.source -eq 'imported' -and $meta.origin -eq 'omr') "the recognised score is added with its title, level and tags: $($meta | ConvertTo-Json -Compress)"
     Shot '6e-omr-added' 500
+    # M0 #69 R2: the library row names an imported piece's Chinese title once.
+    Click 'LibraryButton'
+    Set-Text 'LibrarySearch' $omrTitle
+    $row = Wait-Until { $r = @(Library-Rows); if ($r.Count -eq 1) { $r[0] } } 10 'the recognised score in the library'
+    $rowName = $row.Current.Name
+    Check ($rowName -like "小星星 · $omrTitle — *imported" -and ([regex]::Matches($rowName, '小星星')).Count -eq 1) "the library row names both titles once: $rowName"
+    Click 'CloseButton'
+    Wait-Until { -not (Find 'LibraryList') } 10 'the library to close' | Out-Null
 
     $fix = Import-Menu
     $items = Wait-Until { $m = Find-Name 'Edit in MuseScore…'; $a = Find-Name 'Fix recognition in Audiveris…'; if ($m -and $a -and $m.Current.IsEnabled -and $a.Current.IsEnabled -and (Find-Name 'Save MusicXML as…')) { $true } } 10 'the fixes in the Import menu'
@@ -615,15 +654,28 @@ try {
     Shot '7-about'
     Click 'CloseButton'
 
-    # The three bundled full pieces (PDMX, CC0/PDM) are on the shelf and show their attribution while loaded.
-    $items = Score-Items
-    $pieces = 'Für Elise (Beethoven)', 'Nocturne Op. 9 No. 2 (Chopin)', 'Gymnopédie No. 1 (Satie)'
-    Check (-not ($pieces | Where-Object { $items -notcontains $_ })) "the bundled full pieces are listed: $($items -join ', ')"
+    # The song library (D12): both titles, pinyin search and tag filters; opening a piece loads it with its attribution.
     $current = (Find 'ScoreBox').GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection()[0].Current.Name
-    Select-Item 'ScoreBox' 'Gymnopédie No. 1 (Satie)'
+    Click 'LibraryButton'
+    $count = Wait-Until { $t = Text 'LibraryCount'; if ($t -match '^(\d+) of \1 pieces$') { $t } } 15 'the library with every piece'
+    $all = [int]($count -replace ' of.*')
+    Check ($all -ge 40) "the library lists the catalog: $count"
+    Set-Text 'LibrarySearch' 'mlh'
+    $rows = Wait-Until { $r = @(Library-Rows); if ($r.Count -eq 1) { , $r } } 10 "the pinyin initials 'mlh' to leave one piece"
+    Check ($rows[0].Current.Name -like 'Jasmine Flower · 茉莉花 — *') "pinyin initials find 茉莉花 with both titles: $($rows[0].Current.Name)"
+    Set-Text 'LibrarySearch' ''
+    (Wait-Until { Find 'Tag-japan' } 10 'the Japan tag').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    $japan = Wait-Until { $t = Text 'LibraryCount'; if ($t -match '^(\d+) of') { if ([int]$Matches[1] -lt $all -and [int]$Matches[1] -gt 0) { $t } } } 10 'the Japan tag to narrow the list'
+    Check ([bool]$japan) "a tag filter narrows the library: $japan"
+    Shot '7b-library' 800
+    (Find 'Tag-japan').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    Set-Text 'LibrarySearch' 'satie'
+    $row = Wait-Until { $r = @(Library-Rows); if ($r.Count -eq 1) { $r[0] } } 10 "'satie' to leave one piece"
+    $row.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    Click 'PrimaryButton'
     $credit = Wait-Until { $t = Text 'ScoreAttribution'; if ($t) { $t } } 60 'the Gymnopédie attribution'
-    Check ($credit -eq 'Satie, Gymnopédie No. 1 (1888) · from PDMX / MuseScore.com · CC0 1.0') "a bundled piece shows its attribution: $credit"
-    Shot '7b-bundled-piece' 1000
+    Check ($credit -eq 'Satie, Gymnopédie No. 1 (1888) · from PDMX / MuseScore.com · CC0 1.0') "a library piece opens and shows its attribution: $credit"
+    Shot '7c-library-piece' 1000
     Select-Item 'ScoreBox' $current
     Wait-Until { -not (Text 'ScoreAttribution') } 60 'the attribution to go with the piece' | Out-Null
     Wait-Until { (Text 'ProgressText') -like 'Pass 1*' } 30 "'$current' to load again" | Out-Null
@@ -698,6 +750,10 @@ try {
     Wait-Until { (Text 'KidGreeting') -like '*Mia*' } 15 'the kid home' | Out-Null
     Check ((Text 'ContinueButton') -like 'Continue: *☆*' -and (Text 'WeekStickers') -like 'This week: 0 days*') "a new kid starts on the kid home with no stars: $(Text 'ContinueButton')"
     Shot '13-kid-home' 1500
+$shelves = @('ShelfLevel1', 'ShelfLevel2', 'ShelfLevel3') | Where-Object { Find $_ }
+$cards = @($script:Window.FindAll('Descendants', (New-Object $PC ($AE::AutomationIdProperty, 'ShelfCard'))) | ForEach-Object { $_.Current.Name })
+Check ($shelves.Count -eq 3 -and ($cards -like '茉莉花 Jasmine Flower *')) "the kid home has a shelf per level with both titles ($($cards.Count) cards; $($shelves -join ', '))"
+Check (-not (Find 'LibraryButton')) 'a kid picks from the shelves, not the adult library'
     Click 'KidParentButton'
     Wait-Until { Find 'GateQuestion' } 15 'the parent check for a kid' | Out-Null
     Click 'CloseButton'
@@ -735,7 +791,8 @@ try {
     }
     Shot '14-kid-practice'
     $stars = Wait-Until { $t = Text 'ResultStars'; if ($t -like '* of 3 stars') { $t } } 180 'the star result'
-    $kidSaved = Saved-History $mia.id
+    # The history is written in the background after the result shows.
+    $kidSaved = @(Wait-Until { $k = @(Saved-History $mia.id); if ($k.Count -ge 1) { ,$k } } 15 "Mia's saved session")
     Check ($kidSaved.Count -eq 1 -and $kidSaved[0].goal -eq 1 -and $kidSaved[0].wrongNotes -eq 1) "after one clean pass the kid gets $stars; the session (goal 1, one wrong note) is in Mia's history"
     Check ((Text 'LastResultText') -notmatch 'Wrong') "kid feedback never says wrong: $(Text 'LastResultText')"
     Shot '15-kid-result'
