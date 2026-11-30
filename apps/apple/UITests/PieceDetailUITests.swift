@@ -19,10 +19,10 @@ final class PieceDetailUITests: XCTestCase {
         XCTAssertTrue(
             app.descendants(matching: .any)["scorePreview"].firstMatch.waitForExistence(timeout: 30),
             "the score preview did not load")
+        snapshot("43-detail")
         let summary = app.staticTexts["detailSummary"]
         app.reveal(summary)
         XCTAssertEqual(summary.label, "Both · Wait")
-        snapshot("43-detail")
 
         // Connect the fake piano, then choose the right hand, tempo mode and 75 %.
         tapOnDetail(app.buttons["Connect piano"])
