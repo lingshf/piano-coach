@@ -45,10 +45,8 @@ import pianocoach.practice.PracticeSession
 import pianocoach.practice.Section
 import pianocoach.practice.TempoReport
 import pianocoach.practice.TempoSession
-import pianocoach.profile.ParentGate
 import pianocoach.profile.Profile
 import pianocoach.profile.ProfileList
-import pianocoach.profile.ProfileMode
 import pianocoach.profile.Profiles
 import pianocoach.profile.ScoreZoom
 import pianocoach.score.ExpectedEvent
@@ -116,14 +114,13 @@ data class AppUiState(
     val bestBefore: Int? = null,
 )
 
-/** The profiles (D11): [list] is null until read; [gate] is the open parent-gate question. */
+/** The profiles (D11): [list] is null until read. */
 data class ProfilesState(
     val list: ProfileList? = null,
     val loading: Boolean = true,
     val error: String? = null,
-    val gate: ParentGate? = null,
-    val gateFailed: Boolean = false,
-    val parentOpen: Boolean = false,
+    /** The profiles dialog is open. */
+    val managing: Boolean = false,
 )
 
 /**
@@ -165,8 +162,7 @@ class AppCore(
     companion object {
         private const val CLOSE_SAVE_MS = 3_000L
 
-        private const val PARENT_FIRST = "Ask a grown-up to open the parent area first"
-        private const val NEXT_ON_DEVICE = "The next demo plays on this device until the piano is reconnected."
+            private const val NEXT_ON_DEVICE = "The next demo plays on this device until the piano is reconnected."
 
         /** How often a tempo run checks the clock for clicks and missed notes. */
         const val TEMPO_TICK_MS = 10L
@@ -302,7 +298,7 @@ class AppCore(
 
     private val _profiles = MutableStateFlow(ProfilesState())
 
-    /** The profiles, the active one and the parent area (D11). */
+    /** The profiles, the active one and whether the profiles dialog is open. */
     val profiles: StateFlow<ProfilesState> = _profiles.asStateFlow()
 
     init {
@@ -1164,8 +1160,7 @@ class AppCore(
     }
 
     /**
-     * Makes [id] the active profile: its history, its mode (kid: wait mode, goal one clean pass,
-     * D11) and a fresh practice. Another profile's sessions are never shown or written.
+     * Makes [id] the active profile: its history, its zoom and a fresh practice (D11). Another profile's sessions are never shown or written.
      */
     fun selectProfile(id: String) {
         val list = _profiles.value.list ?: return
@@ -1175,8 +1170,7 @@ class AppCore(
         val next = kept ?: Slot(id, profileStore.history(id)).also { slots[id] = it }
         slot = next
         _history.value = next.entries
-        _profiles.update { it.copy(list = Profiles.select(list, id), parentOpen = false, gate = null) }
-        val kid = profile.mode == ProfileMode.KID
+        _profiles.update { it.copy(list = Profiles.select(list, id), managing = false) }
         _ui.update {
             it.copy(
                 historyError = setAsideNotices.remove(id),
@@ -1184,9 +1178,7 @@ class AppCore(
                 tempoReport = null,
                 bestBefore = null,
                 mode = PracticeMode.WAIT,
-                goal = if (kid) 1 else PracticeSession.DEFAULT_GOAL,
-                // Kid practice is the whole piece (docs/ux.md); a section is an adult-mode setting.
-                section = if (kid) null else it.section,
+                goal = PracticeSession.DEFAULT_GOAL,
                 demoTempo = 1.0,
                 zoom = profile.zoom,
                 following = true,
@@ -1206,42 +1198,22 @@ class AppCore(
         practice.stop()
         slot = null
         _history.value = emptyList()
-        _profiles.update { it.copy(list = list.copy(activeId = null), parentOpen = false, gate = null) }
+        _profiles.update { it.copy(list = list.copy(activeId = null), managing = false) }
         _ui.update { it.copy(report = null, tempoReport = null, historyError = null) }
     }
 
-    /** Shows a new parent-gate question (D11); the parent area opens only with its answer. */
-    fun askParentGate() {
-        _profiles.update { it.copy(gate = ParentGate.next(), gateFailed = false) }
+    /** Opens the profiles dialog: add, rename and delete players (D11). */
+    fun openProfiles() {
+        _profiles.update { it.copy(managing = true, error = null) }
     }
 
-    fun answerParentGate(answer: String): Boolean {
-        val gate = _profiles.value.gate ?: return false
-        if (!gate.accepts(answer)) {
-            // A wrong answer gets a new question, so guessing one sum by tapping does not work.
-            _profiles.update { it.copy(gate = ParentGate.next(), gateFailed = true) }
-            return false
-        }
-        _profiles.update { it.copy(gate = null, gateFailed = false, parentOpen = true) }
-        return true
+    fun closeProfiles() {
+        _profiles.update { it.copy(managing = false, error = null) }
     }
 
-    fun cancelParentGate() {
-        _profiles.update { it.copy(gate = null, gateFailed = false) }
-    }
-
-    fun closeParentArea() {
-        _profiles.update { it.copy(parentOpen = false, error = null) }
-    }
-
-    /** Runs a parent-area change on the list and saves it; refused unless the parent area is open. */
+    /** Runs a change on the profile list and saves it. */
     private fun changeProfiles(change: (ProfileList) -> ProfileList): Boolean {
-        val state = _profiles.value
-        val list = state.list ?: return false
-        if (!state.parentOpen) {
-            _profiles.update { it.copy(error = PARENT_FIRST) }
-            return false
-        }
+        val list = _profiles.value.list ?: return false
         val next =
             try {
                 change(list)
@@ -1267,27 +1239,16 @@ class AppCore(
     fun addProfile(
         nickname: String,
         picture: String,
-        mode: ProfileMode,
     ): Boolean {
         val id by lazy { newProfileId() }
-        return changeProfiles({ Profiles.add(it, id, nickname, picture, mode) })
+        return changeProfiles({ Profiles.add(it, id, nickname, picture) })
     }
 
     fun updateProfile(
         id: String,
         nickname: String,
         picture: String,
-        mode: ProfileMode,
-    ): Boolean {
-        val wasMode =
-            _profiles.value.list
-                ?.profiles
-                ?.firstOrNull { it.id == id }
-                ?.mode
-        val ok = changeProfiles({ Profiles.update(it, id, nickname, picture, mode) })
-        if (ok && wasMode != mode && slot?.profileId == id) selectProfile(id)
-        return ok
-    }
+    ): Boolean = changeProfiles({ Profiles.update(it, id, nickname, picture) })
 
     /**
      * Deletes a profile and its history (the UI asks again first). The list without the profile is
@@ -1298,10 +1259,6 @@ class AppCore(
     fun deleteProfile(id: String): Boolean {
         val state = _profiles.value
         val list = state.list ?: return false
-        if (!state.parentOpen) {
-            _profiles.update { it.copy(error = PARENT_FIRST) }
-            return false
-        }
         val index = list.profiles.indexOfFirst { it.id == id }
         val next =
             try {
@@ -1314,7 +1271,7 @@ class AppCore(
         _profiles.update { it.copy(list = next, error = null) }
         if (slot?.profileId == id) {
             showProfilePicker()
-            _profiles.update { it.copy(parentOpen = true) }
+            _profiles.update { it.copy(managing = true) }
         }
         scope.launch {
             historyWrites.withLock {

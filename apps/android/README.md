@@ -90,11 +90,10 @@ The app bundles the 43 pieces of the song catalog (`fixtures/library/catalog.jso
 Chinese or English title, composer or pinyin (whole syllables or initials: `mlh` finds 茉莉花),
 pick a level, filter by period, type, origin, skill (OR within a group, AND across groups) and
 length, and sort by level, title or recently practised. Each row shows both titles, the level,
-key, metre and length; ⓘ shows the piece's tags and its attribution. Kid mode has a shelf per
-level with best stars and opens at the highest level with a starred piece. Imported scores and
-bundled pieces outside the catalog sit on the **未分级 Unrated** shelf. Pieces from PDMX show their
+key, metre and length; ⓘ shows the piece's tags and its attribution. Imported scores and
+bundled pieces outside the catalog have no level (**未分级 Unrated**). Pieces from PDMX show their
 credit under the score, and **Licenses → Music credits** lists every attribution. Not yet done:
-asking for titles, level and tags on import, and hiding levels from a kid's shelves.
+asking for title, composer and tags on import.
 
 Also bundled outside the catalog: two longer public-domain pieces for practising page
 turns, a simplified Bach Prelude in C (BWV 846, 35 measures, 6 pages on a tablet) and Pachelbel's

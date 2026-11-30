@@ -6,20 +6,19 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import kotlin.random.Random
 
 class ProfilesTest {
     private val one = ProfileList(listOf(Profiles.legacyDefault()), null)
 
     private fun six(): ProfileList =
-        (2..6).fold(one) { l, i -> Profiles.add(l, "p$i", "Kid $i", "cat", ProfileMode.KID) }
+        (2..6).fold(one) { l, i -> Profiles.add(l, "p$i", "Player $i", "cat") }
 
     @Test
     fun createRenameAndDelete() {
-        var l = Profiles.add(one, "k", "  Mia ", "fox", ProfileMode.KID)
-        assertEquals(Profile("k", "Mia", "fox", ProfileMode.KID), l.profiles.last())
-        l = Profiles.update(Profiles.select(l, "k"), "k", "Mimi", "owl", ProfileMode.ADULT)
-        assertEquals(Profile("k", "Mimi", "owl", ProfileMode.ADULT), l.active)
+        var l = Profiles.add(one, "k", "  Mia ", "fox")
+        assertEquals(Profile("k", "Mia", "fox"), l.profiles.last())
+        l = Profiles.update(Profiles.select(l, "k"), "k", "Mimi", "owl")
+        assertEquals(Profile("k", "Mimi", "owl"), l.active)
         l = Profiles.remove(l, "k")
         assertEquals(listOf(Profiles.legacyDefault()), l.profiles)
         assertNull("deleting the active profile leaves none active", l.activeId)
@@ -29,32 +28,26 @@ class ProfilesTest {
     fun oneToSixProfilesAndTheLastCannotBeDeleted() {
         val full = six()
         assertEquals(6, full.profiles.size)
-        assertThrows(IllegalArgumentException::class.java) { Profiles.add(full, "p7", "Seven", "cat", ProfileMode.KID) }
+        assertThrows(IllegalArgumentException::class.java) { Profiles.add(full, "p7", "Seven", "cat") }
         assertThrows(IllegalArgumentException::class.java) { Profiles.remove(one, Profiles.DEFAULT_ID) }
     }
 
     @Test
     fun nicknamesAreShortDistinctAndPresetPicturesOnly() {
         for (bad in listOf("", "   ", "x".repeat(21), "a\nb")) {
-            assertThrows(bad, IllegalArgumentException::class.java) { Profiles.add(one, "k", bad, "cat", ProfileMode.KID) }
+            assertThrows(bad, IllegalArgumentException::class.java) { Profiles.add(one, "k", bad, "cat") }
         }
         assertEquals("🎹".repeat(20), Profiles.nickname("🎹".repeat(20)))
-        assertThrows(IllegalArgumentException::class.java) { Profiles.add(one, "k", "player", "cat", ProfileMode.KID) }
-        assertThrows(IllegalArgumentException::class.java) { Profiles.add(one, "k", "Mia", "photo.jpg", ProfileMode.KID) }
+        assertThrows(IllegalArgumentException::class.java) { Profiles.add(one, "k", "player", "cat") }
+        assertThrows(IllegalArgumentException::class.java) { Profiles.add(one, "k", "Mia", "photo.jpg") }
         // Renaming to its own name in another case is fine.
-        assertEquals("PLAYER", Profiles.update(one, Profiles.DEFAULT_ID, "PLAYER", "smile", ProfileMode.ADULT).profiles[0].nickname)
+        assertEquals("PLAYER", Profiles.update(one, Profiles.DEFAULT_ID, "PLAYER", "smile").profiles[0].nickname)
     }
 
     @Test
     fun theAppOpensTheOnlyProfileOrThePicker() {
         assertEquals(Profiles.legacyDefault(), Profiles.startProfile(one))
-        assertNull(Profiles.startProfile(Profiles.add(one, "k", "Mia", "fox", ProfileMode.KID)))
-    }
-
-    @Test
-    fun dailyGoalsByMode() {
-        assertEquals(10, Profiles.dailyGoalMinutes(ProfileMode.KID))
-        assertEquals(20, Profiles.dailyGoalMinutes(ProfileMode.ADULT))
+        assertNull(Profiles.startProfile(Profiles.add(one, "k", "Mia", "fox")))
     }
 
     @Test
@@ -70,19 +63,6 @@ class ProfilesTest {
         assertNull(Profiles.decode(Profiles.encode(one.copy(activeId = "gone"))).activeId)
     }
 
-    @Test
-    fun theParentGateAsksATwoDigitSum() {
-        val r = Random(7)
-        repeat(200) {
-            val g = ParentGate.next(r)
-            assertTrue(g.a in 10..99 && g.b in 10..99)
-            assertTrue(g.accepts(" ${g.a + g.b} "))
-            assertFalse(g.accepts("${g.a + g.b + 1}"))
-            assertFalse(g.accepts(""))
-            assertFalse(g.accepts("${g.a}+${g.b}"))
-        }
-    }
-
     /** AN18: zoom steps like the Windows app, kept per profile and clamped when read back. */
     @Test
     fun zoomMovesInStepsWithinItsLimitsAndIsKeptPerProfile() {
@@ -95,9 +75,9 @@ class ProfilesTest {
         assertEquals(21, ScoreZoom.scale(42, 50))
         assertEquals(110, ScoreZoom.scale(55, 200))
 
-        var list = Profiles.add(ProfileList(listOf(Profiles.legacyDefault()), null), "p2", "Mia", "cat", ProfileMode.KID)
+        var list = Profiles.add(ProfileList(listOf(Profiles.legacyDefault()), null), "p2", "Mia", "cat")
         list = Profiles.setZoom(list, "p2", 175)
-        list = Profiles.update(list, "p2", "Mia B", "dog", ProfileMode.KID)
+        list = Profiles.update(list, "p2", "Mia B", "dog")
         val back = Profiles.decode(Profiles.encode(list))
         assertEquals(listOf(100, 175), back.profiles.map { it.zoom })
         assertEquals(200, Profiles.setZoom(list, "p1", 900).profiles[0].zoom)
@@ -106,5 +86,17 @@ class ProfilesTest {
             """{"version":1,"active":null,"profiles":[{"id":"p1","nickname":"A","picture":"cat","mode":"ADULT"},""" +
                 """{"id":"p2","nickname":"B","picture":"cat","mode":"ADULT","zoom":12.4},{"id":"p3","nickname":"C","picture":"cat","mode":"ADULT","zoom":"x"}]}"""
         assertEquals("missing, out of range and unreadable zoom", listOf(100, 50, 100), Profiles.decode(old).profiles.map { it.zoom })
+    }
+
+    /** Kid/parent modes are gone: files that still say "KID" or "ADULT" load as plain players. */
+    @Test
+    fun filesFromTheKidAndAdultEraStillLoad() {
+        val old =
+            """{"version":1,"active":"k1","profiles":[{"id":"p1","nickname":"Dad","picture":"cat","mode":"ADULT","zoom":110},""" +
+                """{"id":"k1","nickname":"Mia","picture":"fox","mode":"KID"}]}"""
+        val list = Profiles.decode(old)
+        assertEquals(listOf(Profile("p1", "Dad", "cat", 110), Profile("k1", "Mia", "fox")), list.profiles)
+        assertEquals("k1", list.activeId)
+        assertFalse("the mode is not written back", "mode" in Profiles.encode(list))
     }
 }

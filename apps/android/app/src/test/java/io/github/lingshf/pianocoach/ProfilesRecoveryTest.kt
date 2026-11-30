@@ -1,7 +1,5 @@
 package io.github.lingshf.pianocoach
 
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import io.github.lingshf.pianocoach.history.FileProfileStore
 import io.github.lingshf.pianocoach.history.HistoryStore
 import io.github.lingshf.pianocoach.history.MemoryHistoryStore
@@ -11,10 +9,6 @@ import io.github.lingshf.pianocoach.practice.PracticeController
 import io.github.lingshf.pianocoach.score.ScoreBackend
 import io.github.lingshf.pianocoach.score.ScoreInfo
 import io.github.lingshf.pianocoach.ui.AppCore
-import io.github.lingshf.pianocoach.ui.KeyboardLayout
-import io.github.lingshf.pianocoach.ui.KidKeys
-import io.github.lingshf.pianocoach.ui.isBlackKey
-import io.github.lingshf.pianocoach.ui.keyboardRangeFor
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -32,7 +26,6 @@ import org.junit.rules.TemporaryFolder
 import pianocoach.input.KeyEvent
 import pianocoach.practice.HistoryEntry
 import pianocoach.profile.ProfileList
-import pianocoach.profile.ProfileMode
 import pianocoach.profile.Profiles
 import pianocoach.score.ExpectedEvent
 import pianocoach.score.HandSelection
@@ -50,7 +43,7 @@ class ProfilesRecoveryTest {
 
     private fun entry(id: String) = HistoryEntry(id, AppCore.historyId(info), "t", HandSelection.BOTH, null, 1, 1, 1, true, 1.0, 0, 1, 1000)
 
-    private fun twoProfiles() = Profiles.add(ProfileList(listOf(Profiles.legacyDefault()), null), "k1", "Test kid", "cat", ProfileMode.KID)
+    private fun twoProfiles() = Profiles.add(ProfileList(listOf(Profiles.legacyDefault()), null), "k1", "Test player", "cat")
 
     private fun core(
         scope: TestScope,
@@ -65,12 +58,6 @@ class ProfilesRecoveryTest {
         clockMs = { 0L },
         profileStore = store,
     )
-
-    private fun openParent(core: AppCore) {
-        core.askParentGate()
-        val gate = core.profiles.value.gate!!
-        assertTrue(core.answerParentGate((gate.a + gate.b).toString()))
-    }
 
     private fun finish(core: AppCore) {
         core.setGoal(1)
@@ -108,21 +95,6 @@ class ProfilesRecoveryTest {
             }
         }
     }
-
-    @Test
-    fun theKidKeyboardHitTargetsMeetThe56DpMinimum() {
-        // Kid keys keep their size at any width (the keyboard scrolls); UiTest measures the drawn keyboard.
-        val range = keyboardRangeFor(listOf(48, 72), 4)
-        val whites = range.count { !isBlackKey(it) }
-        val layout = KeyboardLayout(range, Size(KidKeys.WhiteWidth.value * whites, KidKeys.Height.value), KidKeys.BLACK_RATIO)
-        val black = range.first(::isBlackKey)
-        assertEquals(black, layout.keyAt(Offset(layout.left(black) + layout.blackWidth / 2, 10f)))
-        assertTrue(
-            "At the supported 840dp wide layout, white=${layout.whiteWidth}dp and black=${layout.blackWidth}dp are actual hit widths",
-            layout.whiteWidth >= 56f && layout.blackWidth >= 56f,
-        )
-    }
-
     @Test
     fun recoveryKeepsSixRealProfilesWhenTheDefaultWasDeleted() =
         runTest {
@@ -130,7 +102,7 @@ class ProfilesRecoveryTest {
             val store = FileProfileStore(dir)
             var list = ProfileList(emptyList(), null)
             for (i in 1..6) {
-                list = Profiles.add(list, "k$i", "Player $i", "cat", ProfileMode.ADULT)
+                list = Profiles.add(list, "k$i", "Player $i", "cat")
                 store.history("k$i").save(listOf(entry("session-$i")))
             }
             store.save(list)
@@ -226,7 +198,7 @@ class ProfilesRecoveryTest {
                 assertTrue(store.captured.isCompleted)
                 core.selectProfile("k1")
                 runCurrent()
-                openParent(core)
+                core.openProfiles()
                 assertTrue(core.deleteProfile("p1"))
                 runCurrent()
                 assertFalse(File(dir, "history-p1.json").exists())
