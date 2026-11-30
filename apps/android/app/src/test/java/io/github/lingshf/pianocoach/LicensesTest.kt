@@ -1,6 +1,7 @@
 package io.github.lingshf.pianocoach
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -40,6 +41,10 @@ class LicensesTest {
     fun aLicenseOpensWithItsFullTextAndGoesBack() {
         var closed = false
         compose.setContent { LicensesScreen(docs, onClose = { closed = true }) }
+        // About first: the app, its version and the publisher (proprietary), then the notices.
+        compose.onNodeWithTag("aboutName").assertTextEquals("Piano Coach")
+        compose.onNodeWithTag("aboutVersion").assertTextEquals("Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+        compose.onNodeWithTag("aboutCopyright").assertTextEquals("© 2026 lingshf. All rights reserved.")
         val lgpl = "license:verovio-COPYING.LESSER-LGPL-3.0.txt"
         compose.waitUntil(5_000) {
             compose
