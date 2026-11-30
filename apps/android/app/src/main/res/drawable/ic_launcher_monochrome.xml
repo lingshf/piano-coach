@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Converted from assets/brand (see its README); keep in step with build.py. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="1024"
+    android:viewportHeight="1024">
+    <!-- icon-*.svg: translate(512 512) scale(0.72) translate(-652 -590) -->
+    <group
+        android:pivotX="652"
+        android:pivotY="590"
+        android:scaleX="0.72"
+        android:scaleY="0.72"
+        android:translateX="-140"
+        android:translateY="-78">
+        <path
+            android:pathData="M376,286h100a8,8 0,0 1,8 8v532a8,8 0,0 1,-8 8h-100a8,8 0,0 1,-8 -8v-532a8,8 0,0 1,8 -8z"
+            android:strokeColor="#000000"
+            android:strokeWidth="22" />
+        <path
+            android:fillColor="#000000"
+            android:pathData="M404,286h44v222a8,8 0,0 1,-8 8h-28a8,8 0,0 1,-8 -8z" />
+        <path
+            android:fillColor="#000000"
+            android:pathData="M422,516h8v318h-8z" />
+        <path
+            android:fillColor="#000000"
+            android:pathData="M856,438C815,405 775,392 735,392C640,392 565,450 565,518C565,590 640,628 730,667C810,702 862,728 862,752C862,800 825,845 770,850C700,852 640,815 560,808L528,808C507,808 495,797 495,778L476,778L476,845L600,845C660,847 700,860 760,876C840,895 888,800 886,745C884,690 830,650 760,618C690,588 630,560 630,490C630,440 680,403 740,402C785,402 830,418 856,438Z" />
+        <group
+            android:pivotX="902"
+            android:pivotY="872"
+            android:rotation="-28">
+            <path
+                android:fillColor="#000000"
+                android:pathData="M854,872a48,33 0,1 0,96 0a48,33 0,1 0,-96 0z" />
+        </group>
+    </group>
+</vector>

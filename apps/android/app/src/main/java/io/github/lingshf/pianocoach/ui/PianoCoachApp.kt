@@ -204,7 +204,7 @@ fun PianoCoachScreen(
                             TextButton(onClick = { showHistory = true }, enabled = selected != null, modifier = Modifier.testTag("openHistory")) {
                                 Text("Practice history")
                             }
-                            TextButton(onClick = { showLicenses = true }, modifier = Modifier.testTag("openLicenses")) { Text("Licenses") }
+                            TextButton(onClick = { showLicenses = true }, modifier = Modifier.testTag("openLicenses")) { Text("About") }
                         }
                     }
                     val score = @Composable { m: Modifier ->

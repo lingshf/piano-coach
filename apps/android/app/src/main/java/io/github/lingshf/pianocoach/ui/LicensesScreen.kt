@@ -26,10 +26,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import io.github.lingshf.pianocoach.BuildConfig
+import io.github.lingshf.pianocoach.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -55,8 +58,14 @@ class LicenseDocs(
     }
 }
 
+/** Publisher line on the About screen; the app is proprietary (no licence granting rights). */
+const val COPYRIGHT = "© 2026 lingshf. All rights reserved."
+
+/** "Version 0.1.0 (1)" for the About screen. */
+fun versionText() = "Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
+
 /**
- * Full-screen list of the bundled licenses; tapping one shows its full text. [credits] are the
+ * About: the app name, version and [COPYRIGHT], then the full-screen list of the bundled licenses; tapping one shows its full text. [credits] are the
  * bundled pieces' attribution lines (docs/ux.md "Library"), listed under "Music credits".
  */
 @Composable
@@ -85,7 +94,7 @@ fun LicensesScreen(
             Column(Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        open?.let { if (it == MUSIC_CREDITS) "Music credits" else LicenseDocs.title(it) } ?: "Licenses",
+                        open?.let { if (it == MUSIC_CREDITS) "Music credits" else LicenseDocs.title(it) } ?: "About",
                         style = MaterialTheme.typography.titleLarge,
                         modifier = Modifier.weight(1f),
                     )
@@ -95,6 +104,12 @@ fun LicensesScreen(
                 HorizontalDivider()
                 val current = open
                 if (current == null) {
+                    Column(Modifier.padding(top = 8.dp).testTag("about")) {
+                        Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("aboutName"))
+                        Text(versionText(), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("aboutVersion"))
+                        Text(COPYRIGHT, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("aboutCopyright"))
+                    }
+                    Text("Third-party notices", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 16.dp))
                     Text(
                         "Piano Coach includes open-source software. Verovio is used under the LGPL-3.0 as a separate " +
                             "library (libverovio.so) that you may replace; see the summary for its source and how to relink.",
