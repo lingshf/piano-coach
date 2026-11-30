@@ -91,7 +91,9 @@ the app and uploads it as the `PianoCoach-win-x64` artifact: unzip and run `Pian
    imported scores, scrolled to the kid's current level; kids pick from the shelves, not the Library dialog. While a
    piece is loaded a line under the score names the work, the source and the licence; About lists every piece's
    attribution. The short test examples (e.g. `c-major-scale`) are listed only in test mode. Imported scores browse,
-   filter and search like built-in pieces (see Import… below). Known gap: the parent area cannot hide levels.
+   filter and search like built-in pieces (see Import… below). In the parent area
+   ("Hide these levels from the kid's shelves") a parent can hide levels per profile; the "未分级 Unrated" shelf is
+   always shown and practice in progress is not interrupted.
 6. **Import…** adds your own MusicXML (`.musicxml`, `.xml`) or compressed `.mxl` score, up to 20 MB. The app checks
    it strictly (UTF-8 or UTF-16 with a BOM, a `score-partwise`/`score-timewise` root, the `.mxl` rootfile from
    `META-INF/container.xml`, at most 1000 ZIP entries and 20 MB unpacked), test-loads it with Verovio and keeps a copy

@@ -185,15 +185,19 @@ public sealed partial class MainWindow
         return panel;
     }
 
-    /// <summary>The kid home's shelves: one per level from 启蒙 upwards, then 未分级 Unrated; opens at <see cref="LibraryBrowse.StartLevel"/>.</summary>
+    /// <summary>
+    /// The kid home's shelves: one per level from 启蒙 upwards, then 未分级 Unrated, without the levels the parent hid for
+    /// this profile; opens at <see cref="LibraryBrowse.StartLevel"/> of what is shown.
+    /// </summary>
     private void FillShelves()
     {
         Shelf.Children.Clear();
         var byPiece = Scores.ToDictionary(s => s.Piece);
         int Best(Piece p) => Stars.Best(_entries, ScoreIdOf(byPiece[p]));
-        var start = LibraryBrowse.StartLevel(byPiece.Keys, Best);
+        var shelves = LibraryBrowse.Shelves(byPiece.Keys, _profile?.Hidden);
+        var start = LibraryBrowse.StartLevel(shelves.SelectMany(s => s.Pieces), Best);
         FrameworkElement? startHeader = null;
-        foreach (var (level, pieces) in LibraryBrowse.Shelves(byPiece.Keys))
+        foreach (var (level, pieces) in shelves)
         {
             var name = _catalog?.Level(level) is { } l ? $"{l.Level} {l.Name.Zh} · {l.Name.En}" : "未分级 · Unrated";
             var header = new TextBlock { Text = name, FontSize = 24, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Margin = new Thickness(8, 12, 0, 0) };

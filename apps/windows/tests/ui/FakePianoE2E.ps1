@@ -754,6 +754,23 @@ $shelves = @('ShelfLevel1', 'ShelfLevel2', 'ShelfLevel3') | Where-Object { Find 
 $cards = @($script:Window.FindAll('Descendants', (New-Object $PC ($AE::AutomationIdProperty, 'ShelfCard'))) | ForEach-Object { $_.Current.Name })
 Check ($shelves.Count -eq 3 -and ($cards -like '茉莉花 Jasmine Flower *')) "the kid home has a shelf per level with both titles ($($cards.Count) cards; $($shelves -join ', '))"
 Check (-not (Find 'LibraryButton')) 'a kid picks from the shelves, not the adult library'
+    # The parent hides a level from Mia's shelves; practice is not interrupted, and the level comes back when shown again.
+    Click 'KidParentButton'
+    Answer-Gate
+    (Wait-Until { Find 'ParentHideLevel2' } 15 'the hide-level boxes').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    Click 'ParentSave'
+    Wait-Until { (Text 'ParentStatus') -eq 'Saved.' } 15 'the hidden level to be saved' | Out-Null
+    $miaSaved = (Get-Content (Join-Path $historyDir 'profiles.json') -Raw | ConvertFrom-Json).profiles | Where-Object name -eq 'Mia'
+    Click 'ParentLock'
+    Wait-Until { -not (Find 'ParentName') } 15 'the parent area to close' | Out-Null
+    Check (-not (Find 'ShelfLevel2') -and (Find 'ShelfLevel1') -and (Find 'ShelfLevel3') -and "$($miaSaved.hiddenLevels)" -eq '2') "a level hidden by the parent leaves Mia's shelves (saved: $($miaSaved.hiddenLevels))"
+    Click 'KidParentButton'
+    Answer-Gate
+    (Wait-Until { Find 'ParentHideLevel2' } 15 'the hide-level boxes').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    Click 'ParentSave'
+    Wait-Until { (Text 'ParentStatus') -eq 'Saved.' } 15 'the level to be shown again' | Out-Null
+    Click 'ParentLock'
+    Wait-Until { Find 'ShelfLevel2' } 15 'level 2 back on the shelves' | Out-Null
     Click 'KidParentButton'
     Wait-Until { Find 'GateQuestion' } 15 'the parent check for a kid' | Out-Null
     Click 'CloseButton'

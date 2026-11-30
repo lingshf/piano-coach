@@ -111,6 +111,34 @@ public sealed class ProfileTests : IDisposable
         Assert.Equal(Profiles.DefaultName, Assert.Single(state.Profiles).Name);
     }
 
+    /// <summary>docs/ux.md: the parent area can hide levels from a kid's shelves; kept per profile, through renames and reloads.</summary>
+    [Fact]
+    public async Task TheParentHidesLevelsPerProfile()
+    {
+        using var store = new ProfileStore(_dir);
+        await store.LoadAsync();
+        var gate = OpenGate();
+        var kid = (await store.CreateAsync(gate, "Mia", "🐰", ProfileMode.Kid)).Profiles[^1];
+        Assert.Empty(kid.Hidden);
+
+        var hid = (await store.HideLevelsAsync(gate, kid.Id, [5, 3, 5])).Profiles.Single(p => p.Id == kid.Id);
+        Assert.Equal([3, 5], hid.Hidden);
+        Assert.Equal([3, 5], (await store.ChangeAsync(gate, kid.Id, "Mimi", "🐼", ProfileMode.Kid)).Profiles.Single(p => p.Id == kid.Id).Hidden);
+        Assert.Empty((await store.LoadAsync()).Profiles.Single(p => p.Id != kid.Id).Hidden);
+
+        using (var again = new ProfileStore(_dir))
+        {
+            var reloaded = (await again.LoadAsync()).Profiles.Single(p => p.Id == kid.Id);
+            Assert.Equal(hid with { Name = "Mimi", Avatar = "🐼" }, reloaded);
+        }
+
+        await Assert.ThrowsAsync<ArgumentException>(() => store.HideLevelsAsync(gate, kid.Id, [0]));
+        await Assert.ThrowsAsync<ArgumentException>(() => store.HideLevelsAsync(gate, kid.Id, [7]));
+        Assert.Empty((await store.HideLevelsAsync(gate, kid.Id, [])).Profiles.Single(p => p.Id == kid.Id).Hidden);
+        gate.Close();
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => store.HideLevelsAsync(gate, kid.Id, [1]));
+    }
+
     [Fact]
     public async Task ProfilesAreCreatedRenamedAndDeletedWithTheirHistory()
     {

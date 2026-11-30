@@ -165,6 +165,9 @@ public class LibraryBrowseTests
         Assert.Equal(Catalog.Pieces.Count(p => p.Level == 3), shelves[2].Pieces.Count);
 
         Assert.Equal(1, LibraryBrowse.StartLevel(Catalog.Pieces, _ => 0));
+
+        var hidden = LibraryBrowse.Shelves(Catalog.Pieces.Append(imported), [2, 6]);
+        Assert.Equal([1, 3, 4, 5, null], hidden.Select(s => s.Level));
         Assert.Equal(4, LibraryBrowse.StartLevel(Catalog.Pieces, p => p.Id is "sakura" or "fur-elise" ? 1 : 0));
         Assert.Equal(1, LibraryBrowse.StartLevel([imported], _ => 3)); // an unrated piece does not move the shelf
     }

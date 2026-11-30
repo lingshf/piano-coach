@@ -33,6 +33,10 @@ public sealed class ProfileStore(string dir) : IDisposable
     public Task<ProfileState> ChangeAsync(ParentGate parent, string id, string name, string avatar, ProfileMode mode) =>
         RunAsync(parent, list => Profiles.Change(list, id, name, avatar, mode));
 
+    /// <summary>Sets the levels the profile's kid shelves leave out.</summary>
+    public Task<ProfileState> HideLevelsAsync(ParentGate parent, string id, IEnumerable<int> levels) =>
+        RunAsync(parent, list => Profiles.HideLevels(list, id, levels));
+
     /// <summary>Deletes a profile and its practice history.</summary>
     public Task<ProfileState> DeleteAsync(ParentGate parent, string id) =>
         RunAsync(parent, list => Profiles.Remove(list, id), deleted: id);

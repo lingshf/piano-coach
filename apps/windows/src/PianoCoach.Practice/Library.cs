@@ -206,9 +206,12 @@ public static class LibraryBrowse
         };
     }
 
-    /// <summary>The kid shelves: one per level from 启蒙 upwards that has pieces, then 未分级 Unrated (level null) if any.</summary>
-    public static IReadOnlyList<(int? Level, IReadOnlyList<Piece> Pieces)> Shelves(IEnumerable<Piece> pieces) =>
-        pieces.GroupBy(p => p.Level).OrderBy(g => g.Key ?? int.MaxValue)
+    /// <summary>
+    /// The kid shelves: one per level from 启蒙 upwards that has pieces, then 未分级 Unrated (level null) if any; levels in
+    /// <paramref name="hidden"/> (hidden by the parent) are left out.
+    /// </summary>
+    public static IReadOnlyList<(int? Level, IReadOnlyList<Piece> Pieces)> Shelves(IEnumerable<Piece> pieces, IReadOnlyCollection<int>? hidden = null) =>
+        pieces.Where(p => p.Level is not { } l || hidden?.Contains(l) != true).GroupBy(p => p.Level).OrderBy(g => g.Key ?? int.MaxValue)
             .Select(g => (g.Key, (IReadOnlyList<Piece>)Sort(g, LibrarySort.Level, _ => null, chinese: true).ToList())).ToList();
 
     /// <summary>The shelf the kid home opens at: the highest level with a starred piece, else 启蒙 (level 1).</summary>
