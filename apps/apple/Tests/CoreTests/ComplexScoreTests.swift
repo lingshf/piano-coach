@@ -248,6 +248,80 @@ struct ComplexScoreTests {
         #expect(resolve(.left) == [["low"]])
     }
 
+    /// Verovio can delay a principal after grace notes past the other hand's next notes (K545 m23): it still
+    /// links, up to the next written onset of its own pitch.
+    @Test func aGraceDelayedPrincipalLinksPastTheOtherHandsNextNote() throws {
+        let note = { (step: String, octave: Int, duration: Int, staff: Int) in
+            "<note><pitch><step>\(step)</step><octave>\(octave)</octave></pitch><duration>\(duration)</duration>"
+                + "<staff>\(staff)</staff></note>"
+        }
+        let text = Self.tiny([
+            "<attributes><divisions>1</divisions><staves>2</staves></attributes>"
+                + "<note><grace/><pitch><step>D</step><octave>5</octave></pitch><staff>1</staff></note>"
+                + note("C", 5, 2, 1) + "<backup><duration>2</duration></backup>"
+                + note("G", 3, 1, 2) + note("A", 3, 1, 2)
+        ])
+        let score = try #require(try PerformanceScore.parse(text))
+        let mei = try MEIIndex(
+            mei: Data(
+                """
+                <mei><music><scoreDef><staffGrp><staffDef n="1"/><staffDef n="2"/></staffGrp></scoreDef>
+                <measure xml:id="m1" n="1"><staff n="1"><layer><note xml:id="g" grace="acc"/><note xml:id="c"/>
+                </layer></staff><staff n="2"><layer><note xml:id="lo"/><note xml:id="la"/></layer></staff>
+                </measure></music></mei>
+                """.utf8))
+        let timemap = try TimemapEntry.decode(
+            Data(
+                """
+                [{"tstamp":0,"qstamp":0,"measureOn":"m1","on":["g","lo"]},
+                {"tstamp":500,"qstamp":1,"on":["la"],"off":["lo"]},
+                {"tstamp":625,"qstamp":1.25,"on":["c"],"off":["g"]},
+                {"tstamp":1000,"qstamp":2,"off":["c","la"]}]
+                """.utf8))
+        let pitches: [String: UInt8] = ["g": 74, "c": 72, "lo": 55, "la": 57]
+        let ids = PerformanceNoteIDs.resolve(
+            score.events(.both), score: score, timemap: timemap, mei: mei, pitches: pitches
+        )
+        .map(\.noteIDs)
+        #expect(ids == [["lo", "c"], ["la"]])
+    }
+
+    /// Verovio 6.4.1 can place a grace note of the principal's own pitch at the principal's written offset
+    /// and delay the principal: the principal links to its own note, never to the grace glyph.
+    @Test func aPrincipalNeverLinksToAGraceNoteOfTheSamePitch() throws {
+        let text = Self.tiny([
+            "<attributes><divisions>1</divisions></attributes>"
+                + "<note><grace/><pitch><step>C</step><octave>4</octave></pitch></note>"
+                + "<note><grace/><pitch><step>D</step><octave>4</octave></pitch></note>"
+                + Self.note("C", "1") + Self.note("E")
+        ])
+        let score = try #require(try PerformanceScore.parse(text))
+        let mei = try MEIIndex(
+            mei: Data(
+                """
+                <mei><music><scoreDef><staffGrp><staffDef n="1"/></staffGrp></scoreDef>
+                <measure xml:id="m1" n="1"><staff n="1"><layer><graceGrp><note xml:id="g1" grace="unacc"/>
+                <chord grace="unacc"><note xml:id="g2"/></chord></graceGrp><note xml:id="c"/><note xml:id="e"/>
+                </layer></staff></measure></music></mei>
+                """.utf8))
+        #expect(mei.graceNotes == ["g1", "g2"])
+        let timemap = try TimemapEntry.decode(
+            Data(
+                """
+                [{"tstamp":0,"qstamp":0,"measureOn":"m1","on":["g1"]},
+                {"tstamp":125,"qstamp":0.25,"on":["g2"],"off":["g1"]},
+                {"tstamp":250,"qstamp":0.5,"on":["c"],"off":["g2"]},
+                {"tstamp":500,"qstamp":1,"on":["e"],"off":["c"]},
+                {"tstamp":1000,"qstamp":2,"off":["e"]}]
+                """.utf8))
+        let pitches: [String: UInt8] = ["g1": 60, "g2": 62, "c": 60, "e": 64]
+        let events = PerformanceNoteIDs.resolve(
+            score.events(.both), score: score, timemap: timemap, mei: mei, pitches: pitches)
+        #expect(events.map(\.noteIDs) == [["c"], ["e"]])
+        #expect(events.map { Set($0.graces) } == [[60, 62], []])
+        #expect(events.allSatisfy { $0.noteIDs.allSatisfy { !mei.graceNotes.contains($0) } })
+    }
+
     @Test func sectionDecodesWithoutOccurrenceAndRejectsZero() throws {
         let old = try JSONDecoder().decode(Section.self, from: Data(#"{"from":5,"to":2}"#.utf8))
         #expect(old == Section(from: 2, to: 5))
