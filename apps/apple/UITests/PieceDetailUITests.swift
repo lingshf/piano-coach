@@ -45,7 +45,9 @@ final class PieceDetailUITests: XCTestCase {
         XCTAssertTrue(practising.label.contains("Right · 75 %"), practising.label)
         snapshot("45-practice-from-detail")
 
-        // Play it through: the report and History show the same hands and tempo.
+        // Play it through: the report and History show the same hands and tempo. Pause first: the count-in
+        // redraws close the fake piano menu; the script's start begins the pass again.
+        tap(app.buttons["Pause"])
         playFromMenu("Play this piece in time (1 wrong note)")
         XCTAssertTrue(app.navigationBars["Tempo report"].waitForExistence(timeout: 60), "tempo practice did not finish")
         tap(app.buttons["Close"])

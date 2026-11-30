@@ -465,7 +465,9 @@ final class FakePianoUITests: XCTestCase {
         let status = app.staticTexts["tempoStatus"]
         XCTAssertTrue(status.waitForExistence(timeout: 10), "tempo mode from the detail did not carry over")
 
-        // The script's start replaces the pass Start began, then plays every event on its beat.
+        // Pause the pass Start began (its count-in redraws close the menu); the script's start replaces it,
+        // then plays every event on its beat.
+        tap(app.buttons["Pause"])
         playFromMenu("Play this piece in time (1 wrong note)")
         sleep(4)
         snapshot("5-tempo-practice")
@@ -528,7 +530,7 @@ final class FakePianoUITests: XCTestCase {
     /// Lowers the goal from 3 to 1 in the detail's More settings.
     private func setGoalToOne() {
         tapOnDetail(app.buttons["practiceMore"])
-        let goal = app.steppers["goalStepper"]
+        let goal = app.steppers.matching(NSPredicate(format: "label BEGINSWITH 'Goal'")).firstMatch
         XCTAssertTrue(goal.waitForExistence(timeout: 10))
         goal.buttons.element(boundBy: 0).tap()
         goal.buttons.element(boundBy: 0).tap()

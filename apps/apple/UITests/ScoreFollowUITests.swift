@@ -158,6 +158,9 @@ final class ScoreFollowUITests: XCTestCase {
     private func chooseSectionFromMeasure18() {
         let section = app.buttons["detailSection"]
         app.reveal(section)
+        // The section's measures come from the preview, so the row is enabled once the score is read.
+        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: section)
+        XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 60), .completed, "the score did not load")
         tap(section)
         let from = app.steppers.matching(NSPredicate(format: "label BEGINSWITH 'From measure'")).firstMatch
         XCTAssertTrue(from.waitForExistence(timeout: 10))

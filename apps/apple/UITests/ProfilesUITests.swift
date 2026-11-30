@@ -44,7 +44,7 @@ final class ProfilesUITests: XCTestCase {
         tap(app.buttons["Right"])
         app.reveal(app.buttons["practiceMore"])
         tap(app.buttons["practiceMore"])
-        let goal = app.steppers["goalStepper"]
+        let goal = app.steppers.matching(NSPredicate(format: "label BEGINSWITH 'Goal'")).firstMatch
         XCTAssertTrue(goal.waitForExistence(timeout: 10))
         goal.buttons.element(boundBy: 0).tap()
         goal.buttons.element(boundBy: 0).tap()

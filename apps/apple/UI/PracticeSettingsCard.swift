@@ -68,14 +68,15 @@ struct PracticeSettingsCard: View {
             }
             .foregroundStyle(.primary)
             .accessibilityIdentifier("practiceMore")
+            // On the row, not the Section: a Section hands its modifiers to every row.
+            .sheet(isPresented: $showMore) {
+                PracticeMoreSettings(settings: $settings, score: score)
+            }
         } header: {
             Text("Practice settings")
         } footer: {
             Text(settings.summary)
                 .accessibilityIdentifier("detailSummary")
-        }
-        .sheet(isPresented: $showMore) {
-            PracticeMoreSettings(settings: $settings, score: score)
         }
     }
 

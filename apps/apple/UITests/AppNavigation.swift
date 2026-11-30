@@ -58,12 +58,20 @@ extension XCUIApplication {
             line: line)
     }
 
-    /// Scrolls the piece detail until `element` can be tapped: the settings card sits below the preview.
+    /// Scrolls the piece detail until `element` is fully above Listen and Start, which stay at the bottom over the
+    /// list: the settings card sits below the preview.
     func reveal(_ element: XCUIElement) {
         _ = element.waitForExistence(timeout: 5)
         let list = collectionViews.firstMatch
-        for _ in 0..<4 where !(element.exists && element.isHittable) && list.exists {
-            list.swipeUp()
+        let bar = buttons["detailStart"]
+        for _ in 0..<6 {
+            guard list.exists else { return }
+            // A row far below may not exist until the list scrolls to it.
+            let below = !element.exists || element.frame.maxY > (bar.exists ? bar.frame.minY - 12 : list.frame.maxY)
+            if !below, element.isHittable { return }
+            // Drag a short way, so an element just below the bar does not pass the top of the list.
+            let start = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: below ? -160 : 160)))
         }
     }
 
