@@ -21,8 +21,11 @@ class ImportDetailsTest {
     }
 
     @Test
-    fun tagsAreLowerCaseSlugsWithoutRepeats() {
-        assertEquals(listOf("folk", "hands-together", "waltz"), ImportDetails.parseTags(" Folk, hands  together；Waltz、folk,, ").toList())
+    fun onlyTagsFromTheCatalogVocabularyAreKnown() {
+        val catalog = LibraryCatalog(emptyList(), listOf(TagFacet("style", Bilingual("风格", "Style"), mapOf("folk" to Bilingual("民谣", "Folk")))), emptyList())
+        val d = ImportDetails(Bilingual("", "T"), tags = setOf("folk", "my-own"))
+        assertEquals(setOf("my-own"), d.unknownTags(catalog))
+        assertEquals("without a catalog no tag is known", setOf("folk", "my-own"), d.unknownTags(null))
     }
 
     @Test

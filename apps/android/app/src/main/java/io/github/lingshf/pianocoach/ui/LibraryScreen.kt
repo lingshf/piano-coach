@@ -219,7 +219,16 @@ fun LibraryScreen(
                             BothTitles(s, MaterialTheme.typography.titleMedium, MaterialTheme.typography.bodySmall, chinese)
                             val p = s.piece
                             val facts =
-                                listOfNotNull(p?.composer?.shown(chinese)?.ifBlank { null }, p?.key, p?.metre, lengthText(p), "imported".takeIf { s.imported })
+                                listOfNotNull(
+                                    p?.composer?.shown(chinese)?.ifBlank {
+                                        null
+                                    },
+                                    p?.key,
+                                    p?.metre,
+                                    lengthText(p),
+                                    "imported".takeIf { s.imported },
+                                    "saved details unreadable".takeIf { s.detailsUnreadable },
+                                )
                             if (facts.isNotEmpty()) Text(facts.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
                         }
                         TextButton(onClick = { detail = s }, modifier = Modifier.testTag("libraryInfo-${s.asset}")) { Text("ⓘ") }

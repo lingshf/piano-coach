@@ -40,6 +40,9 @@ data class ImportDetails(
             attribution = null,
         )
 
+    /** Tags outside [catalog]'s controlled facets (D12); every tag is unknown without a catalog. */
+    fun unknownTags(catalog: LibraryCatalog?): Set<String> = tags.filterTo(LinkedHashSet()) { catalog?.facetOf(it) == null }
+
     fun encode(): String =
         JsonObject(
             mapOf(
@@ -72,21 +75,6 @@ data class ImportDetails(
                 else -> Bilingual("", t)
             }
         }
-
-        /** "Folk, hands together；Waltz" → folk, hands-together, waltz (lower-case slugs, no repeats). */
-        fun parseTags(text: String): Set<String> =
-            text
-                .split(',', ';', '，', '、', '；')
-                .map { raw ->
-                    raw
-                        .lowercase()
-                        .map { if (it in 'a'..'z' || it in '0'..'9') it else ' ' }
-                        .joinToString("")
-                        .split(' ')
-                        .filter { it.isNotEmpty() }
-                        .joinToString("-")
-                }.filter { it.isNotEmpty() }
-                .toCollection(LinkedHashSet())
 
         /** Null for a file that is not import details. */
         fun decode(text: String): ImportDetails? =

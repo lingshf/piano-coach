@@ -144,10 +144,13 @@ provider (Downloads, Drive…).
   or deleting the original does not affect the copy.
 - After an import, **Piece details** asks for both titles, composer, level and tags, prefilled
   from the file (its work or movement title and `<creator type="composer">`; "小星星 / Twinkle" fills
-  both titles). Tags are separated by commas and stored as lower-case slugs (`hands together` →
-  `hands-together`). **Not now** keeps the prefilled details; **Details** next to an imported score
-  edits them later. They are saved beside the copy (`<name>.musicxml.details.json`), and scores
-  imported before details existed get them from their file.
+  both titles). Tags are chosen from the library's catalog facets (D12); a tag outside them is refused,
+  and an old one is named and dropped on the next save. **Not now** keeps the prefilled details;
+  **Details** next to an imported score edits them later. They are saved beside the copy
+  (`<name>.musicxml.details.json`). Only scores imported before details existed (no such file) get
+  them from their file silently. Saved details that cannot be read are kept: the library marks the
+  piece "saved details unreadable" and a notice names it; the file's own details show until you save
+  again, which first moves the unreadable file aside to `….details.json.unreadable`.
 - **Remove** next to an imported score deletes only that copy, after you confirm; bundled scores
   cannot be removed. If something goes wrong the reason is shown under the import button and the current
   score and practice stay as they were.

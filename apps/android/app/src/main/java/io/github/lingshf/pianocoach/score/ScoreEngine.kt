@@ -42,6 +42,11 @@ data class ScoreInfo(
     val imported: Boolean = false,
     val attribution: String? = null,
     val piece: LibraryPiece? = null,
+    /**
+     * Its saved details exist but could not be read: they are kept, and the file's own are shown
+     * until new ones are saved (which sets the unreadable file aside, never deletes it).
+     */
+    val detailsUnreadable: Boolean = false,
 ) {
     /** An imported score with its library details: titled in the app's language, with a library record. */
     fun withDetails(details: ImportDetails) = copy(title = details.shownTitle(LibraryAssets.chinese), piece = details.piece("imported:$asset"))
@@ -305,7 +310,7 @@ class ScoreEngine(private val context: Context) : ScoreBackend {
                     importDir
                         .listFiles { f -> f.isFile && f.name.endsWith(".${ScoreImport.EXTENSION}") }
                         .orEmpty()
-                        .map { f -> ScoreInfo(f.name, f.nameWithoutExtension, imported = true).withDetails(detailsOf(f)) }
+                        .map(::importedInfo)
                         .sortedWith(compareBy({ it.title.lowercase() }, { it.asset.removeSuffix(".${ScoreImport.EXTENSION}").lowercase() }))
                 }
             bundled + imported
@@ -341,7 +346,10 @@ class ScoreEngine(private val context: Context) : ScoreBackend {
             importLock.withLock {
                 val file = importedFile(info)
                 check(file.isFile) { "${info.title} is no longer in this app" }
+                val unknown = details.unknownTags(catalog())
+                require(unknown.isEmpty()) { "these tags are not in the library: ${unknown.joinToString()}" }
                 val sidecar = detailsFile(file)
+                if (sidecar.exists() && savedDetails(sidecar) == null) setAside(sidecar)
                 val partial = File(importDir, "${sidecar.name}.partial")
                 try {
                     partial.writeText(details.encode())
@@ -353,14 +361,33 @@ class ScoreEngine(private val context: Context) : ScoreBackend {
                 } finally {
                     partial.delete()
                 }
-                info.withDetails(details)
+                info.copy(detailsUnreadable = false).withDetails(details)
             }
         }
 
-    /** Saved details, or ones prefilled from the file for a score imported before they existed. */
-    private fun detailsOf(file: File): ImportDetails =
-        detailsFile(file).takeIf { it.isFile }?.let { runCatching { ImportDetails.decode(it.readText()) }.getOrNull() }
-            ?: ImportDetails.prefill(file.readText(), file.nameWithoutExtension)
+    /**
+     * An imported score with its saved details. Only a score imported before details existed (no
+     * sidecar) is prefilled from its file silently; an existing sidecar that cannot be read is kept
+     * and the score is marked [ScoreInfo.detailsUnreadable].
+     */
+    private fun importedInfo(file: File): ScoreInfo {
+        val info = ScoreInfo(file.name, file.nameWithoutExtension, imported = true)
+        val sidecar = detailsFile(file)
+        val prefill = { ImportDetails.prefill(file.readText(), file.nameWithoutExtension) }
+        if (!sidecar.exists()) return info.withDetails(prefill())
+        return savedDetails(sidecar)?.let(info::withDetails) ?: info.copy(detailsUnreadable = true).withDetails(prefill())
+    }
+
+    private fun savedDetails(sidecar: File): ImportDetails? = runCatching { ImportDetails.decode(sidecar.readText()) }.getOrNull()
+
+    /** Moves unreadable details to a free `.unreadable` name beside them, so a save never overwrites them. */
+    private fun setAside(sidecar: File) {
+        val target =
+            generateSequence(1) { it + 1 }
+                .map { n -> File(importDir, sidecar.name + (if (n == 1) ".unreadable" else ".unreadable-$n")) }
+                .first { !it.exists() }
+        if (!sidecar.renameTo(target)) throw IOException("the unreadable saved details could not be set aside")
+    }
 
     private fun detailsFile(score: File) = File(importDir, "${score.name}.$DETAILS_EXTENSION")
 
