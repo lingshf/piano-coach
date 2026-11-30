@@ -1,6 +1,7 @@
 package io.github.lingshf.pianocoach.ui
 
 import android.app.Application
+import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -52,6 +53,30 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }.getOrNull() ?: uri.lastPathSegment ?: "Score"
         }
         core.importScore(name) { resolver.openInputStream(uri) ?: error("The file could not be opened") }
+    }
+
+    /**
+     * A lingshf/scores checkout the user picked (docs/ux.md): its private pieces are read in place,
+     * so the app keeps read access across restarts and gives up any folder it had before.
+     */
+    fun setPrivateFolder(uri: Uri) {
+        val resolver = getApplication<Application>().contentResolver
+        runCatching { resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        releaseFolders(keep = uri)
+        core.setPrivateFolder(uri.toString())
+    }
+
+    fun removePrivateFolder() {
+        releaseFolders(keep = null)
+        core.setPrivateFolder(null)
+    }
+
+    // Only the private folder takes a persisted grant: imports copy the file once.
+    private fun releaseFolders(keep: Uri?) {
+        val resolver = getApplication<Application>().contentResolver
+        resolver.persistedUriPermissions.filter { it.uri != keep }.forEach {
+            runCatching { resolver.releasePersistableUriPermission(it.uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        }
     }
 
     fun deleteScore(info: ScoreInfo) = core.deleteScore(info)

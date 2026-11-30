@@ -152,6 +152,20 @@ provider (Downloads, Drive…).
   score and practice stay as they were.
 - Imported scores never leave the device: they are not in the repository or the CI artifacts.
 
+### Private scores (a lingshf/scores checkout)
+
+In the library, **Add private scores folder…** opens the system folder picker; choose a local
+checkout of the private `lingshf/scores` repo. Its pieces join the library and are read in place:
+nothing is copied into the app, the repository or the CI artifacts. The app keeps read access to
+that one folder (a persisted grant) and gives it up on **Change** or **Remove**.
+
+- The checkout's `catalog.json` uses the library format, with each `file` relative to the checkout.
+  Its levels and tag vocabulary must be the app's own.
+- Only pieces whose source is `private` are accepted; none may reuse a built-in id or another
+  private id, and every `file` must stay inside the checkout (no `..`, absolute paths or `\`).
+  Any such piece rejects the whole private catalog, and the library says why.
+- A piece whose file is missing is skipped. History and stars are kept under `private:<id>`.
+
 ## Practice history
 
 Each finished practice (goal reached, or the 100-pass stop) is saved on the device: score, hands,

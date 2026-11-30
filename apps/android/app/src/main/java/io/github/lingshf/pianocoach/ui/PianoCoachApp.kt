@@ -47,12 +47,15 @@ fun PianoCoachApp(
     requestBluetooth: (onGranted: () -> Unit) -> Unit,
 ) {
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::importScore) }
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let(vm::setPrivateFolder) }
     PianoCoachScreen(
         vm.core,
         vm.midi,
         vm.fakePiano,
         onImport = { importer.launch(ScoreImportTypes) },
         onScan = { requestBluetooth { vm.scanBluetooth() } },
+        onPickPrivateFolder = { folderPicker.launch(null) },
+        onRemovePrivateFolder = vm::removePrivateFolder,
     )
 }
 
@@ -67,6 +70,8 @@ fun PianoCoachScreen(
     fakePiano: FakePiano?,
     onImport: () -> Unit,
     onScan: () -> Unit,
+    onPickPrivateFolder: (() -> Unit)? = null,
+    onRemovePrivateFolder: () -> Unit = { core.setPrivateFolder(null) },
 ) {
     val state by core.ui.collectAsState()
     val profiles by core.profiles.collectAsState()
@@ -118,6 +123,9 @@ fun PianoCoachScreen(
             onFilter = core::setLibraryFilter,
             onOpen = core::selectScore,
             onClose = { showLibrary = false },
+            privateFolder = state.privateFolder,
+            onPickPrivateFolder = onPickPrivateFolder,
+            onRemovePrivateFolder = onRemovePrivateFolder,
         )
     }
     state.editingDetails?.let { info ->

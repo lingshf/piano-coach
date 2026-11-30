@@ -17,6 +17,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.lingshf.pianocoach.score.LibraryAssets
+import io.github.lingshf.pianocoach.score.PrivateFolderState
 import io.github.lingshf.pianocoach.score.ScoreEngine
 import io.github.lingshf.pianocoach.score.ScoreInfo
 import io.github.lingshf.pianocoach.ui.LibraryScreen
@@ -94,5 +95,45 @@ class LibraryUiTest {
         compose.onNodeWithTag("libraryList").performScrollToNode(hasTestTag(info))
         compose.onNodeWithTag(info).performClick()
         compose.onNodeWithTag("pieceAttribution").assertIsDisplayed()
+    }
+
+    @Test
+    fun privatePiecesAreMarkedAndTheFolderSaysWhatItAdded() {
+        val base = bundled.first { it.piece != null }
+        val mine = ScoreInfo("private:p-mine", "Private Song", piece = base.piece!!.copy(id = "p-mine", source = "private"))
+        var folder by mutableStateOf<PrivateFolderState?>(null)
+        var picks = 0
+        var removed = 0
+        compose.setContent {
+            LibraryScreen(
+                bundled + mine,
+                catalog,
+                LibraryFilter(),
+                emptyList(),
+                null,
+                onFilter = {},
+                onOpen = {},
+                onClose = {},
+                privateFolder = folder,
+                onPickPrivateFolder = { picks++ },
+                onRemovePrivateFolder = { removed++ },
+            )
+        }
+        compose.onNodeWithTag("addPrivateFolder").performClick()
+        assertEquals(1, picks)
+
+        folder = PrivateFolderState("scores", 1)
+        compose.waitForIdle()
+        compose.onNodeWithTag("privateFolderSummary").assertIsDisplayed()
+        compose.onNodeWithText("Private scores: scores · 1 piece").assertIsDisplayed()
+        compose.onNodeWithTag("libraryList").performScrollToNode(hasTestTag("library-private:p-mine"))
+        compose.onNodeWithText("private", substring = true).assertIsDisplayed()
+        compose.onNodeWithTag("libraryList").performScrollToNode(hasTestTag("privateFolder"))
+        compose.onNodeWithTag("removePrivateFolder").performClick()
+        assertEquals(1, removed)
+
+        folder = PrivateFolderState("scores", 0, "it has no catalog.json")
+        compose.waitForIdle()
+        compose.onNodeWithTag("privateFolderError").assertIsDisplayed()
     }
 }
