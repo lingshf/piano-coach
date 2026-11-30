@@ -187,6 +187,39 @@ public class ScoreImportTests
         }
     }
 
+    /// <summary>M0 #82 R1: two imports of the same name with details both succeed under different names, each with its own details.</summary>
+    [Fact]
+    public async Task ConcurrentImportsOfOneNameWithDetailsAllSucceed()
+    {
+        var dir = Directory.CreateTempSubdirectory("pianocoach-store-").FullName;
+        try
+        {
+            for (var pair = 0; pair < 30; pair++)
+            {
+                using var go = new Barrier(2);
+                var paths = await Task.WhenAll(Enumerable.Range(0, 2).Select(i => Task.Run(() =>
+                {
+                    var meta = new ScoreMeta { Title = new("", $"Ode {pair}-{i}") };
+                    go.SignalAndWait();
+                    return (Path: ScoreImport.Store(dir, "Ode.musicxml", $"<score-partwise id=\"{pair}-{i}\"/>", meta), Title: meta.Title);
+                })));
+                Assert.NotEqual(paths[0].Path, paths[1].Path);
+                foreach (var (path, title) in paths)
+                {
+                    Assert.Equal(title, ScoreMeta.Load(path)?.Title);
+                }
+            }
+
+            Assert.Equal(60, Directory.GetFiles(dir, "*.musicxml").Length);
+            Assert.Equal(60, Directory.GetFiles(dir, "*" + ScoreMeta.Suffix).Length);
+            Assert.Empty(Directory.GetFiles(dir, "*.partial"));
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
     [Fact]
     public void SweepRemovesWhatAnInterruptedImportLeft()
     {
