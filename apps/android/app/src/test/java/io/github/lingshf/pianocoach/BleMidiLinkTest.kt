@@ -93,4 +93,24 @@ class BleMidiLinkTest {
         assertEquals(false, paired)
         assertEquals(0, input.ble.pendingCount)
     }
+
+    /** M0 on #81: an already-paired device takes a fast path, which must also stop once the request is stale. */
+    @Suppress("DEPRECATION")
+    @Test
+    fun aStaleRequestForAnAlreadyPairedDeviceNeverOpens() {
+        val device =
+            BluetoothAdapter.getDefaultAdapter().getRemoteDevice("AA:BB:CC:DD:EE:03").also {
+                shadowOf(it).setBondState(BluetoothDevice.BOND_BONDED)
+            }
+        val stale = input.ble.current
+        var opens = 0
+        input.disconnect()
+        input.handler.post { input.ble.pair(device, stale) { opens++ } }
+        idle()
+        assertEquals("an expired bonded pair must not call the opening continuation", 0, opens)
+
+        input.handler.post { input.ble.pair(device, input.ble.current) { opens++ } }
+        idle()
+        assertEquals("a current request for a paired device still opens", 1, opens)
+    }
 }
