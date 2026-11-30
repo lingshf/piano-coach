@@ -73,14 +73,19 @@ view at 50 %, 100 % and 200 %, on an iPhone and an iPad simulator.
 
 The library is the D12 song catalog (`fixtures/library/catalog.json`, 43 pieces in levels 1–6, plus the C
 major scale as a level 1 warm-up), bundled as `library/` with its scores; each piece's `attribution` shows
-under the score and in About. Adult mode has a level picker, chips for each tag facet (OR within a facet,
+under the score and in About. The library has a level picker, chips for each tag facet (OR within a facet,
 AND across) and for length, sorting by level, title or recently practised, and one search box for the
-Chinese and English titles, composer and pinyin ("mlh" finds 茉莉花). Rows and cards show both titles. Kid
-mode has a shelf per level, opened at the highest level with a starred piece. Imported scores have no level
-and sit on the "未分级 Unrated" shelf. The earlier built-in scores keep their ids (`twinkle`, `pdmx/fur-elise`,
+Chinese and English titles, composer and pinyin ("mlh" finds 茉莉花). Rows show both titles. Sorted by
+level, the list has a section per level; imported scores without a level sit under "未分级 Unrated". The earlier built-in scores keep their ids (`twinkle`, `pdmx/fur-elise`,
 …), so their history and stars carry over. The filter logic is `Score/Core/Library.swift`, tested in
-`LibraryCatalogTests`. Not yet: entering titles, level and tags when importing, and hiding levels from a
-kid's shelves in the parent area.
+`LibraryCatalogTests`.
+
+Private scores: "Choose private scores folder…" in the library picks a local checkout of the private
+`lingshf/scores` repo in Files (for example iCloud Drive or a Git client's folder). The app remembers it with a
+security-scoped bookmark and reads its `catalog.json` and scores in place; nothing is copied or bundled. The
+catalog must use the app's levels and tags, and every piece must be `"private"`, have its own id and a file
+inside the checkout; pieces whose file is missing are skipped. Their history id is `private:<id>`
+(`Score/Core/PrivateLibrary.swift`, `PrivateLibraryTests`).
 
 ## Piano sound
 
@@ -90,6 +95,10 @@ SHA-256 and puts `Piano.sf2` with its CC0 text and readme in `PianoSound/` insid
 missing or fails to load, the sampler's default tone plays and the score screen says so.
 
 ## Verovio and the LGPL
+
+Piano Coach is © 2026 lingshf, all rights reserved (proprietary; About shows this line from
+`NSHumanReadableCopyright`). The app icon (`Resources/Assets.xcassets/AppIcon`, light and dark) is rendered from
+`assets/brand/icon.svg` and `icon-dark.svg` at 1024 px.
 
 Verovio 6.4.1 (LGPL-3.0) renders the notation. To meet LGPL §4(d)(1) it ships as a separate dynamic
 `Verovio.framework`, built from the unmodified upstream release by `Verovio/build-framework.sh`;
@@ -117,7 +126,7 @@ No Mac needed; the IPA is unsigned and Sideloadly signs it with your free Apple 
 1. On Windows, install iTunes and iCloud from apple.com (not the Microsoft Store), then
    [Sideloadly](https://sideloadly.io).
 2. Download the `PianoCoach-<sha>` artifact of the latest green run for the last merged pull request
-   from the [Apple workflow runs](https://github.com/lingshf/piano-coach/actions/workflows/apple.yml?query=branch%3Amain+is%3Asuccess)
+   from the [Apple workflow runs](https://github.com/lingwindstudio/piano-coach/actions/workflows/apple.yml?query=branch%3Amain+is%3Asuccess)
    and unzip it to get `PianoCoach.ipa`.
 3. Connect the iPad/iPhone by USB, tap *Trust*. In Sideloadly pick the device, enter your Apple ID,
    drag in the IPA and press *Start*.
@@ -133,7 +142,7 @@ The Mac build is Mac Catalyst, arm64 only (no Intel Macs), and needs macOS 14 So
 certificate) and not notarized, so macOS warns the first time.
 
 1. Download the latest `PianoCoach-mac-<sha>` artifact from the
-   [Apple workflow runs](https://github.com/lingshf/piano-coach/actions/workflows/apple.yml?query=branch%3Amain+is%3Asuccess) and unzip it
+   [Apple workflow runs](https://github.com/lingwindstudio/piano-coach/actions/workflows/apple.yml?query=branch%3Amain+is%3Asuccess) and unzip it
    (GitHub zips the zip) until you have `PianoCoach.app`; move it to *Applications*.
 2. Open it once; when macOS blocks it, go to System Settings → Privacy & Security and choose
    *Open Anyway* (or run `xattr -dr com.apple.quarantine /Applications/PianoCoach.app`).
@@ -177,16 +186,14 @@ missed, a chord by its latest note. Each click is a short note that stops when p
 the metronome is switched off. The report adds the grade counts and your mean (signed and absolute)
 timing offset. Wait mode is unchanged.
 
-### Profiles, kid mode and stars
+### Profiles and stars
 
-Each family member has a local profile (up to 6; nickname, picture, kid or adult mode); tap the
-profile picture at the top left to switch. Adding, changing or deleting profiles, connecting the piano,
-importing and deleting scores sit in the **Parent area** behind a parent gate (a sum of two numbers,
-open for 5 minutes). A kid profile gets a home screen with *Continue*, a daily goal, the week's
-stickers and big piece cards; practice there is wait mode with one clean pass, big buttons (hands,
-*Listen* with tortoise/rabbit/normal speed, *Start*, *Pause*, *Stop*) and an orange *Try again*
-instead of red errors. Every saved session earns 0–3 stars (shared rule R9; best stars show on each
-piece). Adults keep the full screen described above.
+Everyone who plays on the device can have a profile (up to 6; nickname and picture), each with their own
+history and stars; tap the picture at the top left to switch, and add, rename or delete profiles under
+**Profiles** in the menu. Every user gets the same library and practice screen. Every saved session earns
+0–3 stars (shared rule R9; best stars show on each piece). Each profile keeps its practice days and a daily goal
+(20 minutes for new profiles). Profiles saved by earlier versions with a kid or adult mode or hidden levels
+still load; those settings are dropped.
 
 ### History
 
@@ -208,6 +215,14 @@ Under *My scores*, tap *Import from Files…* and pick MusicXML (`.musicxml`, `.
 `.mxl` files from iCloud Drive or any file provider. The app checks the content and keeps a copy in
 its own storage on the device; swipe left to delete. Imported scores never go into this public repo,
 CI or the IPA, so keep your own transcriptions in a private folder or repo and import them here.
+
+Each picked file opens *Add score*, prefilled from the file: both titles, composer, its key, metre,
+tempo, measures and length (read from the score, `Score/Core/ScoreFacts.swift`), level *Unrated* and
+free comma-separated tags. Edit and tap *Add to my scores*; the composer is then searchable like the
+bundled pieces. `.mxl` is unpacked and kept as `.musicxml` with a `<name>.meta.json` sidecar. An import
+is all or nothing: the score is written to a temp file, the sidecar is committed, then the score is
+moved into place; any failure removes both. A same name gets the next free number (`Name-1`, …), and a
+sweep at launch removes leftover temp files and sidecars without a score (`ScoreImportStore.swift`).
 
 Practice (wait and tempo modes) follows MusicXML scores in performance order (shared rule R8):
 repeats, first and second endings, D.C./D.S./Coda/Fine, optional grace notes, trills and other

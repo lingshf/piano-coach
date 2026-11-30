@@ -541,8 +541,9 @@ fun SettingsScreen(
             )
         }
         SettingsSection("About") {
-            Text("Piano Coach. Practice data stays on this device.", style = MaterialTheme.typography.bodyMedium)
-            OutlinedButton(onClick = onLicenses, modifier = Modifier.testTag("openLicenses")) { Text("Licences and attributions") }
+            Text("Piano Coach · ${versionText()} · $COPYRIGHT", style = MaterialTheme.typography.bodyMedium)
+            Text("Practice data stays on this device.", style = MaterialTheme.typography.bodyMedium)
+            OutlinedButton(onClick = onLicenses, modifier = Modifier.testTag("openLicenses")) { Text("About and third-party notices") }
         }
         developer?.let { SettingsSection("Simulated piano (debug builds)") { it() } }
     }

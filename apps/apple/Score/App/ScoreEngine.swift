@@ -159,8 +159,8 @@ actor ScoreEngine {
 }
 
 /// A score in the list: bundled with the app (the D12 catalog, fixtures/library/catalog.json, plus the C major
-/// scale) or imported by the user into the app sandbox. Imported files never go into the repo, CI or the
-/// IPA; they have no catalog record, so no level ("未分级 Unrated").
+/// scale), from the private lingshf/scores checkout, or imported by the user into the app sandbox. Imported files never go into the repo, CI or the
+/// IPA; their record comes from the details given on import (the `.meta.json` sidecar) and the file itself.
 struct ScoreFile: Identifiable, Hashable, Sendable {
     let id: String
     let url: URL
@@ -170,11 +170,11 @@ struct ScoreFile: Identifiable, Hashable, Sendable {
     let isImported: Bool
     /// The credit line shown under the score and on the About screen (the catalog's attribution).
     var attribution: String? = nil
-    /// The catalog record: level, tags, both titles, key, metre and length.
+    /// The catalog record (or an import's): level, tags, both titles, key, metre and length.
     var piece: LibraryPiece? = nil
 
-    /// The title in the other language, shown smaller.
-    var otherTitle: String? { piece?.title.other(chinese: Self.chinese) }
+    /// The title in the other language, shown smaller (nil if it is the same).
+    var otherTitle: String? { piece?.title.other(chinese: Self.chinese).nilIfEqual(to: title) }
 
     /// "C major · 4/4 · 0:32".
     var details: String {
@@ -195,6 +195,8 @@ struct ScoreFile: Identifiable, Hashable, Sendable {
         id: "c-major-scale", title: Bilingual(zh: "C大调音阶", en: "C Major Scale", pinyin: "C da diao yin jie"),
         composer: Bilingual(zh: "练习", en: "Exercise", pinyin: "lian xi"), level: 1, tags: ["five-finger", "scales"],
         key: "C major", metre: "4/4", file: "scores/c-major-scale.musicxml")
+
+    var isPrivate: Bool { id.hasPrefix(PrivateLibrary.idPrefix) }
 
     static func bundled() -> [ScoreFile] {
         ([scale] + (catalog?.pieces ?? [])).compactMap(file)
@@ -224,5 +226,22 @@ struct ScoreFile: Identifiable, Hashable, Sendable {
         return ScoreFile(
             id: id, url: url, title: piece.title.inLanguage(chinese: chinese), format: format, isImported: false,
             attribution: piece.attribution, piece: piece)
+    }
+}
+
+extension String {
+    fileprivate func nilIfEqual(to other: String) -> String? { isEmpty || self == other ? nil : self }
+}
+
+extension ScoreFile {
+    // In an extension so the memberwise initializer stays available.
+    /// A piece from the private lingshf/scores checkout, read in place (`PrivateLibrary`).
+    init?(private source: PrivatePiece) {
+        guard let format = ScoreFormat(rawValue: source.url.pathExtension.lowercased()) else {
+            return nil
+        }
+        self.init(
+            id: source.id, url: source.url, title: source.piece.title.inLanguage(chinese: Self.chinese),
+            format: format, isImported: false, attribution: source.piece.attribution, piece: source.piece)
     }
 }

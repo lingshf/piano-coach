@@ -43,12 +43,10 @@ class ScoreEngineImportTest {
             assertEquals("nothing stored for a rejected file", 2, dir.list()!!.size)
 
             // Saved details (docs/ux.md) sit beside the copy, list with it and go with it.
-            val details = ImportDetails(Bilingual("我的", "Mine"), Bilingual("", "Me"), 3, setOf("waltz"))
+            val details = ImportDetails(Bilingual("我的", "Mine"), Bilingual("", "Me"), 3, setOf("dance"))
             val saved = engine.saveDetails(a, details)
             assertEquals(details, saved.details)
             assertEquals(bundled + listOf(saved, b), engine.listScores())
-            File(dir, "Mine 2.musicxml.details.json").writeText("not json")
-            assertEquals("unreadable details fall back to the file's own", b, engine.listScores().last())
 
             engine.deleteScore(saved)
             engine.deleteScore(saved)
@@ -67,5 +65,35 @@ class ScoreEngineImportTest {
             val outside = File(app.filesDir, "keep.musicxml").apply { writeText("x") }
             runCatching { engine.deleteScore(ScoreInfo("../keep.musicxml", "x", imported = true)) }
             assertTrue("a path outside the import folder is never touched", outside.exists())
+        }
+
+    @Test
+    fun existingDetailsThatCannotBeReadAreKeptAndMarkedNotSilentlyReplaced() =
+        runBlocking {
+            dir.deleteRecursively()
+            val engine = ScoreEngine(app)
+            val xml = "<score-partwise><work><work-title>Original</work-title></work></score-partwise>"
+            val a = engine.importScore({ "A.xml" }) { xml.byteInputStream() }
+            val b = engine.importScore({ "B.xml" }) { xml.byteInputStream() }
+            assertFalse("a score without saved details is prefilled silently", engine.listScores().last().detailsUnreadable)
+            engine.saveDetails(a, ImportDetails(Bilingual("", "Edited"), level = 3))
+            File(dir, "A.musicxml.details.json").writeText("{not json")
+            // A read failure (here: a folder where the file should be) is the other way details go unreadable.
+            File(dir, "B.musicxml.details.json").mkdirs()
+
+            val listed = engine.listScores().filter { it.imported }
+            assertEquals(listOf(true, true), listed.map { it.detailsUnreadable })
+            assertEquals("{not json", File(dir, "A.musicxml.details.json").readText())
+
+            val fixed = engine.saveDetails(listed.first { it.asset == a.asset }, ImportDetails(Bilingual("", "Again")))
+            assertFalse(fixed.detailsUnreadable)
+            assertEquals("the unreadable copy is set aside, not overwritten", "{not json", File(dir, "A.musicxml.details.json.unreadable").readText())
+            assertEquals("Again", engine.listScores().first { it.asset == a.asset }.title)
+            assertTrue(File(dir, "B.musicxml.details.json").isDirectory)
+
+            val unknown = runCatching { engine.saveDetails(fixed, ImportDetails(Bilingual("", "Again"), tags = setOf("my-own"))) }.exceptionOrNull()
+            assertTrue("a tag outside the catalog is refused: $unknown", unknown is IllegalArgumentException)
+            assertEquals(ImportDetails(Bilingual("", "Again")), engine.listScores().first { it.asset == a.asset }.details)
+            assertEquals(b.asset, listed.last().asset)
         }
 }

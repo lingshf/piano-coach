@@ -34,12 +34,19 @@ the app and uploads it as the `PianoCoach-win-x64` artifact: unzip and run `Pian
 
 ## Use
 
+The window (W24, [docs/ux.md](../../docs/ux.md)) is a NavigationView with **首页** (continue the current piece in
+one click, today's minutes against the daily goal, recent and suggested pieces), **曲库** (the song library), **记录**
+(this profile's totals, best stars per piece and sessions) and **设置** (piano, profiles, about). The top bar shows the
+piano status pill (click: Settings › Piano) and the profile (click: switch). Practice takes the whole window with a
+back arrow; a practice left running stays as **回到练习** in the top bar. Fluent styling with Mica, no emoji in labels.
+The computer keyboard plays notes only on the practice screen.
+
 1. Pick a score (a song-library piece or one you import), hands, optional section and the clean-pass goal.
    A section starts at measure **From** on its **Time**-th playing and runs in performance order (repeats and jumps
    expanded, R8) until measure **To**, so it may run on through a repeat; the progress line names the playing, e.g.
    "measure 5 (2nd time)".
    Changing any of these starts a new practice.
-2. **Piano:** press **Find devices** (lists USB/OS MIDI inputs and scans 5 s for Bluetooth LE MIDI), pick one, press
+2. **Piano** (设置): press **Find devices** (lists USB/OS MIDI inputs and scans 5 s for Bluetooth LE MIDI), pick one, press
    **Connect**. Nothing is opened automatically. If the piano disconnects, the app says so and waits for you to pick
    and connect again; it never switches device by itself (D5). The on-screen keyboard always works. While the picked
    device is connected, Connect is disabled and reads **Connected ✓** (its tooltip names the device); pick another device
@@ -84,9 +91,9 @@ the app and uploads it as the `PianoCoach-win-x64` artifact: unzip and run `Pian
    by time) and you keep your place; press it to return to the current measure. If Verovio cannot lay the score out for a
    new width or zoom, an error says so and the previous layout stays.
    **Song library** (D12, `fixtures/library/catalog.json`): the score list holds the catalog's pieces in level order,
-   each shown as "English · 中文". The **📚** (Library) button next to the score list browses them by level (or all levels), with tag and length chips
+   each shown as "English · 中文". **曲库** browses them by level (or all levels), with tag and length chips
    (OR within a group, AND across groups), a search that matches Chinese, English, pinyin or pinyin initials
-   (`mlh` → 茉莉花) and sorting by level, title or last practised; **Open** loads the piece. Imported scores
+   (`mlh` → 茉莉花) and sorting by level, title or last practised; clicking a piece (or **练习**) opens it for practice. Imported scores
    with no level are listed as "未分级 Unrated". While a
    piece is loaded a line under the score names the work, the source and the licence; About lists every piece's
    attribution. The short test examples (e.g. `c-major-scale`) are listed only in test mode. Imported scores browse,
@@ -108,7 +115,7 @@ the app and uploads it as the `PianoCoach-win-x64` artifact: unzip and run `Pian
    medium to 3, long over) are read from the file in performance order, as for the catalog. **Delete** removes an imported copy; the original file is never touched. While a score loads
    (file read and Verovio run off the UI thread, one at a time), the current score stays, notes are not graded and the
    practice settings wait; if it fails, the previous score stays selected.
-7. **History** (below the report) lists every finished session, and every wait-mode practice stopped (Restart, another
+7. **History** (记录) lists every finished session, and every wait-mode practice stopped (Restart, another
    score or setting, another profile, closing the app) after at least one completed pass (R4.4): date, score and part, Wait or Tempo %, the result
    (goal reached with clean passes, or the timing counts), accuracy, wrong notes and time. A stopped practice is never
    lost silently: a failed save says whose history it was for, and closing the app ends the practice (notes played
@@ -119,16 +126,16 @@ the app and uploads it as the `PianoCoach-win-x64` artifact: unzip and run `Pian
    renamed into place. Each change reads the file afresh under a lock for that file, so two windows or app instances
    never undo each other's changes. A file that cannot be read, or holds impossible values, is kept as
    `….unreadable` with a warning and a new history starts.
-8. **Profiles** (W16; up to 6, only on this PC, no account): each has a nickname, a picture (preset animals/faces),
+8. **Profiles** (W16; up to 6, only on this PC, no account): each has a nickname, shown with its initials,
    its own history, stars, practice days and daily goal (20 minutes for a new profile; an older profile keeps its saved goal); every profile sees the same app (W23: no kid or
    parent modes; `mode` and `hiddenLevels` in an older `profiles.json` are ignored and dropped on the next save). With
    one profile the app opens it; with more it starts on **Who's practising?**. Today's minutes against the goal and the
-   streak are shown above the history. **👥 Profiles** (in the toolbar and on the picker) adds, renames and deletes
+   streak are shown on 首页. **Manage profiles…** (设置 › Profiles and the picker) adds, renames and deletes
    them (a second click confirms a delete); a new name does not interrupt the practice.
    Choosing a profile there also shows its **Progress**: sessions, time practised, today against the daily goal, days
    this week, streak, total stars, each song's best stars with its session count and last date, and the latest 10
    sessions. It reads that profile's own history file only.
-   Upgrading moves an existing `history.json` into the default profile **🙂 Me**; nothing is lost. The move
+   Upgrading moves an existing `history.json` into the default profile **Me**; nothing is lost. The move
    holds the old file's lock (a save already running is copied too) and retires the old name before the profile list
    is written, so a later save to it from an old window fails instead of being lost; if any step fails (or the app
    stops) before the list is written, nothing counts as migrated and the next start copies the old file again.
@@ -182,12 +189,13 @@ pressed note by note; the metronome only counts its clicks.
 - `tests/ui/FakePianoE2E.ps1` drives the published app with UI Automation (find, practise to the goal, demo-out
   count from the score, lost notice, reconnect, Import… of a bad file and of an `.mxl` through the real file picker,
   Delete, About with the Verovio notices, tempo mode at 80% with one early/late/missed event, history: the three sessions
-  listed and saved, delete one and restart, clear all; W16/W23: add a plain profile in 👥 Profiles,
+  listed and saved, delete one and restart, clear all; W16/W23: add a plain profile in Settings › Profiles,
   picker, the same app for it, its practice and stars on the fake piano, today and streak, history only in its file,
   switching back shows none of it, Profiles' progress shows its session and stars and none for Me, rename and delete
   with a second click;
   5b: the right hand of the scale played with real key presses on the computer keyboard only,
-  restart on the picker in the dark theme) and saves screenshots (12–17 are the profile
+  restart on the picker in the dark theme; W24: each control is reached through its page — 首页, 曲库, 记录, 设置 or
+  practice — the way a user navigates) and saves screenshots (12–17 are the profile
   screens, each taken after its scene is drawn); CI runs it after publishing and uploads `ui-screenshots`. The picker is hosted by
   `PickerHost.exe`, which UI Automation cannot drive across processes, so the script types into it with window messages;
   it only touches a dialog owned by the app's window (in-process or from a PickerHost started after the click). In test
@@ -237,7 +245,12 @@ Verovio is LGPL-3.0-or-later. The app meets the dynamic-linking terms this way:
   build options change. This is our reading of the notices, not a legal review.
 - **Replacing it:** build any compatible Verovio (e.g. `.\native\build-verovio.ps1 -Repo <your fork> -Tag <branch>`)
   and copy `native\out\*` over the app's `verovio\` folder. No app rebuild is needed.
-- **About and open-source licenses** (link under the report panel) lists each component the app uses directly with
+- **Publisher and icon:** Piano Coach is proprietary (not open source), by `lingshf`. About shows the app name,
+  version and `© 2026 lingshf. All rights reserved.`; the exe carries the same Company, Product and Copyright. The
+  icon (`Assets\PianoCoach.ico`: 16/24/32 from `assets/brand/icon-small.svg`, 48/256 from `icon.svg`, plus the
+  title-bar `TitleIcon.png`) is built by `python apps/windows/tools/make-icon.py` from the brand PNGs. The
+  same teal tile is used in light and dark themes (not `icon-dark`).
+- **About and open-source licenses** (设置 → 关于) lists each component the app uses directly with
   its version, license and source link (`ThirdPartyNotices.cs`). For Verovio it shows the source-tag link, the
   replacement steps, `verovio-source.txt`, the shipped notices of the components inside Verovio (expandable), and
   opens the bundled license files. `NoticesTests` checks the listed versions against the csproj package references,

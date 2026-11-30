@@ -16,7 +16,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
-import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -42,6 +41,8 @@ import pianocoach.score.Bilingual
 import pianocoach.score.ExpectedEventBuilder
 import pianocoach.score.HandSelection
 import pianocoach.score.ImportDetails
+import pianocoach.score.LibraryCatalog
+import pianocoach.score.TagFacet
 import java.io.File
 import java.time.LocalDate
 import java.time.ZoneId
@@ -154,13 +155,31 @@ class UiTest {
     fun theImportDetailsArePrefilledAndSaveTheEditedLevelAndTags() {
         val info =
             ScoreInfo("t.musicxml", "t", imported = true)
-                .withDetails(ImportDetails(Bilingual("小星星", "Twinkle"), Bilingual("", "Mozart")))
+                .withDetails(ImportDetails(Bilingual("小星星", "Twinkle"), Bilingual("", "Mozart"), tags = setOf("my-own")))
+        val catalog =
+            LibraryCatalog(
+                emptyList(),
+                listOf(
+                    TagFacet(
+                        "skill",
+                        Bilingual("技巧", "Skill"),
+                        mapOf(
+                            "folk" to Bilingual("民歌", "Folk"),
+                            "hands-together" to Bilingual("双手", "Hands together"),
+                        ),
+                    ),
+                ),
+                emptyList(),
+            )
         var saved: ImportDetails? = null
-        compose.setContent { ImportDetailsDialog(info, null, null, onSave = { _, d -> saved = d }, onClose = {}) }
+        compose.setContent { ImportDetailsDialog(info, catalog, null, onSave = { _, d -> saved = d }, onClose = {}) }
         compose.onNodeWithTag("detailsTitleZh").assertTextContains("小星星")
         compose.onNodeWithTag("detailsComposerEn").assertTextContains("Mozart")
         compose.onNodeWithTag("detailsLevel-2").performScrollTo().performClick()
-        compose.onNodeWithTag("detailsTags").performTextInput("Folk, hands together")
+        // Tags come only from the catalog; an old one outside it is named and dropped.
+        compose.onNodeWithTag("detailsDroppedTags").performScrollTo().assertTextContains("my-own", substring = true)
+        compose.onNodeWithTag("detailsTag-folk").performScrollTo().performClick()
+        compose.onNodeWithTag("detailsTag-hands-together").performScrollTo().performClick()
         compose.onNodeWithTag("saveDetails").performClick()
         assertEquals(ImportDetails(Bilingual("小星星", "Twinkle"), Bilingual("", "Mozart"), 2, setOf("folk", "hands-together")), saved)
 

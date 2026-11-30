@@ -245,6 +245,7 @@ fun LibraryScreen(
                                     lengthText(p),
                                     "imported".takeIf { s.imported },
                                     "private".takeIf { s.isPrivate },
+                                    "saved details unreadable".takeIf { s.detailsUnreadable },
                                 )
                             if (facts.isNotEmpty()) Text(facts.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
                         }

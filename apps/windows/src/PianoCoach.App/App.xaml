@@ -8,24 +8,13 @@
             <ResourceDictionary.MergedDictionaries>
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
             </ResourceDictionary.MergedDictionaries>
-            <!-- W16 unified style: a warm page colour in light and dark, and large touch buttons. -->
-            <ResourceDictionary.ThemeDictionaries>
-                <ResourceDictionary x:Key="Light">
-                    <SolidColorBrush x:Key="PcPageBrush" Color="#FFF7F3EC" />
-                </ResourceDictionary>
-                <ResourceDictionary x:Key="Dark">
-                    <SolidColorBrush x:Key="PcPageBrush" Color="#FF1E1F24" />
-                </ResourceDictionary>
-                <ResourceDictionary x:Key="HighContrast">
-                    <SolidColorBrush x:Key="PcPageBrush" Color="{ThemeResource SystemColorWindowColor}" />
-                </ResourceDictionary>
-            </ResourceDictionary.ThemeDictionaries>
-            <Style x:Key="PcLargeButton" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
-                <Setter Property="MinHeight" Value="56" />
-                <Setter Property="MinWidth" Value="56" />
-                <Setter Property="FontSize" Value="20" />
-                <Setter Property="Padding" Value="16,8" />
-                <Setter Property="CornerRadius" Value="16" />
+            <!-- A card on the page (docs/ux.md redesign): standard Fluent card fill, stroke and corner radius. -->
+            <Style x:Key="PcCard" TargetType="Border">
+                <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="8" />
+                <Setter Property="Padding" Value="20" />
             </Style>
         </ResourceDictionary>
     </Application.Resources>

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generated from assets/brand/icon-monochrome.svg (see its README). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="1024"
+    android:viewportHeight="1024">
+    <group
+        android:pivotX="324"
+        android:pivotY="316"
+        android:scaleX="0.66"
+        android:scaleY="0.66"
+        android:translateX="188"
+        android:translateY="196">
+        <path
+            android:fillColor="#000000"
+            android:pathData="M0 0H142.0V350A28 28 0 0 0 170.0 378H200V596A36 36 0 0 1 164 632H36A36 36 0 0 1 0 596Z" />
+        <path
+            android:fillColor="#000000"
+            android:pathData="M282.0 0H366.0V350A28 28 0 0 0 394.0 378H424V596A36 36 0 0 1 388 632H260A36 36 0 0 1 224 596V378H254.0A28 28 0 0 0 282.0 350Z" />
+        <path
+            android:fillColor="#000000"
+            android:pathData="M506.0 0H648V596A36 36 0 0 1 612 632H484A36 36 0 0 1 448 596V378H478.0A28 28 0 0 0 506.0 350Z" />
+    </group>
+</vector>

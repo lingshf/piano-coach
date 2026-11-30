@@ -2,10 +2,10 @@ import Foundation
 import Observation
 import Practice
 
-/// The profiles on this device (D11) and the current one with its own `HistoryModel`. Switching never
+/// The users on this device and the current one with its own `HistoryModel`. Switching never
 /// shows another profile's history: each profile reads and writes only its own file, through one
 /// `HistoryModel` kept for as long as the profile exists, so its writes stay in order across switching,
-/// clean-ups and deletion. Changes go through the parent gate; file access runs off the main actor.
+/// clean-ups and deletion. File access runs off the main actor.
 @MainActor
 @Observable
 final class ProfileModel {
@@ -15,11 +15,10 @@ final class ProfileModel {
     private(set) var loaded = false
     /// The large-picture picker is showing (at launch with two or more profiles, or after "Switch").
     var choosing = false
-    /// The parent area (profiles, devices, import, settings) is showing.
-    var showParentArea = false
+    /// The profiles sheet (add, rename, delete) is showing.
+    var showProfiles = false
     /// Shown once, e.g. when the profiles list could not be read.
     var error: String?
-    private(set) var gate = ParentGate()
 
     @ObservationIgnored let store: ProfileStore
     /// The one writer of each profile's history file.
@@ -50,9 +49,7 @@ final class ProfileModel {
         case .failure(let failure):
             // Practice still works with the default profile; nothing about profiles is saved.
             profiles = [
-                Profile(
-                    id: Profiles.defaultId, nickname: Profiles.defaultNickname, picture: Profiles.defaultPicture,
-                    mode: .adult, dailyGoalMinutes: Profiles.adultGoalMinutes)
+                Profile(id: Profiles.defaultId, nickname: Profiles.defaultNickname, picture: Profiles.defaultPicture)
             ]
             error = String(localized: "The profiles could not be read: \(failure.localizedDescription)")
         }
@@ -80,32 +77,17 @@ final class ProfileModel {
         return model
     }
 
-    // MARK: - Parent gate
+    // MARK: - Changes
 
-    var gateQuestion: String { gate.question }
-
-    func isGateOpen() -> Bool { gate.isOpen(atMs: Self.nowMs()) }
-
-    @discardableResult
-    func answerGate(_ answer: String) -> Bool { gate.answer(answer, atMs: Self.nowMs()) }
-
-    func closeGate() { gate.close() }
-
-    // MARK: - Changes (parent area)
-
-    func add(nickname: String, picture: String, mode: Profile.Mode) async throws {
-        let (store, gate, now) = (store, gate, Self.nowMs())
-        let result = try await Task.detached {
-            try store.create(nickname: nickname, picture: picture, mode: mode, gate: gate, atMs: now)
-        }.value
+    func add(nickname: String, picture: String) async throws {
+        let store = store
+        let result = try await Task.detached { try store.create(nickname: nickname, picture: picture) }.value
         profiles = result.profiles
     }
 
-    func change(id: String, nickname: String, picture: String, mode: Profile.Mode) async throws {
-        let (store, gate, now) = (store, gate, Self.nowMs())
-        profiles = try await Task.detached {
-            try store.change(id: id, nickname: nickname, picture: picture, mode: mode, gate: gate, atMs: now)
-        }.value
+    func change(id: String, nickname: String, picture: String) async throws {
+        let store = store
+        profiles = try await Task.detached { try store.change(id: id, nickname: nickname, picture: picture) }.value
         if let updated = profiles.first(where: { $0.id == current?.id }) { current = updated }
     }
 
@@ -114,7 +96,6 @@ final class ProfileModel {
     /// deleted file is not written again. Throws `historyNotRemoved` if the profile is gone but its file
     /// could not be removed yet.
     func delete(id: String) async throws {
-        guard isGateOpen() else { throw ProfileError.parentGateClosed }
         guard profiles.count > 1 else { throw ProfileError.lastProfile }
         if current?.id == id, let other = profiles.first(where: { $0.id != id }) {
             select(other.id)
@@ -122,8 +103,8 @@ final class ProfileModel {
         if let writer = histories.removeValue(forKey: id) {
             await writer.retire()
         }
-        let (store, gate, now) = (store, gate, Self.nowMs())
-        let deletion = try await Task.detached { try store.delete(id: id, gate: gate, atMs: now) }.value
+        let store = store
+        let deletion = try await Task.detached { try store.delete(id: id) }.value
         profiles = deletion.profiles
         if let reason = deletion.historyKept { throw ProfileError.historyNotRemoved(reason: reason) }
     }
@@ -140,7 +121,7 @@ final class ProfileModel {
         return failures
     }
 
-    /// What to tell the parent when a deleted score's sessions could not be cleared everywhere.
+    /// What to tell the user when a deleted score's sessions could not be cleared everywhere.
     static func clearFailed(_ failures: [String]) -> String {
         String(
             localized:
@@ -161,7 +142,6 @@ extension ProfileError: LocalizedError {
         case .full: String(localized: "This device already has 6 profiles.")
         case .notFound: String(localized: "That profile no longer exists.")
         case .lastProfile: String(localized: "The last profile cannot be deleted.")
-        case .parentGateClosed: String(localized: "The parent area closed. Answer the question again.")
         case .unreadable: String(localized: "The profiles could not be read.")
         case .historyNotRemoved(let reason):
             String(
