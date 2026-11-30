@@ -470,6 +470,36 @@ class DemoOutputJourneyTest {
     }
 
     @Test
+    fun eachDemoChecksThePianoFirstAndPlaysHereWhenTheCheckDoesNotReachIt() {
+        val rig = rig(connected = true)
+        rig.piano.clearReceived()
+        rig.startDemo()
+        assertTrue(rig.core.ui.value.demoOnPiano)
+        assertEquals(
+            "the demo starts with All Notes Off as its check",
+            OutMessage(OutMessage.Type.ALL_OFF),
+            rig.piano.received.value
+                .first(),
+        )
+        rig.finishDemo()
+        rig.synth.played.clear()
+
+        // The piano looks connected, but its MIDI in refuses the check: the demo plays here with the cause.
+        rig.piano.sendFault = "port refused"
+        val heard = rig.piano.received.value.size
+        rig.startDemo()
+        assertFalse(rig.core.ui.value.demoOnPiano)
+        compose
+            .onNodeWithTag("piano-error")
+            .assertTextContains("The demo plays on this device: all notes off did not reach the piano (port refused)", substring = true)
+        rig.shot("an19-demo-check-refused")
+        rig.finishDemo()
+        assertEquals(schedule.flatMap { it.on }, rig.synth.played)
+        assertEquals("nothing reached the piano", heard, rig.piano.received.value.size)
+        rig.close()
+    }
+
+    @Test
     fun aPianoWhoseMidiInIsBusyKeepsItsKeysAndPlaysTheDemoHere() = midiInUnavailable(FakePiano.MidiIn.BUSY)
 
     @Test

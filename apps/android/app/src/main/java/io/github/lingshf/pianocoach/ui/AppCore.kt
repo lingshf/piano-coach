@@ -803,7 +803,9 @@ class AppCore(
                     null
                 }
                 // A piano that stopped taking messages is not trusted again until it is reconnected.
+                // Otherwise it is checked before each demo with All Notes Off (CC123, D8/R7.1).
                 is PianoOutput.Ready -> {
+                    if (out.notes.failure.value == null) out.notes.allNotesOff()
                     val failure = out.notes.failure.value
                     if (failure != null) _ui.update { it.copy(pianoError = playsOnDevice(failure)) }
                     out.takeIf { failure == null }
