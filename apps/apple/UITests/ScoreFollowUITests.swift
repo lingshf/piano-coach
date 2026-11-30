@@ -50,7 +50,10 @@ final class ScoreFollowUITests: XCTestCase {
         // below gets there: a tall iPad page turns late, and at full speed run 46319066189 finished first.
         let speed = app.sliders["Speed"]
         XCTAssertTrue(speed.waitForExistence(timeout: 10))
-        speed.adjust(toNormalizedSliderPosition: 0)
+        // adjust(toNormalizedSliderPosition:) cannot synthesize this SwiftUI slider: drag the thumb (1x of
+        // 0.5...1.25) past the left end instead.
+        speed.coordinate(withNormalizedOffset: CGVector(dx: 2.0 / 3, dy: 0.5))
+            .press(forDuration: 0.3, thenDragTo: speed.coordinate(withNormalizedOffset: CGVector(dx: -0.2, dy: 0.5)))
         tap(app.buttons["Play"])
         XCTAssertTrue(waitUntil(timeout: 180) { (self.currentPage ?? 0) >= 2 }, describe())
         XCTAssertEqual(measure.value as? String, "Following")
