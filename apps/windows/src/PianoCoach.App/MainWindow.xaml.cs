@@ -656,7 +656,7 @@ public sealed partial class MainWindow : Window
 
     /// <summary>A pass (or tempo run) has started and not ended: setting changes wait for the next pass.</summary>
     private bool MidPass =>
-        _session is { Finished: false } s && (s.CurrentIndex > 0 || s.MatchedPitches.Count > 0)
+        _session is { PassStarted: true }
         || _tempo is { Started: true, Finished: false };
 
     private const string NothingToPractice = "Nothing to practice";

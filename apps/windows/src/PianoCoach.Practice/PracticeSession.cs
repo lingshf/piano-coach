@@ -60,6 +60,9 @@ public sealed class PracticeSession
     public bool Finished { get; private set; }
     public bool Paused { get; private set; }
 
+    /// <summary>The current pass has graded input: a matched note or a wrong one.</summary>
+    public bool PassStarted => !Finished && (CurrentIndex > 0 || _matched.Count > 0 || _wrongInPass > 0);
+
     /// <summary>Grades one played note (note-on with velocity &gt; 0) at time <paramref name="timeMs"/>.</summary>
     public GradeResult Play(int pitch, long timeMs)
     {

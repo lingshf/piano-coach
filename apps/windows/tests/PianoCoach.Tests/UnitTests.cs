@@ -70,6 +70,20 @@ public class UnitTests
     }
 
     [Fact]
+    public void AWrongFirstNoteStartsThePass()
+    {
+        var session = new PracticeSession(TwoEvents, goal: 2);
+        Assert.False(session.PassStarted);
+        session.Play(61, 0);
+        Assert.True(session.PassStarted);
+        session.Play(60, 1);
+        session.Play(62, 2); // pass 1 ends; pass 2 has no input yet
+        Assert.False(session.PassStarted);
+        session.Play(70, 3);
+        Assert.True(session.PassStarted);
+    }
+
+    [Fact]
     public void EmptySectionIsRejected() =>
         Assert.Throws<ArgumentException>(() => new PracticeSession(TwoEvents, new Section(5, 6)));
 
