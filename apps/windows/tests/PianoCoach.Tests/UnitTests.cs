@@ -56,6 +56,20 @@ public class UnitTests
     }
 
     [Fact]
+    public void SetGoalKeepsPositionAndAppliesAtPassEnd()
+    {
+        var session = new PracticeSession(TwoEvents, goal: 3);
+        session.Play(60, 0);
+        session.Play(62, 1); // pass 1 clean
+        session.Play(60, 2);
+        session.SetGoal(2);
+        Assert.Equal(1, session.CurrentIndex);
+        Assert.Equal(2, session.Pass);
+        Assert.Equal(GradeResult.GoalReached, session.Play(62, 3));
+        Assert.Throws<ArgumentOutOfRangeException>(() => session.SetGoal(0));
+    }
+
+    [Fact]
     public void EmptySectionIsRejected() =>
         Assert.Throws<ArgumentException>(() => new PracticeSession(TwoEvents, new Section(5, 6)));
 

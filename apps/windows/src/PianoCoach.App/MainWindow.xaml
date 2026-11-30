@@ -94,6 +94,9 @@
                             <x:String>75%</x:String>
                             <x:String>100%</x:String>
                         </ComboBox>
+                        <TextBlock x:Name="PendingNote" AutomationProperties.AutomationId="PendingNote" Visibility="Collapsed" TextWrapping="Wrap"
+                                   Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                   Text="下一遍开始生效 · Changes apply from the next pass" />
                         <Button x:Name="SettingsDone" AutomationProperties.AutomationId="SettingsDone" Content="继续练习 · Continue" HorizontalAlignment="Right"
                                 Style="{ThemeResource AccentButtonStyle}" Click="OnSettingsDone" />
                     </StackPanel>
@@ -349,7 +352,7 @@
         <StackPanel x:Name="KeyboardPanel" Grid.Row="1" Spacing="4" Margin="0,8,0,0">
             <TextBlock x:Name="KeyMapText" AutomationProperties.AutomationId="KeyMapText" TextWrapping="Wrap" FontSize="12" Visibility="Collapsed"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-            <local:KeyboardView x:Name="Keyboard" Height="150" />
+            <local:KeyboardView x:Name="Keyboard" Height="120" />
         </StackPanel>
 
         <!-- Transport (≤ 56): play/pause (tempo: start), restart, progress, demo, keyboard, view options. -->

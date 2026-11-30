@@ -22,6 +22,7 @@ public sealed partial class MainWindow
     private bool _batchSettings;
     private bool _keyboardForPiano;
     private bool _pausedForLoss;
+    private bool _pendingSetup;
 
     private void InitPracticeScreen() => Root.PreviewKeyDown += OnShortcut;
 
@@ -48,6 +49,7 @@ public sealed partial class MainWindow
     private void RefreshPracticeChrome()
     {
         PracticeChipText.Text = SetupText();
+        PendingNote.Visibility = Shown(_pendingSetup);
         AutomationProperties.SetName(PracticeChip, $"Practice settings: {PracticeChipText.Text}");
         var start = _tempo is { Started: false };
         StartButton.Visibility = Shown(start);
