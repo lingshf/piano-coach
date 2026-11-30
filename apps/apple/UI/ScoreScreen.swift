@@ -563,6 +563,7 @@ struct ScoreScreen: View {
                 .font(.subheadline.weight(.semibold))
                 .monospacedDigit()
                 .lineLimit(1)
+                .minimumScaleFactor(0.75)
                 .accessibilityIdentifier(mode == .practice && tempo.isActive ? "tempoStatus" : "practiceProgress")
             feedback
                 .font(.caption)

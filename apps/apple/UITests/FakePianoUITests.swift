@@ -410,8 +410,13 @@ final class FakePianoUITests: XCTestCase {
 
     /// Ends the session from the transport's ⋯.
     private func endPractice() {
+        let end = app.buttons["practiceEnd"]
         tap(app.buttons["transportMore"])
-        tap(app.buttons["practiceEnd"])
+        // Right after the transport changes (Stop, Demo off) the first tap can land before ⋯ is ready.
+        if !end.waitForExistence(timeout: 5) {
+            tap(app.buttons["transportMore"])
+        }
+        tap(end)
     }
 
     private func routeLabel(_ text: String) -> XCUIElement {
