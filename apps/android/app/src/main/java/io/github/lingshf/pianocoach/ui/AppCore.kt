@@ -485,8 +485,8 @@ class AppCore(
     }
 
     /**
-     * Imports a user's score (AN9) and selects it. [open] is called off the main thread; failures
-     * are shown in [AppUiState.importError] and leave the current score as it is.
+     * Imports a user's score (AN9) and opens it on the practice screen. [open] is called off the main
+     * thread; failures are shown in [AppUiState.importError] and leave the current score and screen as they are.
      */
     fun importScore(
         displayName: () -> String,
@@ -499,7 +499,7 @@ class AppCore(
                 val info = backend.importScore(displayName, open)
                 val list = backend.listScores()
                 _ui.update { it.copy(scores = list, editingDetails = info, detailsError = null) }
-                selectScore(info)
+                practise(info)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

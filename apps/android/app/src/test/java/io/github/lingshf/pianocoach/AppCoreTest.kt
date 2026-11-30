@@ -488,6 +488,7 @@ class AppCoreTest {
             assertEquals("My Song", mine.title)
             assertEquals(listOf(cMajor.info, mine), h.core.ui.value.scores)
             assertTrue("the imported score is loading", h.core.ui.value.loading)
+            assertEquals("the imported piece opens for practice", Screen.PRACTICE, h.core.ui.value.screen)
             assertFalse(h.core.ui.value.importing)
             assertNull(h.core.ui.value.importError)
 
@@ -602,6 +603,7 @@ class AppCoreTest {
             )
             assertFalse(h.core.ui.value.importing)
             assertTrue("practice is untouched", before === h.core.practice.view.value)
+            assertEquals("a failed import stays where it was", Screen.HOME, h.core.ui.value.screen)
 
             h.core.importScore({ "broken.xml" }) { throw java.io.IOException("permission revoked") }
             runCurrent()
