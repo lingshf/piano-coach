@@ -13,8 +13,20 @@ public enum ProfileMode
 /// <summary>
 /// A local player profile (W16): a nickname, a preset avatar and a mode. No real name, birthday or contact details are kept.
 /// Each profile has its own history file, and with it its own stars, streak and daily-goal progress.
+/// <see cref="HiddenLevels"/> are the levels (1..6) the parent hid from the kid's shelves (docs/ux.md); null or empty hides none.
 /// </summary>
-public sealed record Profile(string Id, string Name, string Avatar, ProfileMode Mode, int DailyGoalMinutes);
+public sealed record Profile(string Id, string Name, string Avatar, ProfileMode Mode, int DailyGoalMinutes, IReadOnlyList<int>? HiddenLevels = null)
+{
+    /// <summary>The hidden levels, ascending; empty when none are hidden.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<int> Hidden => HiddenLevels ?? [];
+
+    public bool Equals(Profile? other) =>
+        other is not null && (Id, Name, Avatar, Mode, DailyGoalMinutes) == (other.Id, other.Name, other.Avatar, other.Mode, other.DailyGoalMinutes)
+        && Hidden.SequenceEqual(other.Hidden);
+
+    public override int GetHashCode() => HashCode.Combine(Id, Name, Avatar, Mode, DailyGoalMinutes, Hidden.Count);
+}
 
 /// <summary>Profile rules: at most <see cref="MaxProfiles"/> on this PC, unique nicknames, avatars from <see cref="Avatars"/>.</summary>
 public static partial class Profiles
@@ -65,7 +77,8 @@ public static partial class Profiles
 
     public static bool IsValid(Profile p) =>
         IdPattern().IsMatch(p.Id) && p.Name is not null && p.Name == p.Name.Trim() && p.Name.Length is >= 1 and <= MaxNameLength
-        && !p.Name.Any(char.IsControl) && Avatars.Contains(p.Avatar) && Enum.IsDefined(p.Mode) && p.DailyGoalMinutes is >= 1 and <= 240;
+        && !p.Name.Any(char.IsControl) && Avatars.Contains(p.Avatar) && Enum.IsDefined(p.Mode) && p.DailyGoalMinutes is >= 1 and <= 240
+        && p.Hidden.All(l => l is >= 1 and <= 6) && p.Hidden.SequenceEqual(p.Hidden.Distinct().Order());
 
     /// <summary>A list the app can keep: 1 to <see cref="MaxProfiles"/> valid profiles with unique ids and nicknames.</summary>
     public static bool IsValidList(IReadOnlyList<Profile> list) =>
@@ -89,7 +102,20 @@ public static partial class Profiles
     {
         var old = list.SingleOrDefault(p => p.Id == id) ?? throw new ArgumentException("That profile no longer exists.", nameof(id));
         var goal = old.Mode == mode ? old.DailyGoalMinutes : DefaultGoal(mode);
-        return Checked([.. list.Select(p => p.Id == id ? new Profile(id, CleanName(name), avatar, mode, goal) : p)], name);
+        return Checked([.. list.Select(p => p.Id == id ? p with { Name = CleanName(name), Avatar = avatar, Mode = mode, DailyGoalMinutes = goal } : p)], name);
+    }
+
+    /// <summary>The list with the levels (1..6) profile <paramref name="id"/> keeps off the kid shelves set to <paramref name="levels"/>.</summary>
+    public static IReadOnlyList<Profile> HideLevels(IReadOnlyList<Profile> list, string id, IEnumerable<int> levels)
+    {
+        var old = list.SingleOrDefault(p => p.Id == id) ?? throw new ArgumentException("That profile no longer exists.", nameof(id));
+        var hidden = levels.Distinct().Order().ToList();
+        if (hidden.Any(l => l is < 1 or > 6))
+        {
+            throw new ArgumentException("Levels are 1 to 6.", nameof(levels));
+        }
+
+        return Checked([.. list.Select(p => p.Id == id ? p with { HiddenLevels = hidden.Count > 0 ? hidden : null } : p)], old.Name);
     }
 
     /// <summary>The list without profile <paramref name="id"/>; the last profile cannot be deleted.</summary>

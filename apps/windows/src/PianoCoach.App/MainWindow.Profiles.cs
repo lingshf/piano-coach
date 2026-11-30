@@ -487,6 +487,20 @@ public sealed partial class MainWindow
         var tools = new CheckBox { Content = "Show piano setup and score import in kid mode", IsChecked = _parentTools };
         var lockNow = new Button { Content = "Lock the parent area" };
         var progress = new TextBlock { TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
+        var hide = Enumerable.Range(1, 6).Select(l => new CheckBox
+        {
+            Content = _catalog?.Level(l) is { } name ? $"{l} {name.Name.Zh} · {name.Name.En}" : $"Level {l}",
+            Tag = l,
+            MinWidth = 0,
+        }).ToList();
+        var hidePanel = new VariableSizedWrapGrid { Orientation = Orientation.Horizontal, ItemWidth = 200 };
+        foreach (var box in hide)
+        {
+            AutomationProperties.SetAutomationId(box, $"ParentHideLevel{box.Tag}");
+            hidePanel.Children.Add(box);
+        }
+
+        IEnumerable<int> Hidden() => hide.Where(b => b.IsChecked == true).Select(b => (int)b.Tag);
         foreach (var (element, id) in new (FrameworkElement, string)[]
         {
             (list, "ParentProfiles"), (name, "ParentName"), (avatar, "ParentAvatar"), (mode, "ParentMode"), (add, "ParentAdd"),
@@ -551,6 +565,11 @@ public sealed partial class MainWindow
                 name.Text = p.Name;
                 avatar.SelectedItem = p.Avatar;
                 mode.SelectedIndex = p.Mode == ProfileMode.Kid ? 0 : 1;
+                foreach (var box in hide)
+                {
+                    box.IsChecked = p.Hidden.Contains((int)box.Tag);
+                }
+
                 delete.IsEnabled = _profileList.Count > 1;
                 _ = ShowProgress(p);
             }
@@ -566,7 +585,16 @@ public sealed partial class MainWindow
                 status.Text = done;
                 if (_profile is { } current && _profileList.FirstOrDefault(p => p.Id == current.Id) is { } updated && updated != current)
                 {
-                    UseProfile(updated);
+                    if (updated with { HiddenLevels = current.HiddenLevels } == current)
+                    {
+                        // Only the kid shelves changed: keep the practice going.
+                        _profile = updated;
+                        RefreshKidHome();
+                    }
+                    else
+                    {
+                        UseProfile(updated);
+                    }
                 }
                 else if (_profile is not null)
                 {
@@ -596,7 +624,12 @@ public sealed partial class MainWindow
         {
             if (list.SelectedItem is ProfileItem { Profile: var p })
             {
-                await Run(() => _profiles.ChangeAsync(_parent, p.Id, name.Text, Avatar(), Mode()), "Saved.", _ => p.Id);
+                var hidden = Hidden().ToList();
+                await Run(async () =>
+                {
+                    await _profiles.ChangeAsync(_parent, p.Id, name.Text, Avatar(), Mode());
+                    return await _profiles.HideLevelsAsync(_parent, p.Id, hidden);
+                }, "Saved.", _ => p.Id);
             }
         };
         delete.Click += async (_, _) =>
@@ -636,6 +669,8 @@ public sealed partial class MainWindow
                     {
                         new TextBlock { Text = $"Up to {Profiles.MaxProfiles} players. Only a nickname and a picture; everything stays on this PC.", TextWrapping = TextWrapping.Wrap },
                         list, name, avatar, mode,
+                        new TextBlock { Text = "Hide these levels from the kid's shelves", Margin = new Thickness(0, 4, 0, 0) },
+                        hidePanel,
                         new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { save, add, delete } },
                         status,
                         new TextBlock { Text = "📈 练习记录 · Progress", Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"] },
