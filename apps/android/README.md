@@ -8,8 +8,9 @@ and follows the [domain](../../docs/domain.md).
 
 ## Install (sideload)
 
-1. Open the latest green run of the **android** workflow on branch `android-native` and download
-   the `piano-coach-debug-apk` artifact (a zip containing `app-debug.apk`).
+1. Open the latest green run of the **android** workflow on branch `main` and download
+   the `piano-coach-debug-apk` artifact (a zip containing `app-debug.apk`), or run
+   `gh run download <run-id> -n piano-coach-debug-apk`.
 2. Copy the APK to the tablet/phone and open it (allow "Install unknown apps" for your file
    manager), or run `adb install -r app-debug.apk`.
 
