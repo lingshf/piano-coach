@@ -439,7 +439,7 @@ try {
     Start-Sleep -Milliseconds 800
     # Pause the whole-piece practice started above: step 4's piano plays the scale on connecting, which would otherwise
     # complete it and add a fourth history entry.
-    Click 'PauseButton'
+    (Find 'PauseButton').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
     Wait-Until { if ((Find-Once 'PauseButton').Current.Name -eq 'Resume') { $true } } 10 'the practice to pause' | Out-Null
 
     # 3. With a piano connected the demo plays on it (D8/R7): the fake piano records it, ending with All Notes Off.
