@@ -72,11 +72,17 @@ public sealed partial class MainWindow
 
         var tags = new HashSet<string>();
         var lengths = new HashSet<PieceLength>();
-        var chips = new StackPanel { Spacing = 6 };
+        var chips = new StackPanel { Spacing = 10 };
         void AddChipRow(string label, IEnumerable<(string Id, string Text, Action<bool> Toggle)> values)
         {
-            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-            row.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center, MinWidth = 110, Opacity = 0.8 });
+            // The chips wrap onto more lines (no scrolling); the labels stay in one column so every line starts at the same x.
+            var line = new Grid { ColumnSpacing = 12 };
+            line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(130) });
+            line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            line.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 5, 0, 0), TextWrapping = TextWrapping.Wrap, Opacity = 0.8 });
+            var row = new WrapPanel { HorizontalSpacing = 6, VerticalSpacing = 6 };
+            Grid.SetColumn(row, 1);
+            line.Children.Add(row);
             foreach (var (id, text, toggle) in values)
             {
                 var chip = new ToggleButton { Content = text, CornerRadius = new CornerRadius(14), Padding = new Thickness(10, 3, 10, 4) };
@@ -86,14 +92,7 @@ public sealed partial class MainWindow
                 row.Children.Add(chip);
             }
 
-            chips.Children.Add(new ScrollViewer
-            {
-                Content = row,
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-                HorizontalScrollMode = ScrollMode.Enabled,
-                VerticalScrollMode = ScrollMode.Disabled,
-                VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            });
+            chips.Children.Add(line);
         }
 
         var list = new ListView { SelectionMode = ListViewSelectionMode.Single, IsItemClickEnabled = true };
@@ -152,7 +151,7 @@ public sealed partial class MainWindow
         var header = new Grid { ColumnSpacing = 12 };
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        header.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { search, level, sort } });
+        header.Children.Add(new WrapPanel { HorizontalSpacing = 12, VerticalSpacing = 8, Children = { search, level, sort } });
         Grid.SetColumn(open, 1);
         header.Children.Add(open);
         var page = new Grid { RowSpacing = 12, Padding = new Thickness(24, 8, 24, 16) };
@@ -169,7 +168,15 @@ public sealed partial class MainWindow
         Grid.SetRow(list, 3);
         page.Children.Add(list);
         LibraryPage.Children.Clear();
-        LibraryPage.Children.Add(page);
+        // Narrow windows: the wrapped filters can fill the height, so the page scrolls vertically (never sideways) with the list.
+        list.MinHeight = 320;
+        LibraryPage.Children.Add(new ScrollViewer
+        {
+            Content = page,
+            HorizontalScrollMode = ScrollMode.Disabled,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        });
         _refreshLibrary = () =>
         {
             byPiece = Scores.ToDictionary(s => s.Piece);
