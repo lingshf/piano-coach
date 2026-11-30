@@ -625,11 +625,7 @@ public sealed partial class MainWindow
             if (list.SelectedItem is ProfileItem { Profile: var p })
             {
                 var hidden = Hidden().ToList();
-                await Run(async () =>
-                {
-                    await _profiles.ChangeAsync(_parent, p.Id, name.Text, Avatar(), Mode());
-                    return await _profiles.HideLevelsAsync(_parent, p.Id, hidden);
-                }, "Saved.", _ => p.Id);
+                await Run(() => _profiles.ChangeAsync(_parent, p.Id, name.Text, Avatar(), Mode(), hidden), "Saved.", _ => p.Id);
             }
         };
         delete.Click += async (_, _) =>

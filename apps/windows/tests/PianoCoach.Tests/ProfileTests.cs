@@ -139,6 +139,43 @@ public sealed class ProfileTests : IDisposable
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => store.HideLevelsAsync(gate, kid.Id, [1]));
     }
 
+    /// <summary>M0 #80 R1: Save is one checked write; locking the parent area while it waits for the file saves both changes, never half.</summary>
+    [Fact]
+    public async Task SavingANameAndHiddenLevelsIsOneWrite()
+    {
+        using var store = new ProfileStore(_dir);
+        var me = (await store.LoadAsync()).Profiles[0];
+        var gate = OpenGate();
+        await store.HideLevelsAsync(gate, me.Id, [2]);
+
+        var mutexName = @"Local\PianoCoach.Profiles." + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Path.GetFullPath(store.FilePath).ToUpperInvariant())));
+        using var held = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var holder = new Thread(() =>
+        {
+            using var mutex = new Mutex(false, mutexName);
+            mutex.WaitOne();
+            held.Set();
+            release.Wait();
+            mutex.ReleaseMutex();
+        });
+        holder.Start();
+        held.Wait();
+        var save = store.ChangeAsync(gate, me.Id, "MeNew", me.Avatar, me.Mode, [3]);
+        await Task.Delay(300);
+        gate.Close();
+        release.Set();
+        holder.Join();
+
+        var saved = (await save).Profiles.Single(p => p.Id == me.Id);
+        Assert.Equal("MeNew", saved.Name);
+        Assert.Equal([3], saved.Hidden);
+        using var again = new ProfileStore(_dir);
+        Assert.Equal(saved, (await again.LoadAsync()).Profiles.Single(p => p.Id == me.Id));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => store.ChangeAsync(gate, me.Id, "Late", me.Avatar, me.Mode, [4]));
+        Assert.Equal(saved, (await store.LoadAsync()).Profiles.Single(p => p.Id == me.Id));
+    }
+
     [Fact]
     public async Task ProfilesAreCreatedRenamedAndDeletedWithTheirHistory()
     {

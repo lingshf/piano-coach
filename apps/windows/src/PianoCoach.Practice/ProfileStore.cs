@@ -30,8 +30,19 @@ public sealed class ProfileStore(string dir) : IDisposable
     public Task<ProfileState> CreateAsync(ParentGate parent, string name, string avatar, ProfileMode mode) =>
         RunAsync(parent, list => Profiles.Add(list, Guid.NewGuid().ToString("N"), name, avatar, mode));
 
-    public Task<ProfileState> ChangeAsync(ParentGate parent, string id, string name, string avatar, ProfileMode mode) =>
-        RunAsync(parent, list => Profiles.Change(list, id, name, avatar, mode));
+    /// <summary>
+    /// Renames a profile and, with <paramref name="hiddenLevels"/>, sets its hidden levels too: one parent check and one
+    /// write, so both changes are saved or neither is.
+    /// </summary>
+    public Task<ProfileState> ChangeAsync(ParentGate parent, string id, string name, string avatar, ProfileMode mode, IEnumerable<int>? hiddenLevels = null)
+    {
+        var hidden = hiddenLevels?.ToList();
+        return RunAsync(parent, list =>
+        {
+            var changed = Profiles.Change(list, id, name, avatar, mode);
+            return hidden is null ? changed : Profiles.HideLevels(changed, id, hidden);
+        });
+    }
 
     /// <summary>Sets the levels the profile's kid shelves leave out.</summary>
     public Task<ProfileState> HideLevelsAsync(ParentGate parent, string id, IEnumerable<int> levels) =>
