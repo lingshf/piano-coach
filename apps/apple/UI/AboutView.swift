@@ -12,7 +12,7 @@ struct AboutView: View {
     }
 
     private static let repository = URL(string: "https://github.com/lingwindstudio/piano-coach")!
-    private static let buildInstructions = URL(string: "https://github.com/lingwindstudio/piano-coach/tree/main/apps/apple")!
+    private static let buildInstructions = repository.appending(path: "tree/main/apps/apple")
 
     var body: some View {
         List {
