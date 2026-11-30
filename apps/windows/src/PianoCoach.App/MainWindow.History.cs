@@ -165,7 +165,7 @@ public sealed partial class MainWindow
             _historyLoaded = true;
             _entries = state.Entries;
             ShowHistory(state.Entries);
-            RefreshKidHome();
+            RefreshToday();
             if (state.SetAsideAs is { } aside)
             {
                 Show(InfoBarSeverity.Warning, "The practice history could not be read", $"It was kept as {aside} in {HistoryDir} and a new history was started.");
