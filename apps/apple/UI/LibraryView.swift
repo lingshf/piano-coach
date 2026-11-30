@@ -96,7 +96,7 @@ struct LibraryView: View {
     }
 
     private func deleteImported(_ files: [ScoreFile]) {
-        if navigation.path.contains(where: files.contains) {
+        if navigation.path.contains(where: { files.contains($0) }) {
             navigation.path = []
         }
         Task {
