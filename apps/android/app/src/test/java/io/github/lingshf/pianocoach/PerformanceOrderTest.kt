@@ -174,6 +174,48 @@ class PerformanceOrderTest {
     }
 
     @Test
+    fun crossStaffNotesAndPrincipalNotesDelayedAfterGraceNotesAreLinked() {
+        val xml =
+            """
+            <score-partwise><part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+            <part id="P1"><measure number="1"><attributes><divisions>2</divisions><time><beats>4</beats><beat-type>4</beat-type></time><staves>2</staves></attributes>
+            <note><grace/><pitch><step>F</step><octave>4</octave></pitch><voice>1</voice><type>eighth</type><staff>1</staff></note>
+            <note><pitch><step>C</step><octave>5</octave></pitch><duration>2</duration><voice>1</voice><staff>1</staff></note>
+            <note><pitch><step>D</step><octave>5</octave></pitch><duration>2</duration><voice>1</voice><staff>1</staff></note>
+            <note><pitch><step>E</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice><staff>1</staff></note>
+            <backup><duration>8</duration></backup>
+            <note><pitch><step>G</step><octave>4</octave></pitch><duration>2</duration><voice>2</voice><staff>1</staff></note>
+            <note><pitch><step>C</step><octave>3</octave></pitch><duration>6</duration><voice>2</voice><staff>2</staff></note>
+            </measure></part></score-partwise>
+            """.trimIndent()
+        // Verovio keeps the G in the lower staff's layer, drawn on the upper one, and delays the C after the grace F.
+        val mei =
+            ExpectedEventBuilder.parseMei(
+                """
+                <mei xmlns="http://www.music-encoding.org/ns/mei"><music><body><mdiv><score><section>
+                <measure xml:id="m1" n="1">
+                  <staff n="1"><layer><note xml:id="g" grace="unacc"/><note xml:id="c5"/><note xml:id="d5"/><note xml:id="e5"/></layer></staff>
+                  <staff n="2"><layer><chord xml:id="ch" staff="1"><note xml:id="g4"/></chord><note xml:id="c3"/></layer></staff>
+                </measure></section></score></mdiv></body></music></mei>
+                """.trimIndent(),
+            )
+        val timemap =
+            listOf(
+                TimemapEntry(0.0, listOf("g", "g4", "c3"), "m1"),
+                TimemapEntry(0.5, listOf("c5"), null),
+                TimemapEntry(1.0, listOf("d5"), null),
+                TimemapEntry(2.0, listOf("e5"), null),
+            )
+        val pitches = mapOf("g" to 65, "c5" to 72, "d5" to 74, "e5" to 76, "g4" to 67, "c3" to 48)
+        val score = LoadedScore(ScoreInfo("x.musicxml", "x"), timemap, mei, pitches, PerformanceScore.parse(xml))
+        assertEquals(
+            listOf(listOf("c5", "g4"), listOf("d5"), listOf("e5")),
+            score.events(HandSelection.RIGHT).map { e -> e.noteIds.sorted() },
+        )
+        assertEquals(listOf(listOf("c3")), score.events(HandSelection.LEFT).map { it.noteIds })
+    }
+
+    @Test
     fun trailingRestMeasuresAreFollowedAndPlayedToTheirEnd() {
         val xml =
             """
