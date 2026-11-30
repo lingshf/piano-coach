@@ -120,6 +120,9 @@ fun PianoCoachScreen(
             onClose = { showLibrary = false },
         )
     }
+    state.editingDetails?.let { info ->
+        ImportDetailsDialog(info, state.library, state.detailsError, onSave = core::saveDetails, onClose = core::closeDetails)
+    }
     val selected = state.selected
     if (showHistory && selected != null) {
         val scoreId = AppCore.historyId(selected)
@@ -181,6 +184,7 @@ fun PianoCoachScreen(
                             onTempoPercent = core::setTempoPercent,
                             onMetronome = core::setMetronome,
                             onStartTempo = core::startTempo,
+                            onEditDetails = core::editDetails,
                         )
                     }
                     val input = @Composable { m: Modifier -> inputPanel(m) }

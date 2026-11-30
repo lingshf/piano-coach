@@ -213,6 +213,15 @@ object ScoreImport {
                 ?.takeIf { it.isNotEmpty() }
         }
 
+    /** The composer a MusicXML text names (`<creator type="composer">`), if any. */
+    fun composer(musicXml: String): String? =
+        Regex("""<creator\b[^>]*\btype\s*=\s*["']composer["'][^>]*>([^<]*)</creator>""")
+            .find(musicXml)
+            ?.groupValues
+            ?.get(1)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+
     const val EXTENSION = "musicxml"
     private const val CONTAINER = "META-INF/container.xml"
     const val MAX_ENTRIES = 1000

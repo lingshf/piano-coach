@@ -721,6 +721,38 @@ class EmulatorJourneyTest {
                 s.performanceOrder &&
                 vm.practice.view.value != null
         }
+        // The import asks for its library details (docs/ux.md), prefilled from the file; level 2 and a tag are saved.
+        waitFor("the details dialog") { vm.ui.value.editingDetails != null }
+        val prefilled =
+            checkNotNull(
+                vm.ui.value.editingDetails
+                    ?.details,
+            )
+        compose.onNodeWithTag("detailsTitleEn").assertTextContains(prefilled.title.en)
+        compose.onNodeWithTag("detailsLevel-2").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithTag("detailsTags").performScrollTo().performTextInput("Coda, repeats")
+        shot("emu-an23-import-details")
+        compose.onNodeWithTag("saveDetails").performSemanticsAction(SemanticsActions.OnClick)
+        waitFor("the details saved") {
+            vm.ui.value.editingDetails == null &&
+                vm.ui.value.selected
+                    ?.piece
+                    ?.level == 2
+        }
+        assertEquals(
+            setOf("coda", "repeats"),
+            vm.ui.value.selected
+                ?.piece
+                ?.tags,
+        )
+        assertEquals(
+            "saving the details keeps the loaded score",
+            vm.ui.value.selected
+                ?.asset,
+            vm.core.loadedScore
+                ?.info
+                ?.asset,
+        )
         val imported = checkNotNull(vm.ui.value.selected)
         try {
             assertEquals("measure 1 is played three times, 3 and 4 twice", mapOf(1 to 3, 3 to 2, 4 to 2), vm.ui.value.repeats)
@@ -822,6 +854,8 @@ class EmulatorJourneyTest {
         }
         for (name in listOf("synthetic-nested-repeats.musicxml", "synthetic-single-staff.musicxml")) {
             onUi { vm.core.importScore({ name }) { assets.open("complex/$name") } }
+            waitFor("$name's details asked for") { vm.ui.value.editingDetails != null || vm.ui.value.importError != null }
+            onUi { vm.core.closeDetails() }
             waitFor("$name imported and engraved", 90_000) {
                 val s = vm.ui.value
                 (s.selected?.imported == true && s.selected?.title != null && !s.loading && s.pages.isNotEmpty() && vm.core.loadedScore?.info == s.selected) ||

@@ -51,6 +51,7 @@ import pianocoach.profile.Profiles
 import pianocoach.profile.ScoreZoom
 import pianocoach.score.ExpectedEvent
 import pianocoach.score.HandSelection
+import pianocoach.score.ImportDetails
 import pianocoach.score.LibraryCatalog
 import pianocoach.score.LibraryFilter
 import pianocoach.score.PerformanceScore
@@ -73,6 +74,9 @@ data class AppUiState(
     val audioError: String? = null,
     val importing: Boolean = false,
     val importError: String? = null,
+    /** The imported score whose library details are being edited: right after import, prefilled from the file. */
+    val editingDetails: ScoreInfo? = null,
+    val detailsError: String? = null,
     val pages: List<ScorePage> = emptyList(),
     /** Counts published engravings: the view redraws (and re-reports) every page of a new one, even one equal to the last. */
     val engraving: Int = 0,
@@ -468,7 +472,7 @@ class AppCore(
             try {
                 val info = backend.importScore(displayName, open)
                 val list = backend.listScores()
-                _ui.update { it.copy(scores = list) }
+                _ui.update { it.copy(scores = list, editingDetails = info, detailsError = null) }
                 selectScore(info)
             } catch (e: CancellationException) {
                 throw e
@@ -477,6 +481,41 @@ class AppCore(
             } finally {
                 imports--
                 _ui.update { it.copy(importing = imports > 0) }
+            }
+        }
+    }
+
+    /** Opens the library details of an imported score (docs/ux.md) for editing. */
+    fun editDetails(info: ScoreInfo) {
+        if (info.imported) _ui.update { it.copy(editingDetails = info, detailsError = null) }
+    }
+
+    /** Closes the details unchanged; an import keeps the details prefilled from its file. */
+    fun closeDetails() {
+        _ui.update { it.copy(editingDetails = null, detailsError = null) }
+    }
+
+    /** Saves [details] for [info]; the list and selection show them without reloading the score. */
+    fun saveDetails(
+        info: ScoreInfo,
+        details: ImportDetails,
+    ) {
+        scope.launch {
+            try {
+                val saved = backend.saveDetails(info, details)
+                val list = backend.listScores()
+                _ui.update { s ->
+                    s.copy(
+                        scores = list,
+                        selected = s.selected?.let { if (it.imported && it.asset == saved.asset) saved else it },
+                        editingDetails = null,
+                        detailsError = null,
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _ui.update { it.copy(detailsError = "Could not save the details: ${e.message ?: "unknown error"}") }
             }
         }
     }
@@ -491,7 +530,7 @@ class AppCore(
             try {
                 backend.deleteScore(info)
                 val list = backend.listScores()
-                _ui.update { it.copy(scores = list, importError = null) }
+                _ui.update { s -> s.copy(scores = list, importError = null, editingDetails = s.editingDetails?.takeIf { it.asset != info.asset }) }
                 if (_ui.value.selected == info) {
                     // A practice of the deleted score is not saved.
                     waitRun = null

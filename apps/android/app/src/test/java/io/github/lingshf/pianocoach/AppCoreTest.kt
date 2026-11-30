@@ -24,8 +24,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import pianocoach.input.KeyEvent
 import pianocoach.practice.Section
+import pianocoach.score.Bilingual
 import pianocoach.score.ExpectedEventBuilder
 import pianocoach.score.HandSelection
+import pianocoach.score.ImportDetails
+import pianocoach.score.LibraryCatalog
+import pianocoach.score.LibraryFilter
 import pianocoach.score.ScoreImport
 import java.io.File
 import java.io.InputStream
@@ -66,7 +70,16 @@ class AppCoreTest {
         ): ScoreInfo {
             val xml = ScoreImport.musicXml(open().use { ScoreImport.readBounded(it) })
             val name = ScoreImport.storedName(displayName(), imported.map { it.asset }.toSet())
-            return ScoreInfo(name, ScoreImport.title(xml) ?: name, imported = true).also { imported += it }
+            return ScoreInfo(name, name, imported = true).withDetails(ImportDetails.prefill(xml, name)).also { imported += it }
+        }
+
+        override suspend fun saveDetails(
+            info: ScoreInfo,
+            details: ImportDetails,
+        ): ScoreInfo {
+            val saved = info.withDetails(details)
+            imported.replaceAll { if (it.asset == info.asset) saved else it }
+            return saved
         }
 
         override suspend fun deleteScore(info: ScoreInfo) {
@@ -459,6 +472,61 @@ class AppCoreTest {
             assertNull(h.core.ui.value.importError)
             assertEquals(listOf(cMajor.info), h.core.ui.value.scores)
             assertEquals("removing the selected score selects the first", cMajor.info, h.core.ui.value.selected)
+        }
+
+    @Test
+    fun anImportAsksForItsLibraryDetailsPrefilledFromTheFileAndSavingThemKeepsTheLoadedScore() =
+        runTest(UnconfinedTestDispatcher()) {
+            val h = harness(cMajor)
+            h.backend.finishLoad(cMajor)
+            runCurrent()
+
+            val xml =
+                "<score-partwise><work><work-title>小星星 / Twinkle</work-title></work>" +
+                    "<identification><creator type=\"composer\">Mozart</creator></identification></score-partwise>"
+            h.core.importScore({ "twinkle.xml" }) { xml.byteInputStream() }
+            runCurrent()
+            val mine = h.core.ui.value.editingDetails!!
+            assertEquals("the details open for the new piece", mine, h.core.ui.value.selected)
+            assertEquals(ImportDetails(Bilingual("小星星", "Twinkle"), Bilingual("", "Mozart")), mine.details)
+            val loads = h.backend.loads.size
+
+            h.core.closeDetails()
+            assertNull(h.core.ui.value.editingDetails)
+            assertEquals(
+                "closing keeps the prefilled details",
+                mine,
+                h.core.ui.value.scores
+                    .last(),
+            )
+
+            h.core.editDetails(mine)
+            val details = ImportDetails(Bilingual("小星星", "Twinkle Twinkle"), Bilingual("莫扎特", "Mozart"), 2, setOf("folk", "hands-together"))
+            h.core.saveDetails(mine, details)
+            runCurrent()
+            val saved = h.core.ui.value.selected!!
+            assertNull(h.core.ui.value.editingDetails)
+            assertEquals(details, saved.details)
+            assertEquals(
+                saved,
+                h.core.ui.value.scores
+                    .last(),
+            )
+            assertEquals("the loaded score is not loaded again", loads, h.backend.loads.size)
+
+            // It is now in the library like a built-in piece: level, tag and search filters find it.
+            val library = LibraryCatalog(emptyList(), emptyList(), emptyList())
+            val scores = h.core.ui.value.scores
+
+            fun find(filter: LibraryFilter) = library.select(scores, filter, { it.piece }, { it.title })
+            assertEquals(listOf(saved), find(LibraryFilter(level = 2)))
+            assertEquals(listOf(saved), find(LibraryFilter(tags = setOf("hands-together"))))
+            assertEquals(listOf(saved), find(LibraryFilter(query = "莫扎特")))
+
+            h.core.deleteScore(saved)
+            runCurrent()
+            h.core.editDetails(cMajor.info)
+            assertNull("a bundled piece has no editable details", h.core.ui.value.editingDetails)
         }
 
     @Test
