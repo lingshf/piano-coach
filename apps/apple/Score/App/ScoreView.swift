@@ -169,6 +169,35 @@ struct ScoreView: View {
     static let pageSpacing = 12.0
 }
 
+/// A still picture of a score's first systems (the piece detail), scaled to the width it is given: no
+/// cursor, scrolling or gestures.
+struct ScorePreview: View {
+    let score: LoadedScore
+    /// How many systems to show from the top of the first page.
+    var systems = 2
+
+    var body: some View {
+        if let page = score.pages.first, page.viewBox.width > 0 {
+            // A little below the last shown system, so its lowest notes are not cut.
+            let bottom = page.systems.prefix(systems).map(\.maxY).max().map { $0 + 20 } ?? page.viewBox.height
+            let height = max(1, min(page.viewBox.height, bottom))
+            GeometryReader { geometry in
+                let width = geometry.size.width
+                PageCanvas(
+                    page: page, width: width, highlighted: [], matched: [], follow: nil, measureNumber: nil,
+                    pageNumber: 1, following: false, highlightColor: .accentColor
+                )
+                .frame(width: width, height: geometry.size.height, alignment: .top)
+                .clipped()
+            }
+            .aspectRatio(page.viewBox.width / height, contentMode: .fit)
+            .accessibilityElement()
+            .accessibilityLabel(Text("Score preview"))
+            .accessibilityIdentifier("scorePreview")
+        }
+    }
+}
+
 private struct OffsetRequest: Equatable {
     /// A new request scrolls even to the same offset.
     let sequence: Int

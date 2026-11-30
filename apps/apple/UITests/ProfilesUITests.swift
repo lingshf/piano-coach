@@ -35,18 +35,22 @@ final class ProfilesUITests: XCTestCase {
         tap(app.buttons["profile-Mia"])
         // Every user starts on Home and gets the same library.
         XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: 10))
-        app.openLibrary()
-        tap(textContaining("C Major Scale"))
+        app.openPiece("C Major Scale")
+        app.reveal(app.buttons["Connect piano"])
         tap(app.buttons["Connect piano"])
         tap(app.buttons["source.Fake Piano"])
         tap(app.buttons["Done"])
-        XCTAssertTrue(app.buttons["Demo"].exists, "the practice/demo picker is missing")
+        app.reveal(app.buttons["Right"])
         tap(app.buttons["Right"])
-        let goal = app.steppers.firstMatch
+        app.reveal(app.buttons["practiceMore"])
+        tap(app.buttons["practiceMore"])
+        let goal = app.steppers.matching(NSPredicate(format: "label BEGINSWITH 'Goal'")).firstMatch
         XCTAssertTrue(goal.waitForExistence(timeout: 10))
         goal.buttons.element(boundBy: 0).tap()
         goal.buttons.element(boundBy: 0).tap()
-        tap(app.buttons["Start"])
+        tap(app.buttons["practiceMoreDone"])
+        app.startFromDetail()
+        XCTAssertTrue(app.buttons["Demo"].waitForExistence(timeout: 10), "the practice/demo picker is missing")
 
         // One clean pass reaches a goal of one: three stars, a new best.
         playFromMenu("Play this piece")
@@ -79,10 +83,6 @@ final class ProfilesUITests: XCTestCase {
             usleep(200_000)
         }
         return query.count == count
-    }
-
-    private func textContaining(_ text: String) -> XCUIElement {
-        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
 
     private func playFromMenu(_ item: String) {

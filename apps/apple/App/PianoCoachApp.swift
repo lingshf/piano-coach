@@ -14,6 +14,8 @@ struct PianoCoachApp: App {
     @State private var profiles = ProfileModel()
     /// Shared by every profile: Home, Library and Settings read the same pieces.
     @State private var library = ScoreLibrary()
+    /// Each profile's practice settings per piece, kept while the app runs (across profile switches).
+    @State private var practiceSettings = PracticeSettingsStore()
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
@@ -24,6 +26,7 @@ struct PianoCoachApp: App {
                 .environment(fakePiano)
                 .environment(profiles)
                 .environment(library)
+                .environment(practiceSettings)
                 .task(id: settings.fakePianoEnabled) {
                     fakePiano.onTopologyChange = midi.refresh
                     midi.outputRefusal = { [fakePiano] id in fakePiano.refusal(for: id) }

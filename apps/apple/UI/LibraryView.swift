@@ -84,7 +84,7 @@ struct LibraryView: View {
 
     private func rows(_ files: [ScoreFile]) -> some View {
         ForEach(files) { score in
-            NavigationLink(value: score) {
+            NavigationLink(value: PieceRoute.detail(score)) {
                 LibraryRow(file: score, best: Stars.best(in: history.entries, scoreId: score.id))
             }
             .swipeActions {
@@ -96,7 +96,7 @@ struct LibraryView: View {
     }
 
     private func deleteImported(_ files: [ScoreFile]) {
-        if navigation.path.contains(where: { files.contains($0) }) {
+        if navigation.path.contains(where: { files.contains($0.file) }) {
             navigation.path = []
         }
         Task {

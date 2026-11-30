@@ -36,4 +36,62 @@ extension XCUIApplication {
         XCTAssertTrue(
             navigationBars["Settings"].waitForExistence(timeout: 10), "Settings did not open", file: file, line: line)
     }
+
+    /// Goes back one screen with the navigation bar's back button (on iPad the sidebar's bar comes first).
+    func goBack() {
+        let back = navigationBars.buttons["BackButton"].firstMatch
+        if back.waitForExistence(timeout: 5) {
+            back.tap()
+        } else {
+            navigationBars.buttons.element(boundBy: 0).tap()
+        }
+    }
+
+    /// Opens a piece's detail screen from the Library row whose label contains `title`.
+    func openPiece(_ title: String, file: StaticString = #filePath, line: UInt = #line) {
+        openLibrary(file: file, line: line)
+        let row = staticTexts.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 30), "no Library row \(title)", file: file, line: line)
+        row.tap()
+        XCTAssertTrue(
+            buttons["detailStart"].waitForExistence(timeout: 30), "the detail of \(title) did not open", file: file,
+            line: line)
+    }
+
+    /// Scrolls the piece detail until `element` is fully above Listen and Start, which stay at the bottom over the
+    /// list: the settings card sits below the preview.
+    func reveal(_ element: XCUIElement) {
+        _ = element.waitForExistence(timeout: 5)
+        let list = collectionViews.firstMatch
+        let bar = buttons["detailStart"]
+        for _ in 0..<6 {
+            guard list.exists else { return }
+            // A row far below may not exist until the list scrolls to it.
+            let below = !element.exists || element.frame.maxY > (bar.exists ? bar.frame.minY - 12 : list.frame.maxY)
+            if !below, element.isHittable { return }
+            // Drag a short way, so an element just below the bar does not pass the top of the list.
+            let start = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: below ? -160 : 160)))
+        }
+    }
+
+    /// Taps Start on the piece detail and waits for the practice screen; Start also starts the first pass.
+    func startFromDetail(file: StaticString = #filePath, line: UInt = #line) {
+        let start = buttons["detailStart"]
+        XCTAssertTrue(start.waitForExistence(timeout: 30), "no Start on the detail", file: file, line: line)
+        start.tap()
+        XCTAssertTrue(
+            scrollViews["scoreScroll"].firstMatch.waitForExistence(timeout: 30), "practice did not open", file: file,
+            line: line)
+    }
+
+    /// Taps Listen on the piece detail and waits for the practice screen playing the demo.
+    func listenFromDetail(file: StaticString = #filePath, line: UInt = #line) {
+        let listen = buttons["detailListen"]
+        XCTAssertTrue(listen.waitForExistence(timeout: 30), "no Listen on the detail", file: file, line: line)
+        listen.tap()
+        XCTAssertTrue(
+            scrollViews["scoreScroll"].firstMatch.waitForExistence(timeout: 30), "practice did not open", file: file,
+            line: line)
+    }
 }
