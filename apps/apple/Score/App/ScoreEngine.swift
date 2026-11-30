@@ -196,16 +196,6 @@ struct ScoreFile: Identifiable, Hashable, Sendable {
         composer: Bilingual(zh: "练习", en: "Exercise", pinyin: "lian xi"), level: 1, tags: ["five-finger", "scales"],
         key: "C major", metre: "4/4", file: "scores/c-major-scale.musicxml")
 
-    /// A piece from the private lingshf/scores checkout, read in place (`PrivateLibrary`).
-    init?(private source: PrivatePiece) {
-        guard let format = ScoreFormat(rawValue: source.url.pathExtension.lowercased()) else {
-            return nil
-        }
-        self.init(
-            id: source.id, url: source.url, title: source.piece.title.inLanguage(chinese: Self.chinese),
-            format: format, isImported: false, attribution: source.piece.attribution, piece: source.piece)
-    }
-
     var isPrivate: Bool { id.hasPrefix(PrivateLibrary.idPrefix) }
 
     static func bundled() -> [ScoreFile] {
@@ -241,4 +231,17 @@ struct ScoreFile: Identifiable, Hashable, Sendable {
 
 extension String {
     fileprivate func nilIfEqual(to other: String) -> String? { isEmpty || self == other ? nil : self }
+}
+
+extension ScoreFile {
+    // In an extension so the memberwise initializer stays available.
+    /// A piece from the private lingshf/scores checkout, read in place (`PrivateLibrary`).
+    init?(private source: PrivatePiece) {
+        guard let format = ScoreFormat(rawValue: source.url.pathExtension.lowercased()) else {
+            return nil
+        }
+        self.init(
+            id: source.id, url: source.url, title: source.piece.title.inLanguage(chinese: Self.chinese),
+            format: format, isImported: false, attribution: source.piece.attribution, piece: source.piece)
+    }
 }
