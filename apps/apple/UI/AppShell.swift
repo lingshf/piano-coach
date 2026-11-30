@@ -84,6 +84,8 @@ struct AppShell: View {
                     }
             }
         }
+        // Beside the screen, also in portrait, rather than an overlay that hides it (docs/ux.md Platforms).
+        .navigationSplitViewStyle(.balanced)
         .environment(navigation)
         .sheet(isPresented: $navigation.showDevices) {
             DevicesView()
