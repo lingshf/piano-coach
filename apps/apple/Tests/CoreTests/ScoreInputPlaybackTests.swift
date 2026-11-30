@@ -320,4 +320,13 @@ struct PlaybackTests {
         #expect(ScoreFollowTarget.find(in: pages, measure: "a2", notes: ["n-b3"])?.follow.measureIDs == ["a2"])
         #expect(ScoreFollowTarget.find(in: pages) == nil)
     }
+
+    @Test func notesNoPageDrawsFallBackToTheRestingMeasure() throws {
+        let pages = [try Self.page(["a1", "a2", "a3"]), try Self.page(["b1", "b2", "b3"])]
+        let target = ScoreFollowTarget.find(in: pages, notes: ["n-gone"], resting: ["b2"])
+        #expect(target?.page == 1)
+        #expect(target?.follow.measureIDs == ["b2"])
+        #expect(ScoreFollowTarget.find(in: pages, notes: ["n-a3"], resting: ["b2"])?.follow.measureIDs == ["a3"])
+        #expect(ScoreFollowTarget.find(in: pages, measure: "gone", resting: ["b2"]) == nil)
+    }
 }

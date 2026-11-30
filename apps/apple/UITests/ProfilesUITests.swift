@@ -50,7 +50,7 @@ final class ProfilesUITests: XCTestCase {
         goal.buttons.element(boundBy: 0).tap()
         tap(app.buttons["practiceMoreDone"])
         app.startFromDetail()
-        XCTAssertTrue(app.buttons["Demo"].waitForExistence(timeout: 10), "the practice/demo picker is missing")
+        XCTAssertTrue(app.buttons["demoToggle"].waitForExistence(timeout: 10), "the Demo toggle is missing")
 
         // One clean pass reaches a goal of one: three stars, a new best.
         playFromMenu("Play this piece")
@@ -61,7 +61,7 @@ final class ProfilesUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["newBest"].exists, "the first stars are not a new best")
         snapshot("17-report-stars")
         tap(app.buttons["Close"])
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        tap(app.buttons["practiceBack"])
 
         let entries = app.descendants(matching: .any).matching(identifier: "historyEntry")
         app.openSection("history")

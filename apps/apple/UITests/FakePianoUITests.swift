@@ -20,37 +20,53 @@ final class FakePianoUITests: XCTestCase {
         // Start on the detail starts the first pass with the hands chosen there.
         tapOnDetail(app.buttons["Right"])
         app.startFromDetail()
-        XCTAssertTrue(app.staticTexts["Pass 1 · Clean in a row 0/3"].waitForExistence(timeout: 10))
+        XCTAssertTrue(progress("Pass 1 · Clean 0/3").waitForExistence(timeout: 10))
 
         // One pass with a wrong note: the streak stays at 0 and pass 2 begins.
         playFromMenu("Play this piece (1 wrong note)")
-        XCTAssertTrue(app.staticTexts["Pass 2 · Clean in a row 0/3"].waitForExistence(timeout: 30))
+        XCTAssertTrue(progress("Pass 2 · Clean 0/3").waitForExistence(timeout: 30))
         snapshot("1-practice-after-wrong-note")
+        // A piano is connected, so the on-screen keyboard starts hidden and the score has the room.
+        XCTAssertEqual(app.buttons["keyboardToggle"].label, "Show keyboard")
+        snapshot("46-practice")
+
+        // The settings chip pauses practice first, then shows the detail's settings; Done leaves it paused.
+        let chip = app.buttons["settingsChip"]
+        XCTAssertTrue(chip.label.hasPrefix("Right"), chip.label)
+        tap(chip)
+        XCTAssertTrue(app.buttons["practiceSettingsDone"].waitForExistence(timeout: 10), "the settings did not open")
+        snapshot("47-practice-settings-chip")
+        tap(app.buttons["practiceSettingsDone"])
+        XCTAssertTrue(app.buttons["Resume"].waitForExistence(timeout: 10), "the chip did not pause practice")
+        XCTAssertTrue(progress("Pass 2 · Clean 0/3").exists, "the chip moved practice on")
+        tap(app.buttons["Resume"])
 
         // Pull the cable: practice pauses.
         tap(app.buttons["fakePianoUnplug"])
         let banner = app.descendants(matching: .any)
             .matching(NSPredicate(format: "label CONTAINS 'Piano disconnected'")).firstMatch
         XCTAssertTrue(banner.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Resume"].exists, "practice did not pause on disconnect")
+        XCTAssertTrue(app.buttons["reconnectButton"].exists, "the banner offers no Reconnect")
         snapshot("2-disconnected")
 
         // Plug back in, reconnect by hand (never automatic); the demo now plays on it too. Resume.
         tap(app.buttons["fakePianoPlugIn"])
-        tap(app.buttons["Reconnect"])
+        tap(app.buttons["reconnectButton"])
         tap(app.buttons["source.Fake Piano"])
-        XCTAssertTrue(routeLabel("Plays on Fake Piano").waitForExistence(timeout: 5))
         snapshot("3a-devices-fake-piano-selected")
         tap(app.buttons["Done"])
+        XCTAssertTrue(pianoDot("Fake Piano").waitForExistence(timeout: 5))
         tap(app.buttons["Resume"])
 
         // A clean pass after reconnecting counts.
         playFromMenu("Play this piece")
-        XCTAssertTrue(app.staticTexts["Pass 3 · Clean in a row 1/3"].waitForExistence(timeout: 30))
+        XCTAssertTrue(progress("Pass 3 · Clean 1/3").waitForExistence(timeout: 30))
         snapshot("3-practice-clean-pass")
 
         // The whole demo reaches the fake piano: the output check (CC123), exactly the right-hand notes,
         // each released, then CC123.
-        tap(app.buttons["Demo"])
+        setDemo(true)
         playFromMenu("Clear demo-out log")
         tap(app.buttons["Play"])
         XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
@@ -62,11 +78,11 @@ final class FakePianoUITests: XCTestCase {
         // Playing the fake piano during the demo does not count as practice.
         playFromMenu("Play this piece")
         waitForScriptEnd()
-        tap(app.buttons["Practice"])
-        XCTAssertTrue(app.staticTexts["Pass 3 · Clean in a row 1/3"].exists, "demo-mode input was counted")
+        setDemo(false)
+        XCTAssertTrue(progress("Pass 3 · Clean 1/3").exists, "demo-mode input was counted")
 
         // Stop part-way releases every sounding note.
-        tap(app.buttons["Demo"])
+        setDemo(true)
         playFromMenu("Clear demo-out log")
         tap(app.buttons["Play"])
         sleep(2)
@@ -88,8 +104,8 @@ final class FakePianoUITests: XCTestCase {
         tap(app.buttons["Stop"])
 
         // The report matches the core replay of this journey (FakePianoScriptTests.e2eJourneyExpectations).
-        tap(app.buttons["Practice"])
-        tap(app.buttons["End"])
+        setDemo(false)
+        endPractice()
         XCTAssertTrue(app.navigationBars["Practice report"].waitForExistence(timeout: 10))
         snapshot("6-report")
         assertReportRow("Events completed", "32")
@@ -112,7 +128,7 @@ final class FakePianoUITests: XCTestCase {
         connectOnDetail()
         tapOnDetail(app.buttons["Right"])
         app.startFromDetail()
-        XCTAssertTrue(app.staticTexts["Pass 1 · Clean in a row 0/3"].waitForExistence(timeout: 10))
+        XCTAssertTrue(progress("Pass 1 · Clean 0/3").waitForExistence(timeout: 10))
 
         // Reconnect the same fake piano mid-script (a slow script, so UI steps land inside it).
         playFromMenu("Play this piece slowly")
@@ -120,10 +136,10 @@ final class FakePianoUITests: XCTestCase {
         tap(app.buttons["fakePianoUnplug"])
         // Progress when the script was cut off; the slow script may already have finished a pass on a
         // slow runner, so compare against this rather than a fixed pass.
-        let passLabel = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Clean in a row'")).firstMatch
+        let passLabel = app.staticTexts["practiceProgress"]
         let progressAtUnplug = passLabel.label
         tap(app.buttons["fakePianoPlugIn"])
-        tap(app.buttons["Reconnect"])
+        tap(app.buttons["reconnectButton"])
         tap(app.buttons["source.Fake Piano"])
         tap(app.buttons["Done"])
         tap(app.buttons["Resume"])
@@ -137,11 +153,11 @@ final class FakePianoUITests: XCTestCase {
         // Leave the score mid-script and practise another one.
         playFromMenu("Play this piece slowly")
         XCTAssertTrue(statusContains("playing"), app.staticTexts["fakePianoStatus"].label)
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        tap(app.buttons["practiceBack"])
         app.openPiece("C Major Scale")
         tapOnDetail(app.buttons["Right"])
         app.startFromDetail()
-        XCTAssertTrue(app.staticTexts["Pass 1 · Clean in a row 0/3"].waitForExistence(timeout: 10))
+        XCTAssertTrue(progress("Pass 1 · Clean 0/3").waitForExistence(timeout: 10))
         let afterExit = app.staticTexts["fakePianoStatus"].label
         sleep(4)
         snapshot("8-new-score-after-mid-script-exit")
@@ -170,7 +186,7 @@ final class FakePianoUITests: XCTestCase {
         XCTAssertFalse(demoLog.contains("+"), "an unconnected piano received the demo: \(demoLog)")
 
         // Connect the fake piano (from the route button): the demo plays on it.
-        tap(routeLabel("Plays on this device"))
+        tap(app.buttons["practicePiano"])
         tap(app.buttons["source.Fake Piano"])
         XCTAssertTrue(routeLabel("Plays on Fake Piano").waitForExistence(timeout: 5))
         tap(app.buttons["Done"])
@@ -188,7 +204,7 @@ final class FakePianoUITests: XCTestCase {
         // The rest uses Twinkle (about 30 s), so the demo is still playing (and has some left after a
         // pause) when the slow runner's taps get there; the scale demo (about 8 s) reached its last note
         // during the disconnect taps in run 46238236394, leaving too short a tail to see playing resume.
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        tap(app.buttons["practiceBack"])
         openInDemo("Twinkle")
         XCTAssertTrue(routeLabel("Plays on Fake Piano").waitForExistence(timeout: 5))
 
@@ -197,7 +213,7 @@ final class FakePianoUITests: XCTestCase {
         playFromMenu("Clear demo-out log")
         tap(app.buttons["Play"])
         XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
-        tap(routeLabel("Plays on Fake Piano"))
+        tap(app.buttons["practicePiano"])
         tap(app.buttons["source.Fake Piano"])
         XCTAssertTrue(routeLabel("Plays on this device").waitForExistence(timeout: 5))
         tap(app.buttons["Done"])
@@ -220,7 +236,7 @@ final class FakePianoUITests: XCTestCase {
 
         // Pulling the cable mid-demo pauses it as well; no wait before the menu step, so the demo is
         // still playing when the slow runner gets there (the scale demo finished first in run 46227763811).
-        tap(routeLabel("Plays on this device"))
+        tap(app.buttons["practicePiano"])
         tap(app.buttons["source.Fake Piano"])
         tap(app.buttons["Done"])
         tap(app.buttons["Play"])
@@ -242,13 +258,13 @@ final class FakePianoUITests: XCTestCase {
         tap(app.buttons["Stop"])
         XCTAssertTrue(warning.exists, "the release warning disappeared after playing on this device")
         // It is about the piano, not the demo: Practice shows it too.
-        tap(app.buttons["Practice"])
+        setDemo(false)
         XCTAssertTrue(warning.waitForExistence(timeout: 5), "the release warning is hidden in Practice")
-        tap(app.buttons["Demo"])
+        setDemo(true)
 
         // Plug back in and reconnect: the warning stays until all notes off reaches that piano.
         tap(app.buttons["fakePianoPlugIn"])
-        tap(routeLabel("Plays on this device"))
+        tap(app.buttons["practicePiano"])
         tap(app.buttons["source.Fake Piano"])
         XCTAssertTrue(routeLabel("Plays on Fake Piano").waitForExistence(timeout: 5))
         tap(app.buttons["Done"])
@@ -256,7 +272,7 @@ final class FakePianoUITests: XCTestCase {
 
         // Disconnecting with no demo playing still sends all notes off (R7), which clears the warning.
         playFromMenu("Clear demo-out log")
-        tap(routeLabel("Plays on Fake Piano"))
+        tap(app.buttons["practicePiano"])
         tap(app.buttons["source.Fake Piano"])
         XCTAssertTrue(routeLabel("Plays on this device").waitForExistence(timeout: 5))
         tap(app.buttons["Done"])
@@ -265,7 +281,7 @@ final class FakePianoUITests: XCTestCase {
         snapshot("14-idle-disconnect-released")
 
         // Leaving the app with the piano connected and no demo playing sends all notes off too.
-        tap(routeLabel("Plays on this device"))
+        tap(app.buttons["practicePiano"])
         tap(app.buttons["source.Fake Piano"])
         XCTAssertTrue(routeLabel("Plays on Fake Piano").waitForExistence(timeout: 5))
         tap(app.buttons["Done"])
@@ -282,12 +298,12 @@ final class FakePianoUITests: XCTestCase {
         XCTAssertTrue(cleanup.waitForExistence(timeout: 5), "a failed idle all notes off was not shown")
         XCTAssertTrue(cleanup.label.contains("Fake Piano"), cleanup.label)
         XCTAssertFalse(warning.exists)
-        tap(app.buttons["Practice"])
+        setDemo(false)
         XCTAssertTrue(cleanup.waitForExistence(timeout: 5), "the cleanup warning is hidden in Practice")
         snapshot("15-idle-release-failed")
         tap(app.buttons["fakePianoPlugIn"])
-        tap(app.buttons["Demo"])
-        tap(routeLabel("Plays on this device"))
+        setDemo(true)
+        tap(app.buttons["practicePiano"])
         tap(app.buttons["source.Fake Piano"])
         XCTAssertTrue(routeLabel("Plays on Fake Piano").waitForExistence(timeout: 5))
         tap(app.buttons["source.Fake Piano"])
@@ -304,7 +320,7 @@ final class FakePianoUITests: XCTestCase {
         app.launchArguments = ["-fakePiano", "YES"]
         app.launch()
         openInDemo("Twinkle")
-        tap(routeLabel("Plays on this device"))
+        tap(app.buttons["practicePiano"])
         tap(app.buttons["source.Fake Piano"])
         XCTAssertTrue(routeLabel("Plays on Fake Piano").waitForExistence(timeout: 5))
         tap(app.buttons["Done"])
@@ -344,7 +360,7 @@ final class FakePianoUITests: XCTestCase {
         tap(app.buttons["Stop"])
 
         // Reconnect: the demo goes back to the piano.
-        tap(routeLabel("Plays on this device"))
+        tap(app.buttons["practicePiano"])
         tap(app.buttons["source.Fake Piano"])
         tap(app.buttons["source.Fake Piano"])
         XCTAssertTrue(routeLabel("Plays on Fake Piano").waitForExistence(timeout: 5))
@@ -364,6 +380,43 @@ final class FakePianoUITests: XCTestCase {
 
     private var demoLog: String {
         app.descendants(matching: .any)["fakePianoLog"].firstMatch.label
+    }
+
+    /// The transport's progress line, e.g. "Pass 2 · Clean 1/3" (then the current measure).
+    private func progress(_ prefix: String) -> XCUIElement {
+        app.staticTexts.matching(
+            NSPredicate(format: "identifier == 'practiceProgress' AND label BEGINSWITH %@", prefix)
+        ).firstMatch
+    }
+
+    /// The top bar's piano dot once it names `piano`.
+    private func pianoDot(_ piano: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "identifier == 'practicePiano' AND label CONTAINS %@", piano))
+            .firstMatch
+    }
+
+    /// Switches the transport's Demo toggle on or off.
+    private func setDemo(_ on: Bool, file: StaticString = #filePath, line: UInt = #line) {
+        let toggle = app.buttons["demoToggle"]
+        let value = on ? "On" : "Off"
+        XCTAssertTrue(toggle.waitForExistence(timeout: 15), "no Demo toggle", file: file, line: line)
+        if toggle.value as? String != value {
+            tap(toggle, file: file, line: line)
+        }
+        let switched = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: toggle)
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [switched], timeout: 5), .completed, "Demo is not \(value)", file: file, line: line)
+    }
+
+    /// Ends the session from the transport's ⋯.
+    private func endPractice() {
+        let end = app.buttons["practiceEnd"]
+        tap(app.buttons["transportMore"])
+        // Right after the transport changes (Stop, Demo off) the first tap can land before ⋯ is ready.
+        if !end.waitForExistence(timeout: 5) {
+            tap(app.buttons["transportMore"])
+        }
+        tap(end)
     }
 
     private func routeLabel(_ text: String) -> XCUIElement {
@@ -508,7 +561,7 @@ final class FakePianoUITests: XCTestCase {
         playFromMenu("Play this piece")
         XCTAssertTrue(app.navigationBars["Practice report"].waitForExistence(timeout: 30), "the goal was not reached")
         tap(app.buttons["Close"])
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        tap(app.buttons["practiceBack"])
 
         app.openSection("history")
         XCTAssertTrue(waitForCount(entries, before + 1), "the finished session was not saved")

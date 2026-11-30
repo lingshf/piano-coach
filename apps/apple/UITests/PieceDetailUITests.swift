@@ -40,7 +40,8 @@ final class PieceDetailUITests: XCTestCase {
         let status = app.staticTexts["tempoStatus"]
         XCTAssertTrue(status.waitForExistence(timeout: 10), "Start did not begin tempo practice")
         XCTAssertTrue(status.label.contains("♩=60"), status.label)
-        let practising = app.staticTexts["practiceSummary"]
+        // The top bar's settings chip says what the next pass practises.
+        let practising = app.buttons["settingsChip"]
         XCTAssertTrue(practising.waitForExistence(timeout: 10))
         XCTAssertTrue(practising.label.contains("Right · 75 %"), practising.label)
         snapshot("45-practice-from-detail")

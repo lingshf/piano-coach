@@ -16,13 +16,14 @@ struct ScoreView: View {
     /// Measure number to show while no note is highlighted (the start of the chosen section).
     var restingMeasure: Int?
     var highlightColor: Color = .accentColor
-    /// Follow the music; manual scrolling turns it off until the player taps Follow.
+    /// Follow the music; manual scrolling turns it off until the player taps Back to current.
     @Binding var following: Bool
     /// Called when a pinch ends, with its magnification.
     var onPinch: (Double) -> Void = { _ in }
     /// Bumped by the screen to bring the current measure back into view, e.g. after a popover that
     /// covered the score closes (a scroll requested while it was up may not have happened).
     var followRequest = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var interacting = false
     @State private var pinch = 1.0
     @State private var offsetRequest: OffsetRequest?
@@ -109,7 +110,7 @@ struct ScoreView: View {
                         Button {
                             following = true
                         } label: {
-                            Label("Follow", systemImage: "location.fill")
+                            Label("Back to current", systemImage: "arrow.down.to.line")
                         }
                         .buttonStyle(.borderedProminent)
                         .padding(12)
@@ -136,7 +137,9 @@ struct ScoreView: View {
         }
     }
 
-    private func scroll(_ proxy: ScrollViewProxy, width: Double, height: Double, animated: Bool) {
+    /// With Reduce Motion the score jumps rather than glides.
+    private func scroll(_ proxy: ScrollViewProxy, width: Double, height: Double, animated requested: Bool) {
+        let animated = requested && !reduceMotion
         if #available(iOS 18.0, macOS 15.0, *), let y = followOffset(width: width, height: height) {
             offsetRequest = OffsetRequest(sequence: (offsetRequest?.sequence ?? 0) + 1, y: y, animated: animated)
         } else if animated {

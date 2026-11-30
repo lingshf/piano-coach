@@ -10,7 +10,9 @@ extension XCUIApplication {
         // The first top-level screen shows once the profiles are read.
         _ = row.waitForExistence(timeout: 2) || buttons["openSettings"].waitForExistence(timeout: 30)
         for _ in 0..<4 where !(row.exists && row.isHittable) {
-            let back = navigationBars.buttons.element(boundBy: 0)
+            // The practice screen has its own top bar instead of a navigation bar.
+            let practiceBack = buttons["practiceBack"]
+            let back = practiceBack.exists ? practiceBack : navigationBars.buttons.element(boundBy: 0)
             guard back.waitForExistence(timeout: 5) else { break }
             back.tap()
             _ = row.waitForExistence(timeout: 2)
@@ -37,9 +39,11 @@ extension XCUIApplication {
             navigationBars["Settings"].waitForExistence(timeout: 10), "Settings did not open", file: file, line: line)
     }
 
-    /// Goes back one screen with the navigation bar's back button (on iPad the sidebar's bar comes first).
+    /// Goes back one screen with the navigation bar's back button (on iPad the sidebar's bar comes first), or the
+    /// practice screen's own.
     func goBack() {
-        let back = navigationBars.buttons["BackButton"].firstMatch
+        let practiceBack = buttons["practiceBack"]
+        let back = practiceBack.exists ? practiceBack : navigationBars.buttons["BackButton"].firstMatch
         if back.waitForExistence(timeout: 5) {
             back.tap()
         } else {

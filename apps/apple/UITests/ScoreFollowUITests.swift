@@ -1,7 +1,7 @@
 import XCTest
 
 /// Measure follow on a long score (A16): the current measure is highlighted and kept in view in wait
-/// mode and the demo, a section jumps to its start, and scrolling by hand stops following until Follow.
+/// mode and the demo, a section jumps to its start, and scrolling by hand stops following until Back to current.
 /// Short pages split the score into several engraved pages, so the demo really turns a page.
 @MainActor
 final class ScoreFollowUITests: XCTestCase {
@@ -40,15 +40,18 @@ final class ScoreFollowUITests: XCTestCase {
 
         // The demo turns the page: it moves onto the next engraved page while following, and the
         // current measure there is in view.
-        tap(app.buttons["Demo"])
+        tap(app.buttons["demoToggle"])
         // At half speed, so the demo still has measures left after the page turn when the manual scroll
         // below gets there: a tall iPad page turns late, and at full speed run 46319066189 finished first.
+        // The speed is in the transport's ⋯, set before Play.
+        openMore()
         let speed = app.sliders["Speed"]
         XCTAssertTrue(speed.waitForExistence(timeout: 10))
         // adjust(toNormalizedSliderPosition:) cannot synthesize this SwiftUI slider: drag the thumb (1x of
         // 0.5...1.25) past the left end instead.
         speed.coordinate(withNormalizedOffset: CGVector(dx: 2.0 / 3, dy: 0.5))
             .press(forDuration: 0.3, thenDragTo: speed.coordinate(withNormalizedOffset: CGVector(dx: -0.2, dy: 0.5)))
+        closeMore()
         tap(app.buttons["Play"])
         XCTAssertTrue(waitUntil(timeout: 180) { (self.currentPage ?? 0) >= 2 }, describe())
         XCTAssertEqual(measure.value as? String, "Following")
@@ -56,7 +59,7 @@ final class ScoreFollowUITests: XCTestCase {
         XCTAssertTrue(waitUntil(timeout: 120) { (self.currentMeasure ?? 0) >= 14 && self.measureInView }, describe())
         snapshot("22-demo-page-turned")
 
-        // Scrolling by hand stops following: the demo moves on out of view and Follow appears.
+        // Scrolling by hand stops following: the demo moves on out of view and Back to current appears.
         score.swipeDown(velocity: .fast)
         score.swipeDown(velocity: .fast)
         let follow = app.buttons["followButton"]
@@ -66,7 +69,7 @@ final class ScoreFollowUITests: XCTestCase {
         XCTAssertTrue(waitUntil { self.measure.exists && !self.measureInView }, describe())
         snapshot("23-follow-paused")
 
-        // Follow brings the current measure back.
+        // Back to current brings the current measure back.
         tap(follow)
         XCTAssertTrue(waitUntil { self.measureInView }, describe())
         XCTAssertFalse(follow.exists)
@@ -76,7 +79,7 @@ final class ScoreFollowUITests: XCTestCase {
     }
 
     /// Zoom (A19, R8.11): at 50%, 100% and 200% the score is drawn again and the whole current system
-    /// (everything above and below its staves) stays inside the visible score.
+    /// (everything above and below its staves) stays inside the visible score, during the pass Start began.
     func testZoomKeepsTheWholeCurrentSystemInView() {
         continueAfterFailure = false
         app = XCUIApplication()
@@ -86,32 +89,85 @@ final class ScoreFollowUITests: XCTestCase {
         openFurElise()
         chooseSectionFromMeasure18()
         startWithoutKeyboard()
-        // Zoom with the section's start at rest, as before Start began a pass at once: end that pass.
-        tap(app.buttons["End"])
-        XCTAssertTrue(app.buttons["Start"].waitForExistence(timeout: 10), "the pass did not end")
+        // Start began a wait pass at the section's start; nothing is played, so it stays there while zooming.
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 10), "Start did not begin a pass")
         XCTAssertTrue(waitUntil { self.currentMeasure == 18 && self.systemInView }, describe())
+        openMore()
         XCTAssertEqual(zoomLabel, "100%")
+        closeMore()
         snapshot("25-zoom-100")
 
+        openMore()
         for _ in 0..<4 { tap(app.buttons["zoomOut"]) }
         XCTAssertEqual(zoomLabel, "50%")
         XCTAssertFalse(app.buttons["zoomOut"].isEnabled)
+        closeMore()
         XCTAssertTrue(waitUntil { self.currentMeasure == 18 && self.systemInView }, describe())
         snapshot("26-zoom-50")
 
+        openMore()
         tap(app.buttons["zoomReset"])
         for _ in 0..<6 { tap(app.buttons["zoomIn"]) }
         XCTAssertEqual(zoomLabel, "200%")
         XCTAssertFalse(app.buttons["zoomIn"].isEnabled)
+        closeMore()
         XCTAssertTrue(waitUntil { self.currentMeasure == 18 && self.systemInView }, describe())
+        XCTAssertTrue(app.buttons["Pause"].exists, "zooming ended the pass")
         snapshot("27-zoom-200")
+    }
+
+    /// The focused practice screen on an iPad in landscape (docs/ux.md "Practice screen"): the score covers at
+    /// least 75 % of the window and at most eight controls stay on screen.
+    func testPracticeScreenLayoutOnIPadLandscape() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else {
+            throw XCTSkip("The layout budget is checked on iPad")
+        }
+        continueAfterFailure = false
+        app = XCUIApplication()
+        app.launchArguments = ["-fakePiano", "NO", "-uiTestFreshData", "YES"]
+        app.launch()
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+
+        app.openPiece("Twinkle")
+        startWithoutKeyboard()
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 10), "Start did not begin a pass")
+        let window = app.windows.firstMatch.frame
+        XCTAssertTrue(waitUntil { self.score.frame.width > window.width / 2 }, "the score did not lay out")
+
+        // The score covers at least 75 % of the window.
+        let share = Double(score.frame.width * score.frame.height) / Double(window.width * window.height)
+        let measured = "score area \(Int((share * 100).rounded())) % of the window \(window), score \(score.frame)"
+        let note = XCTAttachment(string: measured)
+        note.name = "48-score-area"
+        note.lifetime = .keepAlways
+        add(note)
+        XCTAssertGreaterThanOrEqual(share, 0.75, measured)
+
+        // At most eight persistent controls (the keyboard hidden): every control on screen is one of them.
+        var controls: [String] = []
+        for type in [XCUIElement.ElementType.button, .switch, .slider, .segmentedControl, .stepper, .textField] {
+            for element in app.descendants(matching: type).allElementsBoundByIndex
+            where element.exists && element.isHittable && window.intersects(element.frame) {
+                controls.append(element.identifier.isEmpty ? element.label : element.identifier)
+            }
+        }
+        let counted = "\(controls.count) controls: \(controls.joined(separator: ", "))"
+        let list = XCTAttachment(string: counted)
+        list.name = "48-controls"
+        list.lifetime = .keepAlways
+        add(list)
+        XCTAssertLessThanOrEqual(controls.count, 8, counted)
+        snapshot("48-practice-ipad-landscape")
     }
 
     private var system: XCUIElement { app.descendants(matching: .any)["currentSystem"].firstMatch }
 
-    /// "100%" from the reset button's label "Zoom 100 percent, reset".
+    /// "100%" from the reset button's label "Zoom 100 percent, reset", while ⋯ is open.
     private var zoomLabel: String {
-        let label = app.buttons["zoomReset"].label
+        let reset = app.buttons["zoomReset"]
+        guard reset.exists else { return "-" }
+        let label = reset.label
         return label.split(separator: " ").dropFirst().first.map { "\($0)%" } ?? label
     }
 
@@ -139,7 +195,8 @@ final class ScoreFollowUITests: XCTestCase {
     }
 
     private func describe() -> String {
-        "measure \(measure.exists ? measure.label : "none") (\(measure.value as? String ?? "-")) at "
+        // Each read checks `exists` first: reading a missing element's value fails the test (run 46413924626).
+        "measure \(measure.exists ? measure.label : "none") (\(measure.exists ? measure.value as? String ?? "-" : "-")) at "
             + "\(measure.exists ? measure.frame : .zero), zoom \(zoomLabel), "
             + "system \(system.exists ? system.frame : .zero), score \(score.frame)"
     }
@@ -179,6 +236,24 @@ final class ScoreFollowUITests: XCTestCase {
         app.startFromDetail()
         tap(app.buttons["Hide keyboard"])
         XCTAssertTrue(score.waitForExistence(timeout: 30))
+    }
+
+    /// Opens the transport's ⋯ (zoom, the demo speed, End).
+    private func openMore() {
+        tap(app.buttons["transportMore"])
+        XCTAssertTrue(app.buttons["zoomReset"].waitForExistence(timeout: 10), "⋯ did not open")
+    }
+
+    /// Closes ⋯ by tapping outside it, so it no longer covers the score.
+    private func closeMore() {
+        let dismiss = app.otherElements["PopoverDismissRegion"].firstMatch
+        if dismiss.exists {
+            dismiss.tap()
+        } else {
+            app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap()
+        }
+        XCTAssertTrue(
+            waitUntil { !self.app.buttons["zoomReset"].exists }, "⋯ stayed open")
     }
 
     /// Done in the section editor.
