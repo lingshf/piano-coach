@@ -103,10 +103,12 @@ class FakePianoJourneyTest {
         rig.core.setSection(Section(1, 4))
         rig.core.setGoal(1)
         rig.settle()
+        rig.openPiano()
         compose.onNodeWithTag("device-list").performScrollTo()
         compose.onNodeWithText(rig.piano.name).assertIsDisplayed()
         rig.connect()
         compose.onNodeWithTag("inputStatus").assertTextEquals("Connected: ${rig.piano.name}")
+        rig.closeSheet()
 
         val events = rig.core.sectionEvents()
         assertEquals(listOf(48, 55, 60), events[0].pitches)
@@ -177,6 +179,10 @@ class FakePianoJourneyTest {
 
         rig.piano.unplug()
         rig.settle()
+        // Practice pauses and a banner offers Reconnect (docs/ux.md); the piano sheet shows why.
+        assertTrue(rig.view.paused)
+        compose.onNodeWithTag("pianoBanner").assertTextContains("was disconnected", substring = true)
+        rig.openPiano()
         compose.onNodeWithTag("inputStatus").assertTextContains("was disconnected", substring = true)
         compose.onNodeWithTag("use-fake:${rig.piano.name}").assertDoesNotExist()
         compose.onNodeWithTag("fakePianoStatus").assertTextEquals("Unplugged")
@@ -192,6 +198,8 @@ class FakePianoJourneyTest {
         assertFalse(rig.piano.noteOn(next[0], 80, 2100))
         rig.connect()
         compose.onNodeWithTag("inputStatus").assertTextEquals("Connected: ${rig.piano.name}")
+        assertFalse("practice carries on with the piano back", rig.view.paused)
+        compose.onNodeWithTag("pianoBanner").assertDoesNotExist()
         next.forEach { rig.piano.links[0].noteOn(it, 80, 2200) }
         rig.settle()
         assertEquals("the old connection stays closed", 1, rig.view.cursor)
@@ -221,6 +229,7 @@ class FakePianoJourneyTest {
     fun aPanelPerformanceEndsWithItsConnectionAndNeverReachesTheNextOne() {
         val rig = twinkleRig()
         rig.connect()
+        rig.openPiano()
         val play = compose.onNodeWithTag("fakePianoPlay")
 
         // Disconnect while a performance is running, then pick the piano again.
@@ -256,6 +265,7 @@ class FakePianoJourneyTest {
     fun theFixtureMenuPlaysPracticeFixtureMidiOnly() {
         val rig = twinkleRig()
         rig.connect()
+        rig.openPiano()
         compose.onNodeWithTag("fakePianoFixtures").performScrollTo().performClick()
         rig.settle()
         compose.onNodeWithTag("fixture:tempo/basic-grades").assertDoesNotExist()

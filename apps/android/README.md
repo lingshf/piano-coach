@@ -31,6 +31,15 @@ and the metronome). **Start** opens practice; **Listen** opens it playing the de
 practice history and, for imported pieces, Edit details and Remove. **Continue practising** on Home
 skips the detail and goes straight to practice.
 
+The **practice screen** is full screen, the score at least 75 % of it. The top bar has Back, the
+title, the settings chip (for example `Right · 75 % · m. 5–12`), a piano status dot and a ⋯ menu
+(Report, Practice history, Piano). The chip pauses practice and opens the settings in a bottom
+sheet; the piano sheet lists devices (and, in debug builds, the fake piano). The bottom transport
+has play/pause (Start in tempo mode), restart, the status line, the demo, the on-screen keyboard
+toggle and the zoom menu. On a phone in landscape the two bars share one row. The keyboard shows
+while no piano is connected and can be hidden or shown with one tap. If the piano disconnects,
+practice pauses with a banner and **Reconnect**; it carries on once the piano is back.
+
 ## Connect the piano (Roland FP-10)
 
 The app never opens a device by itself; you pick it under **Settings ▸ Piano** (or tap the piano pill).
@@ -43,8 +52,8 @@ The app never opens a device by itself; you pick it under **Settings ▸ Piano**
   Bluetooth settings first: the app asks to pair it itself (confirm the Android pairing prompt),
   because an unpaired FP-10 sends its keys but silently drops the demo's notes. It then checks the
   piano takes MIDI with one acknowledged write (All Notes Off) before playing demos on it.
-- If the piano disconnects the app says so and keeps the on-screen keyboard; pick the piano again
-  to reconnect. Without a piano you can practise with the on-screen keyboard.
+- If the piano disconnects the app says so, pauses practice and shows the on-screen keyboard; pick
+  the piano again (the banner's **Reconnect**) to carry on. Without a piano you can practise with the on-screen keyboard.
 
 ## Practise
 
@@ -188,8 +197,8 @@ that one folder (a persisted grant) and gives it up on **Change** or **Remove**.
 ## Practice history
 
 Each finished practice (goal reached, or the 100-pass stop) is saved on the device: score, hands,
-section, goal, passes, accuracy, wrong notes, date and duration. **Practice history** (bottom of
-the side panel) shows the open score's best accuracy per section and hand selection and its recent
+section, goal, passes, accuracy, wrong notes, date and duration. **Practice history** (the practice
+screen's ⋯ menu, or the piece detail's) shows the open score's best accuracy per section and hand selection and its recent
 sessions; **Delete** removes one session and **Clear all** (after confirming) every session of
 that score. A wait-mode practice left after at least one completed pass (restart, another score,
 setting or profile, closing the app) is saved too, as a partial report with its stars (R4.4); one
@@ -214,7 +223,7 @@ back by a late read.
 ## Fake piano (debug builds)
 
 Debug APKs list **Fake piano (debug)** under Settings ▸ Piano, next to real devices. Pick it with **Use**
-like a real piano; its card at the bottom of the side panel can:
+like a real piano; its card in the practice screen's Piano sheet (⋯ › Piano) can:
 
 - **Play notes** / **Play with a mistake**: the current section played in time, chords as near
   simultaneous notes, optionally with a wrong neighbour note;

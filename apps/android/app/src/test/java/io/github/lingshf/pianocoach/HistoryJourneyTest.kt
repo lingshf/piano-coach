@@ -58,8 +58,7 @@ class HistoryJourneyTest {
         assertEquals(1.0, newest.accuracy, 1e-9)
         assertEquals(1, older.wrongNotes)
 
-        compose.onNodeWithTag("openHistory").performScrollTo().performClick()
-        rig.settle()
+        rig.menu("openHistory")
         compose.onNodeWithTag("history").assertIsDisplayed()
         compose.onNodeWithTag("best:m.1–4:BOTH").assertIsDisplayed()
         compose.onNodeWithText("100% best · 2 sessions").assertIsDisplayed()

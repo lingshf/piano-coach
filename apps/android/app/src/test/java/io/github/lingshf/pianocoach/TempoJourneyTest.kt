@@ -1,8 +1,9 @@
 package io.github.lingshf.pianocoach
 
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -58,9 +59,14 @@ class TempoJourneyTest {
         rig.settle()
         rig.connect()
 
-        compose.onNodeWithTag("mode-tempo").performScrollTo().performClick()
+        // The settings chip opens the practice settings over the score.
+        compose.onNodeWithTag("settingsChip").assertTextEquals("Both · Wait · m. 1–4").performClick()
         rig.settle()
+        compose.onNodeWithTag("practice-mode-tempo").performScrollTo().performClick()
+        rig.settle()
+        rig.closeSheet()
         assertEquals(PracticeMode.TEMPO, rig.core.ui.value.mode)
+        compose.onNodeWithTag("settingsChip").assertTextEquals("Both · 100 % · m. 1–4")
         val ready = rig.core.tempo.view.value!!
         compose.onNodeWithTag("feedback").assertTextContains("Press Start", substring = true)
         rig.shot("tempo-1-ready")
@@ -69,10 +75,11 @@ class TempoJourneyTest {
         val plan = TempoSession(events, null, ready.bpm, 100)
         assertEquals(ready.countInBeats, plan.countInBeats)
 
-        compose.onNodeWithTag("tempoStart").performScrollTo().performClick()
+        compose.onNodeWithTag("tempoStart").performClick()
         rig.settle()
         val start = rig.now
-        compose.onNodeWithTag("tempoStart").assertIsNotEnabled()
+        compose.onNodeWithTag("tempoStart").assertDoesNotExist()
+        compose.onNodeWithTag("pause").assertIsEnabled()
         rig.advanceTo(start + (plan.beatMs * 1.5).toLong())
         rig.settle()
         compose.onNodeWithTag("feedback").assertTextContains("Count-in 2/", substring = true)

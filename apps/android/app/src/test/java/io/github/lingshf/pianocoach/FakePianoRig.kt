@@ -4,9 +4,10 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
@@ -142,11 +143,35 @@ class FakePianoRig(
         }
     }
 
-    /** Picks [which] in the device list, as a user would. */
+    /** Picks [which] in the device list, as a user would; a piano sheet opened for it is closed again. */
     fun connect(which: FakePiano = piano) {
-        // The list is in the scrolling side panel: bring it into view first, as a user would.
+        val opened = openPiano()
         compose.onNodeWithTag("device-list").performScrollTo()
         compose.onNodeWithTag("use-fake:${which.id}").performScrollTo().performClick()
+        settle()
+        if (opened) closeSheet()
+    }
+
+    private fun exists(tag: String) = compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+
+    /** On the practice screen, opens ⋯ › Piano (the input and fake piano sheet); true when it was not open. */
+    fun openPiano(): Boolean {
+        if (exists("device-list") || !exists("practiceMenu")) return false
+        menu("practicePiano")
+        return true
+    }
+
+    /** Picks [item] from the practice screen's ⋯ menu. */
+    fun menu(item: String) {
+        compose.onNodeWithTag("practiceMenu").performClick()
+        settle()
+        compose.onNodeWithTag(item).performClick()
+        settle()
+    }
+
+    /** Closes the open practice sheet with Done. */
+    fun closeSheet() {
+        compose.onNodeWithTag("sheetDone").performScrollTo().performClick()
         settle()
     }
 
@@ -155,8 +180,8 @@ class FakePianoRig(
         when (step.type) {
             FakeStep.Type.ON -> check(piano.noteOn(step.pitch, step.velocity, step.atMs)) { "the fake piano is not connected" }
             FakeStep.Type.OFF -> check(piano.noteOff(step.pitch, step.atMs))
-            FakeStep.Type.PAUSE -> compose.onNodeWithText("Pause").performClick()
-            FakeStep.Type.RESUME -> compose.onNodeWithText("Resume").performClick()
+            FakeStep.Type.PAUSE -> compose.onNodeWithTag("pause").assertContentDescriptionEquals("Pause").performClick()
+            FakeStep.Type.RESUME -> compose.onNodeWithTag("pause").assertContentDescriptionEquals("Resume").performClick()
         }
         // MIDI input reaches AppCore through the main looper: deliver it before time moves on.
         ShadowLooper.idleMainLooper()
@@ -168,10 +193,17 @@ class FakePianoRig(
         compose.waitForIdle()
         // Pages are drawn off the main thread: wait for the current pictures.
         val end = System.currentTimeMillis() + 10_000
-        while (io.github.lingshf.pianocoach.ui.PageRenderer.pending
-                .get() > 0 &&
-            System.currentTimeMillis() < end
-        ) {
+
+        fun drawing() =
+            io.github.lingshf.pianocoach.ui.PageRenderer.pending
+                .get() > 0 ||
+                compose
+                    .onAllNodes(
+                        androidx.compose.ui.test
+                            .hasStateDescription(io.github.lingshf.pianocoach.ui.PAGE_DRAWING),
+                    ).fetchSemanticsNodes()
+                    .isNotEmpty()
+        while (drawing() && System.currentTimeMillis() < end) {
             Thread.sleep(10)
             ShadowLooper.idleMainLooper()
         }

@@ -15,10 +15,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -26,20 +24,18 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.lingshf.pianocoach.input.ConnectionState
 import io.github.lingshf.pianocoach.input.MidiSource
 import io.github.lingshf.pianocoach.input.SourceKind
 import io.github.lingshf.pianocoach.practice.PracticeView
 import io.github.lingshf.pianocoach.practice.TempoView
-import io.github.lingshf.pianocoach.score.ScoreInfo
 import pianocoach.practice.NoteResult
 import pianocoach.practice.PracticeReport
 import pianocoach.practice.Section
@@ -47,136 +43,12 @@ import pianocoach.practice.Stars
 import pianocoach.practice.TempoGrade
 import pianocoach.practice.TempoReport
 import pianocoach.practice.TempoResult
-import pianocoach.score.HandSelection
 
 private val noteNames = arrayOf("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
 
 fun noteName(pitch: Int): String = noteNames[pitch.mod(12)] + (pitch / 12 - 1)
 
 private fun beatText(beat: Double) = if (beat % 1.0 == 0.0) beat.toInt().toString() else beat.toString()
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun PracticeControls(
-    state: AppUiState,
-    view: PracticeView?,
-    onLibrary: () -> Unit,
-    onImport: () -> Unit,
-    onDelete: (ScoreInfo) -> Unit,
-    onDismissImportError: () -> Unit,
-    onHands: (HandSelection) -> Unit,
-    onSection: (Section?) -> Unit,
-    onGoal: (Int) -> Unit,
-    onDemo: () -> Unit,
-    onTempo: (Double) -> Unit,
-    onPause: () -> Unit,
-    onRestart: () -> Unit,
-    onReport: () -> Unit,
-    modifier: Modifier = Modifier,
-    tempoView: TempoView? = null,
-    onMode: (PracticeMode) -> Unit = {},
-    onTempoPercent: (Int) -> Unit = {},
-    onMetronome: (Boolean) -> Unit = {},
-    onStartTempo: () -> Unit = {},
-    onEditDetails: (ScoreInfo) -> Unit = {},
-) {
-    val tempoMode = state.mode == PracticeMode.TEMPO
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        var confirmDelete by remember { mutableStateOf<ScoreInfo?>(null) }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.Center) {
-            OutlinedButton(onClick = onLibrary, modifier = Modifier.testTag("scorePicker")) {
-                Text(state.selected?.title?.let { "♪ $it" } ?: "Choose a score")
-            }
-            TextButton(onClick = onImport, enabled = !state.importing, modifier = Modifier.testTag("importScore")) {
-                Text(if (state.importing) "Importing…" else "Import score")
-            }
-            state.selected?.takeIf { it.imported }?.let { s ->
-                TextButton(onClick = { onEditDetails(s) }, modifier = Modifier.testTag("editDetails")) { Text("Details") }
-                TextButton(onClick = { confirmDelete = s }, modifier = Modifier.testTag("deleteScore")) { Text("Remove") }
-            }
-        }
-        state.importError?.let { message ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(message, color = Color(0xFFC62828), modifier = Modifier.weight(1f).testTag("importError"))
-                TextButton(onClick = onDismissImportError) { Text("OK") }
-            }
-        }
-        confirmDelete?.let { s ->
-            AlertDialog(
-                onDismissRequest = { confirmDelete = null },
-                title = { Text("Remove ${s.title}?") },
-                text = { Text("The imported copy is deleted from this app. The original file is not changed.") },
-                confirmButton = {
-                    TextButton(onClick = {
-                        confirmDelete = null
-                        onDelete(s)
-                    }) { Text("Remove") }
-                },
-                dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("Cancel") } },
-            )
-        }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            HandSelection.entries.forEach { h ->
-                FilterChip(
-                    selected = state.hands == h,
-                    onClick = { onHands(h) },
-                    label = {
-                        Text(
-                            when (h) {
-                                HandSelection.RIGHT -> "Right hand"
-                                HandSelection.LEFT -> "Left hand"
-                                HandSelection.BOTH -> "Both hands"
-                            },
-                        )
-                    },
-                )
-            }
-        }
-        SectionSteppers(state, onSection, onGoal.takeIf { !tempoMode })
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.Center) {
-            FilterChip(selected = !tempoMode, onClick = { onMode(PracticeMode.WAIT) }, label = { Text("Wait mode") }, modifier = Modifier.testTag("mode-wait"))
-            FilterChip(
-                selected = tempoMode,
-                onClick = { onMode(PracticeMode.TEMPO) },
-                label = { Text("Tempo mode") },
-                modifier = Modifier.testTag("mode-tempo"),
-            )
-        }
-        if (tempoMode) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.Center) {
-                Stepper("speed %", state.tempoPercent, 50..120, step = 5, onChange = onTempoPercent)
-                FilterChip(
-                    selected = state.metronome,
-                    onClick = { onMetronome(!state.metronome) },
-                    label = { Text("Metronome") },
-                    modifier = Modifier.testTag("metronome"),
-                )
-                Button(
-                    onClick = onStartTempo,
-                    enabled = tempoView != null && !tempoView.started && !state.demoPlaying,
-                    modifier = Modifier.testTag("tempoStart"),
-                ) { Text("Start") }
-            }
-        }
-        val paused = if (tempoMode) tempoView?.paused == true else view?.paused == true
-        val canPause =
-            !state.demoPlaying &&
-                if (tempoMode) tempoView != null && tempoView.started && !tempoView.finished else view != null && !view.finished
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Button(onClick = onDemo, modifier = Modifier.testTag("demo")) { Text(if (state.demoPlaying) "Stop demo" else "Play demo") }
-            Stepper("tempo %", (state.demoTempo * 100).toInt(), 25..200, step = 25) { onTempo(it / 100.0) }
-            OutlinedButton(onClick = onPause, enabled = canPause) {
-                Text(if (paused) "Resume" else "Pause")
-            }
-            OutlinedButton(onClick = onRestart, modifier = Modifier.testTag("restart")) { Text("Restart") }
-            OutlinedButton(
-                onClick = onReport,
-                enabled = if (tempoMode) tempoView != null else view != null,
-                modifier = Modifier.testTag("reportButton"),
-            ) { Text("Report") }
-        }
-    }
-}
 
 /** The section's measure range (and its pass at a repeat), then the clean-pass goal when [onGoal] is given. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -220,58 +92,89 @@ fun Stepper(
     }
 }
 
+/** The transport's middle: progress ("Pass 2 · Clean 1/3 · m. 8 b. 1") over the latest feedback. */
 @Composable
-fun PracticeStatus(view: PracticeView?, demoPlaying: Boolean, modifier: Modifier = Modifier, demoOnPiano: Boolean = false) {
-    Row(modifier.testTag("status"), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (view == null) {
-            Text("Loading…")
-            return@Row
-        }
-        val e = view.current
-        Text("Pass ${view.passNumber}")
-        Text("Clean streak ${view.streak}/${view.goal}")
-        Text("Note ${view.cursor + 1}/${view.totalEvents} · m.${e.measure} b.${beatText(e.beat)}")
-        val (text, color) =
-            when {
-                demoPlaying -> (if (demoOnPiano) "Demo playing on the piano" else "Demo playing") to Color(0xFFE07A10)
-                view.goalReached -> "Goal reached!" to Color(0xFF2E7D32)
-                view.finished -> "Finished" to Color.Gray
-                view.paused -> "Paused" to Color.Gray
-                view.lastResult == NoteResult.WRONG -> "Wrong note ${view.lastPlayed?.let(::noteName) ?: ""}" to Color(0xFFC62828)
-                view.lastResult == NoteResult.PASS_COMPLETED -> "Pass complete" to Color(0xFF2E7D32)
-                else -> "Play ${e.pitches.joinToString(" ") { noteName(it) }}" to Color(0xFF1E63D6)
-            }
-        Text(text, color = color, style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("feedback"))
+fun TransportStatus(
+    view: PracticeView?,
+    tempoView: TempoView?,
+    tempoMode: Boolean,
+    demoPlaying: Boolean,
+    demoOnPiano: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val (progress, feedback) =
+        if (tempoMode) tempoStatus(tempoView, demoPlaying, demoOnPiano) else practiceStatus(view, demoPlaying, demoOnPiano)
+    Column(modifier.testTag("status"), verticalArrangement = Arrangement.Center) {
+        Text(
+            progress,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.testTag("progress"),
+        )
+        Text(
+            feedback.first,
+            color = feedback.second,
+            style = MaterialTheme.typography.titleSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.testTag("feedback"),
+        )
     }
 }
 
-@Composable
-fun TempoStatus(view: TempoView?, demoPlaying: Boolean, modifier: Modifier = Modifier, demoOnPiano: Boolean = false) {
-    Row(modifier.testTag("status"), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (view == null) {
-            Text("Loading…")
-            return@Row
+private fun demoText(onPiano: Boolean) = (if (onPiano) "Demo playing on the piano" else "Demo playing") to Color(0xFFE07A10)
+
+private fun practiceStatus(
+    view: PracticeView?,
+    demoPlaying: Boolean,
+    demoOnPiano: Boolean,
+): Pair<String, Pair<String, Color>> {
+    if (view == null) return "Loading…" to ("" to Color.Unspecified)
+    val e = view.current
+    val progress = "Pass ${view.passNumber} · Clean ${view.streak}/${view.goal} · Note ${view.cursor + 1}/${view.totalEvents} · m. ${e.measure} b. ${beatText(
+        e.beat,
+    )}"
+    val feedback =
+        when {
+            demoPlaying -> demoText(demoOnPiano)
+            view.goalReached -> "Goal reached!" to Color(0xFF2E7D32)
+            view.finished -> "Finished" to Color.Gray
+            view.paused -> "Paused" to Color.Gray
+            view.lastResult == NoteResult.WRONG -> "Wrong note ${view.lastPlayed?.let(::noteName) ?: ""}" to Color(0xFFC62828)
+            view.lastResult == NoteResult.PASS_COMPLETED -> "Pass complete" to Color(0xFF2E7D32)
+            else -> "Play ${e.pitches.joinToString(" ") { noteName(it) }}" to Color(0xFF1E63D6)
         }
-        Text("${"%.0f".format(view.bpm)} BPM (${view.tempoPercent}%)")
-        val e = view.nextEvent
-        if (e != null) Text("Note ${view.next!! + 1}/${view.totalEvents} · m.${e.measure} b.${beatText(e.beat)}")
-        val (text, color) =
-            when {
-                demoPlaying -> (if (demoOnPiano) "Demo playing on the piano" else "Demo playing") to Color(0xFFE07A10)
-                view.finished -> "Finished" to Color.Gray
-                !view.started -> "Press Start: ${view.countInBeats} count-in clicks, then play along" to Color(0xFF1E63D6)
-                view.paused -> "Paused" to Color.Gray
-                view.countingIn -> "Count-in ${(view.songMs / view.beatMs).toInt() + 1}/${view.countInBeats}" to Color(0xFF1E63D6)
-                view.lastResult == TempoResult.WRONG -> "Wrong note ${view.lastPlayed?.let(::noteName) ?: ""}" to Color(0xFFC62828)
-                view.lastResult == TempoResult.ON_TIME -> "On time" to Color(0xFF2E7D32)
-                view.lastResult == TempoResult.EARLY -> "Early" to Color(0xFFE07A10)
-                view.lastResult == TempoResult.LATE -> "Late" to Color(0xFFE07A10)
-                view.lastGrade?.grade == TempoGrade.MISSED -> "Missed" to Color(0xFFC62828)
-                e != null -> "Play ${e.pitches.joinToString(" ") { noteName(it) }}" to Color(0xFF1E63D6)
-                else -> "" to Color.Unspecified
-            }
-        Text(text, color = color, style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("feedback"))
-    }
+    return progress to feedback
+}
+
+private fun tempoStatus(
+    view: TempoView?,
+    demoPlaying: Boolean,
+    demoOnPiano: Boolean,
+): Pair<String, Pair<String, Color>> {
+    if (view == null) return "Loading…" to ("" to Color.Unspecified)
+    val e = view.nextEvent
+    val progress =
+        "${"%.0f".format(view.bpm)} BPM (${view.tempoPercent}%)" +
+            (if (e != null) " · Note ${view.next!! + 1}/${view.totalEvents} · m. ${e.measure} b. ${beatText(e.beat)}" else "")
+    val feedback =
+        when {
+            demoPlaying -> demoText(demoOnPiano)
+            view.finished -> "Finished" to Color.Gray
+            !view.started -> "Press Start: ${view.countInBeats} count-in clicks, then play along" to Color(0xFF1E63D6)
+            view.paused -> "Paused" to Color.Gray
+            view.countingIn -> "Count-in ${(view.songMs / view.beatMs).toInt() + 1}/${view.countInBeats}" to Color(0xFF1E63D6)
+            view.lastResult == TempoResult.WRONG -> "Wrong note ${view.lastPlayed?.let(::noteName) ?: ""}" to Color(0xFFC62828)
+            view.lastResult == TempoResult.ON_TIME -> "On time" to Color(0xFF2E7D32)
+            view.lastResult == TempoResult.EARLY -> "Early" to Color(0xFFE07A10)
+            view.lastResult == TempoResult.LATE -> "Late" to Color(0xFFE07A10)
+            view.lastGrade?.grade == TempoGrade.MISSED -> "Missed" to Color(0xFFC62828)
+            e != null -> "Play ${e.pitches.joinToString(" ") { noteName(it) }}" to Color(0xFF1E63D6)
+            else -> "" to Color.Unspecified
+        }
+    return progress to feedback
 }
 
 @Composable
