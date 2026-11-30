@@ -153,12 +153,17 @@ final class ScoreFollowUITests: XCTestCase {
             + "system \(system.exists ? system.frame : .zero), score \(score.frame)"
     }
 
+    /// Polls until `condition` holds once. It is not evaluated again afterwards: the current measure is redrawn
+    /// on a page turn and can be missing for a moment.
     private func waitUntil(timeout: TimeInterval = 10, _ condition: () -> Bool) -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
-        while !condition(), Date() < deadline {
+        repeat {
+            if condition() {
+                return true
+            }
             usleep(250_000)
-        }
-        return condition()
+        } while Date() < deadline
+        return false
     }
 
     /// Taps outside the section popover, on the score below it.
@@ -173,8 +178,8 @@ final class ScoreFollowUITests: XCTestCase {
 
     /// The library is long: search for the simplified piece (level 2) rather than scroll to it.
     private func openFurElise() {
+        app.openLibrary()
         let search = app.searchFields.firstMatch
-        XCTAssertTrue(search.waitForExistence(timeout: 30))
         search.tap()
         search.typeText("Elise")
         let row = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Für Elise (easy)'")).firstMatch

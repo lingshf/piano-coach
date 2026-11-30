@@ -12,11 +12,14 @@ final class ProfilesUITests: XCTestCase {
         app.launchArguments = ["-uiTestFreshData", "YES", "-fakePiano", "YES"]
         app.launch()
 
-        // A fresh install has one user and opens straight to the score list.
-        XCTAssertTrue(textContaining("C Major Scale").waitForExistence(timeout: 30))
+        // A fresh install has one user and opens straight to Home, which says what to do first.
+        XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.descendants(matching: .any)["homeEmpty"].waitForExistence(timeout: 10))
+        snapshot("41-home-empty")
 
-        // Adding a user needs no gate.
-        tapToolbar("manageProfiles", label: "Profiles")
+        // Adding a user needs no gate; profiles are managed in Settings.
+        app.openSettings()
+        tap(app.buttons["manageProfiles"])
         tap(app.buttons["addProfile"])
         XCTAssertFalse(app.segmentedControls["profileMode"].exists, "the kid/adult choice is back")
         let nickname = app.textFields["profileNickname"]
@@ -30,9 +33,9 @@ final class ProfilesUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Who is playing?"].waitForExistence(timeout: 10))
         snapshot("16-profile-picker")
         tap(app.buttons["profile-Mia"])
-        // Every user gets the same library.
-        XCTAssertTrue(app.navigationBars["Piano Coach"].waitForExistence(timeout: 10))
-
+        // Every user starts on Home and gets the same library.
+        XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: 10))
+        app.openLibrary()
         tap(textContaining("C Major Scale"))
         tap(app.buttons["Connect piano"])
         tap(app.buttons["source.Fake Piano"])
@@ -57,15 +60,14 @@ final class ProfilesUITests: XCTestCase {
         app.navigationBars.buttons.element(boundBy: 0).tap()
 
         let entries = app.descendants(matching: .any).matching(identifier: "historyEntry")
-        tap(app.buttons["History"])
+        app.openSection("history")
         XCTAssertTrue(app.navigationBars["History"].waitForExistence(timeout: 10))
         XCTAssertTrue(waitForCount(entries, 1), "the session was not saved for Mia")
-        app.navigationBars.buttons.element(boundBy: 0).tap()
 
         // Mia's session is not in the first user's history.
         tap(app.buttons["switchProfile"])
         tap(app.buttons["profile-Me"])
-        tap(app.buttons["History"])
+        app.openSection("history")
         XCTAssertTrue(app.navigationBars["History"].waitForExistence(timeout: 10))
         XCTAssertEqual(entries.count, 0, "another user's session shows in this history")
     }
@@ -77,16 +79,6 @@ final class ProfilesUITests: XCTestCase {
             usleep(200_000)
         }
         return query.count == count
-    }
-
-    /// On iPhone the toolbar keeps only some items and moves the rest into its "More" menu.
-    private func tapToolbar(_ identifier: String, label: String) {
-        let match = NSPredicate(format: "identifier == %@ OR label == %@", identifier, label)
-        let item = app.buttons.matching(match).firstMatch
-        if !item.waitForExistence(timeout: 5) {
-            tap(app.buttons["More"])
-        }
-        tap(item)
     }
 
     private func textContaining(_ text: String) -> XCUIElement {

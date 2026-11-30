@@ -12,6 +12,7 @@ final class FakePianoUITests: XCTestCase {
         app.launchArguments = ["-fakePiano", "YES"]
         app.launch()
 
+        app.openLibrary()
         let scale = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'C Major Scale'")).firstMatch
         XCTAssertTrue(scale.waitForExistence(timeout: 30))
         scale.tap()
@@ -407,6 +408,7 @@ final class FakePianoUITests: XCTestCase {
     }
 
     private func openScore(_ title: String) {
+        app.openLibrary()
         let row = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 30))
         row.tap()
@@ -450,6 +452,7 @@ final class FakePianoUITests: XCTestCase {
         app.launchArguments = ["-fakePiano", "YES"]
         app.launch()
 
+        app.openLibrary()
         let scale = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'C Major Scale'")).firstMatch
         XCTAssertTrue(scale.waitForExistence(timeout: 30))
         scale.tap()
@@ -494,10 +497,9 @@ final class FakePianoUITests: XCTestCase {
 
         // Other journeys may already have saved sessions on this simulator.
         let entries = app.descendants(matching: .any).matching(identifier: "historyEntry")
-        tap(app.buttons["History"])
+        app.openSection("history")
         XCTAssertTrue(app.navigationBars["History"].waitForExistence(timeout: 10))
         let before = entries.count
-        app.navigationBars.buttons.element(boundBy: 0).tap()
 
         openScore("C Major Scale")
         tap(app.buttons["Connect piano"])
@@ -517,7 +519,7 @@ final class FakePianoUITests: XCTestCase {
         tap(app.buttons["Close"])
         app.navigationBars.buttons.element(boundBy: 0).tap()
 
-        tap(app.buttons["History"])
+        app.openSection("history")
         XCTAssertTrue(waitForCount(entries, before + 1), "the finished session was not saved")
         let newest = entries.element(boundBy: 0)
         for text in [

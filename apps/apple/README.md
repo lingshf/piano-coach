@@ -71,6 +71,28 @@ the current measure. `UITests/ScoreFollowUITests.swift` checks this on Für Elis
 (`-scorePageHeight`), so the demo turns a real engraved page, and that the whole current system is in
 view at 50 %, 100 % and 200 %, on an iPhone and an iPad simulator.
 
+### Navigation
+
+The app opens on **Home**. A sidebar (`UI/AppShell.swift`) lists **Home**, **Library** and **History**, with
+**Settings** at its bottom; on iPhone it collapses to a stack that opens on Home, with the list one step
+back. Every top-level screen has, top right, the piano status (tap it for the connection state and
+Connect/Reconnect/Choose piano, which opens the piano list), the profile's initials (tap to switch profile)
+and Settings. An opened piece is pushed on top of Home or the Library and gets the whole width.
+`AppNavigation` holds the destination and the open piece.
+
+- **Home** (`UI/HomeView.swift`): **Continue** opens the most recently practised piece in one tap; below it
+  are today's practice time against the profile's daily goal and the other recent pieces. With no history
+  it says to pick a piece in the Library. The rules are `Practice/HomeSummary.swift` (`HomeSummaryTests`).
+- **Library** (`UI/LibraryView.swift`): filters, search and importing your own scores (below).
+- **History** (`UI/HistoryView.swift`): see History below.
+- **Settings** (`UI/SettingsView.swift`): the piano, switching and managing profiles, the private scores
+  folder and About.
+
+`UITests/HomeUITests.swift` checks that a launch continues the last piece in one tap (the launch argument
+`-uiTestLastPiece <score id>` saves one five-minute session of that piece first) and that the piano status
+connects the fake piano. `UITests/AppNavigation.swift` has the helpers the UI tests use to reach each
+destination.
+
 The library is the D12 song catalog (`fixtures/library/catalog.json`, 43 pieces in levels 1–6, plus the C
 major scale as a level 1 warm-up), bundled as `library/` with its scores; each piece's `attribution` shows
 under the score and in About. The library has a level picker, chips for each tag facet (OR within a facet,
@@ -80,7 +102,7 @@ level, the list has a section per level; imported scores without a level sit und
 …), so their history and stars carry over. The filter logic is `Score/Core/Library.swift`, tested in
 `LibraryCatalogTests`.
 
-Private scores: "Choose private scores folder…" in the library picks a local checkout of the private
+Private scores: "Choose private scores folder…" in Settings picks a local checkout of the private
 `lingshf/scores` repo in Files (for example iCloud Drive or a Git client's folder). The app remembers it with a
 security-scoped bookmark and reads its `catalog.json` and scores in place; nothing is copied or bundled. The
 catalog must use the app's levels and tags, and every piece must be `"private"`, have its own id and a file
@@ -189,8 +211,8 @@ timing offset. Wait mode is unchanged.
 ### Profiles and stars
 
 Everyone who plays on the device can have a profile (up to 6; nickname and picture), each with their own
-history and stars; tap the picture at the top left to switch, and add, rename or delete profiles under
-**Profiles** in the menu. Every user gets the same library and practice screen. Every saved session earns
+history and stars; tap the initials at the top right to switch, and add, rename or delete profiles under
+**Profiles** in Settings. Every user gets the same library and practice screen. Every saved session earns
 0–3 stars (shared rule R9; best stars show on each piece). Each profile keeps its practice days and a daily goal
 (20 minutes for new profiles). Profiles saved by earlier versions with a kid or adult mode or hidden levels
 still load; those settings are dropped.
@@ -199,7 +221,7 @@ still load; those settings are dropped.
 
 Every finished session is saved per profile (wait mode: goal or pass limit reached, or ended after at
 least one pass; tempo mode: every event graded) with its date, score, mode, hands, section, results and
-stars. Open it with the clock button: swipe left to delete one entry, or *Clear All*. The profiles and
+stars. Open it from History in the sidebar: swipe left to delete one entry, or *Clear All*. The profiles and
 histories live only in the app's private `Application Support/History/` (`profiles.json` and one
 `history-<id>.json` per profile, written atomically, excluded from iCloud and device backups) and are
 never uploaded or synced. An existing single `history.json` moves to the first profile "Me" (kept as

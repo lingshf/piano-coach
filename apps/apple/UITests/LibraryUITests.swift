@@ -10,6 +10,7 @@ final class LibraryUITests: XCTestCase {
         app.launchArguments = ["-fakePiano", "NO"]
         app.launch()
 
+        app.openLibrary()
         XCTAssertTrue(app.staticTexts["C Major Scale"].waitForExistence(timeout: 30))
         XCTAssertTrue(app.staticTexts["C大调音阶"].exists, "the other-language title is missing")
         snapshot(app, "30-library")
@@ -30,11 +31,9 @@ final class LibraryUITests: XCTestCase {
         app.launchArguments = ["-fakePiano", "NO"]
         app.launch()
 
-        XCTAssertTrue(app.staticTexts["C Major Scale"].waitForExistence(timeout: 30))
-        if !app.buttons["About"].exists {
-            app.navigationBars.buttons["More"].tap()
-        }
-        app.buttons["About"].firstMatch.tap()
+        // About is in Settings, which every top-level screen opens from its toolbar.
+        app.openSettings()
+        app.descendants(matching: .any)["settingsAbout"].firstMatch.tap()
         let copyright = app.staticTexts["aboutCopyright"]
         XCTAssertTrue(copyright.waitForExistence(timeout: 10), "About has no publisher line")
         XCTAssertEqual(copyright.label, "© 2026 lingshf. All rights reserved.")
@@ -52,6 +51,8 @@ final class LibraryUITests: XCTestCase {
         ]
         app.launch()
 
+        // The Library offers the test file once it shows.
+        app.openLibrary()
         let facts = app.staticTexts["importFacts"]
         XCTAssertTrue(facts.waitForExistence(timeout: 60), "Add score did not open")
         XCTAssertTrue(facts.label.contains("G major") && facts.label.contains("3/4"), facts.label)
@@ -92,8 +93,8 @@ final class LibraryUITests: XCTestCase {
         app.launchArguments = ["-fakePiano", "NO", "-uiTestFreshData", "YES", "-uiTestPrivateScores", "YES"]
         app.launch()
 
+        app.openLibrary()
         let search = app.searchFields.firstMatch
-        XCTAssertTrue(search.waitForExistence(timeout: 30))
         search.tap()
         search.typeText("tkzc")
         let row = app.staticTexts["Castle in the Sky"]
