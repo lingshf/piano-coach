@@ -22,9 +22,9 @@ import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.caverock.androidsvg.SVG
 import io.github.lingshf.pianocoach.score.ScoreInfo
+import io.github.lingshf.pianocoach.ui.HomeScreen
 import io.github.lingshf.pianocoach.ui.ImportDetailsDialog
 import io.github.lingshf.pianocoach.ui.PianoKeyboard
-import io.github.lingshf.pianocoach.ui.ProfileBar
 import io.github.lingshf.pianocoach.ui.ReportBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -38,7 +38,6 @@ import pianocoach.practice.MeasureErrors
 import pianocoach.practice.PassSummary
 import pianocoach.practice.PracticeReport
 import pianocoach.practice.WrongNote
-import pianocoach.profile.Profile
 import pianocoach.score.Bilingual
 import pianocoach.score.ExpectedEventBuilder
 import pianocoach.score.HandSelection
@@ -120,7 +119,7 @@ class UiTest {
 
     /** S5: every profile sees today's practice against the 20-minute goal and this week's practice days. */
     @Test
-    fun theProfileBarShowsTodayAgainstTheDailyGoalAndThisWeeksDays() {
+    fun homeContinuesTheLastPieceAndShowsTodayAgainstTheGoalAndThisWeeksDays() {
         val zone = ZoneId.of("UTC")
         val today = LocalDate.of(2026, 5, 13)
 
@@ -134,13 +133,21 @@ class UiTest {
                     .atZone(zone)
                     .toInstant()
                     .toEpochMilli()
-            return HistoryEntry("s$day$minutes", "t", "T", HandSelection.BOTH, null, 1, 1, 1, true, 1.0, 0, finished, minutes * 60_000)
+            return HistoryEntry("s$day$minutes", "bundled:t.json", "T", HandSelection.BOTH, null, 1, 1, 1, true, 1.0, 0, finished, minutes * 60_000)
         }
         val history = listOf(at(today, 7), at(today, 5), at(today.minusDays(2), 30))
-        compose.setContent { ProfileBar(Profile("p2", "Mia", "cat"), history, {}, {}, zone = zone, today = today) }
+        val other = ScoreInfo("other.json", "Other")
+        val last = ScoreInfo("t.json", "T")
+        var practised: ScoreInfo? = null
+        compose.setContent {
+            HomeScreen(listOf(other, last), history, selected = other, onPractise = { practised = it }, onLibrary = {}, zone = zone, today = today)
+        }
         compose.onNodeWithTag("dailyGoal").assertTextEquals("Today 12/20 min")
         compose.onNodeWithTag("weekDays").assertContentDescriptionEquals("2 practice days this week")
-        compose.onNodeWithTag("manageProfiles").assertIsDisplayed()
+        // Continue opens the piece practised last, not the one merely open.
+        compose.onNodeWithTag("continue").performClick()
+        assertEquals(last, practised)
+        compose.onNodeWithTag("recent-t.json").assertIsDisplayed()
     }
 
     @Test

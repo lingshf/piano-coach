@@ -707,9 +707,13 @@ class AppCore(
     private fun leavePractice() {
         stopDemo()
         if (_ui.value.mode == PracticeMode.TEMPO) {
-            tempo.view.value?.takeIf { it.started && !it.paused && !it.finished }?.let { tempo.pause() }
+            tempo.view.value
+                ?.takeIf { it.started && !it.paused && !it.finished }
+                ?.let { tempo.pause() }
         } else {
-            practice.view.value?.takeIf { !it.paused && !it.finished }?.let { practice.pause() }
+            practice.view.value
+                ?.takeIf { !it.paused && !it.finished }
+                ?.let { practice.pause() }
         }
     }
 

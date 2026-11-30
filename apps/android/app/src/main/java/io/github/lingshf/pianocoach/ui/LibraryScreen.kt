@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -98,6 +99,10 @@ fun LibraryScreen(
     privateFolder: PrivateFolderState? = null,
     onPickPrivateFolder: (() -> Unit)? = null,
     onRemovePrivateFolder: () -> Unit = {},
+    /** Shown as the Library screen (docs/ux.md) rather than over the practice screen. */
+    asScreen: Boolean = false,
+    onImport: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
 ) {
     val chinese = LibraryAssets.chinese
     var detail by remember { mutableStateOf<ScoreInfo?>(null) }
@@ -107,14 +112,19 @@ fun LibraryScreen(
             (catalog ?: LibraryCatalog(emptyList(), emptyList(), emptyList()))
                 .select(scores, filter, { it.piece }, { it.piece?.title?.inLanguage(chinese) ?: it.title }) { lastPractised[AppCore.historyId(it)] }
         }
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize().testTag("library")) {
+    val body = @Composable {
+        Surface(modifier.fillMaxSize().testTag("library")) {
             LazyColumn(Modifier.fillMaxSize().padding(16.dp).testTag("libraryList"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 item {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("曲库 Library", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                        if (asScreen) {
+                            Spacer(Modifier.weight(1f))
+                        } else {
+                            Text("曲库 Library", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                        }
                         if (filter.active) TextButton(onClick = { onFilter(LibraryFilter(sort = filter.sort)) }) { Text("Clear filters") }
-                        TextButton(onClick = onClose, modifier = Modifier.testTag("libraryClose")) { Text("Close") }
+                        onImport?.let { TextButton(onClick = it, modifier = Modifier.testTag("libraryImport")) { Text("Import") } }
+                        if (!asScreen) TextButton(onClick = onClose, modifier = Modifier.testTag("libraryClose")) { Text("Close") }
                     }
                 }
                 if (onPickPrivateFolder != null) {
@@ -243,6 +253,11 @@ fun LibraryScreen(
                 }
             }
         }
+    }
+    if (asScreen) {
+        body()
+    } else {
+        Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) { body() }
     }
     detail?.let { s -> PieceDetail(s, catalog, onClose = { detail = null }) }
 }

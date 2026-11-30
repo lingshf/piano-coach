@@ -7,6 +7,7 @@ import io.github.lingshf.pianocoach.score.ScoreInfo
 import io.github.lingshf.pianocoach.score.ScorePage
 import io.github.lingshf.pianocoach.ui.AppCore
 import io.github.lingshf.pianocoach.ui.PracticeMode
+import io.github.lingshf.pianocoach.ui.Screen
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -290,6 +291,34 @@ class AppCoreTest {
 
             h.core.pageFailed(h.core.ui.value.pages[0], "bad")
             assertEquals("Could not draw page 1 of the score: bad", h.core.ui.value.error)
+        }
+
+    @Test
+    fun leavingThePracticeScreenPausesTheRunAndBackReturnsWhereItWasOpened() =
+        runTest(UnconfinedTestDispatcher()) {
+            val h = harness(twinkle)
+            h.backend.finishLoad(twinkle)
+            runCurrent()
+            assertEquals(Screen.HOME, h.core.ui.value.screen)
+
+            h.core.navigate(Screen.LIBRARY)
+            h.core.practise(twinkle.info)
+            assertEquals(Screen.PRACTICE, h.core.ui.value.screen)
+            assertFalse(
+                h.core.practice.view.value!!
+                    .paused,
+            )
+
+            h.core.navigate(Screen.SETTINGS)
+            assertTrue(
+                "practice waits while away",
+                h.core.practice.view.value!!
+                    .paused,
+            )
+            h.core.navigate(Screen.PRACTICE)
+            h.core.back()
+            assertEquals("Back goes where practice was last opened from", Screen.SETTINGS, h.core.ui.value.screen)
+            assertEquals(twinkle.info, h.core.ui.value.selected)
         }
 
     @Test
