@@ -13,6 +13,7 @@ import io.github.lingshf.pianocoach.playback.Synth
 import io.github.lingshf.pianocoach.practice.PracticeController
 import io.github.lingshf.pianocoach.practice.TempoController
 import io.github.lingshf.pianocoach.score.LoadedScore
+import io.github.lingshf.pianocoach.score.PrivateFolderState
 import io.github.lingshf.pianocoach.score.ScoreBackend
 import io.github.lingshf.pianocoach.score.ScoreInfo
 import io.github.lingshf.pianocoach.score.ScorePage
@@ -86,6 +87,8 @@ data class AppUiState(
     /** The imported score whose library details are being edited: right after import, prefilled from the file. */
     val editingDetails: ScoreInfo? = null,
     val detailsError: String? = null,
+    /** The private scores folder (docs/ux.md), null when none is chosen. */
+    val privateFolder: PrivateFolderState? = null,
     val pages: List<ScorePage> = emptyList(),
     /** Counts published engravings: the view redraws (and re-reports) every page of a new one, even one equal to the last. */
     val engraving: Int = 0,
@@ -184,8 +187,14 @@ class AppCore(
         const val CLICK_ACCENT = 96
         const val CLICK = 89
 
-        /** The score a history entry belongs to: bundled and imported files never share an id. */
-        fun historyId(info: ScoreInfo) = (if (info.imported) "imported:" else "bundled:") + info.asset
+        /** The score a history entry belongs to: bundled, imported and private pieces never share an id. */
+        fun historyId(info: ScoreInfo) =
+            when {
+                info.imported -> "imported:${info.asset}"
+                // The asset is already "private:<id>": the piece's own id, whatever folder it is read from.
+                info.isPrivate -> info.asset
+                else -> "bundled:${info.asset}"
+            }
     }
 
     /** Where the demo plays now: the piano it started on, or [synth]. */
@@ -399,7 +408,7 @@ class AppCore(
             try {
                 val list = backend.listScores()
                 val catalog = backend.catalog()
-                _ui.update { it.copy(scores = list, library = catalog) }
+                _ui.update { it.copy(scores = list, library = catalog, privateFolder = backend.privateFolder()) }
                 list.firstOrNull()?.let(::selectScore) ?: _ui.update { it.copy(loading = false, error = "No scores bundled") }
             } catch (e: CancellationException) {
                 throw e
@@ -490,6 +499,24 @@ class AppCore(
             } finally {
                 imports--
                 _ui.update { it.copy(importing = imports > 0) }
+            }
+        }
+    }
+
+    /**
+     * Reads private pieces in place from [uri] (docs/ux.md), or stops (null): the library lists
+     * them, or says why it could not. The score being practised stays loaded either way.
+     */
+    fun setPrivateFolder(uri: String?) {
+        scope.launch {
+            try {
+                backend.setPrivateFolder(uri)
+                val list = backend.listScores()
+                _ui.update { it.copy(scores = list, privateFolder = backend.privateFolder()) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _ui.update { it.copy(privateFolder = PrivateFolderState(it.privateFolder?.name ?: "Private scores", 0, e.message ?: "it could not be read")) }
             }
         }
     }

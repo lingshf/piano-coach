@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.lingshf.pianocoach.score.LibraryAssets
+import io.github.lingshf.pianocoach.score.PrivateFolderState
 import io.github.lingshf.pianocoach.score.ScoreInfo
 import pianocoach.practice.HistoryEntry
 import pianocoach.score.LibraryCatalog
@@ -94,6 +95,9 @@ fun LibraryScreen(
     onFilter: (LibraryFilter) -> Unit,
     onOpen: (ScoreInfo) -> Unit,
     onClose: () -> Unit,
+    privateFolder: PrivateFolderState? = null,
+    onPickPrivateFolder: (() -> Unit)? = null,
+    onRemovePrivateFolder: () -> Unit = {},
 ) {
     val chinese = LibraryAssets.chinese
     var detail by remember { mutableStateOf<ScoreInfo?>(null) }
@@ -112,6 +116,9 @@ fun LibraryScreen(
                         if (filter.active) TextButton(onClick = { onFilter(LibraryFilter(sort = filter.sort)) }) { Text("Clear filters") }
                         TextButton(onClick = onClose, modifier = Modifier.testTag("libraryClose")) { Text("Close") }
                     }
+                }
+                if (onPickPrivateFolder != null) {
+                    item { PrivateFolderRow(privateFolder, onPickPrivateFolder, onRemovePrivateFolder) }
                 }
                 item {
                     OutlinedTextField(
@@ -219,7 +226,16 @@ fun LibraryScreen(
                             BothTitles(s, MaterialTheme.typography.titleMedium, MaterialTheme.typography.bodySmall, chinese)
                             val p = s.piece
                             val facts =
-                                listOfNotNull(p?.composer?.shown(chinese)?.ifBlank { null }, p?.key, p?.metre, lengthText(p), "imported".takeIf { s.imported })
+                                listOfNotNull(
+                                    p?.composer?.shown(chinese)?.ifBlank {
+                                        null
+                                    },
+                                    p?.key,
+                                    p?.metre,
+                                    lengthText(p),
+                                    "imported".takeIf { s.imported },
+                                    "private".takeIf { s.isPrivate },
+                                )
                             if (facts.isNotEmpty()) Text(facts.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
                         }
                         TextButton(onClick = { detail = s }, modifier = Modifier.testTag("libraryInfo-${s.asset}")) { Text("ⓘ") }
@@ -266,8 +282,44 @@ fun PieceDetail(
                     Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("pieceAttribution"))
                 }
                 if (info.imported) Text("Imported by you", style = MaterialTheme.typography.bodySmall)
+                if (info.isPrivate) Text("Private: read from your scores folder", style = MaterialTheme.typography.bodySmall)
             }
         },
         confirmButton = { TextButton(onClick = onClose) { Text("Close") } },
     )
+}
+
+/**
+ * The private scores folder (docs/ux.md): a lingshf/scores checkout whose private pieces join the
+ * library, read in place; says how many it added or why it added none.
+ */
+@Composable
+private fun PrivateFolderRow(
+    folder: PrivateFolderState?,
+    onPick: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().testTag("privateFolder")) {
+        if (folder == null) {
+            TextButton(onClick = onPick, modifier = Modifier.testTag("addPrivateFolder")) { Text("Add private scores folder…") }
+            return@Column
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Private scores: ${folder.name} · ${folder.pieces} ${if (folder.pieces == 1) "piece" else "pieces"}",
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f).testTag("privateFolderSummary"),
+            )
+            TextButton(onClick = onPick, modifier = Modifier.testTag("changePrivateFolder")) { Text("Change") }
+            TextButton(onClick = onRemove, modifier = Modifier.testTag("removePrivateFolder")) { Text("Remove") }
+        }
+        folder.error?.let {
+            Text(
+                "No private pieces were added: $it.",
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.testTag("privateFolderError"),
+            )
+        }
+    }
 }
