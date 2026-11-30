@@ -275,34 +275,44 @@ fun PieceDetail(
     AlertDialog(
         onDismissRequest = onClose,
         title = { Column { BothTitles(info, MaterialTheme.typography.titleLarge, MaterialTheme.typography.titleSmall, chinese) } },
-        text = {
-            Column(Modifier.testTag("pieceDetail"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                p?.composer?.takeIf { it.shown(chinese).isNotBlank() }?.let { c ->
-                    Text(listOfNotNull(c.shown(chinese), c.second(chinese)).joinToString(" · "))
-                }
-                Text(levelName(catalog, p?.level))
-                if (p != null) {
-                    listOfNotNull(p.key, p.metre, lengthText(p)).takeIf { it.isNotEmpty() }?.let { Text(it.joinToString(" · ")) }
-                    // A tag outside the vocabulary (an imported piece's own) shows as typed.
-                    val tags =
-                        p.tags.map { t ->
-                            catalog
-                                ?.facetOf(t)
-                                ?.values
-                                ?.get(t)
-                                ?.inLanguage(chinese) ?: t
-                        }
-                    if (tags.isNotEmpty()) Text(tags.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
-                }
-                (p?.attribution ?: info.attribution)?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("pieceAttribution"))
-                }
-                if (info.imported) Text("Imported by you", style = MaterialTheme.typography.bodySmall)
-                if (info.isPrivate) Text("Private: read from your scores folder", style = MaterialTheme.typography.bodySmall)
-            }
-        },
+        text = { PieceFacts(info, catalog, Modifier.testTag("pieceDetail")) },
         confirmButton = { TextButton(onClick = onClose) { Text("Close") } },
     )
+}
+
+/** A piece's facts: composer, level, key, metre, length, tags, attribution and where it comes from. */
+@Composable
+fun PieceFacts(
+    info: ScoreInfo,
+    catalog: LibraryCatalog?,
+    modifier: Modifier = Modifier,
+) {
+    val chinese = LibraryAssets.chinese
+    val p = info.piece
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        p?.composer?.takeIf { it.shown(chinese).isNotBlank() }?.let { c ->
+            Text(listOfNotNull(c.shown(chinese), c.second(chinese)).joinToString(" · "))
+        }
+        Text(levelName(catalog, p?.level))
+        if (p != null) {
+            listOfNotNull(p.key, p.metre, lengthText(p)).takeIf { it.isNotEmpty() }?.let { Text(it.joinToString(" · ")) }
+            // A tag outside the vocabulary (an imported piece's own) shows as typed.
+            val tags =
+                p.tags.map { t ->
+                    catalog
+                        ?.facetOf(t)
+                        ?.values
+                        ?.get(t)
+                        ?.inLanguage(chinese) ?: t
+                }
+            if (tags.isNotEmpty()) Text(tags.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
+        }
+        (p?.attribution ?: info.attribution)?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("pieceAttribution"))
+        }
+        if (info.imported) Text("Imported by you", style = MaterialTheme.typography.bodySmall)
+        if (info.isPrivate) Text("Private: read from your scores folder", style = MaterialTheme.typography.bodySmall)
+    }
 }
 
 /**

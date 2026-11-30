@@ -125,9 +125,7 @@ fun PianoCoachScreen(
             if (active == null) {
                 Box(Modifier.safeDrawingPadding()) { ProfilePicker(profiles, onPick = core::selectProfile, onManage = core::openProfiles) }
             } else {
-                BackHandler(enabled = state.screen != Screen.HOME) {
-                    if (state.screen == Screen.PRACTICE) core.back() else core.navigate(Screen.HOME)
-                }
+                BackHandler(enabled = state.screen != Screen.HOME) { core.back() }
                 BoxWithConstraints(Modifier.safeDrawingPadding()) {
                     val rail = maxWidth >= RailWidth
                     if (state.screen == Screen.PRACTICE) {
@@ -146,6 +144,21 @@ fun PianoCoachScreen(
                             widthDp = maxWidth.value.toInt(),
                             height = maxHeight,
                         )
+                    } else if (state.screen == Screen.DETAIL) {
+                        NavigationShell(state.detailBack, rail, core::navigate) { m ->
+                            PieceDetailScreen(
+                                core,
+                                state,
+                                history,
+                                pianoPill = { pianoPill(!rail) },
+                                onHistory = { info ->
+                                    historyScore = AppCore.historyId(info)
+                                    historyTitle = info.title
+                                },
+                                wide = maxWidth >= 840.dp,
+                                modifier = m,
+                            )
+                        }
                     } else {
                         NavigationShell(state.screen, rail, core::navigate) { m ->
                             Column(m) {
@@ -174,7 +187,7 @@ fun PianoCoachScreen(
                                             history,
                                             state.selected,
                                             onFilter = core::setLibraryFilter,
-                                            onOpen = core::practise,
+                                            onOpen = core::openPiece,
                                             onClose = {},
                                             privateFolder = state.privateFolder,
                                             onPickPrivateFolder = onPickPrivateFolder,
@@ -203,6 +216,7 @@ fun PianoCoachScreen(
                                             state.selected,
                                             onPractise = core::practise,
                                             onLibrary = { core.navigate(Screen.LIBRARY) },
+                                            onOpen = core::openPiece,
                                             modifier = body,
                                         )
                                 }

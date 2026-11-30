@@ -124,9 +124,10 @@ fun ScoreView(
     onPageError: (page: ScorePage, reason: String) -> Unit = { _, _ -> },
     zoom: Int = ScoreZoom.DEFAULT,
     onZoom: (Int) -> Unit = {},
+    showZoom: Boolean = true,
 ) {
     Column(modifier.background(Color.White)) {
-        ZoomBar(zoom, onZoom)
+        if (showZoom) ZoomBar(zoom, onZoom)
         ScoreColumn(pages, engraving, highlight, measure, following, onUserScroll, onFollow, onViewport, onPageError, zoom, onZoom)
     }
 }

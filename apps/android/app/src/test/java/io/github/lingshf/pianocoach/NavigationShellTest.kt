@@ -2,9 +2,12 @@ package io.github.lingshf.pianocoach
 
 import androidx.compose.ui.test.assertContentDescriptionContains
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.lingshf.pianocoach.ui.Screen
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -15,6 +18,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import pianocoach.score.HandSelection
 import java.io.File
 
 /** AN25: the navigation shell of docs/ux.md on the real screen, a rail on tablets and a bottom bar on phones. */
@@ -59,6 +63,38 @@ class NavigationShellTest {
     }
 
     @Test
+    fun aLibraryPieceOpensItsDetailWhereSettingsAreChosenBeforeStarting() {
+        val rig = rig()
+        val asset =
+            rig.core.ui.value.selected!!
+                .asset
+        compose.onNodeWithTag("nav-library").performClick()
+        rig.settle()
+        compose.onNodeWithTag("libraryList").performScrollToNode(hasTestTag("library-$asset"))
+        compose.onNodeWithTag("library-$asset").performClick()
+        rig.settle()
+        compose.onNodeWithTag("detailScreen").assertIsDisplayed()
+        compose.onNodeWithTag("detail-facts").assertIsDisplayed()
+        compose.onNodeWithTag("practiceSettings").assertIsDisplayed()
+        compose.onNodeWithTag("detail-hands-right").performClick()
+        compose.onNodeWithTag("detail-tempo-75").performClick()
+        rig.settle()
+        assertEquals(HandSelection.RIGHT, rig.core.ui.value.hands)
+        assertEquals(75, rig.core.ui.value.tempoPercent)
+        rig.shot("an25-detail-tablet")
+
+        compose.onNodeWithTag("detail-start").performClick()
+        rig.settle()
+        compose.onNodeWithTag("practiceScreen").assertIsDisplayed()
+        compose.onNodeWithTag("back").performClick()
+        rig.settle()
+        compose.onNodeWithTag("detailScreen").assertIsDisplayed()
+        compose.onNodeWithTag("detail-back").performClick()
+        rig.settle()
+        assertEquals(Screen.LIBRARY, rig.core.ui.value.screen)
+    }
+
+    @Test
     fun thePianoIsPickedInSettingsAndTheStatusPillShowsIt() {
         val rig = rig()
         compose.onNodeWithTag("pianoStatus").assertContentDescriptionContains("Piano: No piano")
@@ -86,6 +122,22 @@ class NavigationShellTest {
         rig.settle()
         compose.onNodeWithTag("settings").assertIsDisplayed()
         rig.shot("an25-settings-phone")
+
+        val asset =
+            rig.core.ui.value.selected!!
+                .asset
+        compose.onNodeWithTag("nav-library").performClick()
+        rig.settle()
+        compose.onNodeWithTag("libraryList").performScrollToNode(hasTestTag("library-$asset"))
+        compose.onNodeWithTag("library-$asset").performClick()
+        rig.settle()
+        compose.onNodeWithTag("detailScreen").assertIsDisplayed()
+        compose.onNodeWithTag("detail-mode-tempo").performScrollTo().performClick()
+        compose.onNodeWithTag("detail-more-settings").performScrollTo().performClick()
+        rig.settle()
+        compose.onNodeWithTag("detail-metronome").performScrollTo().assertIsDisplayed()
+        assertEquals(Screen.DETAIL, rig.core.ui.value.screen)
+        rig.shot("an25-detail-phone")
     }
 
     private fun androidx.compose.ui.test.junit4.ComposeContentTestRule.onAllNodesWithTagCount(tag: String) =

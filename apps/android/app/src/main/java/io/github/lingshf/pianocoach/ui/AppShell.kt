@@ -371,6 +371,7 @@ fun HomeScreen(
     onPractise: (ScoreInfo) -> Unit,
     onLibrary: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpen: (ScoreInfo) -> Unit = onPractise,
     zone: ZoneId = ZoneId.systemDefault(),
     today: LocalDate = LocalDate.now(zone),
 ) {
@@ -431,7 +432,7 @@ fun HomeScreen(
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .clickable { onPractise(s) }
+                            .clickable { onOpen(s) }
                             .heightIn(min = 56.dp)
                             .padding(horizontal = 16.dp)
                             .testTag("recent-${s.asset}"),
