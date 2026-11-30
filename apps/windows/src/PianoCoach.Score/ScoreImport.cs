@@ -293,16 +293,17 @@ public static partial class ScoreImport
 
             for (var attempt = 0; ; attempt++)
             {
-                var target = Path.Combine(directory, StoredName(originalName, Directory.EnumerateFiles(directory).Select(f => Path.GetFileName(f))));
-                var sidecar = meta?.Commit(target);
+                var target = Path.Combine(directory, StoredName(originalName, Taken(directory)));
+                string? sidecar = null;
                 try
                 {
+                    sidecar = meta?.Commit(target);
                     File.Move(partial, target, false);
                     return target;
                 }
-                catch (IOException) when (attempt < 10 && File.Exists(target))
+                catch (IOException) when (attempt < 20 && (File.Exists(target) || (meta is not null && sidecar is null && File.Exists(ScoreMeta.PathFor(target)))))
                 {
-                    // Another import took the name in the meantime; pick the next free one.
+                    // Another import took the name (its score or its details) in the meantime; pick the next free one.
                     DeleteQuietly(sidecar);
                 }
                 catch
@@ -359,6 +360,13 @@ public static partial class ScoreImport
             }
         }
     }
+
+    /// <summary>The names in use: every file, and the score name of every sidecar (one being imported reserves its score's name).</summary>
+    private static IEnumerable<string> Taken(string directory) =>
+        Directory.EnumerateFiles(directory).Select(f => Path.GetFileName(f)).SelectMany(name =>
+            name.EndsWith(ScoreMeta.Suffix, StringComparison.OrdinalIgnoreCase)
+                ? [name, name[..^ScoreMeta.Suffix.Length] + "." + Extension]
+                : new[] { name });
 
     private static void DeleteQuietly(string? path)
     {
