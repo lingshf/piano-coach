@@ -18,7 +18,7 @@ struct HomeView: View {
             if let last = recent.first {
                 SwiftUI.Section("Continue") {
                     ContinueRow(file: last, best: Stars.best(in: history.entries, scoreId: last.id)) {
-                        navigation.open(last)
+                        navigation.practise(last)
                     }
                 }
             } else if history.book.state != .loading {
@@ -39,7 +39,7 @@ struct HomeView: View {
             if recent.count > 1 {
                 SwiftUI.Section("Recent") {
                     ForEach(recent.dropFirst()) { file in
-                        NavigationLink(value: file) {
+                        NavigationLink(value: PieceRoute.detail(file)) {
                             LibraryRow(file: file, best: Stars.best(in: history.entries, scoreId: file.id))
                         }
                     }

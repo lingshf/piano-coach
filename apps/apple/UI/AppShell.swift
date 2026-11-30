@@ -27,13 +27,31 @@ enum AppSection: String, Hashable, CaseIterable, Identifiable {
     }
 }
 
+/// How the practice screen opens: ready to start, starting a pass, or playing the demo.
+enum PracticeLaunch: Hashable {
+    case ready, start, listen
+}
+
+/// A screen opened on top of a destination: a piece's detail, or its practice screen.
+enum PieceRoute: Hashable {
+    case detail(ScoreFile)
+    case practice(ScoreFile, PracticeLaunch)
+
+    var file: ScoreFile {
+        switch self {
+        case .detail(let file), .practice(let file, _): file
+        }
+    }
+}
+
 /// Where the player is: the chosen destination and the pieces opened on top of it.
 @MainActor
 @Observable
 final class AppNavigation {
     var section: AppSection? = .home
-    /// The piece opened from Home or the Library (its score screen), on top of the destination.
-    var path: [ScoreFile] = []
+    /// The piece opened from Home or the Library (its detail, then its practice screen), on top of the
+    /// destination.
+    var path: [PieceRoute] = []
     /// On iPhone the split view shows one column: the destination, unless the player goes back to the list.
     var compactColumn = NavigationSplitViewColumn.detail
     /// The sidebar shows beside a destination; an open piece gets the whole width.
@@ -47,8 +65,14 @@ final class AppNavigation {
         compactColumn = .detail
     }
 
+    /// The piece's detail, with its practice settings.
     func open(_ file: ScoreFile) {
-        path = [file]
+        path = [.detail(file)]
+    }
+
+    /// Straight to the piece's practice screen (Continue), with its detail one step back.
+    func practise(_ file: ScoreFile) {
+        path = [.detail(file), .practice(file, .ready)]
     }
 }
 
@@ -78,9 +102,15 @@ struct AppShell: View {
         } detail: {
             NavigationStack(path: $navigation.path) {
                 destination
-                    .navigationDestination(for: ScoreFile.self) { file in
-                        ScoreScreen(file: file, showDevices: $navigation.showDevices)
-                            .id(file.id)
+                    .navigationDestination(for: PieceRoute.self) { route in
+                        switch route {
+                        case .detail(let file):
+                            PieceDetailView(file: file)
+                                .id(file.id)
+                        case .practice(let file, let launch):
+                            ScoreScreen(file: file, launch: launch, showDevices: $navigation.showDevices)
+                                .id(file.id)
+                        }
                     }
             }
         }
