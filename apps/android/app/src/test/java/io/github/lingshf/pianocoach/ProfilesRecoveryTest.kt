@@ -95,6 +95,7 @@ class ProfilesRecoveryTest {
             }
         }
     }
+
     @Test
     fun recoveryKeepsSixRealProfilesWhenTheDefaultWasDeleted() =
         runTest {

@@ -162,7 +162,7 @@ class AppCore(
     companion object {
         private const val CLOSE_SAVE_MS = 3_000L
 
-            private const val NEXT_ON_DEVICE = "The next demo plays on this device until the piano is reconnected."
+        private const val NEXT_ON_DEVICE = "The next demo plays on this device until the piano is reconnected."
 
         /** How often a tempo run checks the clock for clicks and missed notes. */
         const val TEMPO_TICK_MS = 10L

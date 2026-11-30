@@ -113,11 +113,17 @@ class UiTest {
     fun theProfileBarShowsTodayAgainstTheDailyGoalAndThisWeeksDays() {
         val zone = ZoneId.of("UTC")
         val today = LocalDate.of(2026, 5, 13)
+
         fun at(
             day: LocalDate,
             minutes: Long,
         ): HistoryEntry {
-            val finished = day.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+            val finished =
+                day
+                    .atTime(12, 0)
+                    .atZone(zone)
+                    .toInstant()
+                    .toEpochMilli()
             return HistoryEntry("s$day$minutes", "t", "T", HandSelection.BOTH, null, 1, 1, 1, true, 1.0, 0, finished, minutes * 60_000)
         }
         val history = listOf(at(today, 7), at(today, 5), at(today.minusDays(2), 30))
@@ -127,4 +133,3 @@ class UiTest {
         compose.onNodeWithTag("manageProfiles").assertIsDisplayed()
     }
 }
-
