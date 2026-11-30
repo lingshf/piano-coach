@@ -644,7 +644,8 @@ try {
     Click 'ZoomResetButton'
     Wait-Until { if ((Find 'ScoreScroller').Current.HelpText -match 'zoom 100%') { $true } } 20 'zoom back to 100%' | Out-Null
     [void][PcWin]::SetWindowPos($h, [IntPtr]::Zero, 0, 0, $r.R - $r.L, $r.B - $r.T, 0x0016)
-    Click 'DemoButton'
+    # The demo may have ended during the zoom re-renders; a click then would start another one.
+    if ((Text 'DemoButton') -match 'Stop|Cancel') { Click 'DemoButton' }
     Wait-Until { (Text 'DemoButton') -notmatch 'Stop|Cancel' } 15 'the follow demo to stop' | Out-Null
     Click 'DeleteScoreItem'
     Click 'PrimaryButton'
