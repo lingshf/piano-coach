@@ -34,11 +34,23 @@ public sealed partial class MainWindow
         return p => ids.TryGetValue(p, out var id) && last.TryGetValue(id, out var at) ? at : null;
     }
 
-    private async void OnLibrary(object sender, RoutedEventArgs e)
+    private Action? _refreshLibrary;
+
+    /// <summary>Shows 曲库: built once, then refreshed for the current scores and this profile's history.</summary>
+    private void ShowLibrary()
+    {
+        if (_refreshLibrary is null)
+        {
+            BuildLibrary();
+        }
+
+        _refreshLibrary?.Invoke();
+    }
+
+    private void BuildLibrary()
     {
         var catalog = _catalog;
-        var entries = Scores.ToList();
-        if (catalog is null || entries.Count == 0)
+        if (catalog is null || !Scores.Any())
         {
             return;
         }
@@ -84,12 +96,12 @@ public sealed partial class MainWindow
             });
         }
 
-        var list = new ListView { SelectionMode = ListViewSelectionMode.Single, IsItemClickEnabled = true, Height = 340 };
+        var list = new ListView { SelectionMode = ListViewSelectionMode.Single, IsItemClickEnabled = true };
         AutomationProperties.SetAutomationId(list, "LibraryList");
         var count = new TextBlock { Opacity = 0.8 };
         AutomationProperties.SetAutomationId(count, "LibraryCount");
-        var byPiece = entries.ToDictionary(s => s.Piece);
-        var lastPractised = LastPractised();
+        var byPiece = new Dictionary<Piece, ScoreEntry>();
+        Func<Piece, DateTimeOffset?> lastPractised = _ => null;
 
         void Refresh()
         {
@@ -118,40 +130,52 @@ public sealed partial class MainWindow
         search.TextChanged += (_, _) => Refresh();
         level.SelectionChanged += (_, _) => Refresh();
         sort.SelectionChanged += (_, _) => Refresh();
-        var dialog = new ContentDialog
-        {
-            XamlRoot = Root.XamlRoot,
-            Title = "📚 曲库 · Library",
-            PrimaryButtonText = "Open",
-            CloseButtonText = "Close",
-            DefaultButton = ContentDialogButton.Primary,
-            IsPrimaryButtonEnabled = false,
-            Content = new StackPanel
-            {
-                Spacing = 10,
-                Children =
-                {
-                    new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { search, level, sort } },
-                    chips, count, list,
-                },
-            },
-        };
-        dialog.Resources["ContentDialogMaxWidth"] = 1000.0;
-        dialog.Resources["ContentDialogMaxHeight"] = 900.0;
-        list.SelectionChanged += (_, _) => dialog.IsPrimaryButtonEnabled = list.SelectedItem is not null;
-        ScoreEntry? chosen = null;
+        var open = new Button { Content = "练习", Style = (Style)Application.Current.Resources["AccentButtonStyle"], IsEnabled = false, VerticalAlignment = VerticalAlignment.Bottom };
+        AutomationProperties.SetAutomationId(open, "LibraryOpen");
+        AutomationProperties.SetName(open, "Practise selected piece");
+        list.SelectionChanged += (_, _) => open.IsEnabled = list.SelectedItem is not null;
         list.ItemClick += (_, a) =>
         {
-            chosen = (a.ClickedItem as FrameworkElement)?.Tag as ScoreEntry;
-            dialog.Hide();
+            if ((a.ClickedItem as FrameworkElement)?.Tag is ScoreEntry chosen)
+            {
+                OpenPractice(chosen);
+            }
         };
-        Refresh();
-        var result = await dialog.ShowAsync();
-        chosen ??= result == ContentDialogResult.Primary ? (list.SelectedItem as FrameworkElement)?.Tag as ScoreEntry : null;
-        if (chosen is not null && !_closed)
+        open.Click += (_, _) =>
         {
-            ScoreBox.SelectedItem = chosen;
+            if ((list.SelectedItem as FrameworkElement)?.Tag is ScoreEntry chosen)
+            {
+                OpenPractice(chosen);
+            }
+        };
+
+        var header = new Grid { ColumnSpacing = 12 };
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        header.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { search, level, sort } });
+        Grid.SetColumn(open, 1);
+        header.Children.Add(open);
+        var page = new Grid { RowSpacing = 12, Padding = new Thickness(24, 8, 24, 16) };
+        foreach (var height in new[] { GridLength.Auto, GridLength.Auto, GridLength.Auto, new GridLength(1, GridUnitType.Star) })
+        {
+            page.RowDefinitions.Add(new RowDefinition { Height = height });
         }
+
+        page.Children.Add(header);
+        Grid.SetRow(chips, 1);
+        page.Children.Add(chips);
+        Grid.SetRow(count, 2);
+        page.Children.Add(count);
+        Grid.SetRow(list, 3);
+        page.Children.Add(list);
+        LibraryPage.Children.Clear();
+        LibraryPage.Children.Add(page);
+        _refreshLibrary = () =>
+        {
+            byPiece = Scores.ToDictionary(s => s.Piece);
+            lastPractised = LastPractised();
+            Refresh();
+        };
     }
 
     /// <summary>A list row: English title large, Chinese under it, the composer, and level, key, metre and length.</summary>

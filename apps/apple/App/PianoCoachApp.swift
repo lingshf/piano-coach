@@ -54,7 +54,7 @@ final class AppSettings {
     }
 }
 
-/// Opens the profile picker, a kid's home or the adult score list (D11), each with that profile's history.
+/// Opens the profile picker or the score library, with the current profile's history.
 struct RootView: View {
     @Environment(ProfileModel.self) private var profiles
 
@@ -62,15 +62,9 @@ struct RootView: View {
         @Bindable var profiles = profiles
         Group {
             if let current = profiles.current, let history = profiles.history, !profiles.choosing {
-                Group {
-                    if current.mode == .kid {
-                        KidHomeView(profile: current)
-                    } else {
-                        LibraryView(profile: current)
-                    }
-                }
-                .environment(history)
-                .id(current.id)
+                LibraryView(profile: current)
+                    .environment(history)
+                    .id(current.id)
             } else if profiles.loaded {
                 ProfilePickerView()
             } else {
@@ -78,8 +72,8 @@ struct RootView: View {
             }
         }
         .tint(Style.accent)
-        .sheet(isPresented: $profiles.showParentArea, onDismiss: profiles.closeGate) {
-            ParentGated { ParentAreaView() }
+        .sheet(isPresented: $profiles.showProfiles) {
+            ProfilesView()
         }
         .alert(
             "Profiles",
@@ -92,7 +86,7 @@ struct RootView: View {
     }
 }
 
-/// Adult mode: the score list beside the score on iPad; a navigation stack on iPhone.
+/// The score list beside the score on iPad; a navigation stack on iPhone.
 struct LibraryView: View {
     let profile: Profile
     @Environment(MIDIManager.self) private var midi
@@ -155,9 +149,10 @@ struct LibraryView: View {
                 text: $filter.query, placement: .navigationBarDrawer(displayMode: .always),
                 prompt: Text("Title, composer or pinyin")
             )
-            .fileImporter(
-                isPresented: $showImporter, allowedContentTypes: Self.importTypes, allowsMultipleSelection: true,
-                onCompletion: importFiles
+            .modifier(
+                ScoreImportFlow(
+                    isPresented: $showImporter, busy: $importing, library: library, testHook: true,
+                    onImported: { selection = $0 }, onError: { importError = $0 })
             )
             .alert(
                 "Import failed",
@@ -191,8 +186,8 @@ struct LibraryView: View {
                     }
                 }
                 ToolbarItem(placement: .secondaryAction) {
-                    Button("Parent area", systemImage: "lock") { profiles.showParentArea = true }
-                        .accessibilityIdentifier("parentArea")
+                    Button("Profiles", systemImage: "person.2") { profiles.showProfiles = true }
+                        .accessibilityIdentifier("manageProfiles")
                 }
                 ToolbarItem(placement: .secondaryAction) {
                     NavigationLink {
@@ -218,46 +213,7 @@ struct LibraryView: View {
         }
     }
 
-    /// MusicXML has no system type, so any file can be picked; `ScoreImport` checks the content.
-    static let importTypes: [UTType] =
-        [UTType(filenameExtension: "musicxml"), UTType(filenameExtension: "mxl"), .xml, .zip, .data]
-        .compactMap { $0 }
-
-    /// Imports the picked files; returns the last one imported and the failures, one per line.
-    static func importFiles(
-        _ result: Result<[URL], Error>, into library: ScoreLibrary
-    ) async -> (last: ScoreFile?, failures: String?) {
-        let urls: [URL]
-        do {
-            urls = try result.get()
-        } catch {
-            return (nil, error.localizedDescription)
-        }
-        var failures: [String] = []
-        var last: ScoreFile?
-        for url in urls {
-            do {
-                last = try await library.importFile(at: url)
-            } catch {
-                failures.append("\(url.lastPathComponent): \(error.localizedDescription)")
-            }
-        }
-        return (last, failures.isEmpty ? nil : failures.joined(separator: "\n"))
-    }
-
-    private func importFiles(_ result: Result<[URL], Error>) {
-        importing = true
-        Task {
-            let (last, failures) = await Self.importFiles(result, into: library)
-            importing = false
-            if let last {
-                selection = last
-            }
-            importError = failures
-        }
-    }
-
-    /// Built-in and imported pieces that pass the filter; imported ones have no level ("未分级 Unrated").
+    /// Built-in and imported pieces that pass the filter; an import without a level is "未分级 Unrated".
     private var results: [ScoreFile] {
         let last = Dictionary(history.entries.map { ($0.scoreId, $0.finishedAtMs) }, uniquingKeysWith: max)
         return LibraryText.catalog.select(

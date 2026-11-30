@@ -10,8 +10,9 @@ namespace PianoCoach.App;
 
 /// <summary>
 /// W16, D11: local profiles, each with its own history, stars, streak and daily goal. Every profile sees the same app (no
-/// kid, adult or parent modes); profiles are added, renamed and deleted in 👥 Profiles. The MIDI connection belongs to the
-/// app and stays connected when the profile changes.
+/// kid, adult or parent modes); profiles are added, renamed and deleted in Settings › Profiles. A profile shows as its
+/// name and initials (the stored picture is kept but no longer shown). The MIDI connection belongs to the app and stays
+/// connected when the profile changes.
 /// </summary>
 public sealed partial class MainWindow
 {
@@ -67,7 +68,7 @@ public sealed partial class MainWindow
             else if (state.Migrated)
             {
                 Show(InfoBarSeverity.Informational, "Profiles are here",
-                    $"Your practice history from before is now in the profile \"{Profiles.DefaultName}\". Add one for each player in 👥 Profiles.");
+                    $"Your practice history from before is now in the profile \"{Profiles.DefaultName}\". Add one for each player in Settings › Profiles.");
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -128,26 +129,30 @@ public sealed partial class MainWindow
 
     private void ShowProfileName(Profile p)
     {
-        ProfileButton.Content = $"{p.Avatar} {p.Name}";
+        ProfilePicture.DisplayName = p.Name;
+        ProfileNameText.Text = p.Name;
         AutomationProperties.SetName(ProfileButton, $"Profile: {p.Name}");
     }
 
-    /// <summary>The profile's streak and today's minutes against its daily goal, under the history.</summary>
+    /// <summary>The profile's minutes today against its daily goal, and its week and streak, on 首页; also refreshes 记录.</summary>
     private void RefreshToday()
     {
         if (_profile is not { } p)
         {
-            TodayText.Text = "";
+            TodayText.Text = TodayDetails.Text = "";
+            TodayProgress.Value = 0;
             return;
         }
 
-        var today = DateOnly.FromDateTime(DateTime.Now);
-        var zone = TimeZoneInfo.Local;
-        var streak = PracticeDays.Streak(_entries, today, zone);
-        var minutes = Math.Floor(PracticeDays.PractisedOn(_entries, today, zone).TotalMinutes);
-        TodayText.Text = $"Today {minutes:0} of {p.DailyGoalMinutes} min{(minutes >= p.DailyGoalMinutes ? " ✅" : "")}" +
-            (streak > 0 ? $" · 🔥 {streak}-day streak" : "");
-        AutomationProperties.SetName(TodayText, TodayText.Text);
+        var s = ProfileProgress.Summarize(_entries, DateOnly.FromDateTime(DateTime.Now), TimeZoneInfo.Local);
+        var minutes = Math.Floor(s.Today.TotalMinutes);
+        TodayText.Text = $"{minutes:0} / {p.DailyGoalMinutes} 分钟";
+        TodayProgress.Value = p.DailyGoalMinutes > 0 ? Math.Min(1, minutes / p.DailyGoalMinutes) : 0;
+        TodayDetails.Text = (minutes >= p.DailyGoalMinutes ? "今天的目标完成了 · " : "") + $"本周 {s.DaysThisWeek} 天" + (s.Streak > 0 ? $" · 连续 {s.Streak} 天" : "");
+        AutomationProperties.SetName(TodayText, $"Today {minutes:0} of {p.DailyGoalMinutes} min{(minutes >= p.DailyGoalMinutes ? ", goal reached" : "")}" +
+            (s.Streak > 0 ? $" · {s.Streak}-day streak" : ""));
+        RefreshRecords(s);
+        RefreshHome();
     }
 
     // ---- Stars ----
@@ -173,23 +178,23 @@ public sealed partial class MainWindow
         {
             var button = new Button
             {
-                Style = (Style)Application.Current.Resources["PcLargeButton"],
-                Margin = new Thickness(10),
+                Margin = new Thickness(8),
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 VerticalAlignment = VerticalAlignment.Stretch,
+                CornerRadius = new CornerRadius(8),
                 Tag = p,
                 Content = new StackPanel
                 {
-                    Spacing = 4,
+                    Spacing = 10,
                     HorizontalAlignment = HorizontalAlignment.Center,
                     Children =
                     {
-                        new TextBlock { Text = p.Avatar, FontSize = 64, HorizontalAlignment = HorizontalAlignment.Center },
-                        new TextBlock { Text = p.Name, FontSize = 22, HorizontalAlignment = HorizontalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis },
+                        new PersonPicture { DisplayName = p.Name, Width = 64, Height = 64 },
+                        new TextBlock { Text = p.Name, HorizontalAlignment = HorizontalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis },
                     },
                 },
             };
-            AutomationProperties.SetName(button, $"{p.Avatar} {p.Name}");
+            AutomationProperties.SetName(button, p.Name);
             AutomationProperties.SetAutomationId(button, "PickProfile");
             button.Click += (_, _) => UseProfile(p);
             PickerList.Children.Add(button);
@@ -205,7 +210,7 @@ public sealed partial class MainWindow
 
     private sealed record ProfileItem(Profile Profile)
     {
-        public override string ToString() => $"{Profile.Avatar} {Profile.Name}";
+        public override string ToString() => Profile.Name;
     }
 
     /// <summary>One profile's practice (W18): totals, today, streak, best stars per song and the latest sessions.</summary>
@@ -214,14 +219,14 @@ public sealed partial class MainWindow
         var s = ProfileProgress.Summarize(entries, DateOnly.FromDateTime(DateTime.Now), TimeZoneInfo.Local);
         if (s.Sessions == 0)
         {
-            return $"{p.Avatar} {p.Name} has no finished sessions yet.";
+            return $"{p.Name} has no finished sessions yet.";
         }
 
         static string Plural(int n, string what) => $"{n} {what}{(n == 1 ? "" : "s")}";
         var total = s.Total;
         var lines = new List<string>
         {
-            $"{p.Avatar} {p.Name}: {Plural(s.Sessions, "session")}, {(int)total.TotalHours}:{total.Minutes:00} h practised · " +
+            $"{p.Name}: {Plural(s.Sessions, "session")}, {(int)total.TotalHours}:{total.Minutes:00} h practised · " +
                 $"today {Math.Floor(s.Today.TotalMinutes):0} of {p.DailyGoalMinutes} min · {Plural(s.DaysThisWeek, "day")} this week · " +
                 $"{s.Streak}-day streak · ★ {s.Stars} in total",
             "",
@@ -238,7 +243,6 @@ public sealed partial class MainWindow
     {
         var list = new ComboBox { Header = "Profile", HorizontalAlignment = HorizontalAlignment.Stretch };
         var name = new TextBox { Header = "Name", MaxLength = Profiles.MaxNameLength };
-        var avatar = new ComboBox { Header = "Picture", ItemsSource = Profiles.Avatars, FontSize = 20 };
         var add = new Button { Content = "Add as new" };
         var save = new Button { Content = "Save", Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
         var delete = new Button { Content = "Delete…" };
@@ -246,7 +250,7 @@ public sealed partial class MainWindow
         var progress = new TextBlock { TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
         foreach (var (element, id) in new (FrameworkElement, string)[]
         {
-            (list, "ProfilesList"), (name, "ProfileName"), (avatar, "ProfileAvatar"), (add, "ProfileAdd"),
+            (list, "ProfilesList"), (name, "ProfileName"), (add, "ProfileAdd"),
             (save, "ProfileSave"), (delete, "ProfileDelete"), (status, "ProfileStatus"), (progress, "ProfileProgress"),
         })
         {
@@ -254,7 +258,6 @@ public sealed partial class MainWindow
         }
 
         AutomationProperties.SetName(name, "Name");
-        AutomationProperties.SetName(avatar, "Picture");
         var confirmDelete = false;
         var progressFor = 0;
         var setAside = new Dictionary<string, string>(); // profile id → where its unreadable history was kept
@@ -304,7 +307,6 @@ public sealed partial class MainWindow
             if (list.SelectedItem is ProfileItem { Profile: var p })
             {
                 name.Text = p.Name;
-                avatar.SelectedItem = p.Avatar;
                 delete.IsEnabled = _profileList.Count > 1;
                 _ = ShowProgress(p);
             }
@@ -335,14 +337,12 @@ public sealed partial class MainWindow
             }
         }
 
-        string Avatar() => avatar.SelectedItem as string ?? Profiles.Avatars[0];
-
-        add.Click += async (_, _) => await Run(() => _profiles.CreateAsync(name.Text, Avatar()), $"Added {Profiles.CleanName(name.Text)}.", s => s.Profiles[^1].Id);
+        add.Click += async (_, _) => await Run(() => _profiles.CreateAsync(name.Text, Profiles.Avatars[0]), $"Added {Profiles.CleanName(name.Text)}.", s => s.Profiles[^1].Id);
         save.Click += async (_, _) =>
         {
             if (list.SelectedItem is ProfileItem { Profile: var p })
             {
-                await Run(() => _profiles.ChangeAsync(p.Id, name.Text, Avatar()), "Saved.", _ => p.Id);
+                await Run(() => _profiles.ChangeAsync(p.Id, name.Text, p.Avatar), "Saved.", _ => p.Id);
             }
         };
         delete.Click += async (_, _) =>
@@ -371,7 +371,7 @@ public sealed partial class MainWindow
         {
             XamlRoot = Content.XamlRoot,
             RequestedTheme = Root.RequestedTheme,
-            Title = "👥 Profiles",
+            Title = "Profiles",
             Content = new ScrollViewer
             {
                 Content = new StackPanel
@@ -380,11 +380,11 @@ public sealed partial class MainWindow
                     MinWidth = 400,
                     Children =
                     {
-                        new TextBlock { Text = $"Up to {Profiles.MaxProfiles} players. Only a nickname and a picture; everything stays on this PC.", TextWrapping = TextWrapping.Wrap },
-                        list, name, avatar,
+                        new TextBlock { Text = $"Up to {Profiles.MaxProfiles} players. Only a nickname; everything stays on this PC.", TextWrapping = TextWrapping.Wrap },
+                        list, name,
                         new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { save, add, delete } },
                         status,
-                        new TextBlock { Text = "📈 练习记录 · Progress", Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"] },
+                        new TextBlock { Text = "练习记录 · Progress", Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] },
                         progress,
                     },
                 },

@@ -4,6 +4,8 @@ import SwiftUI
 /// Tempo-mode report (R6): totals, timing stats, each event's grade and the wrong notes.
 struct TempoReportView: View {
     let report: TempoReport
+    /// These stars beat the profile's best for the piece (R9).
+    var newBest = false
     var onRestart: () -> Void
     @Environment(\.dismiss) private var dismiss
 
@@ -11,8 +13,14 @@ struct TempoReportView: View {
         NavigationStack {
             List {
                 SwiftUI.Section {
-                    LabeledContent("Stars") { StarsView(count: Stars.of(report), size: 18) }
-                        .accessibilityIdentifier("reportStars")
+                    LabeledContent("Stars") {
+                        StarsView(count: Stars.of(report), size: 18).accessibilityIdentifier("reportStars")
+                    }
+                    if newBest {
+                        Label("New best!", systemImage: "sparkles")
+                            .foregroundStyle(Style.accent)
+                            .accessibilityIdentifier("newBest")
+                    }
                     LabeledContent("Accuracy", value: report.accuracy.formatted(.percent.precision(.fractionLength(0))))
                     LabeledContent("Events played", value: "\(report.completedEvents) of \(report.totalEvents)")
                     LabeledContent("Right first time", value: "\(report.firstTryEvents)")

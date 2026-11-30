@@ -160,7 +160,7 @@ actor ScoreEngine {
 
 /// A score in the list: bundled with the app (the D12 catalog, fixtures/library/catalog.json, plus the C major
 /// scale) or imported by the user into the app sandbox. Imported files never go into the repo, CI or the
-/// IPA; they have no catalog record, so no level ("未分级 Unrated").
+/// IPA; their record comes from the details given on import (the `.meta.json` sidecar) and the file itself.
 struct ScoreFile: Identifiable, Hashable, Sendable {
     let id: String
     let url: URL
@@ -170,11 +170,11 @@ struct ScoreFile: Identifiable, Hashable, Sendable {
     let isImported: Bool
     /// The credit line shown under the score and on the About screen (the catalog's attribution).
     var attribution: String? = nil
-    /// The catalog record: level, tags, both titles, key, metre and length.
+    /// The catalog record (or an import's): level, tags, both titles, key, metre and length.
     var piece: LibraryPiece? = nil
 
-    /// The title in the other language, shown smaller.
-    var otherTitle: String? { piece?.title.other(chinese: Self.chinese) }
+    /// The title in the other language, shown smaller (nil if it is the same).
+    var otherTitle: String? { piece?.title.other(chinese: Self.chinese).nilIfEqual(to: title) }
 
     /// "C major · 4/4 · 0:32".
     var details: String {
@@ -225,4 +225,8 @@ struct ScoreFile: Identifiable, Hashable, Sendable {
             id: id, url: url, title: piece.title.inLanguage(chinese: chinese), format: format, isImported: false,
             attribution: piece.attribution, piece: piece)
     }
+}
+
+extension String {
+    fileprivate func nilIfEqual(to other: String) -> String? { isEmpty || self == other ? nil : self }
 }
