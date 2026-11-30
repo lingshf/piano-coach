@@ -13,6 +13,13 @@
     <WindowsPackageType>None</WindowsPackageType>
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
     <SelfContained>true</SelfContained>
+    <!-- The app icon (assets/brand; apps/windows/tools/make-icon.py) for the exe, window and taskbar. -->
+    <ApplicationIcon>Assets\PianoCoach.ico</ApplicationIcon>
+    <!-- Publisher details; Piano Coach is proprietary, not open source. -->
+    <Product>Piano Coach</Product>
+    <Company>lingshf</Company>
+    <Authors>lingshf</Authors>
+    <Copyright>© 2026 lingshf. All rights reserved.</Copyright>
   </PropertyGroup>
 
   <ItemGroup>
@@ -28,6 +35,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Content Include="Assets\PianoCoach.ico;Assets\TitleIcon.png" CopyToOutputDirectory="PreserveNewest" />
     <!-- Bundled slice-1 scores: the shared fixture scores. -->
     <Content Include="..\..\..\..\fixtures\scores\*.musicxml" Link="Scores\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <!-- Full pieces from fixtures/complex (PDMX, CC0/PDM; see ThirdPartyNotices.BundledScores for titles and attribution). -->
