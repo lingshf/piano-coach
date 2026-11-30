@@ -1,0 +1,199 @@
+name: windows-release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      store_package:
+        description: "Also build the Store package (requires STORE_ENABLED and MSIX packaging)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-release-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: pwsh
+    working-directory: apps/windows
+
+jobs:
+  portable:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version from tag or manual run
+        id: ver
+        run: |
+          if ($env:GITHUB_EVENT_NAME -eq 'push') {
+            if ($env:GITHUB_REF_NAME -notmatch '^v(\d+)\.(\d+)\.(\d+)$') { throw "Tag must look like v1.2.3" }
+            $parts = @($Matches[1], $Matches[2], $Matches[3])
+          } else {
+            $parts = @('0', '0', $env:GITHUB_RUN_NUMBER)
+          }
+          foreach ($part in $parts) {
+            $number = 0
+            if (-not [uint32]::TryParse($part, [ref]$number) -or $number -gt 65535) {
+              throw "Each version part must be <= 65535"
+            }
+          }
+          $v = $parts -join '.'
+          "version=$v" >> $env:GITHUB_OUTPUT
+          Write-Host "Version $v"
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: apps/windows/global.json
+
+      - name: Cache Verovio
+        id: verovio-cache
+        uses: actions/cache@v4
+        with:
+          path: apps/windows/native/out
+          key: verovio-6.4.1-x64-${{ hashFiles('apps/windows/native/build-verovio.ps1') }}
+
+      - name: Build Verovio (verovio.dll, LGPL-3.0, unmodified)
+        if: steps.verovio-cache.outputs.cache-hit != 'true'
+        run: ./native/build-verovio.ps1
+
+      - name: Core tests (shared fixtures + real Verovio)
+        run: |
+          $env:VEROVIO_DIR = (Resolve-Path native/out).Path
+          dotnet test tests/PianoCoach.Tests -c Release
+
+      - name: Publish app (unpackaged, self-contained, x64)
+        run: >
+          dotnet publish src/PianoCoach.App -c Release -p:Platform=x64 -r win-x64
+          -p:Version=${{ steps.ver.outputs.version }}
+          -o ${{ github.workspace }}/out/PianoCoach
+
+      - name: Check published XAML resources
+        run: |
+          foreach ($f in 'PianoCoach.exe', 'PianoCoach.pri', 'MainWindow.xbf', 'App.xbf', 'verovio/verovio.dll') {
+            if (-not (Test-Path "${{ github.workspace }}/out/PianoCoach/$f")) { throw "Published app is missing $f" }
+          }
+          $notices = 'verovio/verovio-third-party-notices.txt'
+          if ((Get-FileHash "${{ github.workspace }}/out/PianoCoach/$notices").Hash -ne (Get-FileHash "native/$((Split-Path $notices -Leaf))").Hash) {
+            throw "Published $notices differs from native/verovio-third-party-notices.txt"
+          }
+
+      - name: Zip and checksum
+        working-directory: ${{ github.workspace }}/out
+        run: |
+          $zip = "PianoCoach-Windows-x64-v${{ steps.ver.outputs.version }}.zip"
+          Compress-Archive -Path PianoCoach/* -DestinationPath $zip
+          (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower() + "  $zip" | Out-File SHA256SUMS-windows.txt -Encoding ascii
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PianoCoach-Windows-x64-v${{ steps.ver.outputs.version }}
+          path: |
+            out/*.zip
+            out/SHA256SUMS-windows.txt
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: portable
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4.1.3
+        with:
+          name: PianoCoach-Windows-x64-v${{ needs.portable.outputs.version }}
+          path: dist
+
+      - name: Create or update the GitHub Release for this tag
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: Piano Coach ${{ github.ref_name }}
+          generate_release_notes: true
+          files: |
+            dist/*.zip
+            dist/SHA256SUMS-windows.txt
+
+  # Store packaging requires the separate MSIX setup and a Partner Center listing.
+  store:
+    if: vars.STORE_ENABLED == 'true' && ((github.event_name == 'push' && github.ref_type == 'tag') || (github.event_name == 'workflow_dispatch' && inputs.store_package))
+    needs: portable
+    runs-on: windows-latest
+    timeout-minutes: 60
+    environment: microsoft-store
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: apps/windows/global.json
+
+      - name: Cache Verovio
+        id: verovio-cache
+        uses: actions/cache@v4
+        with:
+          path: apps/windows/native/out
+          key: verovio-6.4.1-x64-${{ hashFiles('apps/windows/native/build-verovio.ps1') }}
+
+      - name: Build Verovio
+        if: steps.verovio-cache.outputs.cache-hit != 'true'
+        run: ./native/build-verovio.ps1
+
+      - name: Stamp version into Package.appxmanifest (X.Y.Z.0)
+        run: |
+          $m = "src/PianoCoach.App/Package.appxmanifest"
+          if (-not (Test-Path $m)) { throw "$m not found: do the MSIX setup first" }
+          [xml]$x = Get-Content $m
+          $x.Package.Identity.Version = "${{ needs.portable.outputs.version }}.0"
+          $x.Save((Resolve-Path $m))
+
+      - name: Build the Store upload package (.msixupload, unsigned; the Store signs it)
+        run: >
+          dotnet publish src/PianoCoach.App -c Release -p:Platform=x64 -r win-x64
+          -p:Version=${{ needs.portable.outputs.version }}
+          -p:WindowsPackageType=MSIX
+          -p:GenerateAppxPackageOnBuild=true
+          -p:UapAppxPackageBuildMode=StoreUpload
+          -p:AppxBundle=Never
+          -p:AppxPackageSigningEnabled=false
+          -p:AppxPackageDir=${{ github.workspace }}/store/
+
+      - name: Find the package
+        id: pkg
+        run: |
+          $p = Get-ChildItem -Recurse "${{ github.workspace }}/store" -Include *.msixupload, *.msix | Select-Object -First 1
+          if (-not $p) { throw "No .msixupload or .msix was produced" }
+          "path=$($p.FullName)" >> $env:GITHUB_OUTPUT
+          Write-Host "Package: $($p.FullName)"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PianoCoach-Store-x64-v${{ needs.portable.outputs.version }}
+          path: ${{ steps.pkg.outputs.path }}
+          retention-days: 30
+
+      - uses: microsoft/microsoft-store-apppublisher@v1.1
+        if: github.event_name == 'push' && github.ref_type == 'tag' && vars.STORE_PRODUCT_ID != ''
+
+      - name: Submit to Partner Center (keeps the Private audience of the existing listing)
+        if: github.event_name == 'push' && github.ref_type == 'tag' && vars.STORE_PRODUCT_ID != ''
+        env:
+          PARTNER_CENTER_TENANT_ID: ${{ secrets.PARTNER_CENTER_TENANT_ID }}
+          PARTNER_CENTER_SELLER_ID: ${{ secrets.PARTNER_CENTER_SELLER_ID }}
+          PARTNER_CENTER_CLIENT_ID: ${{ secrets.PARTNER_CENTER_CLIENT_ID }}
+          PARTNER_CENTER_CLIENT_SECRET: ${{ secrets.PARTNER_CENTER_CLIENT_SECRET }}
+          STORE_PRODUCT_ID: ${{ vars.STORE_PRODUCT_ID }}
+          STORE_PACKAGE: ${{ steps.pkg.outputs.path }}
+        run: |
+          msstore reconfigure --tenantId "$env:PARTNER_CENTER_TENANT_ID" --sellerId "$env:PARTNER_CENTER_SELLER_ID" --clientId "$env:PARTNER_CENTER_CLIENT_ID" --clientSecret "$env:PARTNER_CENTER_CLIENT_SECRET"
+          msstore publish "$env:GITHUB_WORKSPACE" -i "$env:STORE_PACKAGE" -id "$env:STORE_PRODUCT_ID"
