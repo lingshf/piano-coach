@@ -18,6 +18,8 @@ struct AboutView: View {
         List {
             SwiftUI.Section {
                 LabeledContent("Version", value: Self.appVersion)
+                Text(Self.copyright)
+                    .accessibilityIdentifier("aboutCopyright")
                 Text("Practise piano from a score with your digital piano over MIDI.")
                 Link("Source code", destination: Self.repository)
             } header: {
@@ -100,6 +102,11 @@ struct AboutView: View {
                 NoticeText(title: title, text: text)
             }
         }
+    }
+
+    /// The publisher line from Info.plist (NSHumanReadableCopyright). The app is proprietary.
+    private static var copyright: String {
+        Bundle.main.infoDictionary?["NSHumanReadableCopyright"] as? String ?? "© 2026 lingshf. All rights reserved."
     }
 
     private static var appVersion: String {

@@ -96,6 +96,10 @@ missing or fails to load, the sampler's default tone plays and the score screen 
 
 ## Verovio and the LGPL
 
+Piano Coach is © 2026 lingshf, all rights reserved (proprietary; About shows this line from
+`NSHumanReadableCopyright`). The app icon (`Resources/Assets.xcassets/AppIcon`, light and dark) is rendered from
+`assets/brand/icon.svg` and `icon-dark.svg` at 1024 px.
+
 Verovio 6.4.1 (LGPL-3.0) renders the notation. To meet LGPL §4(d)(1) it ships as a separate dynamic
 `Verovio.framework`, built from the unmodified upstream release by `Verovio/build-framework.sh`;
 the app talks to it only through Verovio's C API (`tools/c_wrapper.h`). To use a modified Verovio:

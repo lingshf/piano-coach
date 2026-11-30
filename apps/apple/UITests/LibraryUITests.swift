@@ -23,6 +23,25 @@ final class LibraryUITests: XCTestCase {
         snapshot(app, "31-library-search")
     }
 
+    /// About names the app, its version and the publisher, before the third-party notices.
+    func testAboutShowsTheVersionAndThePublisher() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-fakePiano", "NO"]
+        app.launch()
+
+        XCTAssertTrue(app.staticTexts["C Major Scale"].waitForExistence(timeout: 30))
+        if !app.buttons["About"].exists {
+            app.navigationBars.buttons["More"].tap()
+        }
+        app.buttons["About"].firstMatch.tap()
+        let copyright = app.staticTexts["aboutCopyright"]
+        XCTAssertTrue(copyright.waitForExistence(timeout: 10), "About has no publisher line")
+        XCTAssertEqual(copyright.label, "© 2026 lingshf. All rights reserved.")
+        XCTAssertTrue(app.staticTexts["Version"].exists)
+        snapshot(app, "34-about")
+    }
+
     /// Importing (docs/ux.md "Library"): "Add score" is prefilled from the file, with its key, metre and length;
     /// the imported score goes on the "未分级 Unrated" shelf with them and is found by its composer.
     func testImportPrefillsAddScoreAndTheComposerIsSearchable() {
