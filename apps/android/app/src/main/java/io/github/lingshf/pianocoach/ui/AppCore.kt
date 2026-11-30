@@ -65,15 +65,17 @@ import kotlin.coroutines.EmptyCoroutineContext
 enum class PracticeMode { WAIT, TEMPO }
 
 /**
- * Where the player is (docs/ux.md "Navigation"): the top-level destinations, then the practice
- * screen, which is full screen and goes back to where it was opened from.
+ * Where the player is (docs/ux.md "Navigation"): the top-level destinations, a piece's detail and
+ * the practice screen, which is full screen; both go back to where they were opened from.
  */
-enum class Screen { HOME, LIBRARY, HISTORY, SETTINGS, PRACTICE }
+enum class Screen { HOME, LIBRARY, HISTORY, SETTINGS, DETAIL, PRACTICE }
 
 data class AppUiState(
     val screen: Screen = Screen.HOME,
-    /** The top-level screen the practice screen goes back to. */
+    /** The screen the practice screen goes back to. */
     val backTo: Screen = Screen.HOME,
+    /** The top-level screen the piece detail goes back to. */
+    val detailBack: Screen = Screen.LIBRARY,
     val scores: List<ScoreInfo> = emptyList(),
     /** The library catalog (D12) and what the adult library shows (docs/ux.md "Library"). */
     val library: LibraryCatalog? = null,
@@ -724,11 +726,45 @@ class AppCore(
         val from = _ui.value.screen
         if (from == to) return
         if (from == Screen.PRACTICE) leavePractice()
-        _ui.update { it.copy(screen = to, backTo = if (to == Screen.PRACTICE) from else it.backTo) }
+        _ui.update {
+            it.copy(
+                screen = to,
+                backTo = if (to == Screen.PRACTICE) from else it.backTo,
+                detailBack = if (to == Screen.DETAIL && from != Screen.PRACTICE) from else it.detailBack,
+            )
+        }
     }
 
-    /** Back from the practice screen to where it was opened. */
-    fun back() = navigate(_ui.value.backTo)
+    /** Back from the practice screen or a piece's detail to where it was opened, else Home. */
+    fun back() =
+        navigate(
+            when (_ui.value.screen) {
+                Screen.PRACTICE -> _ui.value.backTo
+                Screen.DETAIL -> _ui.value.detailBack
+                else -> Screen.HOME
+            },
+        )
+
+    /** Opens [info]'s detail: its facts, practice settings, Start and Listen (docs/ux.md "Piece detail"). */
+    fun openPiece(info: ScoreInfo) {
+        if (info != _ui.value.selected) selectScore(info)
+        navigate(Screen.DETAIL)
+    }
+
+    /** Listen: the practice screen playing the demo of the selected section. */
+    fun listen() {
+        navigate(Screen.PRACTICE)
+        if (!_ui.value.demoPlaying && !_ui.value.loading) toggleDemo()
+    }
+
+    /**
+     * A tempo preset (docs/ux.md "Practice settings"): tempo mode plays at [percent] and the demo
+     * at the same speed.
+     */
+    fun setTempoPreset(percent: Int) {
+        setDemoTempo(percent / 100.0)
+        setTempoPercent(percent)
+    }
 
     /** Opens [info] for practice (the one already loaded stays as it is). */
     fun practise(info: ScoreInfo) {

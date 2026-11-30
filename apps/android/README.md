@@ -24,6 +24,13 @@ are in a bottom navigation bar; from 600 dp wide (tablets, phones in landscape) 
 rail. The piano status pill at the top shows the connection; tap it to reconnect or disconnect.
 The calm Material 3 theme follows the system light/dark setting.
 
+Tapping a piece in the Library or under recent pieces opens its **detail**: titles, composer,
+level, best stars, a score preview and the practice settings card (hands, section, wait or tempo
+mode, tempo presets 50/75/90/100 %, and **More settings** for a custom tempo, the clean-pass goal
+and the metronome). **Start** opens practice; **Listen** opens it playing the demo. The ⋯ menu holds
+practice history and, for imported pieces, Edit details and Remove. **Continue practising** on Home
+skips the detail and goes straight to practice.
+
 ## Connect the piano (Roland FP-10)
 
 The app never opens a device by itself; you pick it under **Settings ▸ Piano** (or tap the piano pill).

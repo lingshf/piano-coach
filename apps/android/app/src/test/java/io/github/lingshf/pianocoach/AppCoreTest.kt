@@ -332,6 +332,41 @@ class AppCoreTest {
         }
 
     @Test
+    fun aPieceDetailOpensPracticeAndBackRetracesTheWay() =
+        runTest(UnconfinedTestDispatcher()) {
+            val h = harness(cMajor, twinkle)
+            h.backend.finishLoad(cMajor)
+            runCurrent()
+
+            h.core.navigate(Screen.LIBRARY)
+            h.core.openPiece(twinkle.info)
+            h.backend.finishLoad(twinkle)
+            runCurrent()
+            assertEquals(Screen.DETAIL, h.core.ui.value.screen)
+            assertEquals(twinkle.info, h.core.ui.value.selected)
+
+            h.core.setTempoPreset(75)
+            assertEquals(75, h.core.ui.value.tempoPercent)
+            assertEquals(0.75, h.core.ui.value.demoTempo, 1e-9)
+
+            h.core.navigate(Screen.PRACTICE)
+            h.core.back()
+            assertEquals("practice goes back to the detail", Screen.DETAIL, h.core.ui.value.screen)
+            h.core.back()
+            assertEquals("the detail goes back where it was opened", Screen.LIBRARY, h.core.ui.value.screen)
+
+            h.core.navigate(Screen.HOME)
+            h.core.openPiece(twinkle.info)
+            h.core.listen()
+            assertEquals(Screen.PRACTICE, h.core.ui.value.screen)
+            assertTrue("Listen plays the demo", h.core.ui.value.demoPlaying)
+            h.core.back()
+            assertFalse("leaving practice stops the demo", h.core.ui.value.demoPlaying)
+            h.core.back()
+            assertEquals(Screen.HOME, h.core.ui.value.screen)
+        }
+
+    @Test
     fun aStaleLoadNeverOverwritesTheNewSelection() =
         runTest(UnconfinedTestDispatcher()) {
             val h = harness(cMajor, twinkle)

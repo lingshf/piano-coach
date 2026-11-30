@@ -132,20 +132,7 @@ fun PracticeControls(
                 )
             }
         }
-        state.measures?.let { all ->
-            val sec = state.section ?: Section(all.first, all.last)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.Center) {
-                Text("Measures", Modifier.align(Alignment.CenterVertically))
-                // With repeats or jumps a section follows performance order (R8.10), so its end may be numbered lower.
-                val anyOrder = state.performanceOrder
-                Stepper("from", sec.from, if (anyOrder) all else all.first..sec.to) { onSection(Section(it, sec.to).orWhole(all)) }
-                state.repeats[sec.from]?.let { passes ->
-                    Stepper("pass", sec.fromOccurrence, 1..passes) { onSection(Section(sec.from, sec.to, it).orWhole(all)) }
-                }
-                Stepper("to", sec.to, if (anyOrder) all else sec.from..all.last) { onSection(Section(sec.from, it, sec.fromOccurrence).orWhole(all)) }
-                if (!tempoMode) Stepper("goal", state.goal, 1..20, onChange = onGoal)
-            }
-        }
+        SectionSteppers(state, onSection, onGoal.takeIf { !tempoMode })
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.Center) {
             FilterChip(selected = !tempoMode, onClick = { onMode(PracticeMode.WAIT) }, label = { Text("Wait mode") }, modifier = Modifier.testTag("mode-wait"))
             FilterChip(
@@ -191,14 +178,44 @@ fun PracticeControls(
     }
 }
 
+/** The section's measure range (and its pass at a repeat), then the clean-pass goal when [onGoal] is given. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SectionSteppers(
+    state: AppUiState,
+    onSection: (Section?) -> Unit,
+    onGoal: ((Int) -> Unit)?,
+) {
+    val all = state.measures ?: return
+    val sec = state.section ?: Section(all.first, all.last)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.Center) {
+        Text("Measures", Modifier.align(Alignment.CenterVertically))
+        // With repeats or jumps a section follows performance order (R8.10), so its end may be numbered lower.
+        val anyOrder = state.performanceOrder
+        Stepper("from", sec.from, if (anyOrder) all else all.first..sec.to) { onSection(Section(it, sec.to).orWhole(all)) }
+        state.repeats[sec.from]?.let { passes ->
+            Stepper("pass", sec.fromOccurrence, 1..passes) { onSection(Section(sec.from, sec.to, it).orWhole(all)) }
+        }
+        Stepper("to", sec.to, if (anyOrder) all else sec.from..all.last) { onSection(Section(sec.from, it, sec.fromOccurrence).orWhole(all)) }
+        onGoal?.let { Stepper("goal", state.goal, 1..20, onChange = it) }
+    }
+}
+
 private fun Section.orWhole(all: IntRange): Section? = if (from == all.first && to == all.last && fromOccurrence == 1) null else this
 
 @Composable
-private fun Stepper(label: String, value: Int, range: IntRange, step: Int = 1, onChange: (Int) -> Unit) {
+fun Stepper(
+    label: String,
+    value: Int,
+    range: IntRange,
+    step: Int = 1,
+    tag: String = label,
+    onChange: (Int) -> Unit,
+) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(label, style = MaterialTheme.typography.labelMedium)
+        if (label.isNotEmpty()) Text(label, style = MaterialTheme.typography.labelMedium)
         TextButton(onClick = { onChange((value - step).coerceIn(range)) }, enabled = value - step >= range.first) { Text("−") }
-        Text("$value", Modifier.testTag("stepper-$label"))
+        Text("$value", Modifier.testTag("stepper-$tag"))
         TextButton(onClick = { onChange((value + step).coerceIn(range)) }, enabled = value + step <= range.last) { Text("+") }
     }
 }
