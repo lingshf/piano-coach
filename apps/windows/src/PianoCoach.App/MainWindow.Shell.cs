@@ -126,7 +126,11 @@ public sealed partial class MainWindow
         ShowScreen(Screen.Practice);
     }
 
-    private void OnHomeContinue(object sender, RoutedEventArgs e) => OpenPractice();
+    private void OnHomeContinue(object sender, RoutedEventArgs e) => OpenPractice(ContinuePiece());
+
+    /// <summary>首页's piece: the open practice's score, else this profile's most recently practised piece, else the selected score.</summary>
+    private ScoreEntry? ContinuePiece() =>
+        _practiceOpened ? ScoreBox.SelectedItem as ScoreEntry : RecentPieces().FirstOrDefault() ?? ScoreBox.SelectedItem as ScoreEntry;
 
     private void OnResumePractice(object sender, RoutedEventArgs e) => OpenPractice();
 
@@ -157,7 +161,7 @@ public sealed partial class MainWindow
 
     private void RefreshHome()
     {
-        var entry = ScoreBox.SelectedItem as ScoreEntry;
+        var entry = ContinuePiece();
         HomeContinue.IsEnabled = entry is not null;
         HomePieceTitle.Text = entry?.Both ?? "曲库还没有曲子";
         HomePieceDetails.Text = entry is null ? "" : string.Join(" · ", new[]
