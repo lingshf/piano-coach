@@ -134,11 +134,15 @@ public struct ProfileStore: Sendable {
         return (list, list.last!)
     }
 
+    /// Renames a profile, gives it a new picture or mode and, with `hiddenLevels`, sets the levels its kid
+    /// shelves leave out: one parent check and one write, so all of it is saved or none of it.
     public func change(
-        id: String, nickname: String, picture: String, mode: Profile.Mode, gate: ParentGate, atMs now: Int64
+        id: String, nickname: String, picture: String, mode: Profile.Mode, hiddenLevels: [Int]? = nil,
+        gate: ParentGate, atMs now: Int64
     ) throws -> [Profile] {
         try requireOpen(gate, now)
-        let list = try Profiles.changing(current(), id: id, nickname: nickname, picture: picture, mode: mode)
+        var list = try Profiles.changing(current(), id: id, nickname: nickname, picture: picture, mode: mode)
+        if let hiddenLevels { list = try Profiles.hidingLevels(list, id: id, levels: hiddenLevels) }
         try write(list)
         return list
     }

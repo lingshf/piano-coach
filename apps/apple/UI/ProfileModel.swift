@@ -101,10 +101,16 @@ final class ProfileModel {
         profiles = result.profiles
     }
 
-    func change(id: String, nickname: String, picture: String, mode: Profile.Mode) async throws {
+    /// Saves a profile's nickname, picture, mode and (with `hiddenLevels`) its hidden kid shelves together.
+    /// Only the shelves changing keeps the current practice going.
+    func change(
+        id: String, nickname: String, picture: String, mode: Profile.Mode, hiddenLevels: [Int]? = nil
+    ) async throws {
         let (store, gate, now) = (store, gate, Self.nowMs())
         profiles = try await Task.detached {
-            try store.change(id: id, nickname: nickname, picture: picture, mode: mode, gate: gate, atMs: now)
+            try store.change(
+                id: id, nickname: nickname, picture: picture, mode: mode, hiddenLevels: hiddenLevels, gate: gate,
+                atMs: now)
         }.value
         if let updated = profiles.first(where: { $0.id == current?.id }) { current = updated }
     }

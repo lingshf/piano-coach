@@ -75,6 +75,64 @@ final class ProfilesUITests: XCTestCase {
         XCTAssertEqual(entries.count, 0, "another profile's session shows in this history")
     }
 
+    /// Parent level hiding (docs/ux.md): behind the gate a parent switches a level off for one kid, saved
+    /// together with the name; that kid's home leaves the shelf out until it is switched back on.
+    func testParentHidesALevelFromOneKidsShelves() {
+        continueAfterFailure = false
+        app = XCUIApplication()
+        app.launchArguments = ["-uiTestFreshData", "YES", "-fakePiano", "YES"]
+        app.launch()
+        XCTAssertTrue(textContaining("C Major Scale").waitForExistence(timeout: 30))
+
+        tapToolbar("parentArea", label: "Parent area")
+        answerGate()
+        tap(app.buttons["addProfile"])
+        let nickname = app.textFields["profileNickname"]
+        tap(nickname)
+        nickname.typeText("Mia")
+        tap(app.buttons["saveProfile"])
+        setLevel(2, shown: false, for: "Mia", renameTo: "Mia2")
+        tap(app.buttons["parentAreaDone"])
+
+        tap(app.buttons["switchProfile"])
+        tap(app.buttons["profile-Mia2"])
+        XCTAssertTrue(app.navigationBars["Hi, Mia2!"].waitForExistence(timeout: 10), "the name was not saved")
+        XCTAssertTrue(textContaining("1 · Starter").waitForExistence(timeout: 10))
+        XCTAssertTrue(textContaining("Late Elementary").exists)
+        XCTAssertFalse(textContaining("2 · Elementary").exists, "the hidden level is still on the shelves")
+        snapshot("34-kid-level-hidden")
+
+        // Switching it back on from the kid's own home brings the shelf back without leaving it.
+        tapToolbar("parentArea", label: "Parent area")
+        answerGate()
+        setLevel(2, shown: true, for: "Mia2", renameTo: nil)
+        tap(app.buttons["parentAreaDone"])
+        XCTAssertTrue(app.navigationBars["Hi, Mia2!"].waitForExistence(timeout: 10))
+        XCTAssertTrue(textContaining("2 · Elementary").waitForExistence(timeout: 10), "the level did not come back")
+        snapshot("35-kid-level-shown")
+    }
+
+    /// Opens the profile in the parent area, switches its level shelf on or off (and renames it) and saves.
+    private func setLevel(_ level: Int, shown: Bool, for name: String, renameTo newName: String?) {
+        tap(app.buttons["editProfile-\(name)"])
+        if let newName {
+            let field = app.textFields["profileNickname"]
+            tap(field)
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: name.count) + newName)
+        }
+        let toggle = app.switches["showLevel-\(level)"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 10), "no level toggles")
+        for _ in 0..<6 where !toggle.isHittable {
+            app.swipeUp()
+        }
+        XCTAssertEqual(toggle.value as? String, shown ? "0" : "1")
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        XCTAssertEqual(toggle.value as? String, shown ? "1" : "0", "the toggle did not switch")
+        tap(app.buttons["saveProfile"])
+        XCTAssertTrue(
+            app.buttons["editProfile-\(newName ?? name)"].waitForExistence(timeout: 10), "the profile was not saved")
+    }
+
     /// On iPhone the toolbar keeps only some items and moves the rest into its "More" menu.
     private func tapToolbar(_ identifier: String, label: String) {
         let match = NSPredicate(format: "identifier == %@ OR label == %@", identifier, label)

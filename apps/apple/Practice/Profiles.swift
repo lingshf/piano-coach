@@ -2,6 +2,7 @@ import Foundation
 
 /// One player on this device (D11): a nickname, a preset picture and a mode. Nothing else about the
 /// person is kept. Each profile has its own history file, and with it its stars, practice days and goal.
+/// `hiddenLevels` are the levels (1–6, sorted) a parent hid from this profile's kid shelves (docs/ux.md).
 public struct Profile: Sendable, Equatable, Hashable, Codable, Identifiable {
     public enum Mode: String, Sendable, Codable, CaseIterable {
         case kid, adult
@@ -12,13 +13,42 @@ public struct Profile: Sendable, Equatable, Hashable, Codable, Identifiable {
     public var picture: String
     public var mode: Mode
     public var dailyGoalMinutes: Int
+    public var hiddenLevels: [Int]
 
-    public init(id: String, nickname: String, picture: String, mode: Mode, dailyGoalMinutes: Int) {
+    public init(
+        id: String, nickname: String, picture: String, mode: Mode, dailyGoalMinutes: Int, hiddenLevels: [Int] = []
+    ) {
         self.id = id
         self.nickname = nickname
         self.picture = picture
         self.mode = mode
         self.dailyGoalMinutes = dailyGoalMinutes
+        self.hiddenLevels = hiddenLevels
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, nickname, picture, mode, dailyGoalMinutes, hiddenLevels
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        nickname = try c.decode(String.self, forKey: .nickname)
+        picture = try c.decode(String.self, forKey: .picture)
+        mode = try c.decode(Mode.self, forKey: .mode)
+        dailyGoalMinutes = try c.decode(Int.self, forKey: .dailyGoalMinutes)
+        hiddenLevels = try c.decodeIfPresent([Int].self, forKey: .hiddenLevels) ?? []
+    }
+
+    /// Profiles without hidden levels are written as before.
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(nickname, forKey: .nickname)
+        try c.encode(picture, forKey: .picture)
+        try c.encode(mode, forKey: .mode)
+        try c.encode(dailyGoalMinutes, forKey: .dailyGoalMinutes)
+        if !hiddenLevels.isEmpty { try c.encode(hiddenLevels, forKey: .hiddenLevels) }
     }
 }
 
@@ -36,6 +66,8 @@ public enum ProfileError: Error, Equatable, Sendable {
     case unreadable
     /// The profile was deleted but its history file is still on disk (it never comes back as a profile).
     case historyNotRemoved(reason: String)
+    /// Hidden levels are 1–6.
+    case invalidLevel
 }
 
 /// Profile rules (D11): 1–6 per device, unique nicknames, pictures from `pictures`.
@@ -72,7 +104,7 @@ public enum Profiles {
     public static func isValid(_ p: Profile) -> Bool {
         p.id.range(of: "^[a-z0-9]{1,32}$", options: .regularExpression) != nil
             && (try? cleanNickname(p.nickname)) == p.nickname && pictures.contains(p.picture)
-            && (1...240).contains(p.dailyGoalMinutes)
+            && (1...240).contains(p.dailyGoalMinutes) && p.hiddenLevels == cleanLevels(p.hiddenLevels)
     }
 
     public static func isValidList(_ list: [Profile]) -> Bool {
@@ -98,8 +130,23 @@ public enum Profiles {
         guard let old = list.first(where: { $0.id == id }) else { throw ProfileError.notFound }
         let clean = try cleanNickname(nickname)
         let goal = old.mode == mode ? old.dailyGoalMinutes : defaultGoal(mode)
-        let changed = Profile(id: id, nickname: clean, picture: picture, mode: mode, dailyGoalMinutes: goal)
+        let changed = Profile(
+            id: id, nickname: clean, picture: picture, mode: mode, dailyGoalMinutes: goal,
+            hiddenLevels: old.hiddenLevels)
         return try checked(list.map { $0.id == id ? changed : $0 }, nickname: clean)
+    }
+
+    /// `list` with the levels profile `id` keeps off its kid shelves set to `levels` (1–6).
+    public static func hidingLevels(_ list: [Profile], id: String, levels: [Int]) throws -> [Profile] {
+        guard let old = list.first(where: { $0.id == id }) else { throw ProfileError.notFound }
+        guard levels.allSatisfy((1...6).contains) else { throw ProfileError.invalidLevel }
+        var changed = old
+        changed.hiddenLevels = cleanLevels(levels)
+        return try checked(list.map { $0.id == id ? changed : $0 }, nickname: old.nickname)
+    }
+
+    static func cleanLevels(_ levels: [Int]) -> [Int] {
+        Array(Set(levels.filter((1...6).contains))).sorted()
     }
 
     /// `list` without profile `id`; the last profile cannot be deleted.

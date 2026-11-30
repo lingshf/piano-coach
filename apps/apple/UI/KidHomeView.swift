@@ -141,9 +141,9 @@ struct KidHomeView: View {
         .background(Style.cardBackground, in: RoundedRectangle(cornerRadius: 24))
     }
 
-    /// Shelves from 启蒙 upwards, then "未分级 Unrated" for imported pieces.
+    /// Shelves from 启蒙 upwards, then "未分级 Unrated" for imported pieces; levels a parent hid are left out.
     private var shelves: [(level: Int?, items: [ScoreFile])] {
-        LibraryCatalog.shelves(library.bundled + library.imported) { $0.piece?.level }
+        LibraryCatalog.shelves(library.bundled + library.imported, hiding: profile.hiddenLevels) { $0.piece?.level }
     }
 
     private static func shelfID(_ level: Int?) -> String { "shelf-\(level.map(String.init) ?? "unrated")" }

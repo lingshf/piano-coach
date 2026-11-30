@@ -1,4 +1,5 @@
 import Foundation
+import ScoreCore
 import Testing
 
 @testable import Practice
@@ -159,6 +160,51 @@ struct ProfileTests {
             try store.change(id: Profiles.defaultId, nickname: "X", picture: "🐱", mode: .kid, gate: closed, atMs: 1000)
         }
         #expect(try store.load().profiles.count == 2)
+    }
+
+    /// Parent level hiding (docs/ux.md): per profile, saved with the name in one gated write, kept by later
+    /// renames, and only the kid shelves leave those levels out (Unrated always stays).
+    @Test func hiddenLevelsAreSavedWithTheNameInOneGatedWrite() throws {
+        let dir = Self.directory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = ProfileStore(directory: dir)
+        _ = try store.load()
+        let gate = Self.openGate()
+        let mia = try store.create(nickname: "Mia", picture: "🐰", mode: .kid, gate: gate, atMs: 1000).created
+        let before = try Data(contentsOf: store.profilesURL)
+        #expect(!String(decoding: before, as: UTF8.self).contains("hiddenLevels"), "files without hiding are unchanged")
+
+        let saved = try store.change(
+            id: mia.id, nickname: "Mimi", picture: "🐰", mode: .kid, hiddenLevels: [5, 2, 2], gate: gate, atMs: 2000)
+        #expect(saved[1].nickname == "Mimi" && saved[1].hiddenLevels == [2, 5])
+        #expect(saved[0].hiddenLevels.isEmpty, "other profiles keep their own setting")
+        #expect(try store.load().profiles == saved)
+
+        // A rename alone keeps the levels; an invalid level or a closed gate saves neither the name nor them.
+        let renamed = try store.change(id: mia.id, nickname: "Mia", picture: "🐼", mode: .kid, gate: gate, atMs: 3000)
+        #expect(renamed[1].hiddenLevels == [2, 5])
+        #expect(throws: ProfileError.invalidLevel) {
+            try store.change(
+                id: mia.id, nickname: "Leo", picture: "🐼", mode: .kid, hiddenLevels: [7], gate: gate, atMs: 3000)
+        }
+        var closed = gate
+        closed.close()
+        #expect(throws: ProfileError.parentGateClosed) {
+            try store.change(
+                id: mia.id, nickname: "Leo", picture: "🐼", mode: .kid, hiddenLevels: [], gate: closed, atMs: 3000)
+        }
+        #expect(try store.load().profiles == renamed)
+
+        let shown = try store.change(
+            id: mia.id, nickname: "Mia", picture: "🐼", mode: .kid, hiddenLevels: [], gate: gate, atMs: 4000)
+        #expect(shown[1].hiddenLevels.isEmpty)
+        let after = String(decoding: try Data(contentsOf: store.profilesURL), as: UTF8.self)
+        #expect(!after.contains("hiddenLevels"))
+
+        let pieces: [(String, Int?)] = [("a", 1), ("b", 2), ("c", 2), ("d", nil), ("e", 5), ("f", 6)]
+        let shelves = LibraryCatalog.shelves(pieces, hiding: renamed[1].hiddenLevels) { $0.1 }
+        #expect(shelves.map(\.level) == [1, 6, nil])
+        #expect(shelves.last?.items.map(\.0) == ["d"])
     }
 
     @Test func eachProfileHasItsOwnHistory() throws {

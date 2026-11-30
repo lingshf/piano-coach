@@ -221,9 +221,12 @@ public struct LibraryCatalog: Sendable {
     }
 
     /// Kid shelves (docs/ux.md): one per level from 1 upwards that has pieces, then "未分级 Unrated" (level
-    /// nil) for pieces without a level. Items keep their order within a shelf.
-    public static func shelves<T>(_ items: [T], level: (T) -> Int?) -> [(level: Int?, items: [T])] {
-        let grouped = Dictionary(grouping: items, by: level)
+    /// nil) for pieces without a level. Items keep their order within a shelf. Levels in `hidden` (a
+    /// parent's choice) are left out; Unrated is always shown.
+    public static func shelves<T>(
+        _ items: [T], hiding hidden: [Int] = [], level: (T) -> Int?
+    ) -> [(level: Int?, items: [T])] {
+        let grouped = Dictionary(grouping: items.filter { level($0).map { !hidden.contains($0) } ?? true }, by: level)
         let numbered = grouped.keys.compactMap { $0 }.sorted().map { (level: Optional($0), items: grouped[$0]!) }
         return numbered + (grouped[nil].map { [(level: nil, items: $0)] } ?? [])
     }

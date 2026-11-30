@@ -277,6 +277,7 @@ struct ProfileEditor: View {
     @State private var nickname = ""
     @State private var picture = Profiles.pictures[0]
     @State private var mode = Profile.Mode.kid
+    @State private var hidden: Set<Int> = []
     @State private var error: String?
     @State private var confirmDelete = false
     @State private var busy = false
@@ -318,6 +319,27 @@ struct ProfileEditor: View {
                 } footer: {
                     Text("Kid mode: big buttons, stars and wait-mode practice. Adult mode: every practice option.")
                 }
+                if !isNew {
+                    SwiftUI.Section {
+                        ForEach(1...6, id: \.self) { level in
+                            Toggle(
+                                LibraryText.shelf(level),
+                                isOn: Binding(
+                                    get: { !hidden.contains(level) },
+                                    set: { shown in
+                                        if shown { hidden.remove(level) } else { hidden.insert(level) }
+                                    })
+                            )
+                            .accessibilityIdentifier("showLevel-\(level)")
+                        }
+                    } header: {
+                        Text("Kid shelves")
+                    } footer: {
+                        Text(
+                            "Levels switched off are left off this profile's kid home. Unrated pieces are always shown."
+                        )
+                    }
+                }
                 if let error {
                     Text(error).foregroundStyle(Style.tryAgain)
                 }
@@ -349,7 +371,11 @@ struct ProfileEditor: View {
                         switch target {
                         case .new: run { try await profiles.add(nickname: name, picture: pic, mode: mode) }
                         case .existing(let p):
-                            run { try await profiles.change(id: p.id, nickname: name, picture: pic, mode: mode) }
+                            let levels = hidden.sorted()
+                            run {
+                                try await profiles.change(
+                                    id: p.id, nickname: name, picture: pic, mode: mode, hiddenLevels: levels)
+                            }
                         }
                     }
                     .disabled(busy || nickname.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -361,6 +387,7 @@ struct ProfileEditor: View {
                     nickname = p.nickname
                     picture = p.picture
                     mode = p.mode
+                    hidden = Set(p.hiddenLevels)
                 }
             }
         }
