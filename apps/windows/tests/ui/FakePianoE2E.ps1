@@ -688,6 +688,8 @@ try {
         $n = @($script:Window.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name })
         if ($n -like 'Verovio 6.4.1*') { , $n }
     } 30 'the About dialog'
+    Check (@($names -eq '© 2026 Shaofeng Ling (LingWind Studio)').Count -eq 1) 'About shows the publisher copyright'
+    Check (@($names -eq 'Privacy policy').Count -eq 1) 'About links to the privacy policy'
     Check (@($names -like 'Verovio 6.4.1 · GNU LGPL-3.0*').Count -eq 1) 'About lists Verovio 6.4.1 under LGPL-3.0'
     Check (@($names -like 'This copy: *verovio*').Count -eq 1) 'About shows the shipped verovio-source.txt'
     $notices = Wait-Until { Find 'VerovioNotices' } 15 'the Verovio notices expander'

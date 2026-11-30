@@ -37,7 +37,8 @@ final class LibraryUITests: XCTestCase {
         app.buttons["About"].firstMatch.tap()
         let copyright = app.staticTexts["aboutCopyright"]
         XCTAssertTrue(copyright.waitForExistence(timeout: 10), "About has no publisher line")
-        XCTAssertEqual(copyright.label, "© 2026 lingshf. All rights reserved.")
+        XCTAssertEqual(copyright.label, "© 2026 Shaofeng Ling (LingWind Studio)")
+        XCTAssertTrue(app.links["Privacy policy"].exists)
         XCTAssertTrue(app.staticTexts["Version"].exists)
         snapshot(app, "34-about")
     }

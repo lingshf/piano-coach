@@ -1533,7 +1533,7 @@ public sealed partial class MainWindow : Window
 
     // ---- About ----
 
-    internal const string Copyright = "© 2026 lingshf. All rights reserved.";
+    internal const string Copyright = "© 2026 Shaofeng Ling (LingWind Studio)";
 
     private async void OnAbout(object sender, RoutedEventArgs e)
     {
@@ -1562,6 +1562,7 @@ public sealed partial class MainWindow : Window
             Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"],
         });
         panel.Children.Add(new TextBlock { Text = Copyright });
+        panel.Children.Add(new HyperlinkButton { Content = "Privacy policy", NavigateUri = new Uri("https://lingwindstudio.github.io/piano-coach/privacy/") });
         panel.Children.Add(new TextBlock { Text = "It uses these components:", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) });
         foreach (var c in ThirdPartyNotices.Components)
         {

@@ -11,8 +11,10 @@ struct AboutView: View {
         self.privatePieces = privatePieces
     }
 
-    private static let repository = URL(string: "https://github.com/lingshf/piano-coach")!
-    private static let buildInstructions = URL(string: "https://github.com/lingshf/piano-coach/tree/main/apps/apple")!
+    private static let repository = URL(string: "https://github.com/lingwindstudio/piano-coach")!
+    private static let buildInstructions =
+        URL(string: "https://github.com/lingwindstudio/piano-coach/tree/main/apps/apple")!
+    private static let privacyPolicy = URL(string: "https://lingwindstudio.github.io/piano-coach/privacy/")!
 
     var body: some View {
         List {
@@ -22,6 +24,7 @@ struct AboutView: View {
                     .accessibilityIdentifier("aboutCopyright")
                 Text("Practise piano from a score with your digital piano over MIDI.")
                 Link("Source code", destination: Self.repository)
+                Link("Privacy policy", destination: Self.privacyPolicy)
             } header: {
                 Text("Piano Coach")
             }
@@ -106,7 +109,7 @@ struct AboutView: View {
 
     /// The publisher line from Info.plist (NSHumanReadableCopyright). The app is proprietary.
     private static var copyright: String {
-        Bundle.main.infoDictionary?["NSHumanReadableCopyright"] as? String ?? "© 2026 lingshf. All rights reserved."
+        Bundle.main.infoDictionary?["NSHumanReadableCopyright"] as? String ?? "© 2026 Shaofeng Ling (LingWind Studio)"
     }
 
     private static var appVersion: String {

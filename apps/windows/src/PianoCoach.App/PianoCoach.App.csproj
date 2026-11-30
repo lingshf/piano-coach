@@ -17,9 +17,9 @@
     <ApplicationIcon>Assets\PianoCoach.ico</ApplicationIcon>
     <!-- Publisher details; Piano Coach is proprietary, not open source. -->
     <Product>Piano Coach</Product>
-    <Company>lingshf</Company>
-    <Authors>lingshf</Authors>
-    <Copyright>© 2026 lingshf. All rights reserved.</Copyright>
+    <Company>LingWind Studio</Company>
+    <Authors>LingWind Studio</Authors>
+    <Copyright>© 2026 Shaofeng Ling (LingWind Studio)</Copyright>
   </PropertyGroup>
 
   <ItemGroup>
