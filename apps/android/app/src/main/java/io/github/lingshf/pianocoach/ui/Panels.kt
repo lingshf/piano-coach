@@ -1,6 +1,5 @@
 package io.github.lingshf.pianocoach.ui
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -14,7 +13,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -228,31 +226,6 @@ fun PracticeStatus(view: PracticeView?, demoPlaying: Boolean, modifier: Modifier
     }
 }
 
-/** Wait-mode status in kid mode: an orange "Try again", a green "Yes!" flash; never "wrong" (docs/ux.md). */
-@Composable
-fun KidStatus(view: PracticeView?, demoPlaying: Boolean, modifier: Modifier = Modifier) {
-    val e = view?.current
-    val (text, color) =
-        when {
-            view == null || e == null -> "Loading…" to Color.Gray
-            demoPlaying -> "Listen…" to KidStyle.Hint
-            view.goalReached -> "You did it!" to KidStyle.Good
-            view.lastResult == NoteResult.WRONG -> "Try again" to KidStyle.Hint
-            view.lastResult == NoteResult.MATCH || view.lastResult == NoteResult.PASS_COMPLETED -> "Yes!" to KidStyle.Good
-            else -> "Play ${e.pitches.joinToString(" ") { noteName(it) }}" to Color(0xFF1E63D6)
-        }
-    val flash = color == KidStyle.Good
-    Row(
-        modifier
-            .background(if (flash) KidStyle.Good.copy(alpha = 0.15f) else Color.Transparent, RoundedCornerShape(8.dp))
-            .padding(8.dp)
-            .testTag("status"),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(text, color = color, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.testTag("feedback"))
-    }
-}
-
 @Composable
 fun TempoStatus(view: TempoView?, demoPlaying: Boolean, modifier: Modifier = Modifier, demoOnPiano: Boolean = false) {
     Row(modifier.testTag("status"), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -292,7 +265,7 @@ fun TempoReportDialog(report: TempoReport, onRestart: () -> Unit, onDismiss: () 
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 val stars = Stars.of(report)
                 StarsRow(stars, size = 32, animate = !reduceMotion())
-                if (bestBefore != null && stars > bestBefore) Text("New best for this piece!", color = KidStyle.Good, modifier = Modifier.testTag("newBest"))
+                if (bestBefore != null && stars > bestBefore) Text("New best for this piece!", color = Palette.Good, modifier = Modifier.testTag("newBest"))
                 val t = report.timing
                 Text(
                     "On time ${t.onTime} · early ${t.early} · late ${t.late} · missed ${t.missed}",
@@ -414,7 +387,7 @@ fun ReportDialog(report: PracticeReport, onRestart: () -> Unit, onDismiss: () ->
             Column {
                 val stars = Stars.of(report)
                 StarsRow(stars, size = 32, animate = !reduceMotion())
-                if (bestBefore != null && stars > bestBefore) Text("New best for this piece!", color = KidStyle.Good, modifier = Modifier.testTag("newBest"))
+                if (bestBefore != null && stars > bestBefore) Text("New best for this piece!", color = Palette.Good, modifier = Modifier.testTag("newBest"))
                 ReportBody(report)
             }
         },

@@ -4,7 +4,6 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import pianocoach.profile.ProfileList
-import pianocoach.profile.ProfileMode
 import pianocoach.profile.Profiles
 import java.io.File
 import java.io.IOException
@@ -111,7 +110,7 @@ class FileProfileStore(
                 if (id == Profiles.DEFAULT_ID) {
                     ProfileList(list.profiles + Profiles.legacyDefault(), null)
                 } else {
-                    Profiles.add(list, id, if (i == 0) "Player" else "Player ${i + 1}", "smile", ProfileMode.ADULT)
+                    Profiles.add(list, id, if (i == 0) "Player" else "Player ${i + 1}", "smile")
                 }
         }
         return list

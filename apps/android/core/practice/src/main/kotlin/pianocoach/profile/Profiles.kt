@@ -10,14 +10,11 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
-enum class ProfileMode { KID, ADULT }
-
-/** One player on this device (D11): a nickname, a preset picture and a mode, nothing else about the person. */
+/** One player on this device (D11): a nickname and a preset picture, nothing else about the person; each has their own history and stars. */
 data class Profile(
     val id: String,
     val nickname: String,
     val picture: String,
-    val mode: ProfileMode,
     /** The score zoom this player last chose ([ScoreZoom]). */
     val zoom: Int = ScoreZoom.DEFAULT,
 )
@@ -37,6 +34,9 @@ data class ProfileList(
 object Profiles {
     const val MAX = 6
     const val MAX_NICKNAME = 20
+
+    /** Every profile's daily practice goal in minutes (D11). */
+    const val DAILY_GOAL_MINUTES = 20
     private const val VERSION = 1
 
     /** The preset pictures: animals and faces, by key, with the emoji the app shows. */
@@ -59,10 +59,7 @@ object Profiles {
     /** The profile that keeps a device's history from before profiles existed. */
     const val DEFAULT_ID = "p1"
 
-    fun legacyDefault() = Profile(DEFAULT_ID, "Player", "smile", ProfileMode.ADULT)
-
-    /** Minutes of practice a day the profile aims for (D11). */
-    fun dailyGoalMinutes(mode: ProfileMode) = if (mode == ProfileMode.KID) 10 else 20
+    fun legacyDefault() = Profile(DEFAULT_ID, "Player", "smile")
 
     /** [raw] trimmed, if it is an allowed nickname; otherwise [IllegalArgumentException] says why. */
     fun nickname(raw: String): String {
@@ -84,29 +81,27 @@ object Profiles {
         id: String,
         nickname: String,
         picture: String,
-        mode: ProfileMode,
     ): ProfileList {
         require(list.profiles.size < MAX) { "A device holds at most $MAX profiles" }
         require(list.profiles.none { it.id == id }) { "Duplicate profile id" }
         require(picture in PICTURES) { "Unknown picture" }
         val name = nickname(nickname)
         checkFree(list, name, null)
-        return list.copy(profiles = list.profiles + Profile(id, name, picture, mode))
+        return list.copy(profiles = list.profiles + Profile(id, name, picture))
     }
 
-    /** Changes a profile's nickname, picture and mode. */
+    /** Changes a profile's nickname and picture. */
     fun update(
         list: ProfileList,
         id: String,
         nickname: String,
         picture: String,
-        mode: ProfileMode,
     ): ProfileList {
         require(list.profiles.any { it.id == id }) { "No such profile" }
         require(picture in PICTURES) { "Unknown picture" }
         val name = nickname(nickname)
         checkFree(list, name, id)
-        return list.copy(profiles = list.profiles.map { if (it.id == id) it.copy(nickname = name, picture = picture, mode = mode) else it })
+        return list.copy(profiles = list.profiles.map { if (it.id == id) it.copy(nickname = name, picture = picture) else it })
     }
 
     /** Remembers the score zoom of profile [id], clamped to [ScoreZoom.MIN]..[ScoreZoom.MAX]. */
@@ -153,7 +148,6 @@ object Profiles {
                                     "id" to JsonPrimitive(it.id),
                                     "nickname" to JsonPrimitive(it.nickname),
                                     "picture" to JsonPrimitive(it.picture),
-                                    "mode" to JsonPrimitive(it.mode.name),
                                     "zoom" to JsonPrimitive(it.zoom),
                                 ),
                             )
@@ -170,7 +164,8 @@ object Profiles {
             var list = ProfileList(emptyList(), null)
             for (o in root.getValue("profiles").jsonArray.map { it.jsonObject }) {
                 fun p(k: String) = o.getValue(k).jsonPrimitive.content
-                list = add(list, p("id"), p("nickname"), p("picture"), ProfileMode.valueOf(p("mode")))
+                // Files from the kid/adult era also hold a "mode", which is no longer used.
+                list = add(list, p("id"), p("nickname"), p("picture"))
                 // Files from before zoom have none; an unreadable zoom is the default, never a lost profile.
                 o["zoom"]
                     ?.jsonPrimitive

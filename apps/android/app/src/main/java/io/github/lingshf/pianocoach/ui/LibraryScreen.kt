@@ -2,7 +2,6 @@ package io.github.lingshf.pianocoach.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,13 +13,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -43,7 +39,6 @@ import androidx.compose.ui.window.DialogProperties
 import io.github.lingshf.pianocoach.score.LibraryAssets
 import io.github.lingshf.pianocoach.score.ScoreInfo
 import pianocoach.practice.HistoryEntry
-import pianocoach.practice.PracticeHistory
 import pianocoach.score.LibraryCatalog
 import pianocoach.score.LibraryFilter
 import pianocoach.score.LibraryPiece
@@ -271,55 +266,4 @@ fun PieceDetail(
         },
         confirmButton = { TextButton(onClick = onClose) { Text("Close") } },
     )
-}
-
-/**
- * Kid shelves (docs/ux.md "Library"): one per level from 启蒙 up, big cards with both titles and
- * the profile's best stars, then "未分级 Unrated". [onShelfY] reports each shelf's top so the home
- * can scroll to the highest level with a starred piece.
- */
-@Composable
-fun KidShelves(
-    scores: List<ScoreInfo>,
-    catalog: LibraryCatalog?,
-    history: List<HistoryEntry>,
-    onOpen: (ScoreInfo) -> Unit,
-    shelfModifier: (Int?) -> Modifier = { Modifier },
-) {
-    val chinese = LibraryAssets.chinese
-    val levels: List<Int?> = catalog?.levels?.map { it.level }.orEmpty() + listOf(null)
-    levels.forEach { level ->
-        val pieces = scores.filter { (if (catalog == null) null else it.piece?.level) == level }
-        if (pieces.isEmpty()) return@forEach
-        Column(shelfModifier(level).testTag("kidShelf-${level ?: "unrated"}"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(if (catalog == null) "Songs" else levelName(catalog, level), style = MaterialTheme.typography.titleLarge)
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                pieces.forEach { s ->
-                    Card(
-                        Modifier
-                            .width(200.dp)
-                            .heightIn(min = 112.dp)
-                            .clickable { onOpen(s) }
-                            .testTag("shelf-${s.asset}"),
-                    ) {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            BothTitles(s, MaterialTheme.typography.titleMedium, MaterialTheme.typography.bodyMedium, chinese)
-                            StarsRow(PracticeHistory.bestStars(history, AppCore.historyId(s)) ?: 0, size = 24)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/** The shelf the kid home scrolls to: the highest level with a starred piece, else the first (docs/ux.md). */
-fun kidStartLevel(
-    scores: List<ScoreInfo>,
-    catalog: LibraryCatalog?,
-    history: List<HistoryEntry>,
-): Int? {
-    if (catalog == null) return null
-    val starred = scores.filter { (PracticeHistory.bestStars(history, AppCore.historyId(it)) ?: 0) > 0 }.mapNotNull { it.piece?.level }
-    return starred.maxOrNull() ?: catalog.levels.firstOrNull()?.level
 }
