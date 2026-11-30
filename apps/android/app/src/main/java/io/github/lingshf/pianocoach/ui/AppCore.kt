@@ -399,7 +399,15 @@ class AppCore(
             try {
                 val list = backend.listScores()
                 val catalog = backend.catalog()
-                _ui.update { it.copy(scores = list, library = catalog, privateFolder = backend.privateFolder()) }
+                _ui.update {
+                    it.copy(
+                        scores = list,
+                        library = catalog,
+                        privateFolder = backend.privateFolder(),
+                        importError =
+                            unreadableDetailsNotice(list) ?: it.importError,
+                    )
+                }
                 list.firstOrNull()?.let(::selectScore) ?: _ui.update { it.copy(loading = false, error = "No scores bundled") }
             } catch (e: CancellationException) {
                 throw e
@@ -527,6 +535,11 @@ class AppCore(
         info: ScoreInfo,
         details: ImportDetails,
     ) {
+        val unknown = details.unknownTags(_ui.value.library)
+        if (unknown.isNotEmpty()) {
+            _ui.update { it.copy(detailsError = "These tags are not in the library: ${unknown.joinToString()}") }
+            return
+        }
         scope.launch {
             try {
                 val saved = backend.saveDetails(info, details)
@@ -579,6 +592,16 @@ class AppCore(
     }
 
     fun setLibraryFilter(filter: LibraryFilter) = _ui.update { it.copy(libraryFilter = filter) }
+
+    /** Says which imported pieces' saved details could not be read, and that they were kept. */
+    private fun unreadableDetailsNotice(list: List<ScoreInfo>): String? =
+        list
+            .filter { it.detailsUnreadable }
+            .takeIf { it.isNotEmpty() }
+            ?.let { bad ->
+                "The saved details of ${bad.joinToString { it.title }} could not be read. They are kept in the app's storage; " +
+                    "the file's own title is shown until you save the details again."
+            }
 
     fun dismissImportError() {
         _ui.update { it.copy(importError = null) }

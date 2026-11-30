@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import io.github.lingshf.pianocoach.score.LibraryAssets
 import io.github.lingshf.pianocoach.score.ScoreInfo
 import pianocoach.score.Bilingual
 import pianocoach.score.ImportDetails
@@ -44,7 +45,9 @@ fun ImportDetailsDialog(
     var composerZh by rememberSaveable(info.asset) { mutableStateOf(start.composer.zh) }
     var composerEn by rememberSaveable(info.asset) { mutableStateOf(start.composer.en) }
     var level by rememberSaveable(info.asset) { mutableStateOf(start.level) }
-    var tags by rememberSaveable(info.asset) { mutableStateOf(start.tags.joinToString(", ")) }
+    // Tags come only from the catalog's facets (D12); an old tag outside them is dropped on save.
+    var tags by rememberSaveable(info.asset) { mutableStateOf(start.tags.filter { catalog?.facetOf(it) != null }) }
+    val dropped = start.tags.filter { catalog?.facetOf(it) == null }
     val titled = titleZh.isNotBlank() || titleEn.isNotBlank()
     AlertDialog(
         onDismissRequest = onClose,
@@ -93,13 +96,29 @@ fun ImportDetailsDialog(
                         )
                     }
                 }
-                OutlinedTextField(
-                    tags,
-                    { tags = it },
-                    label = { Text("Tags, separated by commas") },
-                    placeholder = { Text("folk, hands-together") },
-                    modifier = Modifier.testTag("detailsTags"),
-                )
+                catalog?.facets?.forEach { facet ->
+                    Text(facet.label.inLanguage(LibraryAssets.chinese))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.testTag("detailsTags-${facet.id}")) {
+                        facet.values.forEach { (tag, label) ->
+                            FilterChip(
+                                selected = tag in tags,
+                                onClick = { tags = if (tag in tags) tags - tag else tags + tag },
+                                label = { Text(label.inLanguage(LibraryAssets.chinese)) },
+                                modifier = Modifier.testTag("detailsTag-$tag"),
+                            )
+                        }
+                    }
+                }
+                if (dropped.isNotEmpty()) {
+                    Text("Not library tags, removed when you save: ${dropped.joinToString()}", modifier = Modifier.testTag("detailsDroppedTags"))
+                }
+                if (info.detailsUnreadable) {
+                    Text(
+                        "The saved details could not be read; these come from the file. Saving keeps the unreadable copy aside.",
+                        color = Color(0xFFC62828),
+                        modifier = Modifier.testTag("detailsUnreadable"),
+                    )
+                }
                 if (!titled) Text("Give the piece a title in either language.", color = Color(0xFFC62828))
                 error?.let { Text(it, color = Color(0xFFC62828), modifier = Modifier.testTag("detailsError")) }
             }
@@ -113,7 +132,7 @@ fun ImportDetailsDialog(
                             Bilingual(titleZh.trim(), titleEn.trim()),
                             Bilingual(composerZh.trim(), composerEn.trim()),
                             level,
-                            ImportDetails.parseTags(tags),
+                            tags.toSet(),
                         ),
                     )
                 },

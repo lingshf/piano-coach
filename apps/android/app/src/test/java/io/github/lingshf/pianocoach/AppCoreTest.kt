@@ -31,6 +31,7 @@ import pianocoach.score.ImportDetails
 import pianocoach.score.LibraryCatalog
 import pianocoach.score.LibraryFilter
 import pianocoach.score.ScoreImport
+import pianocoach.score.TagFacet
 import java.io.File
 import java.io.InputStream
 import java.util.concurrent.ConcurrentLinkedDeque
@@ -61,6 +62,15 @@ class AppCoreTest {
         val imported = mutableListOf<ScoreInfo>()
 
         override suspend fun listScores() = scores.map { it.info } + imported
+
+        override suspend fun catalog() =
+            LibraryCatalog(
+                emptyList(),
+                listOf(
+                    TagFacet("skill", Bilingual("技巧", "Skill"), mapOf("folk" to Bilingual("", "Folk"), "hands-together" to Bilingual("", "Hands together"))),
+                ),
+                emptyList(),
+            )
 
         var deleteFails = false
 
@@ -501,6 +511,10 @@ class AppCoreTest {
             )
 
             h.core.editDetails(mine)
+            h.core.saveDetails(mine, ImportDetails(Bilingual("", "Twinkle"), tags = setOf("my-own")))
+            runCurrent()
+            assertEquals("a tag outside the catalog is refused", "These tags are not in the library: my-own", h.core.ui.value.detailsError)
+            assertEquals(mine, h.core.ui.value.editingDetails)
             val details = ImportDetails(Bilingual("小星星", "Twinkle Twinkle"), Bilingual("莫扎特", "Mozart"), 2, setOf("folk", "hands-together"))
             h.core.saveDetails(mine, details)
             runCurrent()
@@ -527,6 +541,18 @@ class AppCoreTest {
             runCurrent()
             h.core.editDetails(cMajor.info)
             assertNull("a bundled piece has no editable details", h.core.ui.value.editingDetails)
+        }
+
+    @Test
+    fun importedPiecesWhoseSavedDetailsCannotBeReadAreNamedInANotice() =
+        runTest(UnconfinedTestDispatcher()) {
+            val backend = FakeBackend(listOf(cMajor))
+            backend.imported += ScoreInfo("Mine.musicxml", "Mine", imported = true, detailsUnreadable = true)
+            val h = Harness(this, backend)
+            h.backend.finishLoad(cMajor)
+            runCurrent()
+            val notice = h.core.ui.value.importError
+            assertTrue("$notice", notice!!.startsWith("The saved details of Mine could not be read. They are kept"))
         }
 
     @Test
