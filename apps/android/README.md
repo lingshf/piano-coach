@@ -267,3 +267,8 @@ Licenses and how to relink Verovio: [THIRD_PARTY.md](THIRD_PARTY.md); full licen
 [`licenses/`](licenses/), also packed into the APK at `assets/licenses/` and shown in the app under
 **About**, after the app name, version and "© 2026 lingshf. All rights reserved." Piano Coach itself
 is proprietary (publisher: lingshf); there is no licence file granting rights to it.
+
+The launcher icon is the adaptive `ic_launcher` (foreground, background and Android 13+ monochrome
+layers as vector drawables in `res/drawable/`), converted from [`assets/brand/`](../../assets/brand/)
+as its README says, with legacy PNGs in `res/mipmap-*dpi/` and a 512 px store icon
+(`src/main/ic_launcher-playstore.png`) from `icon.svg`.
