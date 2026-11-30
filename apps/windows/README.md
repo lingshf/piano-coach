@@ -94,6 +94,13 @@ the app and uploads it as the `PianoCoach-win-x64` artifact: unzip and run `Pian
    filter and search like built-in pieces (see Import… below). In the parent area
    ("Hide these levels from the kid's shelves") a parent can hide levels per profile; the "未分级 Unrated" shelf is
    always shown and practice in progress is not interrupted.
+   **Private scores** (docs/ux.md Library): pieces from a local checkout of the private `lingshf/scores` repo join
+   the library like built-in ones (marked "private"), read in place and never copied into the app or its builds. The
+   app uses the folder in `PIANOCOACH_PRIVATE_SCORES`, else a `scores` folder with a `catalog.json` beside the
+   folder it runs from or one of its parents (e.g. `C:\Github\lingshf\scores` next to a `piano-coach` checkout;
+   not in test mode). The checkout's catalog must use the app's levels and tags and only `"private"` pieces with
+   their own ids and files inside it, otherwise a warning says why none were added; pieces whose file is missing are
+   skipped. History keys them as `private:<id>`.
 6. **Import…** adds your own MusicXML (`.musicxml`, `.xml`) or compressed `.mxl` score, up to 20 MB. The app checks
    it strictly (UTF-8 or UTF-16 with a BOM, a `score-partwise`/`score-timewise` root, the `.mxl` rootfile from
    `META-INF/container.xml`, at most 1000 ZIP entries and 20 MB unpacked), test-loads it with Verovio and keeps a copy

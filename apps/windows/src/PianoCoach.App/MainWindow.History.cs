@@ -22,7 +22,8 @@ public sealed partial class MainWindow
     private SessionSetup? _setup;
     private bool _historySaved;
 
-    private static string ScoreIdOf(ScoreEntry entry) => (entry.Imported ? "imported:" : "bundled:") + Path.GetFileName(entry.Path);
+    private static string ScoreIdOf(ScoreEntry entry) =>
+        entry.Piece.Source == "private" ? "private:" + entry.Piece.Id : (entry.Imported ? "imported:" : "bundled:") + Path.GetFileName(entry.Path);
 
     /// <summary>A row of the history list; its text is also its UI Automation name.</summary>
     private sealed record HistoryRow(HistoryEntry Entry)
