@@ -692,10 +692,19 @@ class AppCore(
             }
     }
 
+    /**
+     * Told every measure the view is set to follow, in order, on this scope. [UiState.followMeasure]
+     * holds only the latest, so tests that check the whole sequence read it here.
+     */
+    internal var followListener: ((String) -> Unit)? = null
+
     /** Follows the measure of [event] (R8.11); nothing changes while the demo leads or without an event. */
     private fun follow(event: ExpectedEvent?) {
         if (_ui.value.demoPlaying) return
-        loaded?.measureIdOf(event)?.let { m -> _ui.update { it.copy(followMeasure = m) } }
+        loaded?.measureIdOf(event)?.let { m ->
+            _ui.update { it.copy(followMeasure = m) }
+            followListener?.invoke(m)
+        }
     }
 
     /** The user scrolled the score by hand: it stays where they put it until [resumeFollow]. */
@@ -929,6 +938,7 @@ class AppCore(
                             scope.launch {
                                 if (token == demoToken) {
                                     _ui.update { it.copy(demoHighlight = ids, followMeasure = m ?: it.followMeasure) }
+                                    m?.let { followListener?.invoke(it) }
                                 }
                             }
                         }
