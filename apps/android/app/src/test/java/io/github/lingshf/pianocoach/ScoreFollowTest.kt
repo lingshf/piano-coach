@@ -54,6 +54,44 @@ class ScoreFollowTest {
         assertEquals(96, ScoreFollow.target(0, 104, Span(100f, 200f), Span(240f, 300f), margin = 8f))
     }
 
+    @Test
+    fun followingKeepsTheWholeCurrentSystemInViewAndATallViewShowsSeveralSystems() {
+        // Three pages of four systems with uneven drawn extents (slurs, ornaments, pedal marks).
+        val tall =
+            (0 until 3).map { p ->
+                PageLayout(
+                    0.7f,
+                    (0 until 4).map { i ->
+                        val top = 0.05f + i * 0.24f
+                        val m = "m$p$i"
+                        SystemLayout(Box(0f, top, 1f, top + 0.12f), mapOf(m to Box(0f, top, 1f, top + 0.12f)), top - 0.03f - i * 0.005f, top + 0.18f)
+                    },
+                )
+            }
+        val measures = tall.flatMap { page -> page.systems.flatMap { it.measures.keys } }
+        val width = 700f
+        val content = tall.sumOf { (width / it.aspect).toDouble() }.toInt()
+        // 228 px: just above the tallest system (225 px), so the 8 px margin must give way.
+        for (viewport in listOf(228, 260, 600, 1000, 2400)) {
+            var scroll = 0
+            for (m in measures + measures.take(3)) { // the last three are a repeat back to the start
+                val (current, next) = ScoreFollow.spans(tall, m, width)!!
+                ScoreFollow.target(scroll, viewport, current, next, margin = 8f)?.let {
+                    scroll = it.coerceAtMost((content - viewport).coerceAtLeast(0))
+                }
+                assertTrue(
+                    "$m at $viewport px: ${current.top}..${current.bottom} not within $scroll..${scroll + viewport}",
+                    current.top >= scroll && current.bottom <= scroll + viewport,
+                )
+                if (viewport >= 1000) {
+                    assertTrue("$m at $viewport px: the next system is shown too", next.bottom <= scroll + viewport)
+                    val shown = measures.map { ScoreFollow.spans(tall, it, width)!!.first }.count { it.top >= scroll && it.bottom <= scroll + viewport }
+                    assertTrue("$m at $viewport px shows $shown systems", shown >= 2)
+                }
+            }
+        }
+    }
+
     private fun assertSpan(
         what: String,
         expected: Span,
