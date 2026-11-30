@@ -108,7 +108,5 @@ struct LibraryCatalogTests {
         let shelves = LibraryCatalog.shelves(items) { $0.piece?.level }
         #expect(shelves.map(\.level) == [1, 6, nil])
         #expect(shelves.last?.items == [mine])
-        #expect(LibraryCatalog.startShelf(levels: [1, 6, nil], starred: []) == 1)
-        #expect(LibraryCatalog.startShelf(levels: [1, 6, nil], starred: [1, nil, 6]) == 6)
     }
 }

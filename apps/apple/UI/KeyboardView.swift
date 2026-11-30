@@ -7,15 +7,13 @@ struct KeyboardView: View {
     var highest: UInt8 = 96
     var height: CGFloat = 150
     var expected: Set<UInt8> = []
-    /// Kid profiles get keys at least `Style.kidTarget` (56 pt) wide, and as tall below the black keys.
-    var kid = false
     var onPress: (UInt8) -> Void
     var onRelease: (UInt8) -> Void
 
     @State private var pressed: Set<UInt8> = []
 
-    private var whiteKeyWidth: CGFloat { kid ? 70 : 40 }
-    private var blackKeyWidth: CGFloat { kid ? 56 : 24 }
+    private var whiteKeyWidth: CGFloat { 40 }
+    private var blackKeyWidth: CGFloat { 24 }
 
     private var whiteKeys: [UInt8] { (lowest...highest).filter { !Self.isBlack($0) } }
 

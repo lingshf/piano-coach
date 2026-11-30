@@ -6,7 +6,6 @@ import ScoreCore
 import SwiftUI
 
 /// One piece: notation with the cursor, practice (wait mode) or demo, and the on-screen keyboard.
-/// For a kid profile (`kid`) it is wait mode with goal one, big buttons and a star result (docs/ux.md).
 struct ScoreScreen: View {
     enum Mode: String, CaseIterable, Identifiable {
         case practice, demo
@@ -16,7 +15,6 @@ struct ScoreScreen: View {
 
     let file: ScoreFile
     @Binding var showDevices: Bool
-    var kid = false
 
     @Environment(MIDIManager.self) private var midi
     @Environment(AppSettings.self) private var settings
@@ -52,8 +50,8 @@ struct ScoreScreen: View {
     @State private var fakeScripts: [FakePianoScript] = []
     /// What the running session practises, for its history entry.
     @State private var started: (context: PracticeHistory.Context, goal: Int, tempoPercent: Int)?
-    /// The saved session's stars and whether they beat this piece's best (R9).
-    @State private var result: (stars: Int, newBest: Bool)?
+    /// The saved session beat this profile's best stars for the piece (R9), for its report.
+    @State private var newBest = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -125,7 +123,6 @@ struct ScoreScreen: View {
                 KeyboardView(
                     expected: mode == .practice
                         ? (tempo.isActive ? tempo.expectedPitches : practice.expectedPitches) : [],
-                    kid: kid,
                     onPress: keyboardPressed,
                     onRelease: { sampler.noteOff(pitch: $0) }
                 )
@@ -138,14 +135,12 @@ struct ScoreScreen: View {
             .navigationBarTitleDisplayMode(.inline)
         #endif
         .toolbar {
-            if !kid {
-                ToolbarItem(placement: .principal) {
-                    Picker("Mode", selection: $mode) {
-                        ForEach(Mode.allCases) { Text($0.title).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .fixedSize()
+            ToolbarItem(placement: .principal) {
+                Picker("Mode", selection: $mode) {
+                    ForEach(Mode.allCases) { Text($0.title).tag($0) }
                 }
+                .pickerStyle(.segmented)
+                .fixedSize()
             }
             ToolbarItem(placement: .primaryAction) {
                 Button {
@@ -238,17 +233,13 @@ struct ScoreScreen: View {
             fakePiano.onControl = nil
         }
         .sheet(isPresented: $showReport, onDismiss: practice.clearEndedReport) {
-            if kid, let profile = profiles.current {
-                KidResultView(
-                    profile: profile, stars: result?.stars ?? 0, newBest: result?.newBest ?? false,
-                    onAgain: practiseAgain)
-            } else if let report = practice.endedReport ?? practice.report {
-                ReportView(report: report, onRestart: practiseAgain)
+            if let report = practice.endedReport ?? practice.report {
+                ReportView(report: report, newBest: newBest, onRestart: practiseAgain)
             }
         }
         .sheet(isPresented: $showTempoReport, onDismiss: tempo.clearEndedReport) {
             if let report = tempo.endedReport ?? tempo.liveReport {
-                TempoReportView(report: report, onRestart: practiseAgain)
+                TempoReportView(report: report, newBest: newBest, onRestart: practiseAgain)
             }
         }
     }
@@ -256,7 +247,7 @@ struct ScoreScreen: View {
     // MARK: - Zoom
 
     private var zoomControls: some View {
-        let size: CGFloat = kid ? 56 : 32
+        let size: CGFloat = 32
         return HStack(spacing: 4) {
             Button {
                 setZoom(ScoreZoom.zoomOut(zoom))
@@ -286,7 +277,7 @@ struct ScoreScreen: View {
             .accessibilityIdentifier("zoomIn")
         }
         .buttonStyle(.bordered)
-        .font(kid ? .title2 : .body)
+        .font(.body)
     }
 
     private func setZoom(_ percent: Int) {
@@ -300,11 +291,9 @@ struct ScoreScreen: View {
 
     @ViewBuilder
     private var controls: some View {
-        switch (kid, mode) {
-        case (true, .practice): kidPracticeControls
-        case (true, .demo): kidDemoControls
-        case (false, .practice): practiceControls
-        case (false, .demo): demoControls
+        switch mode {
+        case .practice: practiceControls
+        case .demo: demoControls
         }
     }
 
@@ -611,136 +600,6 @@ struct ScoreScreen: View {
         }
     }
 
-    // MARK: - Kid mode
-
-    /// At most three main actions: Start (or Pause/Resume) and End, Listen; hands and speed as icons.
-    @ViewBuilder
-    private var kidPracticeControls: some View {
-        if let session = practice.session {
-            HStack(spacing: 16) {
-                kidResultText
-                    .font(.title3.bold())
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if session.isFinished {
-                    kidButton("Stars", systemImage: "star.fill", prominent: true) { showReport = true }
-                } else if session.isPaused {
-                    kidButton("Go on", systemImage: "play.fill", prominent: true, action: practice.resume)
-                } else {
-                    kidButton("Pause", systemImage: "pause.fill", action: practice.pause)
-                }
-                if practice.pausedForDeviceLoss {
-                    kidButton("Piano", systemImage: "cable.connector") { showDevices = true }
-                }
-                kidButton("Stop", systemImage: "stop.fill", action: endPractice)
-                    .accessibilityIdentifier("kidEnd")
-            }
-        } else {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 16) { kidSetup }
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack(spacing: 16) { kidHands }
-                    HStack(spacing: 16) { kidStartAndListen }
-                }
-            }
-        }
-    }
-
-    @ViewBuilder private var kidSetup: some View {
-        kidHands
-        Spacer(minLength: 0)
-        kidStartAndListen
-    }
-
-    @ViewBuilder private var kidHands: some View {
-        kidChoice("Left", image: "hand.raised.fill", mirrored: true, selected: practice.hands == .left) {
-            practice.hands = .left
-        }
-        kidChoice("Right", image: "hand.raised.fill", selected: practice.hands == .right) {
-            practice.hands = .right
-        }
-        kidChoice("Both", image: "hands.clap.fill", selected: practice.hands == .both) {
-            practice.hands = .both
-        }
-    }
-
-    @ViewBuilder private var kidStartAndListen: some View {
-        kidButton("Listen", systemImage: "ear.fill") {
-            mode = .demo
-            playDemo()
-        }
-        .disabled(score == nil)
-        kidButton("Start", systemImage: "play.fill", prominent: true, action: startPractice)
-            .disabled(score == nil)
-            .accessibilityIdentifier("kidStart")
-    }
-
-    /// Listening: pause or play, back to practice, and the tortoise/rabbit/normal speed.
-    private var kidDemoControls: some View {
-        HStack(spacing: 16) {
-            if demo.state == .playing {
-                kidButton("Pause", systemImage: "pause.fill", action: demo.pause)
-            } else {
-                kidButton("Play", systemImage: "play.fill", prominent: true, action: playDemo)
-            }
-            kidChoice("Slow", image: "tortoise.fill", selected: demo.speed == 0.5) { demo.speed = 0.5 }
-            kidChoice("Faster", image: "hare.fill", selected: demo.speed == 0.75) { demo.speed = 0.75 }
-            kidChoice("Normal", image: "figure.walk", selected: demo.speed == 1) { demo.speed = 1 }
-            Spacer(minLength: 0)
-            kidButton("Back", systemImage: "arrow.uturn.backward") { mode = .practice }
-        }
-    }
-
-    /// Never a red cross or "wrong" for a kid: an orange "Try again" and a green "Great!".
-    @ViewBuilder
-    private var kidResultText: some View {
-        if practice.pausedForDeviceLoss {
-            Label("Ask a grown-up to connect the piano", systemImage: "pianokeys").foregroundStyle(Style.tryAgain)
-        } else if practice.session?.isPaused == true {
-            Label("Paused", systemImage: "pause.circle").foregroundStyle(.secondary)
-        } else {
-            switch practice.lastResult {
-            case .wrong:
-                Label("Try again", systemImage: "arrow.uturn.backward.circle.fill").foregroundStyle(Style.tryAgain)
-            case .match, .eventCompleted:
-                Label("Great!", systemImage: "hand.thumbsup.fill").foregroundStyle(Style.good)
-            case .passCompleted: Label("Once more!", systemImage: "repeat").foregroundStyle(Style.accent)
-            case .goalReached, .passLimitReached:
-                Label("You did it!", systemImage: "star.fill").foregroundStyle(Style.star)
-            case .ignored, .none: Label("Play the glowing notes", systemImage: "music.note").foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    private func kidButton(
-        _ title: LocalizedStringKey, systemImage: String, prominent: Bool = false, action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            Label(title, systemImage: systemImage)
-                .font(.title3.bold())
-                .padding(.horizontal, 8)
-                .frame(minWidth: Style.kidTarget, minHeight: Style.kidTarget)
-        }
-        .buttonStyle(KidButtonStyle(prominent: prominent))
-    }
-
-    private func kidChoice(
-        _ title: LocalizedStringKey, image: String, mirrored: Bool = false, selected: Bool,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            VStack(spacing: 2) {
-                Image(systemName: image)
-                    .font(.title2)
-                    .scaleEffect(x: mirrored ? -1 : 1)
-                Text(title).font(.caption.bold())
-            }
-            .frame(minWidth: Style.kidTarget, minHeight: Style.kidTarget)
-        }
-        .buttonStyle(KidButtonStyle(prominent: selected))
-        .accessibilityLabel(Text(title))
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
     // MARK: - Fake piano (testing)
 
     private var fakePianoBar: some View {
@@ -921,11 +780,6 @@ struct ScoreScreen: View {
     private func startPractice() {
         guard let score else { return }
         following = true
-        if kid {
-            // Kid practice is wait mode with goal one clean pass (docs/ux.md).
-            tempo.enabled = false
-            practice.goal = 1
-        }
         started = (
             PracticeHistory.Context(
                 scoreId: file.id, scoreTitle: score.title, hands: practice.hands, section: practice.section),
@@ -960,7 +814,7 @@ struct ScoreScreen: View {
     }
 
     private func saveWaitHistory() {
-        result = nil
+        newBest = false
         guard let started, let report = practice.endedReport ?? practice.report,
             let entry = PracticeHistory.entry(
                 id: UUID().uuidString, context: started.context, goal: started.goal, report: report,
@@ -970,7 +824,7 @@ struct ScoreScreen: View {
     }
 
     private func saveTempoHistory() {
-        result = nil
+        newBest = false
         guard let started, let report = tempo.liveReport,
             let entry = PracticeHistory.entry(
                 id: UUID().uuidString, context: started.context, tempoPercent: started.tempoPercent, report: report,
@@ -980,9 +834,7 @@ struct ScoreScreen: View {
     }
 
     private func save(_ entry: HistoryEntry) {
-        let best = Stars.best(in: history.entries, scoreId: entry.scoreId)
-        let stars = Stars.of(entry)
-        result = (stars, stars > best)
+        newBest = Stars.of(entry) > Stars.best(in: history.entries, scoreId: entry.scoreId)
         history.add(entry)
     }
 
@@ -1073,21 +925,5 @@ extension Practice.Section {
         formatter.numberStyle = .ordinal
         let ordinal = formatter.string(from: NSNumber(value: fromOccurrence)) ?? "\(fromOccurrence)"
         return String(localized: "Measures \(from) (\(ordinal) time)–\(to)")
-    }
-}
-
-/// Big rounded kid buttons: filled with the accent when prominent or selected, tinted otherwise.
-struct KidButtonStyle: ButtonStyle {
-    var prominent = false
-    @Environment(\.isEnabled) private var isEnabled
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .foregroundStyle(prominent ? Color.white : Style.accent)
-            .background(
-                prominent ? AnyShapeStyle(Style.accent) : AnyShapeStyle(Style.accent.opacity(0.12)),
-                in: RoundedRectangle(cornerRadius: 16)
-            )
-            .opacity(isEnabled ? (configuration.isPressed ? 0.7 : 1) : 0.4)
     }
 }

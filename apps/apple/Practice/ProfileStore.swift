@@ -1,7 +1,7 @@
 import Foundation
 
-/// `profiles.json` plus one `history-<id>.json` per profile, in the app-private history directory (D11;
-/// never uploaded or synced). Changes need an open `ParentGate`. Every write replaces a whole file atomically.
+/// `profiles.json` plus one `history-<id>.json` per profile, in the app-private history directory (never
+/// uploaded or synced). Every write replaces a whole file atomically.
 ///
 /// The first load with profiles creates the default profile. If there is a history from before profiles
 /// (`history.json`), it is copied whole into the default profile's file (unless that file already exists,
@@ -83,9 +83,7 @@ public struct ProfileStore: Sendable {
             try copyLegacyHistory()
         }
         let list = [
-            Profile(
-                id: Profiles.defaultId, nickname: Profiles.defaultNickname, picture: Profiles.defaultPicture,
-                mode: .adult, dailyGoalMinutes: Profiles.adultGoalMinutes)
+            Profile(id: Profiles.defaultId, nickname: Profiles.defaultNickname, picture: Profiles.defaultPicture)
         ]
         try write(list)
         if migrated {
@@ -124,21 +122,15 @@ public struct ProfileStore: Sendable {
     }
 
     /// Adds a profile and returns the new list and the profile.
-    public func create(
-        nickname: String, picture: String, mode: Profile.Mode, gate: ParentGate, atMs now: Int64
-    ) throws -> (profiles: [Profile], created: Profile) {
-        try requireOpen(gate, now)
+    public func create(nickname: String, picture: String) throws -> (profiles: [Profile], created: Profile) {
         let id = UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "")
-        let list = try Profiles.adding(to: current(), id: id, nickname: nickname, picture: picture, mode: mode)
+        let list = try Profiles.adding(to: current(), id: id, nickname: nickname, picture: picture)
         try write(list)
         return (list, list.last!)
     }
 
-    public func change(
-        id: String, nickname: String, picture: String, mode: Profile.Mode, gate: ParentGate, atMs now: Int64
-    ) throws -> [Profile] {
-        try requireOpen(gate, now)
-        let list = try Profiles.changing(current(), id: id, nickname: nickname, picture: picture, mode: mode)
+    public func change(id: String, nickname: String, picture: String) throws -> [Profile] {
+        let list = try Profiles.changing(current(), id: id, nickname: nickname, picture: picture)
         try write(list)
         return list
     }
@@ -146,8 +138,7 @@ public struct ProfileStore: Sendable {
     /// Deletes a profile and its practice history. The history is renamed `deleted-<id>.json` first, so once
     /// the list is written the profile cannot come back, even if the file then cannot be removed. If the
     /// history cannot be renamed or the list cannot be written, nothing is deleted.
-    public func delete(id: String, gate: ParentGate, atMs now: Int64) throws -> Deletion {
-        try requireOpen(gate, now)
+    public func delete(id: String) throws -> Deletion {
         let list = try Profiles.removing(current(), id: id)
         let fm = FileManager.default
         let history = historyURL(for: id)
@@ -170,10 +161,6 @@ public struct ProfileStore: Sendable {
         } catch {
             return Deletion(profiles: list, historyKept: error.localizedDescription)
         }
-    }
-
-    private func requireOpen(_ gate: ParentGate, _ now: Int64) throws {
-        guard gate.isOpen(atMs: now) else { throw ProfileError.parentGateClosed }
     }
 
     private func current() throws -> [Profile] {
@@ -206,7 +193,7 @@ public struct ProfileStore: Sendable {
         return ids.prefix(Profiles.maxProfiles).enumerated().map { index, id in
             Profile(
                 id: id, nickname: id == Profiles.defaultId ? Profiles.defaultNickname : "Player \(index + 1)",
-                picture: Profiles.defaultPicture, mode: .adult, dailyGoalMinutes: Profiles.adultGoalMinutes)
+                picture: Profiles.defaultPicture)
         }
     }
 

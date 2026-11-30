@@ -1,14 +1,12 @@
 import Practice
 import SwiftUI
 
-/// The shared palette and sizes (docs/ux.md): one accent for both modes, light and dark.
+/// The shared palette and sizes (docs/ux.md): one accent, light and dark.
 enum Style {
     static let accent = Color.indigo
     static let star = Color.yellow
     static let tryAgain = Color.orange
     static let good = Color.green
-    /// Kid-mode touch targets are at least 56 pt.
-    static let kidTarget: CGFloat = 56
     static let cardBackground = Color(uiColor: .secondarySystemGroupedBackground)
     static let screenBackground = Color(uiColor: .systemGroupedBackground)
 }
@@ -59,7 +57,7 @@ struct ProfileBadge: View {
     }
 }
 
-/// "Who is playing?": large pictures with nicknames. No gate: switching is always allowed.
+/// "Who is playing?": large pictures with nicknames.
 struct ProfilePickerView: View {
     @Environment(ProfileModel.self) private var profiles
 
@@ -92,79 +90,19 @@ struct ProfilePickerView: View {
             .navigationTitle("Who is playing?")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
-                    Button("Parent area", systemImage: "lock") { profiles.showParentArea = true }
-                        .accessibilityIdentifier("parentArea")
+                    Button("Profiles", systemImage: "person.2") { profiles.showProfiles = true }
+                        .accessibilityIdentifier("manageProfiles")
                 }
             }
         }
     }
 }
 
-/// Shows `content` only after the parent gate (D11): the sum of two two-digit numbers.
-struct ParentGated<Content: View>: View {
-    @ViewBuilder var content: () -> Content
-    @Environment(ProfileModel.self) private var profiles
-    @Environment(\.dismiss) private var dismiss
-    @State private var answer = ""
-    @State private var open = false
-    @State private var wrong = false
-
-    var body: some View {
-        if open {
-            content()
-        } else {
-            NavigationStack {
-                VStack(spacing: 20) {
-                    Image(systemName: "lock.shield").font(.system(size: 48)).foregroundStyle(Style.accent)
-                    Text("For grown-ups").font(.title2.bold())
-                    Text("Type the answer to continue.").foregroundStyle(.secondary)
-                    Text(profiles.gateQuestion)
-                        .font(.system(size: 40, weight: .bold, design: .rounded))
-                        .monospacedDigit()
-                        .accessibilityIdentifier("gateQuestion")
-                    TextField("Answer", text: $answer)
-                        .keyboardType(.numberPad)
-                        .textFieldStyle(.roundedBorder)
-                        .font(.title2)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: 200)
-                        .accessibilityIdentifier("gateAnswer")
-                        .onSubmit(check)
-                    if wrong {
-                        Text("Not quite. Here is a new question.").foregroundStyle(Style.tryAgain)
-                    }
-                    Button("Continue", action: check)
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.large)
-                        .disabled(answer.isEmpty)
-                        .accessibilityIdentifier("gateContinue")
-                }
-                .padding(32)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") { dismiss() }
-                    }
-                }
-            }
-            .onAppear { open = profiles.isGateOpen() }
-        }
-    }
-
-    private func check() {
-        open = profiles.answerGate(answer)
-        wrong = !open
-        answer = ""
-    }
-}
-
-/// Profiles, piano, import and settings, behind the parent gate.
-struct ParentAreaView: View {
+/// The users on this device: add, rename or delete. Each has their own history and stars.
+struct ProfilesView: View {
     @Environment(ProfileModel.self) private var profiles
     @Environment(\.dismiss) private var dismiss
     @State private var editing: EditTarget?
-    @State private var library = ScoreLibrary()
-    @State private var showImporter = false
-    @State private var message: String?
 
     enum EditTarget: Identifiable {
         case new
@@ -185,11 +123,7 @@ struct ParentAreaView: View {
                         } label: {
                             HStack(spacing: 12) {
                                 ProfileBadge(profile: profile)
-                                VStack(alignment: .leading) {
-                                    Text(profile.nickname).foregroundStyle(.primary)
-                                    Text(profile.mode == .kid ? "Kid" : "Adult")
-                                        .font(.caption).foregroundStyle(.secondary)
-                                }
+                                Text(profile.nickname).foregroundStyle(.primary)
                             }
                         }
                         .accessibilityIdentifier("editProfile-\(profile.nickname)")
@@ -198,85 +132,28 @@ struct ParentAreaView: View {
                         .disabled(profiles.profiles.count >= Profiles.maxProfiles)
                         .accessibilityIdentifier("addProfile")
                 }
-                SwiftUI.Section("Piano") {
-                    NavigationLink {
-                        DevicesView()
-                    } label: {
-                        Label("MIDI devices", systemImage: "pianokeys")
-                    }
-                }
-                SwiftUI.Section {
-                    Button("Import from Files…", systemImage: "square.and.arrow.down") { showImporter = true }
-                    ForEach(library.imported) { score in
-                        Label(score.title, systemImage: "doc.richtext")
-                    }
-                    .onDelete(perform: deleteImported)
-                } header: {
-                    Text("My scores")
-                } footer: {
-                    Text("MusicXML (.musicxml, .xml) or .mxl. Copies stay on this device only.")
-                }
-                SwiftUI.Section("Settings") {
-                    NavigationLink {
-                        AboutView()
-                    } label: {
-                        Label("About", systemImage: "info.circle")
-                    }
-                }
             }
-            .navigationTitle("Parent area")
+            .navigationTitle("Profiles")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
-                        .accessibilityIdentifier("parentAreaDone")
+                        .accessibilityIdentifier("profilesDone")
                 }
             }
             .sheet(item: $editing) { target in
                 ProfileEditor(target: target)
             }
-            .fileImporter(
-                isPresented: $showImporter, allowedContentTypes: LibraryView.importTypes,
-                allowsMultipleSelection: true
-            ) { result in
-                Task { message = await LibraryView.importFiles(result, into: library).failures }
-            }
-            .alert(
-                "Import failed",
-                isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })
-            ) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text(message ?? "")
-            }
-        }
-    }
-
-    private func deleteImported(at offsets: IndexSet) {
-        let files = offsets.map { library.imported[$0] }
-        Task {
-            for file in files {
-                do {
-                    try await library.delete(file)
-                    let failures = await profiles.clearEverywhere(scoreId: file.id)
-                    if !failures.isEmpty {
-                        message = ProfileModel.clearFailed(failures)
-                    }
-                } catch {
-                    message = error.localizedDescription
-                }
-            }
         }
     }
 }
 
-/// Add or change a profile: nickname, picture and mode. Deleting asks again and names what goes.
+/// Add or change a profile: nickname and picture. Deleting asks again and names what goes.
 struct ProfileEditor: View {
-    let target: ParentAreaView.EditTarget
+    let target: ProfilesView.EditTarget
     @Environment(ProfileModel.self) private var profiles
     @Environment(\.dismiss) private var dismiss
     @State private var nickname = ""
     @State private var picture = Profiles.pictures[0]
-    @State private var mode = Profile.Mode.kid
     @State private var error: String?
     @State private var confirmDelete = false
     @State private var busy = false
@@ -308,16 +185,6 @@ struct ProfileEditor: View {
                         }
                     }
                 }
-                SwiftUI.Section {
-                    Picker("Mode", selection: $mode) {
-                        Text("Kid").tag(Profile.Mode.kid)
-                        Text("Adult").tag(Profile.Mode.adult)
-                    }
-                    .pickerStyle(.segmented)
-                    .accessibilityIdentifier("profileMode")
-                } footer: {
-                    Text("Kid mode: big buttons, stars and wait-mode practice. Adult mode: every practice option.")
-                }
                 if let error {
                     Text(error).foregroundStyle(Style.tryAgain)
                 }
@@ -332,7 +199,7 @@ struct ProfileEditor: View {
                                 }
                             } message: {
                                 Text(
-                                    "\(profile.nickname)'s practice history, stars and practice days are deleted from this device."
+                                    "\(profile.nickname)'s practice history and stars are deleted from this device."
                                 )
                             }
                     }
@@ -345,11 +212,11 @@ struct ProfileEditor: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        let (name, pic, mode) = (nickname, picture, mode)
+                        let (name, pic) = (nickname, picture)
                         switch target {
-                        case .new: run { try await profiles.add(nickname: name, picture: pic, mode: mode) }
+                        case .new: run { try await profiles.add(nickname: name, picture: pic) }
                         case .existing(let p):
-                            run { try await profiles.change(id: p.id, nickname: name, picture: pic, mode: mode) }
+                            run { try await profiles.change(id: p.id, nickname: name, picture: pic) }
                         }
                     }
                     .disabled(busy || nickname.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -360,7 +227,6 @@ struct ProfileEditor: View {
                 if case .existing(let p) = target {
                     nickname = p.nickname
                     picture = p.picture
-                    mode = p.mode
                 }
             }
         }

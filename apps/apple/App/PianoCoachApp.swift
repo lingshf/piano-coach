@@ -54,7 +54,7 @@ final class AppSettings {
     }
 }
 
-/// Opens the profile picker, a kid's home or the adult score list (D11), each with that profile's history.
+/// Opens the profile picker or the score library, with the current profile's history.
 struct RootView: View {
     @Environment(ProfileModel.self) private var profiles
 
@@ -62,15 +62,9 @@ struct RootView: View {
         @Bindable var profiles = profiles
         Group {
             if let current = profiles.current, let history = profiles.history, !profiles.choosing {
-                Group {
-                    if current.mode == .kid {
-                        KidHomeView(profile: current)
-                    } else {
-                        LibraryView(profile: current)
-                    }
-                }
-                .environment(history)
-                .id(current.id)
+                LibraryView(profile: current)
+                    .environment(history)
+                    .id(current.id)
             } else if profiles.loaded {
                 ProfilePickerView()
             } else {
@@ -78,8 +72,8 @@ struct RootView: View {
             }
         }
         .tint(Style.accent)
-        .sheet(isPresented: $profiles.showParentArea, onDismiss: profiles.closeGate) {
-            ParentGated { ParentAreaView() }
+        .sheet(isPresented: $profiles.showProfiles) {
+            ProfilesView()
         }
         .alert(
             "Profiles",
@@ -92,7 +86,7 @@ struct RootView: View {
     }
 }
 
-/// Adult mode: the score list beside the score on iPad; a navigation stack on iPhone.
+/// The score list beside the score on iPad; a navigation stack on iPhone.
 struct LibraryView: View {
     let profile: Profile
     @Environment(MIDIManager.self) private var midi
@@ -191,8 +185,8 @@ struct LibraryView: View {
                     }
                 }
                 ToolbarItem(placement: .secondaryAction) {
-                    Button("Parent area", systemImage: "lock") { profiles.showParentArea = true }
-                        .accessibilityIdentifier("parentArea")
+                    Button("Profiles", systemImage: "person.2") { profiles.showProfiles = true }
+                        .accessibilityIdentifier("manageProfiles")
                 }
                 ToolbarItem(placement: .secondaryAction) {
                     NavigationLink {
