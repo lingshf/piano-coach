@@ -307,14 +307,18 @@ function Accept-Import([string]$En) {
 }
 function Value([string]$Id) { (Wait-Until { Find $Id } 15 "box $Id").GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value }
 # A compressed MusicXML (.mxl): the score is found through META-INF/container.xml, not by its name.
-# Opens the practice screen's ⋯ menu (import, image/PDF recognition, the fixes, delete) and returns its expand/collapse pattern.
+# Opens the practice screen's ⋯ menu (import, image/PDF recognition, the fixes, delete); returns an object whose
+# Collapse() closes it with Esc (a button's flyout does not always offer the expand/collapse pattern).
 function Import-Menu {
     Close-Settings
     if (-not (Find-Once 'PracticeChip')) { Go-Page 'Practice' }
-    $b = Wait-Until { $e = Find-Once 'PracticeMore'; if ($e -and $e.Current.IsEnabled) { $e } } 15 'the score tools menu'
-    $menu = $b.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
-    $menu.Expand()
+    Open-Flyout 'PracticeMore'
     Wait-Until { (Find-Once 'ImportItem').Current.IsEnabled } 15 'Import… enabled' | Out-Null
+    $menu = [pscustomobject]@{}
+    $menu | Add-Member ScriptMethod Collapse {
+        [void][PcWin]::SetForegroundWindow([IntPtr]$script:Window.Current.NativeWindowHandle)
+        [PcWin]::Tap([char]0x1B, 60)
+    }
     $menu
 }
 function New-Mxl([string]$Path, [string]$Xml) {
