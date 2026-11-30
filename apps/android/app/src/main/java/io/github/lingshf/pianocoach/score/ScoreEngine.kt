@@ -20,8 +20,8 @@ import pianocoach.score.LibraryCatalog
 import pianocoach.score.LibraryPiece
 import pianocoach.score.PageLayout
 import pianocoach.score.PerformanceScore
-import pianocoach.score.PrivateLibrary
 import pianocoach.score.PlayedMeasure
+import pianocoach.score.PrivateLibrary
 import pianocoach.score.RendererXml
 import pianocoach.score.ScoreImport
 import pianocoach.score.ScoreRejectedException
@@ -362,7 +362,8 @@ class ScoreEngine(
         val name = runCatching { folder.name }.getOrNull() ?: "Private scores"
         return try {
             val shared = catalog() ?: throw IllegalStateException("the app has no library to add them to")
-            val text = folder.read(listOf(PrivateLibrary.CATALOG_FILE))?.decodeToString() ?: throw IllegalArgumentException("it has no ${PrivateLibrary.CATALOG_FILE}")
+            val text =
+                folder.read(listOf(PrivateLibrary.CATALOG_FILE))?.decodeToString() ?: throw IllegalArgumentException("it has no ${PrivateLibrary.CATALOG_FILE}")
             val pieces = PrivateLibrary.load(text, shared) { path -> runCatching { folder.exists(path) }.getOrDefault(false) }
             privateState = PrivateFolderState(name, pieces.size)
             pieces.map { p -> ScoreInfo("$PRIVATE_PREFIX${p.id}", p.title.shown(LibraryAssets.chinese).ifBlank { p.id }, piece = p) }

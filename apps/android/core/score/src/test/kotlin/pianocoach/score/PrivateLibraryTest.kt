@@ -18,7 +18,12 @@ class PrivateLibraryTest {
     private val sharedText = File(fixtures, "library/catalog.json").readText()
     private val shared = LibraryCatalog.parse(sharedText)
     private val sharedJson = Json.parseToJsonElement(sharedText).jsonObject
-    private val template = sharedJson.getValue("pieces").jsonArray.first().jsonObject
+    private val template =
+        sharedJson
+            .getValue("pieces")
+            .jsonArray
+            .first()
+            .jsonObject
 
     private fun piece(
         id: String,
@@ -48,7 +53,11 @@ class PrivateLibraryTest {
                 "a duplicate id" to catalog(piece("p-a", "a.musicxml"), piece("p-a", "b.musicxml")),
                 "a file outside the checkout" to catalog(piece("p-a", "../a.musicxml")),
                 "an absolute file" to catalog(piece("p-a", "/etc/a.musicxml")),
-                "other levels" to catalog(piece("p-a", "a.musicxml"), base = JsonObject(sharedJson + ("levels" to JsonArray(sharedJson.getValue("levels").jsonArray.drop(1))))),
+                "other levels" to
+                    catalog(
+                        piece("p-a", "a.musicxml"),
+                        base = JsonObject(sharedJson + ("levels" to JsonArray(sharedJson.getValue("levels").jsonArray.drop(1)))),
+                    ),
             )
         for ((why, text) in bad) {
             val result = runCatching { PrivateLibrary.load(text, shared) { true } }

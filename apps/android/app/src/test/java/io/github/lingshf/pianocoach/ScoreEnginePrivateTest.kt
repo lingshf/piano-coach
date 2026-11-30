@@ -63,13 +63,26 @@ class ScoreEnginePrivateTest {
             assertEquals(checkout.name, engine.privateFolder()?.name)
             assertEquals("read in place", xml, engine.read(mine))
             assertTrue(opened.all { it == "content://tree/scores" })
-            assertEquals("nothing is copied into the app", null, app.filesDir.resolve("imported").list()?.firstOrNull { "mine" in it })
+            assertEquals(
+                "nothing is copied into the app",
+                null,
+                app.filesDir
+                    .resolve("imported")
+                    .list()
+                    ?.firstOrNull { "mine" in it },
+            )
 
             // A piece that breaks the rules rejects the whole private catalog, with the reason.
             writeCatalog(piece("p-mine", "../mine.musicxml"))
             assertEquals(bundled, engine.listScores())
             assertEquals(0, engine.privateFolder()?.pieces)
-            assertTrue(engine.privateFolder()?.error.orEmpty().contains("p-mine"))
+            assertTrue(
+                engine
+                    .privateFolder()
+                    ?.error
+                    .orEmpty()
+                    .contains("p-mine"),
+            )
 
             engine.setPrivateFolder(null)
             assertEquals(bundled, engine.listScores())
@@ -83,7 +96,12 @@ class ScoreEnginePrivateTest {
             val bundled = engine.listScores()
             engine.setPrivateFolder("content://tree/empty")
             assertEquals(bundled, engine.listScores())
-            assertTrue(engine.privateFolder()?.error.orEmpty().contains(PrivateLibrary.CATALOG_FILE))
+            assertTrue(
+                engine
+                    .privateFolder()
+                    ?.error
+                    .orEmpty()
+                    .contains(PrivateLibrary.CATALOG_FILE),
+            )
         }
-
 }
