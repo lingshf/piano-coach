@@ -761,15 +761,15 @@ Check (-not (Find 'LibraryButton')) 'a kid picks from the shelves, not the adult
     Click 'ParentSave'
     Wait-Until { (Text 'ParentStatus') -eq 'Saved.' } 15 'the hidden level to be saved' | Out-Null
     $miaSaved = (Get-Content (Join-Path $historyDir 'profiles.json') -Raw | ConvertFrom-Json).profiles | Where-Object name -eq 'Mia'
-    Click 'CloseButton'
+    Click 'ParentLock'
     Wait-Until { -not (Find 'ParentName') } 15 'the parent area to close' | Out-Null
     Check (-not (Find 'ShelfLevel2') -and (Find 'ShelfLevel1') -and (Find 'ShelfLevel3') -and "$($miaSaved.hiddenLevels)" -eq '2') "a level hidden by the parent leaves Mia's shelves (saved: $($miaSaved.hiddenLevels))"
     Click 'KidParentButton'
-    if (Wait-Until { (Find 'GateQuestion') -or (Find 'ParentHideLevel2') } 15 'the parent area again') { if (Find 'GateQuestion') { Answer-Gate } }
+    Answer-Gate
     (Wait-Until { Find 'ParentHideLevel2' } 15 'the hide-level boxes').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
     Click 'ParentSave'
     Wait-Until { (Text 'ParentStatus') -eq 'Saved.' } 15 'the level to be shown again' | Out-Null
-    Click 'CloseButton'
+    Click 'ParentLock'
     Wait-Until { Find 'ShelfLevel2' } 15 'level 2 back on the shelves' | Out-Null
     Click 'KidParentButton'
     Wait-Until { Find 'GateQuestion' } 15 'the parent check for a kid' | Out-Null
