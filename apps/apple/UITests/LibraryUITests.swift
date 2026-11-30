@@ -106,8 +106,7 @@ final class LibraryUITests: XCTestCase {
         snapshot(app, "34-private-score")
 
         row.tap()
-        XCTAssertTrue(
-            app.scrollViews["scoreScroll"].firstMatch.waitForExistence(timeout: 30), "the private score did not open")
+        app.startFromDetail()
     }
 
     private enum LibraryText {

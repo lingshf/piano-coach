@@ -12,18 +12,14 @@ final class FakePianoUITests: XCTestCase {
         app.launchArguments = ["-fakePiano", "YES"]
         app.launch()
 
-        app.openLibrary()
-        let scale = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'C Major Scale'")).firstMatch
-        XCTAssertTrue(scale.waitForExistence(timeout: 30))
-        scale.tap()
+        app.openPiece("C Major Scale")
 
         // Connect the fake piano the way a player connects a real one.
-        tap(app.buttons["Connect piano"])
-        tap(app.buttons["source.Fake Piano"])
-        tap(app.buttons["Done"])
+        connectOnDetail()
 
-        tap(app.buttons["Right"])
-        tap(app.buttons["Start"])
+        // Start on the detail starts the first pass with the hands chosen there.
+        tapOnDetail(app.buttons["Right"])
+        app.startFromDetail()
         XCTAssertTrue(app.staticTexts["Pass 1 · Clean in a row 0/3"].waitForExistence(timeout: 10))
 
         // One pass with a wrong note: the streak stays at 0 and pass 2 begins.
@@ -112,12 +108,10 @@ final class FakePianoUITests: XCTestCase {
         app.launchArguments = ["-fakePiano", "YES"]
         app.launch()
 
-        openScore("Twinkle")
-        tap(app.buttons["Connect piano"])
-        tap(app.buttons["source.Fake Piano"])
-        tap(app.buttons["Done"])
-        tap(app.buttons["Right"])
-        tap(app.buttons["Start"])
+        app.openPiece("Twinkle")
+        connectOnDetail()
+        tapOnDetail(app.buttons["Right"])
+        app.startFromDetail()
         XCTAssertTrue(app.staticTexts["Pass 1 · Clean in a row 0/3"].waitForExistence(timeout: 10))
 
         // Reconnect the same fake piano mid-script (a slow script, so UI steps land inside it).
@@ -144,9 +138,9 @@ final class FakePianoUITests: XCTestCase {
         playFromMenu("Play this piece slowly")
         XCTAssertTrue(statusContains("playing"), app.staticTexts["fakePianoStatus"].label)
         app.navigationBars.buttons.element(boundBy: 0).tap()
-        openScore("C Major Scale")
-        tap(app.buttons["Right"])
-        tap(app.buttons["Start"])
+        app.openPiece("C Major Scale")
+        tapOnDetail(app.buttons["Right"])
+        app.startFromDetail()
         XCTAssertTrue(app.staticTexts["Pass 1 · Clean in a row 0/3"].waitForExistence(timeout: 10))
         let afterExit = app.staticTexts["fakePianoStatus"].label
         sleep(4)
@@ -163,8 +157,7 @@ final class FakePianoUITests: XCTestCase {
         app = XCUIApplication()
         app.launchArguments = ["-fakePiano", "YES"]
         app.launch()
-        openScore("C Major Scale")
-        tap(app.buttons["Demo"])
+        openInDemo("C Major Scale")
 
         // No piano connected: the demo plays on this device; the (unconnected) fake piano gets nothing.
         XCTAssertTrue(routeLabel("Plays on this device").waitForExistence(timeout: 5))
@@ -196,8 +189,7 @@ final class FakePianoUITests: XCTestCase {
         // pause) when the slow runner's taps get there; the scale demo (about 8 s) reached its last note
         // during the disconnect taps in run 46238236394, leaving too short a tail to see playing resume.
         app.navigationBars.buttons.element(boundBy: 0).tap()
-        openScore("Twinkle")
-        tap(app.buttons["Demo"])
+        openInDemo("Twinkle")
         XCTAssertTrue(routeLabel("Plays on Fake Piano").waitForExistence(timeout: 5))
 
         // Disconnect the piano mid-demo: the demo pauses, its notes are released with CC123, and
@@ -311,8 +303,7 @@ final class FakePianoUITests: XCTestCase {
         app = XCUIApplication()
         app.launchArguments = ["-fakePiano", "YES"]
         app.launch()
-        openScore("Twinkle")
-        tap(app.buttons["Demo"])
+        openInDemo("Twinkle")
         tap(routeLabel("Plays on this device"))
         tap(app.buttons["source.Fake Piano"])
         XCTAssertTrue(routeLabel("Plays on Fake Piano").waitForExistence(timeout: 5))
@@ -407,11 +398,25 @@ final class FakePianoUITests: XCTestCase {
             && beforeRelease.first?.hasPrefix("-") == true
     }
 
-    private func openScore(_ title: String) {
-        app.openLibrary()
-        let row = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 30))
-        row.tap()
+    /// Opens a piece with Listen and stops the demo it starts, leaving the practice screen in Demo mode.
+    private func openInDemo(_ title: String) {
+        app.openPiece(title)
+        app.listenFromDetail()
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 10), "Listen did not play the demo")
+        tap(app.buttons["Stop"])
+        XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 10), "the demo did not stop")
+    }
+
+    /// Connects the fake piano from the piece detail, the way a player connects a real one.
+    private func connectOnDetail() {
+        tapOnDetail(app.buttons["Connect piano"])
+        tap(app.buttons["source.Fake Piano"])
+        tap(app.buttons["Done"])
+    }
+
+    private func tapOnDetail(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        app.reveal(element)
+        tap(element, file: file, line: line)
     }
 
     private func waitForLog(timeout: TimeInterval, _ done: (String) -> Bool) -> String {
@@ -452,24 +457,16 @@ final class FakePianoUITests: XCTestCase {
         app.launchArguments = ["-fakePiano", "YES"]
         app.launch()
 
-        app.openLibrary()
-        let scale = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'C Major Scale'")).firstMatch
-        XCTAssertTrue(scale.waitForExistence(timeout: 30))
-        scale.tap()
-        tap(app.buttons["Connect piano"])
-        tap(app.buttons["source.Fake Piano"])
-        tap(app.buttons["Done"])
-        tap(app.buttons["Right"])
-
-        let toggle = app.switches["tempoToggle"]
-        XCTAssertTrue(toggle.waitForExistence(timeout: 10))
-        // The switch sits at the trailing end; tapping the label does not flip it.
-        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
-        XCTAssertEqual(toggle.value as? String, "1", "tempo mode did not turn on")
-
-        playFromMenu("Play this piece in time (1 wrong note)")
+        app.openPiece("C Major Scale")
+        connectOnDetail()
+        tapOnDetail(app.buttons["Right"])
+        tapOnDetail(app.buttons["Tempo"])
+        app.startFromDetail()
         let status = app.staticTexts["tempoStatus"]
-        XCTAssertTrue(status.waitForExistence(timeout: 10))
+        XCTAssertTrue(status.waitForExistence(timeout: 10), "tempo mode from the detail did not carry over")
+
+        // The script's start replaces the pass Start began, then plays every event on its beat.
+        playFromMenu("Play this piece in time (1 wrong note)")
         sleep(4)
         snapshot("5-tempo-practice")
 
@@ -501,19 +498,11 @@ final class FakePianoUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["History"].waitForExistence(timeout: 10))
         let before = entries.count
 
-        openScore("C Major Scale")
-        tap(app.buttons["Connect piano"])
-        tap(app.buttons["source.Fake Piano"])
-        tap(app.buttons["Done"])
-        tap(app.buttons["Right"])
-        let goal = app.steppers.firstMatch
-        XCTAssertTrue(goal.waitForExistence(timeout: 10))
-        goal.buttons.element(boundBy: 0).tap()
-        goal.buttons.element(boundBy: 0).tap()
-        XCTAssertTrue(
-            app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Goal: 1 clean'")).firstMatch
-                .waitForExistence(timeout: 5))
-        tap(app.buttons["Start"])
+        app.openPiece("C Major Scale")
+        connectOnDetail()
+        tapOnDetail(app.buttons["Right"])
+        setGoalToOne()
+        app.startFromDetail()
         playFromMenu("Play this piece")
         XCTAssertTrue(app.navigationBars["Practice report"].waitForExistence(timeout: 30), "the goal was not reached")
         tap(app.buttons["Close"])
@@ -534,6 +523,19 @@ final class FakePianoUITests: XCTestCase {
         tap(app.buttons["Delete"])
         XCTAssertTrue(waitForCount(entries, before), "the entry was not deleted")
         snapshot("10-history-after-delete")
+    }
+
+    /// Lowers the goal from 3 to 1 in the detail's More settings.
+    private func setGoalToOne() {
+        tapOnDetail(app.buttons["practiceMore"])
+        let goal = app.steppers["goalStepper"]
+        XCTAssertTrue(goal.waitForExistence(timeout: 10))
+        goal.buttons.element(boundBy: 0).tap()
+        goal.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(
+            app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Goal: 1 clean'")).firstMatch
+                .waitForExistence(timeout: 5))
+        tap(app.buttons["practiceMoreDone"])
     }
 
     private func waitForCount(_ query: XCUIElementQuery, _ count: Int, timeout: TimeInterval = 10) -> Bool {

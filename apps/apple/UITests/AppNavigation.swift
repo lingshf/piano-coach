@@ -36,4 +36,54 @@ extension XCUIApplication {
         XCTAssertTrue(
             navigationBars["Settings"].waitForExistence(timeout: 10), "Settings did not open", file: file, line: line)
     }
+
+    /// Goes back one screen with the navigation bar's back button (on iPad the sidebar's bar comes first).
+    func goBack() {
+        let back = navigationBars.buttons["BackButton"].firstMatch
+        if back.waitForExistence(timeout: 5) {
+            back.tap()
+        } else {
+            navigationBars.buttons.element(boundBy: 0).tap()
+        }
+    }
+
+    /// Opens a piece's detail screen from the Library row whose label contains `title`.
+    func openPiece(_ title: String, file: StaticString = #filePath, line: UInt = #line) {
+        openLibrary(file: file, line: line)
+        let row = staticTexts.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 30), "no Library row \(title)", file: file, line: line)
+        row.tap()
+        XCTAssertTrue(
+            buttons["detailStart"].waitForExistence(timeout: 30), "the detail of \(title) did not open", file: file,
+            line: line)
+    }
+
+    /// Scrolls the piece detail until `element` can be tapped: the settings card sits below the preview.
+    func reveal(_ element: XCUIElement) {
+        _ = element.waitForExistence(timeout: 5)
+        let list = collectionViews.firstMatch
+        for _ in 0..<4 where !(element.exists && element.isHittable) && list.exists {
+            list.swipeUp()
+        }
+    }
+
+    /// Taps Start on the piece detail and waits for the practice screen; Start also starts the first pass.
+    func startFromDetail(file: StaticString = #filePath, line: UInt = #line) {
+        let start = buttons["detailStart"]
+        XCTAssertTrue(start.waitForExistence(timeout: 30), "no Start on the detail", file: file, line: line)
+        start.tap()
+        XCTAssertTrue(
+            scrollViews["scoreScroll"].firstMatch.waitForExistence(timeout: 30), "practice did not open", file: file,
+            line: line)
+    }
+
+    /// Taps Listen on the piece detail and waits for the practice screen playing the demo.
+    func listenFromDetail(file: StaticString = #filePath, line: UInt = #line) {
+        let listen = buttons["detailListen"]
+        XCTAssertTrue(listen.waitForExistence(timeout: 30), "no Listen on the detail", file: file, line: line)
+        listen.tap()
+        XCTAssertTrue(
+            scrollViews["scoreScroll"].firstMatch.waitForExistence(timeout: 30), "practice did not open", file: file,
+            line: line)
+    }
 }

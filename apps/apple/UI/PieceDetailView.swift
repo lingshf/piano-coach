@@ -123,7 +123,7 @@ struct PieceDetailView: View {
     @ViewBuilder
     private var previewContent: some View {
         if let preview, !preview.pages.isEmpty {
-            ScorePreview(score: preview)
+            ScorePreview(score: preview, systems: 1)
                 .padding(.vertical, 4)
         } else if preview != nil {
             Text("This score has no pages to show.")

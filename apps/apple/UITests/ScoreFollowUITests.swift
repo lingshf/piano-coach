@@ -17,27 +17,22 @@ final class ScoreFollowUITests: XCTestCase {
         app.launchArguments = ["-fakePiano", "NO", "-scorePageHeight", "1500"]
         app.launch()
 
+        // A section chosen on the detail starts there, far down the score.
         openFurElise()
-        tap(app.buttons["Hide keyboard"])
-        XCTAssertTrue(score.waitForExistence(timeout: 30))
-
-        // Choosing a section jumps to its start, far down the score.
-        tap(app.buttons["Whole piece"])
-        let from = app.steppers.matching(NSPredicate(format: "label BEGINSWITH 'From measure'")).firstMatch
-        XCTAssertTrue(from.waitForExistence(timeout: 10))
-        for _ in 1..<18 {
-            from.buttons.element(boundBy: 1).tap()
-        }
-        XCTAssertTrue(from.label.contains("18"), from.label)
-        dismissPopover()
+        chooseSectionFromMeasure18()
+        startWithoutKeyboard()
         XCTAssertTrue(waitUntil { self.currentMeasure == 18 && self.measureInView }, describe())
         snapshot("20-section-start-in-view")
 
         // Back to the whole piece: wait mode starts at measure 1, highlighted and in view.
-        tap(app.buttons["Measures 18–31"])
-        tap(app.buttons["Whole piece"])
-        dismissPopover()
-        tap(app.buttons["Start"])
+        app.goBack()
+        let section = app.buttons["detailSection"]
+        app.reveal(section)
+        XCTAssertTrue(section.label.contains("18–31"), section.label)
+        tap(section)
+        tap(app.buttons["sectionWholePiece"])
+        closeSectionEditor()
+        startWithoutKeyboard()
         XCTAssertTrue(waitUntil { self.currentMeasure == 1 && self.measureInView }, describe())
         XCTAssertEqual(currentPage, 1, describe())
         XCTAssertEqual(measure.value as? String, "Following")
@@ -89,15 +84,8 @@ final class ScoreFollowUITests: XCTestCase {
         app.launch()
 
         openFurElise()
-        tap(app.buttons["Hide keyboard"])
-        XCTAssertTrue(score.waitForExistence(timeout: 30))
-        tap(app.buttons["Whole piece"])
-        let from = app.steppers.matching(NSPredicate(format: "label BEGINSWITH 'From measure'")).firstMatch
-        XCTAssertTrue(from.waitForExistence(timeout: 10))
-        for _ in 1..<18 {
-            from.buttons.element(boundBy: 1).tap()
-        }
-        dismissPopover()
+        chooseSectionFromMeasure18()
+        startWithoutKeyboard()
         XCTAssertTrue(waitUntil { self.currentMeasure == 18 && self.systemInView }, describe())
         XCTAssertEqual(zoomLabel, "100%")
         snapshot("25-zoom-100")
@@ -166,9 +154,30 @@ final class ScoreFollowUITests: XCTestCase {
         return false
     }
 
-    /// Taps outside the section popover, on the score below it.
-    private func dismissPopover() {
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.92)).tap()
+    /// On the piece detail, sets the section to start at measure 18.
+    private func chooseSectionFromMeasure18() {
+        let section = app.buttons["detailSection"]
+        app.reveal(section)
+        tap(section)
+        let from = app.steppers.matching(NSPredicate(format: "label BEGINSWITH 'From measure'")).firstMatch
+        XCTAssertTrue(from.waitForExistence(timeout: 10))
+        for _ in 1..<18 {
+            from.buttons.element(boundBy: 1).tap()
+        }
+        XCTAssertTrue(from.label.contains("18"), from.label)
+        closeSectionEditor()
+    }
+
+    /// Start on the detail, then hide the keyboard so the score has the room.
+    private func startWithoutKeyboard() {
+        app.startFromDetail()
+        tap(app.buttons["Hide keyboard"])
+        XCTAssertTrue(score.waitForExistence(timeout: 30))
+    }
+
+    /// Done in the section editor.
+    private func closeSectionEditor() {
+        tap(app.buttons["sectionDone"])
         XCTAssertTrue(
             waitUntil {
                 !self.app.steppers.matching(NSPredicate(format: "label BEGINSWITH 'From measure'")).firstMatch.exists
@@ -185,6 +194,7 @@ final class ScoreFollowUITests: XCTestCase {
         let row = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Für Elise (easy)'")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()
+        XCTAssertTrue(app.buttons["detailStart"].waitForExistence(timeout: 30), "the detail did not open")
     }
 
     private func tap(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
