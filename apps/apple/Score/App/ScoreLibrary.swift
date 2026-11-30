@@ -21,8 +21,26 @@ struct PendingImport: Identifiable, Sendable {
 final class ScoreLibrary {
     private(set) var bundled: [ScoreFile] = ScoreFile.bundled()
     private(set) var imported: [ScoreFile] = []
+    /// Pieces from a local lingshf/scores checkout (`PrivateLibrary`), read in place from the folder chosen in
+    /// Files; never copied into the app.
+    private(set) var privatePieces: [ScoreFile] = []
+    /// The chosen checkout's folder name, nil when none is chosen.
+    private(set) var privateFolder: String?
+    /// Why the checkout could not be read, shown under the folder.
+    private(set) var privateError: String?
 
     private let directory: URL
+    /// The checkout whose security scope stays open while its pieces are listed, so they can be read.
+    private var privateRoot: URL?
+
+    private static let privateBookmarkKey = "privateScoresBookmark"
+    #if targetEnvironment(macCatalyst)
+        private static let bookmarkCreation: URL.BookmarkCreationOptions = .withSecurityScope
+        private static let bookmarkResolution: URL.BookmarkResolutionOptions = .withSecurityScope
+    #else
+        private static let bookmarkCreation: URL.BookmarkCreationOptions = []
+        private static let bookmarkResolution: URL.BookmarkResolutionOptions = []
+    #endif
 
     /// Application Support/ImportedScores; UI tests (`-uiTestFreshData YES`) use one empty directory per launch.
     static let defaultDirectory: URL =
@@ -42,7 +60,132 @@ final class ScoreLibrary {
                 await Task.detached(priority: .userInitiated) { ScoreImport.sweep(directory: directory) }.value
             }
             await reload()
+            await openSavedPrivateFolder()
         }
+    }
+
+    /// Uses `folder` (picked in Files) as the lingshf/scores checkout and remembers it.
+    func choosePrivateFolder(_ folder: URL) async {
+        let scoped = folder.startAccessingSecurityScopedResource()
+        do {
+            let bookmark = try Self.bookmark(folder)
+            UserDefaults.standard.set(bookmark, forKey: Self.privateBookmarkKey)
+        } catch {
+            privateError = error.localizedDescription
+        }
+        await openPrivate(folder, scoped: scoped)
+    }
+
+    /// Stops reading the checkout; its pieces leave the library (their history stays).
+    func forgetPrivateFolder() {
+        UserDefaults.standard.removeObject(forKey: Self.privateBookmarkKey)
+        closePrivate()
+        privateFolder = nil
+        privateError = nil
+    }
+
+    private func openSavedPrivateFolder() async {
+        if UserDefaults.standard.bool(forKey: "uiTestPrivateScores") {
+            await openPrivate(Self.standInCheckout(), scoped: false)
+            return
+        }
+        guard let bookmark = UserDefaults.standard.data(forKey: Self.privateBookmarkKey) else {
+            return
+        }
+        var stale = false
+        do {
+            let folder: URL
+            do {
+                folder = try URL(
+                    resolvingBookmarkData: bookmark, options: Self.bookmarkResolution, relativeTo: nil,
+                    bookmarkDataIsStale: &stale)
+            } catch  where !Self.bookmarkResolution.isEmpty {
+                folder = try URL(
+                    resolvingBookmarkData: bookmark, options: [], relativeTo: nil, bookmarkDataIsStale: &stale)
+            }
+            let scoped = folder.startAccessingSecurityScopedResource()
+            if stale, let fresh = try? Self.bookmark(folder) {
+                UserDefaults.standard.set(fresh, forKey: Self.privateBookmarkKey)
+            }
+            await openPrivate(folder, scoped: scoped)
+        } catch {
+            privateFolder = String(localized: "Private scores")
+            privateError = error.localizedDescription
+        }
+    }
+
+    /// A security-scoped bookmark on Mac (a plain one if the app is not sandboxed and that fails).
+    private static func bookmark(_ folder: URL) throws -> Data {
+        do {
+            return try folder.bookmarkData(
+                options: bookmarkCreation, includingResourceValuesForKeys: nil, relativeTo: nil)
+        } catch  where !bookmarkCreation.isEmpty {
+            return try folder.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
+        }
+    }
+
+    private func openPrivate(_ folder: URL, scoped: Bool) async {
+        closePrivate()
+        if scoped {
+            privateRoot = folder
+        }
+        privateFolder = folder.lastPathComponent
+        privateError = nil
+        guard let shared = ScoreFile.catalog else {
+            return
+        }
+        let builtIn = Set(bundled.compactMap { $0.piece?.id })
+        do {
+            let pieces = try await Task.detached(priority: .userInitiated) {
+                var result: Result<[PrivatePiece], Error> = .success([])
+                var coordinationError: NSError?
+                NSFileCoordinator().coordinate(readingItemAt: folder, options: [], error: &coordinationError) { url in
+                    result = Result { try PrivateLibrary.load(root: url, shared: shared, builtInIds: builtIn) }
+                }
+                if let coordinationError {
+                    throw coordinationError
+                }
+                return try result.get()
+            }.value
+            privatePieces = pieces.compactMap(ScoreFile.init(private:))
+        } catch {
+            privateError = (error as? PrivateLibraryError)?.message ?? error.localizedDescription
+        }
+    }
+
+    private func closePrivate() {
+        privateRoot?.stopAccessingSecurityScopedResource()
+        privateRoot = nil
+        privatePieces = []
+    }
+
+    /// UI tests (`-uiTestPrivateScores YES`): a checkout in the temporary folder with the app's levels and tags and
+    /// one private piece, as a real lingshf/scores checkout would have.
+    private static func standInCheckout() -> URL {
+        let root = FileManager.default.temporaryDirectory.appending(path: "uitest-private-scores")
+        try? FileManager.default.removeItem(at: root)
+        try? FileManager.default.createDirectory(
+            at: root.appending(path: "scores"), withIntermediateDirectories: true)
+        guard let catalogURL = Bundle.main.url(forResource: "catalog", withExtension: "json", subdirectory: "library"),
+            let score = Bundle.main.url(forResource: "twinkle", withExtension: "musicxml", subdirectory: "scores"),
+            var catalog = (try? JSONSerialization.jsonObject(with: Data(contentsOf: catalogURL))) as? [String: Any]
+        else {
+            return root
+        }
+        catalog["pieces"] = [
+            [
+                "id": "castle-in-the-sky",
+                "title": ["zh": "天空之城", "en": "Castle in the Sky", "pinyin": "tian kong zhi cheng"],
+                "composer": ["zh": "久石让", "en": "Joe Hisaishi", "pinyin": "jiu shi rang"],
+                "level": 3, "tags": ["modern"], "key": "C major", "metre": "4/4", "durationSeconds": 30,
+                "source": "private", "file": "scores/castle-in-the-sky.musicxml",
+                "licence": ["name": "All rights reserved (personal copy)", "url": ""],
+                "attribution": "Joe Hisaishi, Castle in the Sky · personal copy",
+            ] as [String: Any]
+        ]
+        try? JSONSerialization.data(withJSONObject: catalog).write(to: root.appending(path: PrivateLibrary.catalogFile))
+        try? FileManager.default.copyItem(at: score, to: root.appending(path: "scores/castle-in-the-sky.musicxml"))
+        return root
     }
 
     func reload() async {
@@ -165,6 +308,21 @@ final class ScoreLibrary {
                     isImported: true, piece: piece)
             }
             .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    }
+}
+
+extension PrivateLibraryError {
+    var message: String {
+        switch self {
+        case .unreadable:
+            String(localized: "This folder has no readable catalog.json. Choose your lingshf/scores checkout.")
+        case .vocabulary:
+            String(
+                localized:
+                    "The catalog's levels and tags differ from the app's library. Update the app or the checkout.")
+        case .piece(let id):
+            String(localized: "The piece \(id) must be marked private, have its own id and a file inside the folder.")
+        }
     }
 }
 

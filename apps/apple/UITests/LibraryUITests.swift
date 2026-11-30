@@ -64,6 +64,31 @@ final class LibraryUITests: XCTestCase {
         snapshot(app, "33-imported-found-by-composer")
     }
 
+    /// Private scores (docs/ux.md "Library"): a lingshf/scores checkout's pieces join the library, marked private,
+    /// found by pinyin initials and read in place. The app makes a stand-in checkout (`-uiTestPrivateScores`).
+    func testPiecesFromThePrivateScoresCheckoutJoinTheLibrary() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-fakePiano", "NO", "-uiTestFreshData", "YES", "-uiTestPrivateScores", "YES"]
+        app.launch()
+
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 30))
+        search.tap()
+        search.typeText("tkzc")
+        let row = app.staticTexts["Castle in the Sky"]
+        XCTAssertTrue(row.waitForExistence(timeout: 30), "the private piece is not in the library")
+        XCTAssertTrue(app.staticTexts["天空之城"].exists)
+        XCTAssertTrue(
+            app.descendants(matching: .any)["privatePiece"].firstMatch.exists, "the row is not marked private")
+        XCTAssertFalse(app.staticTexts["C Major Scale"].exists, "search did not filter")
+        snapshot(app, "34-private-score")
+
+        row.tap()
+        XCTAssertTrue(
+            app.scrollViews["scoreScroll"].firstMatch.waitForExistence(timeout: 30), "the private score did not open")
+    }
+
     private enum LibraryText {
         static let unrated = "未分级 Unrated"
     }
