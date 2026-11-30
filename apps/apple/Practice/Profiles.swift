@@ -1,24 +1,27 @@
 import Foundation
 
-/// One player on this device (D11): a nickname, a preset picture and a mode. Nothing else about the
-/// person is kept. Each profile has its own history file, and with it its stars, practice days and goal.
+/// One user on this device (D11): a nickname and a preset picture. Nothing else about the person is kept.
+/// Each profile has its own history file, and with it its stars, practice days and daily goal. Fields of
+/// the kid/parent version (`mode`, `hiddenLevels`) are ignored when read and no longer written.
 public struct Profile: Sendable, Equatable, Hashable, Codable, Identifiable {
-    public enum Mode: String, Sendable, Codable, CaseIterable {
-        case kid, adult
-    }
-
     public var id: String
     public var nickname: String
     public var picture: String
-    public var mode: Mode
     public var dailyGoalMinutes: Int
 
-    public init(id: String, nickname: String, picture: String, mode: Mode, dailyGoalMinutes: Int) {
+    public init(id: String, nickname: String, picture: String, dailyGoalMinutes: Int = Profiles.dailyGoalMinutes) {
         self.id = id
         self.nickname = nickname
         self.picture = picture
-        self.mode = mode
         self.dailyGoalMinutes = dailyGoalMinutes
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        nickname = try c.decode(String.self, forKey: .nickname)
+        picture = try c.decode(String.self, forKey: .picture)
+        dailyGoalMinutes = try c.decodeIfPresent(Int.self, forKey: .dailyGoalMinutes) ?? Profiles.dailyGoalMinutes
     }
 }
 
@@ -30,20 +33,18 @@ public enum ProfileError: Error, Equatable, Sendable {
     case full
     case notFound
     case lastProfile
-    /// Profiles change only in the parent area, after the parent gate.
-    case parentGateClosed
     /// `profiles.json` is not a profiles file of this version.
     case unreadable
     /// The profile was deleted but its history file is still on disk (it never comes back as a profile).
     case historyNotRemoved(reason: String)
 }
 
-/// Profile rules (D11): 1–6 per device, unique nicknames, pictures from `pictures`.
+/// Profile rules: 1–6 per device, unique nicknames, pictures from `pictures`.
 public enum Profiles {
     public static let maxProfiles = 6
     public static let maxNicknameLength = 20
-    public static let kidGoalMinutes = 10
-    public static let adultGoalMinutes = 20
+    /// Every new profile's daily goal (D11).
+    public static let dailyGoalMinutes = 20
 
     /// The profile that keeps the history from before profiles existed.
     public static let defaultId = "default"
@@ -54,10 +55,6 @@ public enum Profiles {
     public static let pictures = ["🐱", "🐶", "🐰", "🐼", "🦊", "🐸", "🐯", "🐵", "🐧", "🐨", "🙂", "😎"]
 
     static let version = 1
-
-    public static func defaultGoal(_ mode: Profile.Mode) -> Int {
-        mode == .kid ? kidGoalMinutes : adultGoalMinutes
-    }
 
     /// The nickname as kept: trimmed, 1–20 characters, no control characters.
     public static func cleanNickname(_ name: String) throws -> String {
@@ -81,24 +78,17 @@ public enum Profiles {
             && Set(list.map { $0.nickname.lowercased() }).count == list.count
     }
 
-    public static func adding(
-        to list: [Profile], id: String, nickname: String, picture: String, mode: Profile.Mode
-    ) throws -> [Profile] {
+    public static func adding(to list: [Profile], id: String, nickname: String, picture: String) throws -> [Profile] {
         guard list.count < maxProfiles else { throw ProfileError.full }
-        let profile = Profile(
-            id: id, nickname: try cleanNickname(nickname), picture: picture, mode: mode,
-            dailyGoalMinutes: defaultGoal(mode))
+        let profile = Profile(id: id, nickname: try cleanNickname(nickname), picture: picture)
         return try checked(list + [profile], nickname: profile.nickname)
     }
 
-    /// `list` with profile `id` renamed, given a new picture or mode; the daily goal follows a mode change.
-    public static func changing(
-        _ list: [Profile], id: String, nickname: String, picture: String, mode: Profile.Mode
-    ) throws -> [Profile] {
+    /// `list` with profile `id` renamed or given a new picture; its daily goal stays.
+    public static func changing(_ list: [Profile], id: String, nickname: String, picture: String) throws -> [Profile] {
         guard let old = list.first(where: { $0.id == id }) else { throw ProfileError.notFound }
         let clean = try cleanNickname(nickname)
-        let goal = old.mode == mode ? old.dailyGoalMinutes : defaultGoal(mode)
-        let changed = Profile(id: id, nickname: clean, picture: picture, mode: mode, dailyGoalMinutes: goal)
+        let changed = Profile(id: id, nickname: clean, picture: picture, dailyGoalMinutes: old.dailyGoalMinutes)
         return try checked(list.map { $0.id == id ? changed : $0 }, nickname: clean)
     }
 
@@ -131,53 +121,6 @@ public enum Profiles {
     private struct File: Codable {
         var version: Int
         var profiles: [Profile]
-    }
-}
-
-/// The parent check before the parent area (D11): the sum of two two-digit numbers, which a child
-/// cannot pass by tapping around. A right answer opens it for five minutes; a wrong one asks again.
-public struct ParentGate: Sendable, Equatable {
-    public static let openForMs: Int64 = 5 * 60 * 1000
-
-    public private(set) var a: Int
-    public private(set) var b: Int
-    private var openedAtMs: Int64?
-
-    /// A fixed question, for tests; the app uses `ParentGate()`.
-    public init(a: Int, b: Int) {
-        self.a = a
-        self.b = b
-    }
-
-    public init() {
-        self.init(a: Int.random(in: 10...99), b: Int.random(in: 10...99))
-    }
-
-    public var question: String { "\(a) + \(b) = ?" }
-
-    public func isOpen(atMs now: Int64) -> Bool {
-        guard let openedAtMs else { return false }
-        return now >= openedAtMs && now - openedAtMs < Self.openForMs
-    }
-
-    /// Opens the gate if `answer` is the sum (digits only); otherwise asks a new question and stays closed.
-    @discardableResult
-    public mutating func answer(_ answer: String, atMs now: Int64) -> Bool {
-        let digits = answer.trimmingCharacters(in: .whitespaces)
-        if !digits.isEmpty, digits.count <= 3, digits.allSatisfy(\.isASCII), digits.allSatisfy(\.isNumber),
-            Int(digits) == a + b
-        {
-            openedAtMs = now
-            return true
-        }
-        openedAtMs = nil
-        a = Int.random(in: 10...99)
-        b = Int.random(in: 10...99)
-        return false
-    }
-
-    public mutating func close() {
-        openedAtMs = nil
     }
 }
 

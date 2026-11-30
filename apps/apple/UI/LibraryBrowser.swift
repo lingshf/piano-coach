@@ -24,9 +24,13 @@ enum LibraryText {
 
     static func label(_ text: Bilingual) -> String { text.inLanguage(chinese: ScoreFile.chinese) }
 
-    /// The composer, large language first: "Beethoven 贝多芬".
+    /// The composer, large language first: "Beethoven 贝多芬" (once if both are the same; nil if none).
     static func composer(_ file: ScoreFile) -> String? {
-        file.piece.map { "\(label($0.composer)) \($0.composer.other(chinese: ScoreFile.chinese))" }
+        guard let composer = file.piece?.composer, !label(composer).isEmpty else {
+            return nil
+        }
+        let other = composer.other(chinese: ScoreFile.chinese)
+        return other.isEmpty || other == label(composer) ? label(composer) : "\(label(composer)) \(other)"
     }
 }
 
@@ -77,6 +81,13 @@ struct LibraryRow: View {
                 }
             }
             Spacer(minLength: 0)
+            if file.isPrivate {
+                Image(systemName: "lock.fill")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel(Text("Private"))
+                    .accessibilityIdentifier("privatePiece")
+            }
             if best > 0 {
                 StarsView(count: best, size: 11)
             }

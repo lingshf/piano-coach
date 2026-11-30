@@ -220,17 +220,12 @@ public struct LibraryCatalog: Sendable {
         return sorted.map(\.element)
     }
 
-    /// Kid shelves (docs/ux.md): one per level from 1 upwards that has pieces, then "未分级 Unrated" (level
-    /// nil) for pieces without a level. Items keep their order within a shelf.
+    /// Level sections (docs/ux.md): one per level from 1 upwards that has pieces, then "未分级 Unrated"
+    /// (level nil) for pieces without a level. Items keep their order within a shelf.
     public static func shelves<T>(_ items: [T], level: (T) -> Int?) -> [(level: Int?, items: [T])] {
         let grouped = Dictionary(grouping: items, by: level)
         let numbered = grouped.keys.compactMap { $0 }.sorted().map { (level: Optional($0), items: grouped[$0]!) }
         return numbered + (grouped[nil].map { [(level: nil, items: $0)] } ?? [])
-    }
-
-    /// The shelf the kid home opens at: the highest level with a starred piece, else the lowest level.
-    public static func startShelf(levels: [Int?], starred: [Int?]) -> Int? {
-        starred.compactMap { $0 }.max() ?? levels.compactMap { $0 }.min()
     }
 }
 

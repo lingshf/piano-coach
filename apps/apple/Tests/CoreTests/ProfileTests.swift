@@ -76,89 +76,79 @@ struct ProfileTests {
         FileManager.default.temporaryDirectory.appending(path: "profiles-\(UUID().uuidString)")
     }
 
-    static func openGate() -> ParentGate {
-        var gate = ParentGate(a: 23, b: 48)
-        let opened = gate.answer("71", atMs: 1000)
-        #expect(opened)
-        return gate
-    }
-
-    @Test func createRenameAndDeleteBehindTheParentGate() throws {
+    @Test func createRenameAndDelete() throws {
         let dir = Self.directory()
         defer { try? FileManager.default.removeItem(at: dir) }
         let store = ProfileStore(directory: dir)
         let first = try store.load()
         #expect(first.profiles.map(\.id) == [Profiles.defaultId] && !first.migrated)
-        #expect(first.profiles[0].mode == .adult && first.profiles[0].dailyGoalMinutes == 20)
 
-        let gate = Self.openGate()
-        let (list, mia) = try store.create(nickname: "  Mia ", picture: "🐰", mode: .kid, gate: gate, atMs: 2000)
-        #expect(list.count == 2 && mia.nickname == "Mia" && mia.mode == .kid && mia.dailyGoalMinutes == 10)
+        let (list, mia) = try store.create(nickname: "  Mia ", picture: "🐰")
+        #expect(list.count == 2 && mia.nickname == "Mia" && mia.dailyGoalMinutes == 20)
         #expect(throws: ProfileError.nicknameTaken("mia")) {
-            try store.create(nickname: "mia", picture: "🐱", mode: .kid, gate: gate, atMs: 2000)
+            try store.create(nickname: "mia", picture: "🐱")
         }
         #expect(throws: ProfileError.unknownPicture) {
-            try store.create(nickname: "Leo", picture: "🍕", mode: .kid, gate: gate, atMs: 2000)
+            try store.create(nickname: "Leo", picture: "🍕")
         }
         #expect(throws: ProfileError.nicknameEmpty) {
-            try store.create(nickname: " ", picture: "🐱", mode: .kid, gate: gate, atMs: 2000)
+            try store.create(nickname: " ", picture: "🐱")
         }
 
-        let renamed = try store.change(id: mia.id, nickname: "Mimi", picture: "🐼", mode: .adult, gate: gate, atMs: 3000)
-        #expect(renamed[1].nickname == "Mimi" && renamed[1].picture == "🐼" && renamed[1].dailyGoalMinutes == 20)
+        let renamed = try store.change(id: mia.id, nickname: "Mimi", picture: "🐼")
+        #expect(renamed[1].nickname == "Mimi" && renamed[1].picture == "🐼")
         #expect(try store.load().profiles == renamed)
 
         try Data("x".utf8).write(to: store.historyURL(for: mia.id))
-        let afterDelete = try store.delete(id: mia.id, gate: gate, atMs: 4000)
+        let afterDelete = try store.delete(id: mia.id)
         #expect(afterDelete == .init(profiles: [first.profiles[0]], historyKept: nil))
         #expect(!FileManager.default.fileExists(atPath: store.historyURL(for: mia.id).path))
         #expect(throws: ProfileError.lastProfile) {
-            try store.delete(id: Profiles.defaultId, gate: gate, atMs: 4000)
+            try store.delete(id: Profiles.defaultId)
         }
     }
 
+    /// Profiles from the kid/parent version (mode, hidden levels) still load as plain users with their
+    /// daily goal, and the next write leaves the old fields out.
+    @Test func profilesWithTheOldKidFieldsStillLoad() throws {
+        let dir = Self.directory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = ProfileStore(directory: dir)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let old = """
+            {"profiles":[{"dailyGoalMinutes":20,"id":"default","mode":"adult","nickname":"Me","picture":"🙂"},\
+            {"dailyGoalMinutes":10,"hiddenLevels":[2],"id":"mia1","mode":"kid","nickname":"Mia","picture":"🐰"}],\
+            "version":1}
+            """
+        try Data(old.utf8).write(to: store.profilesURL)
+        try Data("[]".utf8).write(to: store.historyURL(for: "mia1"))
+        let state = try store.load()
+        #expect(state.setAsideAs == nil)
+        #expect(
+            state.profiles == [
+                Profile(id: "default", nickname: "Me", picture: "🙂"),
+                Profile(id: "mia1", nickname: "Mia", picture: "🐰", dailyGoalMinutes: 10),
+            ])
+        _ = try store.change(id: "mia1", nickname: "Mia", picture: "🐼")
+        let written = String(decoding: try Data(contentsOf: store.profilesURL), as: UTF8.self)
+        #expect(try store.load().profiles[1].dailyGoalMinutes == 10)
+        for field in ["mode", "hiddenLevels"] {
+            #expect(!written.contains(field), "\(field)")
+        }
+        #expect(FileManager.default.fileExists(atPath: store.historyURL(for: "mia1").path))
+    }
+
     @Test func atMostSixProfiles() throws {
-        var list = [Profile(id: "default", nickname: "Me", picture: "🙂", mode: .adult, dailyGoalMinutes: 20)]
+        var list = [Profile(id: "default", nickname: "Me", picture: "🙂")]
         for i in 1..<Profiles.maxProfiles {
-            list = try Profiles.adding(to: list, id: "p\(i)", nickname: "P\(i)", picture: "🐱", mode: .kid)
+            list = try Profiles.adding(to: list, id: "p\(i)", nickname: "P\(i)", picture: "🐱")
         }
         #expect(throws: ProfileError.full) {
-            try Profiles.adding(to: list, id: "p9", nickname: "P9", picture: "🐱", mode: .kid)
+            try Profiles.adding(to: list, id: "p9", nickname: "P9", picture: "🐱")
         }
         #expect(throws: ProfileError.nicknameTooLong) {
             try Profiles.cleanNickname(String(repeating: "a", count: 21))
         }
-    }
-
-    @Test func theParentGateBlocksAChildsChanges() throws {
-        let dir = Self.directory()
-        defer { try? FileManager.default.removeItem(at: dir) }
-        let store = ProfileStore(directory: dir)
-        _ = try store.load()
-        // Tapping around: nothing, guesses, letters and other digits never open it. A wrong answer asks
-        // a new random question, so each guess gets the same one (else a later guess may be right).
-        for guess in ["", "7", "70", "72", "abc", "٧١", "71.0", "+71"] {
-            var fresh = ParentGate(a: 23, b: 48)
-            let opened = fresh.answer(guess, atMs: 0)
-            #expect(!opened, "\(guess)")
-        }
-        var gate = ParentGate(a: 23, b: 48)
-        _ = gate.answer("70", atMs: 0)
-        #expect(throws: ProfileError.parentGateClosed) {
-            try store.create(nickname: "Kid", picture: "🐱", mode: .kid, gate: gate, atMs: 0)
-        }
-        let open = Self.openGate()
-        _ = try store.create(nickname: "Kid", picture: "🐱", mode: .kid, gate: open, atMs: 1000)
-        // It closes again after five minutes, or when the parent area is left.
-        #expect(throws: ProfileError.parentGateClosed) {
-            try store.delete(id: Profiles.defaultId, gate: open, atMs: 1000 + ParentGate.openForMs)
-        }
-        var closed = open
-        closed.close()
-        #expect(throws: ProfileError.parentGateClosed) {
-            try store.change(id: Profiles.defaultId, nickname: "X", picture: "🐱", mode: .kid, gate: closed, atMs: 1000)
-        }
-        #expect(try store.load().profiles.count == 2)
     }
 
     @Test func eachProfileHasItsOwnHistory() throws {
@@ -166,9 +156,9 @@ struct ProfileTests {
         defer { try? FileManager.default.removeItem(at: dir) }
         let store = ProfileStore(directory: dir)
         _ = try store.load()
-        let kid = try store.create(nickname: "Kid", picture: "🐱", mode: .kid, gate: Self.openGate(), atMs: 1000).created
+        let leo = try store.create(nickname: "Leo", picture: "🐱").created
         let mine = HistoryFile(url: store.historyURL(for: Profiles.defaultId))
-        let theirs = HistoryFile(url: store.historyURL(for: kid.id))
+        let theirs = HistoryFile(url: store.historyURL(for: leo.id))
         try theirs.save([PracticeHistoryTests.entry("k", at: 5)])
         #expect(try mine.load().isEmpty)
         #expect(try theirs.load().map(\.id) == ["k"])
@@ -211,8 +201,8 @@ struct ProfileTests {
         defer { try? FileManager.default.removeItem(at: dir) }
         let store = ProfileStore(directory: dir)
         _ = try store.load()
-        let kid = try store.create(nickname: "Kid", picture: "🐱", mode: .kid, gate: Self.openGate(), atMs: 1000).created
-        try HistoryFile(url: store.historyURL(for: kid.id)).save([PracticeHistoryTests.entry("k", at: 5)])
+        let leo = try store.create(nickname: "Leo", picture: "🐱").created
+        try HistoryFile(url: store.historyURL(for: leo.id)).save([PracticeHistoryTests.entry("k", at: 5)])
         // A leftover history from before profiles is not copied over the newer default history.
         let newer = [PracticeHistoryTests.entry("new", at: 2)]
         try HistoryFile(url: store.historyURL(for: Profiles.defaultId)).save(newer)
@@ -225,9 +215,9 @@ struct ProfileTests {
         #expect(try Data(contentsOf: store.profilesURL) == Data("{".utf8))
 
         let state = try store.load()
-        #expect(state.profiles.map(\.id) == [Profiles.defaultId, kid.id] && state.setAsideAs != nil)
+        #expect(state.profiles.map(\.id) == [Profiles.defaultId, leo.id] && state.setAsideAs != nil)
         #expect(try HistoryFile(url: store.historyURL(for: Profiles.defaultId)).load() == newer)
-        #expect(try HistoryFile(url: store.historyURL(for: kid.id)).load().map(\.id) == ["k"])
+        #expect(try HistoryFile(url: store.historyURL(for: leo.id)).load().map(\.id) == ["k"])
     }
 
     @Test func aDeletedProfileNeverComesBack() throws {
@@ -236,26 +226,26 @@ struct ProfileTests {
         let store = ProfileStore(directory: dir)
         _ = try store.load()
         try HistoryFile(url: store.historyURL(for: Profiles.defaultId)).save([])
-        let kid = try store.create(nickname: "Kid", picture: "🐱", mode: .kid, gate: Self.openGate(), atMs: 1000).created
-        try HistoryFile(url: store.historyURL(for: kid.id)).save([PracticeHistoryTests.entry("k", at: 5)])
+        let leo = try store.create(nickname: "Leo", picture: "🐱").created
+        try HistoryFile(url: store.historyURL(for: leo.id)).save([PracticeHistoryTests.entry("k", at: 5)])
 
         // The list cannot be written: nothing is deleted.
         let unwritable = ProfileStore(directory: dir, protect: FailingCalls([2]).call)
-        #expect(throws: HistoryFileError.self) { try unwritable.delete(id: kid.id, gate: Self.openGate(), atMs: 2000) }
-        #expect(try store.load().profiles.map(\.id) == [Profiles.defaultId, kid.id])
-        #expect(try HistoryFile(url: store.historyURL(for: kid.id)).load().map(\.id) == ["k"])
+        #expect(throws: HistoryFileError.self) { try unwritable.delete(id: leo.id) }
+        #expect(try store.load().profiles.map(\.id) == [Profiles.defaultId, leo.id])
+        #expect(try HistoryFile(url: store.historyURL(for: leo.id)).load().map(\.id) == ["k"])
 
         // The history file cannot be removed: the deletion still holds and says so.
         let stuck = ProfileStore(
             directory: dir, protect: { _ in }, remove: { _ in throw CocoaError(.fileWriteNoPermission) })
-        let deletion = try stuck.delete(id: kid.id, gate: Self.openGate(), atMs: 2000)
+        let deletion = try stuck.delete(id: leo.id)
         #expect(deletion.profiles.map(\.id) == [Profiles.defaultId] && deletion.historyKept != nil)
-        #expect(!FileManager.default.fileExists(atPath: store.historyURL(for: kid.id).path))
+        #expect(!FileManager.default.fileExists(atPath: store.historyURL(for: leo.id).path))
 
         // An unreadable list later is rebuilt without it, and the leftover file is removed.
         try Data("{".utf8).write(to: store.profilesURL)
         #expect(try store.load().profiles.map(\.id) == [Profiles.defaultId])
-        #expect(!FileManager.default.fileExists(atPath: store.deletedHistoryURL(for: kid.id).path))
+        #expect(!FileManager.default.fileExists(atPath: store.deletedHistoryURL(for: leo.id).path))
     }
 
     @Test func aListThatCannotBeReadIsNotRebuilt() throws {
@@ -276,14 +266,14 @@ struct ProfileTests {
         defer { try? FileManager.default.removeItem(at: dir) }
         let store = ProfileStore(directory: dir)
         _ = try store.load()
-        let kid = try store.create(nickname: "Kid", picture: "🐱", mode: .kid, gate: Self.openGate(), atMs: 1000).created
-        try HistoryFile(url: store.historyURL(for: kid.id)).save([PracticeHistoryTests.entry("k", at: 5)])
+        let leo = try store.create(nickname: "Leo", picture: "🐱").created
+        try HistoryFile(url: store.historyURL(for: leo.id)).save([PracticeHistoryTests.entry("k", at: 5)])
         try HistoryFile(url: store.historyURL(for: Profiles.defaultId)).save([])
         try Data("{".utf8).write(to: store.profilesURL)
 
         let state = try store.load()
         #expect(state.setAsideAs == "profiles.json.unreadable")
-        #expect(state.profiles.map(\.id) == [Profiles.defaultId, kid.id])
+        #expect(state.profiles.map(\.id) == [Profiles.defaultId, leo.id])
         #expect(Profiles.isValidList(state.profiles))
     }
 }

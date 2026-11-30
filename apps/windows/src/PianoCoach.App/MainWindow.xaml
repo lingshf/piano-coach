@@ -16,7 +16,7 @@
     <!-- Title bar drawn by the app (content extends into it), so Mica runs edge to edge. -->
     <Grid x:Name="AppTitleBar" Padding="16,0,0,0">
         <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-            <FontIcon Glyph="&#xEC4F;" FontSize="14" />
+            <Image Source="ms-appx:///Assets/TitleIcon.png" Width="16" Height="16" />
             <TextBlock Text="Piano Coach" Style="{ThemeResource CaptionTextBlockStyle}" />
         </StackPanel>
     </Grid>
