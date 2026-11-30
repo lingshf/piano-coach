@@ -5,12 +5,32 @@ import Practice
 import ScoreCore
 import SwiftUI
 
-/// One piece: notation with the cursor, practice (wait mode) or demo, and the on-screen keyboard.
+/// One piece, focused on the score (docs/ux.md "Practice screen"): a slim top bar (back, title, the settings
+/// chip, the piano dot), the score with transient banners over it, the optional on-screen keyboard and a slim
+/// transport (play/pause, restart, progress, demo, keyboard, ⋯). Eight persistent controls; the rest sits in
+/// ⋯, the chip or hardware keyboard shortcuts.
 struct ScoreScreen: View {
     enum Mode: String, CaseIterable, Identifiable {
         case practice, demo
         var id: Self { self }
-        var title: LocalizedStringKey { self == .practice ? "Practice" : "Demo" }
+    }
+
+    /// What the transport's first button does now.
+    private enum PrimaryAction {
+        case start, pause, resume, play
+
+        var title: LocalizedStringKey {
+            switch self {
+            case .start: "Start"
+            case .pause: "Pause"
+            case .resume: "Resume"
+            case .play: "Play"
+            }
+        }
+
+        var systemImage: String {
+            self == .pause ? "pause.fill" : "play.fill"
+        }
     }
 
     let file: ScoreFile
@@ -25,6 +45,9 @@ struct ScoreScreen: View {
     @Environment(ProfileModel.self) private var profiles
     @Environment(PracticeSettingsStore.self) private var practiceSettings
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var score: LoadedScore?
     @State private var loadError: String?
@@ -34,9 +57,13 @@ struct ScoreScreen: View {
     @State private var showTempoReport = false
     @State private var demo = DemoPlayer()
     @State private var sampler = SamplerOutput()
+    /// Hidden by default when a piano is connected (set once the screen appears).
     @State private var showKeyboard = true
     @State private var showReport = false
-    @State private var showSection = false
+    /// The settings chip's popover (a sheet on iPhone).
+    @State private var showSettings = false
+    /// The transport's ⋯ popover: zoom, the demo speed, End and the attribution.
+    @State private var showMore = false
     @State private var layoutWidth = 0
     /// Score zoom in percent, remembered per profile (`ScoreZoomPreference`).
     @State private var zoom = ScoreZoom.standard
@@ -46,6 +73,8 @@ struct ScoreScreen: View {
     @State private var following = true
     @State private var followRequest = 0
     @State private var demoError: String?
+    /// The demo notice the player dismissed, or that hid itself after a while.
+    @State private var dismissedNotice: String?
     /// The piano output of the current demo run, whose send failures pause the demo.
     @State private var pianoOutput: MIDIDeviceOutput?
     /// The piano stopped taking the demo (e.g. unplugged) and it paused before the connection changed.
@@ -53,6 +82,8 @@ struct ScoreScreen: View {
     @State private var fakeScripts: [FakePianoScript] = []
     /// What the running session practises, for its history entry.
     @State private var started: (context: PracticeHistory.Context, goal: Int, tempoPercent: Int)?
+    /// The settings the running session started with: changed ones apply from the next pass.
+    @State private var startedSettings: PracticeSettings?
     /// The saved session beat this profile's best stars for the piece (R9), for its report.
     @State private var newBest = false
     /// The practice settings were read from the piece detail's card.
@@ -60,71 +91,17 @@ struct ScoreScreen: View {
     /// The launch (start a pass, play the demo) has run once the score was first laid out.
     @State private var launched = false
 
+    /// How long a demo notice stays before it hides itself.
+    private static let noticeDuration = Duration.seconds(12)
+
     var body: some View {
         VStack(spacing: 0) {
-            controls
-                .padding(.horizontal)
-                .padding(.vertical, 8)
-            // Piano warnings are about the connection, not the mode, so they show in both (R7).
-            if !midi.health.unreleased.isEmpty || !midi.health.cleanupFailures.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    PianoWarnings(health: midi.health)
-                }
-                .padding(.horizontal)
-                .padding(.bottom, 8)
-            }
+            topBar
+            Divider()
             if settings.fakePianoEnabled {
                 fakePianoBar
             }
-            Divider()
-            GeometryReader { geometry in
-                Group {
-                    if let score {
-                        ScoreView(
-                            score: score,
-                            highlighted: mode == .practice ? practiceHighlight : demo.highlighted,
-                            matched: mode == .practice && !tempo.isActive ? practice.matchedNoteIDs : [],
-                            currentMeasureID: mode == .practice ? nil : demo.currentMeasureID,
-                            restingMeasure: practice.section?.from,
-                            following: $following,
-                            onPinch: { setZoom(ScoreZoom.clamp(Double(zoom) * $0)) },
-                            followRequest: followRequest
-                        )
-                        .padding(.horizontal, 8)
-                    } else if let loadError {
-                        ContentUnavailableView(
-                            "Can't show this score", systemImage: "exclamationmark.triangle",
-                            description: Text(loadError))
-                    } else {
-                        ProgressView()
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    }
-                }
-                .task(id: ScoreZoom.layoutWidth(forViewWidth: geometry.size.width, percent: zoom)) {
-                    await load(viewWidth: geometry.size.width)
-                }
-            }
-            if let renderError {
-                Label(renderError, systemImage: "exclamationmark.triangle")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal)
-                    .accessibilityIdentifier("renderError")
-            }
-            HStack(spacing: 8) {
-                if let attribution = file.attribution {
-                    Text(attribution)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                        .accessibilityIdentifier("attribution")
-                }
-                Spacer(minLength: 0)
-                zoomControls
-            }
-            .padding(.horizontal)
-            .padding(.vertical, 4)
+            scoreArea
             if showKeyboard {
                 Divider()
                 KeyboardView(
@@ -136,27 +113,12 @@ struct ScoreScreen: View {
                 .frame(height: 150)
                 .background(.bar)
             }
+            Divider()
+            transport
         }
+        .background(alignment: .topLeading) { shortcuts }
         .navigationTitle(score?.title ?? file.title)
-        #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-        #endif
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                Picker("Mode", selection: $mode) {
-                    ForEach(Mode.allCases) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .fixedSize()
-            }
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    showKeyboard.toggle()
-                } label: {
-                    Label(showKeyboard ? "Hide keyboard" : "Show keyboard", systemImage: "pianokeys")
-                }
-            }
-        }
+        .toolbar(.hidden, for: .navigationBar)
         .onChange(of: mode) { _, newMode in
             if newMode == .practice {
                 demo.stop()
@@ -176,14 +138,18 @@ struct ScoreScreen: View {
             // A new section jumps to its start.
             following = true
         }
-        .onChange(of: showSection) { _, showing in
-            // The section popover covered the score while the start moved: jump there now.
+        .onChange(of: showSettings) { _, showing in
+            // The settings covered the score while the section may have moved: jump there now.
             if !showing { followRequest += 1 }
         }
         .onChange(of: practice.lastResult) { _, result in
             if result == .goalReached || result == .passLimitReached {
                 saveWaitHistory()
                 showReport = true
+            } else if result == .passCompleted, settingsChanged {
+                // Settings changed during the pass apply from the next one: a new session with them.
+                saveWaitHistory()
+                startPractice()
             }
         }
         .onChange(of: pianoOutput?.failure) { _, error in
@@ -193,10 +159,11 @@ struct ScoreScreen: View {
                 midi.demoDestination?.id == run.destination.id
             else { return }
             demo.stop()
-            demoError = String(
-                localized:
-                    "\(run.destination.name) stopped responding (\(error)). Demo stopped; the next demo plays on this device."
-            )
+            showDemoNotice(
+                String(
+                    localized:
+                        "\(run.destination.name) stopped responding (\(error)). Demo stopped; the next demo plays on this device."
+                ))
         }
         .onChange(of: sampler.lastError) { _, error in
             if error != nil, midi.demoDestination == nil {
@@ -209,9 +176,9 @@ struct ScoreScreen: View {
             guard demo.state == .playing || demoPausedByPiano else { return }
             demoPausedByPiano = false
             demo.pause()
-            demoError =
+            showDemoNotice(
                 piano.map { String(localized: "Demo paused. Play continues on \($0.name).") }
-                ?? String(localized: "The piano disconnected. Demo paused; Play continues on this device.")
+                    ?? String(localized: "The piano disconnected. Demo paused; Play continues on this device."))
         }
         .onChange(of: tempo.session?.isFinished) { _, finished in
             if finished == true {
@@ -219,9 +186,11 @@ struct ScoreScreen: View {
                 showTempoReport = true
             }
         }
-        .onChange(of: midi.connection) { _, _ in
+        .onChange(of: midi.connection) { _, connection in
             // A script belongs to the input it was started on.
             fakePiano.stop()
+            // A piano plays the notes: the on-screen keyboard makes way for the score.
+            if case .connected = connection { showKeyboard = false }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { enterBackground() }
@@ -258,159 +227,380 @@ struct ScoreScreen: View {
         }
     }
 
-    // MARK: - Zoom
+    // MARK: - Top bar
 
-    private var zoomControls: some View {
-        let size: CGFloat = 32
-        return HStack(spacing: 4) {
+    /// Back, the title, the settings chip and the piano dot, in at most 48 points.
+    private var topBar: some View {
+        HStack(spacing: 4) {
             Button {
-                setZoom(ScoreZoom.zoomOut(zoom))
+                dismiss()
             } label: {
-                Image(systemName: "minus.magnifyingglass").frame(minWidth: size, minHeight: size)
+                Label("Back", systemImage: "chevron.backward")
+                    .labelStyle(.iconOnly)
+                    .font(.title3.weight(.medium))
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
             }
-            .keyboardShortcut("-", modifiers: .command)
-            .disabled(zoom <= ScoreZoom.min)
-            .accessibilityLabel("Zoom out")
-            .accessibilityIdentifier("zoomOut")
-            Button {
-                setZoom(ScoreZoom.standard)
-            } label: {
-                Text("\(zoom)%").monospacedDigit().frame(minWidth: size * 1.5, minHeight: size)
-            }
-            .keyboardShortcut("0", modifiers: .command)
-            .accessibilityLabel("Zoom \(zoom) percent, reset")
-            .accessibilityIdentifier("zoomReset")
-            Button {
-                setZoom(ScoreZoom.zoomIn(zoom))
-            } label: {
-                Image(systemName: "plus.magnifyingglass").frame(minWidth: size, minHeight: size)
-            }
-            .keyboardShortcut("+", modifiers: .command)
-            .disabled(zoom >= ScoreZoom.max)
-            .accessibilityLabel("Zoom in")
-            .accessibilityIdentifier("zoomIn")
+            .keyboardShortcut(.escape, modifiers: [])
+            .accessibilityIdentifier("practiceBack")
+            Text(score?.title ?? file.title)
+                .font(.headline)
+                .lineLimit(1)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 8)
+            settingsChip
+                .layoutPriority(1)
+            pianoDot
         }
-        .buttonStyle(.bordered)
-        .font(.body)
+        .padding(.horizontal, 8)
+        .frame(height: 44)
     }
 
-    private func setZoom(_ percent: Int) {
-        zoom = ScoreZoom.clamp(Double(percent))
-        if let id = profiles.current?.id {
-            ScoreZoomPreference.remember(zoom, for: id)
+    /// What the next pass practises, e.g. "Right · 75 % · m. 5–12"; it pauses and opens the settings.
+    private var settingsChip: some View {
+        let summary = currentSettings.summary
+        return Button(action: openSettings) {
+            HStack(spacing: 6) {
+                Image(systemName: "slider.horizontal.3")
+                    .foregroundStyle(.secondary)
+                Text(summary)
+                    .lineLimit(1)
+            }
+            .font(.subheadline.weight(.medium))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(.quaternary, in: Capsule())
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(summary))
+        .accessibilityHint(Text("Pauses and opens the practice settings"))
+        .accessibilityIdentifier("settingsChip")
+        .popover(isPresented: $showSettings) {
+            settingsPanel
         }
     }
 
-    // MARK: - Controls
-
-    @ViewBuilder
-    private var controls: some View {
-        switch mode {
-        case .practice: practiceControls
-        case .demo: demoControls
-        }
-    }
-
-    @ViewBuilder
-    private var practiceControls: some View {
-        if let session = tempo.session {
-            tempoControls(session)
-        } else if let session = practice.session {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Pass \(session.passNumber) · Clean in a row \(session.streak)/\(session.goal)")
-                        .font(.headline)
-                    resultText
-                    sessionSummary
+    /// The detail's settings card; a running pass keeps its settings, the next pass uses the new ones.
+    private var settingsPanel: some View {
+        NavigationStack {
+            Form {
+                PracticeSettingsCard(settings: settingsBinding, score: score)
+                SwiftUI.Section {
+                } footer: {
+                    Text("Changes apply to the next pass.")
                 }
-                Spacer()
-                if session.isFinished {
-                    Button("Report") { showReport = true }
-                        .buttonStyle(.borderedProminent)
-                } else if session.isPaused {
-                    Button("Resume", systemImage: "play.fill", action: practice.resume)
-                        .buttonStyle(.borderedProminent)
-                } else {
-                    Button("Pause", systemImage: "pause.fill", action: practice.pause)
-                }
-                if practice.pausedForDeviceLoss {
-                    Button("Reconnect", systemImage: "cable.connector") { showDevices = true }
-                }
-                Button("Restart", systemImage: "arrow.counterclockwise", action: practice.restart)
-                Button("End", systemImage: "xmark", action: endPractice)
             }
-            .labelStyle(.iconOnly)
-            .controlSize(.large)
-        } else {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 16) { practiceSetup }
-                VStack(alignment: .leading, spacing: 8) { practiceSetup }
+            .navigationTitle("Practice settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { showSettings = false }
+                        .accessibilityIdentifier("practiceSettingsDone")
+                }
             }
         }
+        .frame(minWidth: 360, idealWidth: 420, minHeight: 420, idealHeight: 540)
+        .presentationDetents([.medium, .large])
     }
 
-    @ViewBuilder
-    private var practiceSetup: some View {
-        handsPicker
-        Button {
-            showSection = true
+    /// The piano connection as a coloured dot (with its name where there is room); it opens the connection.
+    private var pianoDot: some View {
+        let status = PianoStatus(midi.connection)
+        return Button {
+            showDevices = true
         } label: {
-            Label(sectionTitle, systemImage: "rectangle.split.3x1")
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(status.colour)
+                    .frame(width: 10, height: 10)
+                if sizeClass != .compact {
+                    Text(status.title)
+                        .font(.subheadline)
+                        .lineLimit(1)
+                        .frame(maxWidth: 140)
+                }
+            }
+            .padding(.horizontal, 8)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
         }
-        .popover(isPresented: $showSection) {
-            if let score {
-                SectionEditor(section: $practice.section, score: score) { showSection = false }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text("Piano: \(status.title)"))
+        .accessibilityIdentifier("practicePiano")
+    }
+
+    // MARK: - Score
+
+    private var scoreArea: some View {
+        GeometryReader { geometry in
+            Group {
+                if let score {
+                    ScoreView(
+                        score: score,
+                        highlighted: mode == .practice ? practiceHighlight : demo.highlighted,
+                        matched: mode == .practice && !tempo.isActive ? practice.matchedNoteIDs : [],
+                        currentMeasureID: mode == .practice ? nil : demo.currentMeasureID,
+                        restingMeasure: sessionMeasure ?? practice.section?.from,
+                        following: $following,
+                        onPinch: { setZoom(ScoreZoom.clamp(Double(zoom) * $0)) },
+                        followRequest: followRequest
+                    )
+                    .padding(.horizontal, 8)
+                } else if let loadError {
+                    ContentUnavailableView(
+                        "Can't show this score", systemImage: "exclamationmark.triangle",
+                        description: Text(loadError))
+                } else {
+                    ProgressView()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+            .task(id: ScoreZoom.layoutWidth(forViewWidth: geometry.size.width, percent: zoom)) {
+                await load(viewWidth: geometry.size.width)
             }
         }
+        .overlay(alignment: .top) { banners }
+    }
+
+    private var practiceHighlight: Set<String> {
+        tempo.isActive ? tempo.currentNoteIDs : practice.currentNoteIDs
+    }
+
+    /// The written measure of the running session's current event. The score follows it when a new layout
+    /// (zoom, rotation) no longer draws the highlighted notes.
+    private var sessionMeasure: Int? {
+        tempo.isActive ? tempo.currentEvent?.measure : practice.session?.currentEvent?.measure
+    }
+
+    // MARK: - Banners
+
+    /// Errors and notices over the top of the score: they come and go with what they are about, never a
+    /// permanent panel.
+    private var banners: some View {
+        VStack(spacing: 8) {
+            if let disconnect = disconnectNotice {
+                PracticeBanner(text: disconnect, systemImage: "cable.connector.slash", tint: Style.tryAgain) {
+                    Button("Reconnect") { showDevices = true }
+                        .buttonStyle(.borderedProminent)
+                        .accessibilityIdentifier("reconnectButton")
+                }
+                .transition(bannerTransition)
+            }
+            if mode == .practice, let error = tempo.enabled ? tempo.setupError : practice.setupError {
+                PracticeBanner(text: error, systemImage: "exclamationmark.triangle", tint: .red) {}
+                    .transition(bannerTransition)
+            }
+            if let renderError {
+                PracticeBanner(
+                    text: renderError, systemImage: "exclamationmark.triangle", tint: Style.tryAgain,
+                    identifier: "renderError"
+                ) {}
+                .transition(bannerTransition)
+            }
+            if mode == .demo, let notice = demoNotice, notice.text != dismissedNotice {
+                PracticeBanner(text: notice.text, systemImage: notice.systemImage, tint: notice.tint) {
+                    Button {
+                        dismissedNotice = notice.text
+                    } label: {
+                        Label("Dismiss", systemImage: "xmark")
+                            .labelStyle(.iconOnly)
+                            .frame(minWidth: 32, minHeight: 32)
+                    }
+                    .buttonStyle(.borderless)
+                }
+                .transition(bannerTransition)
+                .task(id: notice.text) {
+                    try? await Task.sleep(for: Self.noticeDuration)
+                    if !Task.isCancelled { dismissedNotice = notice.text }
+                }
+            }
+            // Piano warnings are about the connection, not the mode, so they show in both (R7). They stay
+            // until all notes off reaches that piano.
+            if !midi.health.unreleased.isEmpty || !midi.health.cleanupFailures.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    PianoWarnings(health: midi.health)
+                }
+                .modifier(BannerBackground(tint: Style.tryAgain))
+                .transition(bannerTransition)
+            }
+        }
+        .frame(maxWidth: 600)
+        .padding(.horizontal, 12)
+        .padding(.top, 8)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: bannerSignature)
+    }
+
+    private var bannerTransition: AnyTransition {
+        reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity)
+    }
+
+    /// What the banners say, so their changes animate.
+    private var bannerSignature: [String] {
+        [
+            disconnectNotice ?? "", renderError ?? "", demoNotice?.text ?? "", dismissedNotice ?? "",
+            "\(midi.health.unreleased.count) \(midi.health.cleanupFailures.count)",
+            practice.setupError ?? "", tempo.setupError ?? "",
+        ]
+    }
+
+    /// The piano went away: practice paused, or in practice mode, the piano that is gone.
+    private var disconnectNotice: String? {
+        if case .connected = midi.connection { return nil }
+        if practice.pausedForDeviceLoss || tempo.pausedForDeviceLoss {
+            return String(localized: "Piano disconnected – practice paused")
+        }
+        if mode == .practice, case .lost(let device) = midi.connection {
+            return String(localized: "\(device.name) disconnected")
+        }
+        return nil
+    }
+
+    /// The demo's current problem or warning (R7.1, A20), if any.
+    private var demoNotice: (text: String, systemImage: String, tint: Color)? {
+        let piano = midi.demoPiano
+        if let error = demoError ?? (piano == nil ? sampler.lastError : pianoOutput?.failure) {
+            return (error, "speaker.slash", .red)
+        }
+        if piano == nil, let warning = sampler.soundWarning {
+            return (warning, "exclamationmark.triangle", Style.tryAgain)
+        }
+        return nil
+    }
+
+    private func showDemoNotice(_ text: String?) {
+        demoError = text
+        dismissedNotice = nil
+    }
+
+    // MARK: - Transport
+
+    /// Play/pause, restart, the progress, demo, the keyboard and ⋯, in at most 56 points.
+    private var transport: some View {
+        HStack(spacing: 4) {
+            primaryButton
+            secondaryButton
+            progress
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 8)
+            demoToggle
+            keyboardToggle
+            moreButton
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 52)
+        .background(.bar)
+    }
+
+    private var primaryButton: some View {
+        let action = primaryAction
+        return Button(action: performPrimary) {
+            Label(action.title, systemImage: action.systemImage)
+                .labelStyle(.iconOnly)
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(.white)
+                .frame(width: 44, height: 44)
+                .background(Circle().fill(Color.accentColor))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .keyboardShortcut(.space, modifiers: [])
         .disabled(score == nil)
-        Toggle("In tempo", isOn: $tempo.enabled)
-            .fixedSize()
-            .accessibilityIdentifier("tempoToggle")
-        if tempo.enabled {
-            Stepper(
-                TempoController.title(percent: tempo.tempoPercent, score: score), value: $tempo.tempoPercent,
-                in: TempoSession.tempoPercentRange, step: 5
-            )
-            .fixedSize()
-            Toggle("Metronome", isOn: $tempo.metronome)
-                .fixedSize()
+        .opacity(score == nil ? 0.4 : 1)
+    }
+
+    /// Restart in practice; Stop in the demo.
+    @ViewBuilder private var secondaryButton: some View {
+        if mode == .demo {
+            Button(action: demo.stop) {
+                Label("Stop", systemImage: "stop.fill").labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
+            }
+            .keyboardShortcut("r", modifiers: [])
+            .disabled(demo.state == .stopped)
         } else {
-            Stepper("Goal: \(practice.goal) clean in a row", value: $practice.goal, in: PracticeSettings.goalRange)
-                .fixedSize()
-        }
-        Spacer(minLength: 0)
-        Button("Start", systemImage: "play.fill", action: startPractice)
-            .buttonStyle(.borderedProminent)
-            .disabled(score == nil)
-        if let error = tempo.enabled ? tempo.setupError : practice.setupError {
-            Text(error).foregroundStyle(.red).font(.callout)
-        }
-        if case .none = midi.connection {
-            Button("Connect piano", systemImage: "pianokeys") { showDevices = true }
+            Button(action: restartPractice) {
+                Label("Restart", systemImage: "arrow.counterclockwise").labelStyle(.iconOnly)
+                    .frame(minWidth: 44, minHeight: 44)
+            }
+            .keyboardShortcut("r", modifiers: [])
+            .disabled(!tempo.isActive && practice.session == nil)
         }
     }
 
-    private var handsPicker: some View {
-        Picker("Hands", selection: $practice.hands) {
-            Text("Both").tag(HandSelection.both)
-            Text("Right").tag(HandSelection.right)
-            Text("Left").tag(HandSelection.left)
+    private var primaryAction: PrimaryAction {
+        if mode == .demo {
+            return demo.state == .playing ? .pause : .play
         }
-        .pickerStyle(.segmented)
-        .fixedSize()
+        let state: (paused: Bool, finished: Bool)? =
+            tempo.session.map { (paused: $0.isPaused, finished: $0.isFinished) }
+            ?? practice.session.map { (paused: $0.isPaused, finished: $0.isFinished) }
+        guard let state, !state.finished else { return .start }
+        return state.paused ? .resume : .pause
     }
 
-    private var sectionTitle: String {
-        guard let section = practice.section else { return String(localized: "Whole piece") }
-        return section.title
+    private func performPrimary() {
+        switch primaryAction {
+        case .start: startPractice()
+        case .play: playDemo()
+        case .resume:
+            if tempo.isActive { tempo.resume() } else { practice.resume() }
+        case .pause:
+            if mode == .demo {
+                demo.pause()
+            } else if tempo.isActive {
+                tempo.pause()
+            } else {
+                practice.pause()
+            }
+        }
+    }
+
+    /// The progress line ("Pass 2 · Clean 1/3 · m. 8") over the latest feedback.
+    private var progress: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(progressText)
+                .font(.subheadline.weight(.semibold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .accessibilityIdentifier(mode == .practice && tempo.isActive ? "tempoStatus" : "practiceProgress")
+            feedback
+                .font(.caption)
+                .lineLimit(1)
+        }
+    }
+
+    private var progressText: String {
+        if mode == .demo {
+            return PracticeProgress.demo(measure: demo.currentMeasureID.flatMap { score?.mei.measureNumberByID[$0] })
+        }
+        if let session = tempo.session {
+            return PracticeProgress.tempo(bpm: session.bpm, measure: tempo.currentEvent?.measure)
+        }
+        if let session = practice.session {
+            return PracticeProgress.wait(
+                pass: session.passNumber, streak: session.streak, goal: session.goal,
+                measure: session.currentEvent?.measure)
+        }
+        return String(localized: "Ready")
+    }
+
+    @ViewBuilder private var feedback: some View {
+        if mode == .demo {
+            // Where the demo plays follows the piano connection (the piano dot changes it).
+            let piano = midi.demoPiano
+            Text(piano.map { String(localized: "Plays on \($0.name)") } ?? String(localized: "Plays on this device"))
+                .foregroundStyle(.secondary)
+        } else if tempo.isActive {
+            tempoResultText
+        } else if practice.session != nil {
+            resultText
+        }
     }
 
     @ViewBuilder
     private var resultText: some View {
-        if practice.pausedForDeviceLoss {
-            Label("Piano disconnected – practice paused", systemImage: "exclamationmark.triangle")
-                .foregroundStyle(.orange)
-        } else if practice.session?.isPaused == true {
+        if practice.session?.isPaused == true {
             Text("Paused").foregroundStyle(.secondary)
         } else {
             switch practice.lastResult {
@@ -419,78 +609,16 @@ struct ScoreScreen: View {
             case .eventCompleted: Label("Right", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
             case .passCompleted:
                 Label("Pass complete – again from the start", systemImage: "repeat").foregroundStyle(.blue)
-            case .goalReached: Label("Goal reached!", systemImage: "star.fill").foregroundStyle(.yellow)
+            case .goalReached: Label("Goal reached", systemImage: "star.fill").foregroundStyle(Style.star)
             case .passLimitReached: Label("Pass limit reached", systemImage: "flag.checkered")
             case .ignored, .none: Text("Play the highlighted notes").foregroundStyle(.secondary)
             }
         }
     }
 
-    private var practiceHighlight: Set<String> {
-        tempo.isActive ? tempo.currentNoteIDs : practice.currentNoteIDs
-    }
-
-    /// What the running session practises, e.g. "Right · 75 % · m. 5–12".
-    @ViewBuilder
-    private var sessionSummary: some View {
-        if let started {
-            let settings = PracticeSettings(
-                hands: started.context.hands, section: started.context.section, mode: tempo.isActive ? .tempo : .wait,
-                tempoPercent: started.tempoPercent)
-            Text(settings.summary)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .accessibilityIdentifier("practiceSummary")
-        }
-    }
-
-    private func tempoControls(_ session: TempoSession) -> some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(tempoHeadline(session))
-                    .font(.headline)
-                    .monospacedDigit()
-                    .accessibilityIdentifier("tempoStatus")
-                tempoResultText
-                sessionSummary
-            }
-            Spacer()
-            if session.isFinished {
-                Button("Report") { showTempoReport = true }
-                    .buttonStyle(.borderedProminent)
-            } else if session.isPaused {
-                Button("Resume", systemImage: "play.fill", action: tempo.resume)
-                    .buttonStyle(.borderedProminent)
-            } else {
-                Button("Pause", systemImage: "pause.fill", action: tempo.pause)
-            }
-            if tempo.pausedForDeviceLoss {
-                Button("Reconnect", systemImage: "cable.connector") { showDevices = true }
-            }
-            Button("Restart", systemImage: "arrow.counterclockwise", action: tempo.restart)
-            Button("End", systemImage: "xmark") {
-                showTempoReport = tempo.end()
-            }
-        }
-        .labelStyle(.iconOnly)
-        .controlSize(.large)
-    }
-
-    private func tempoHeadline(_ session: TempoSession) -> String {
-        let graded = session.grades.compactMap { $0 }
-        let count = { (grade: TempoSession.Grade) in graded.count { $0.grade == grade } }
-        return String(
-            localized:
-                "♩=\(Int(session.bpm.rounded())) · On time \(count(.onTime)) · Early \(count(.early)) · Late \(count(.late)) · Missed \(count(.missed))"
-        )
-    }
-
     @ViewBuilder
     private var tempoResultText: some View {
-        if tempo.pausedForDeviceLoss {
-            Label("Piano disconnected – practice paused", systemImage: "exclamationmark.triangle")
-                .foregroundStyle(.orange)
-        } else if tempo.session?.isPaused == true {
+        if tempo.session?.isPaused == true {
             Text("Paused").foregroundStyle(.secondary)
         } else if let beat = tempo.countInBeat {
             Text("Count-in \(beat)…").foregroundStyle(.blue)
@@ -508,45 +636,102 @@ struct ScoreScreen: View {
         }
     }
 
-    /// One row on wide screens; transport and speed on separate rows when they don't fit (iPhone portrait).
-    private var demoControls: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 16) {
-                demoTransport
-                demoSpeed
-                Spacer(minLength: 0)
-                demoStatus
-            }
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 16) {
-                    demoTransport
-                    Spacer(minLength: 0)
-                }
-                demoSpeed
-                demoStatus
-            }
+    /// Switches between practising and listening to the demo.
+    private var demoToggle: some View {
+        Button {
+            mode = mode == .demo ? .practice : .demo
+        } label: {
+            Label("Demo", systemImage: mode == .demo ? "headphones.circle.fill" : "headphones")
+                .labelStyle(.iconOnly)
+                .font(.title3)
+                .frame(minWidth: 44, minHeight: 44)
         }
-        .labelStyle(.iconOnly)
-        .controlSize(.large)
+        .keyboardShortcut("d", modifiers: [])
+        .accessibilityValue(mode == .demo ? Text("On") : Text("Off"))
+        .accessibilityAddTraits(mode == .demo ? .isSelected : [])
+        .accessibilityIdentifier("demoToggle")
     }
 
-    @ViewBuilder private var demoTransport: some View {
-        if demo.state == .playing {
-            Button("Pause", systemImage: "pause.fill", action: demo.pause)
-        } else {
-            Button("Play", systemImage: "play.fill", action: playDemo)
-                .disabled(score == nil)
+    private var keyboardToggle: some View {
+        Button {
+            showKeyboard.toggle()
+        } label: {
+            Label(showKeyboard ? "Hide keyboard" : "Show keyboard", systemImage: "pianokeys")
+                .labelStyle(.iconOnly)
+                .font(.title3)
+                .symbolVariant(showKeyboard ? .fill : .none)
+                .frame(minWidth: 44, minHeight: 44)
         }
-        Button("Stop", systemImage: "stop.fill", action: demo.stop)
-            .disabled(demo.state == .stopped)
-        handsPicker
+        .accessibilityIdentifier("keyboardToggle")
+    }
+
+    /// ⋯: zoom, the demo speed, ending the session and the score's attribution.
+    private var moreButton: some View {
+        Button {
+            showMore = true
+        } label: {
+            Label("More", systemImage: "ellipsis.circle")
+                .labelStyle(.iconOnly)
+                .font(.title3)
+                .frame(minWidth: 44, minHeight: 44)
+        }
+        .accessibilityIdentifier("transportMore")
+        .popover(isPresented: $showMore) {
+            morePanel
+        }
+    }
+
+    private var morePanel: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                Text("Zoom")
+                Spacer(minLength: 16)
+                zoomControls
+            }
+            if mode == .demo {
+                demoSpeed
+            }
+            if mode == .practice, sessionRunning {
+                Button(role: .destructive) {
+                    closeMore(then: endPractice)
+                } label: {
+                    Label("End practice", systemImage: "xmark.circle")
+                }
+                .accessibilityIdentifier("practiceEnd")
+            }
+            if let attribution = file.attribution {
+                Text(attribution)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("attribution")
+            }
+        }
+        .padding()
+        .frame(minWidth: 300, idealWidth: 340, alignment: .leading)
+        .presentationCompactAdaptation(.popover)
+    }
+
+    /// A session that has not finished yet.
+    private var sessionRunning: Bool {
+        if let session = tempo.session { return !session.isFinished }
+        return practice.session.map { !$0.isFinished } ?? false
+    }
+
+    /// Closes ⋯, then runs `action` once the popover has gone (a sheet can't open while it is up).
+    private func closeMore(then action: @escaping () -> Void) {
+        showMore = false
+        Task {
+            try? await Task.sleep(for: .milliseconds(400))
+            action()
+        }
     }
 
     private var demoSpeed: some View {
         HStack {
             Image(systemName: "tortoise")
             Slider(value: $demo.speed, in: 0.5...1.25, step: 0.05)
-                .frame(minWidth: 100, maxWidth: 240)
+                .frame(minWidth: 140)
             Image(systemName: "hare")
             Text(demo.speed.formatted(.percent.precision(.fractionLength(0))))
                 .monospacedDigit()
@@ -556,31 +741,85 @@ struct ScoreScreen: View {
         .accessibilityLabel(Text("Speed"))
     }
 
-    @ViewBuilder private var demoStatus: some View {
-        let piano = midi.demoPiano
-        // Where the demo plays follows the piano connection, so this opens it.
-        Button {
-            showDevices = true
-        } label: {
-            Label(
-                piano.map { String(localized: "Plays on \($0.name)") } ?? String(localized: "Plays on this device"),
-                systemImage: piano == nil ? "speaker.wave.2" : "pianokeys"
-            )
-            .labelStyle(.titleAndIcon)
-            .font(.callout)
+    // MARK: - Zoom
+
+    private var zoomControls: some View {
+        let size: CGFloat = 32
+        return HStack(spacing: 4) {
+            Button {
+                setZoom(ScoreZoom.zoomOut(zoom))
+            } label: {
+                Image(systemName: "minus.magnifyingglass").frame(minWidth: size, minHeight: size)
+            }
+            .disabled(zoom <= ScoreZoom.min)
+            .accessibilityLabel("Zoom out")
+            .accessibilityIdentifier("zoomOut")
+            Button {
+                setZoom(ScoreZoom.standard)
+            } label: {
+                Text("\(zoom)%").monospacedDigit().frame(minWidth: size * 1.5, minHeight: size)
+            }
+            .accessibilityLabel("Zoom \(zoom) percent, reset")
+            .accessibilityIdentifier("zoomReset")
+            Button {
+                setZoom(ScoreZoom.zoomIn(zoom))
+            } label: {
+                Image(systemName: "plus.magnifyingglass").frame(minWidth: size, minHeight: size)
+            }
+            .disabled(zoom >= ScoreZoom.max)
+            .accessibilityLabel("Zoom in")
+            .accessibilityIdentifier("zoomIn")
         }
-        .buttonStyle(.borderless)
-        .accessibilityIdentifier("demoRoute")
-        if let error = demoError ?? (piano == nil ? sampler.lastError : pianoOutput?.failure) {
-            Label(error, systemImage: "speaker.slash")
-                .labelStyle(.titleAndIcon)
-                .foregroundStyle(.red)
-                .font(.callout)
-        } else if piano == nil, let warning = sampler.soundWarning {
-            Label(warning, systemImage: "exclamationmark.triangle")
-                .labelStyle(.titleAndIcon)
-                .foregroundStyle(.orange)
-                .font(.callout)
+        .buttonStyle(.bordered)
+        .labelStyle(.automatic)
+        .font(.body)
+    }
+
+    private func setZoom(_ percent: Int) {
+        zoom = ScoreZoom.clamp(Double(percent))
+        if let id = profiles.current?.id {
+            ScoreZoomPreference.remember(zoom, for: id)
+        }
+    }
+
+    // MARK: - Keyboard shortcuts
+
+    /// Hardware keyboard shortcuts without a button of their own (H, [ and ], and zoom): invisible buttons, so
+    /// they work wherever the screen is and add no control. Space, R, D and Esc sit on their buttons.
+    private var shortcuts: some View {
+        ZStack {
+            Button("Hands") { perform(.hands) }
+                .keyboardShortcut(KeyEquivalent(PracticeShortcut.hands.key), modifiers: [])
+            Button("Previous section") { perform(.previousSection) }
+                .keyboardShortcut(KeyEquivalent(PracticeShortcut.previousSection.key), modifiers: [])
+            Button("Next section") { perform(.nextSection) }
+                .keyboardShortcut(KeyEquivalent(PracticeShortcut.nextSection.key), modifiers: [])
+            Button("Zoom out") { setZoom(ScoreZoom.zoomOut(zoom)) }
+                .keyboardShortcut("-", modifiers: .command)
+                .disabled(zoom <= ScoreZoom.min)
+            Button("Actual size") { setZoom(ScoreZoom.standard) }
+                .keyboardShortcut("0", modifiers: .command)
+            Button("Zoom in") { setZoom(ScoreZoom.zoomIn(zoom)) }
+                .keyboardShortcut("+", modifiers: .command)
+                .disabled(zoom >= ScoreZoom.max)
+        }
+        .frame(width: 0, height: 0)
+        .opacity(0)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    /// The shortcuts that change the settings: like the chip, they apply from the next pass.
+    private func perform(_ shortcut: PracticeShortcut) {
+        switch shortcut {
+        case .hands:
+            settingsBinding.wrappedValue = currentSettings.cyclingHands()
+        case .previousSection, .nextSection:
+            guard let score else { return }
+            let direction = shortcut == .nextSection ? 1 : -1
+            settingsBinding.wrappedValue = currentSettings.shiftingSection(by: direction, within: score.measureRange)
+        case .playPause, .restart, .demo, .back:
+            break
         }
     }
 
@@ -711,16 +950,23 @@ struct ScoreScreen: View {
     private func applySettings() {
         guard !settingsApplied else { return }
         settingsApplied = true
-        let settings = practiceSettings.settings(profileId: profiles.current?.id, scoreId: file.id)
+        apply(practiceSettings.settings(profileId: profiles.current?.id, scoreId: file.id))
+        // A piano plays the notes, so the on-screen keyboard starts hidden.
+        if case .connected = midi.connection {
+            showKeyboard = false
+        }
+        if launch == .listen {
+            mode = .demo
+        }
+    }
+
+    private func apply(_ settings: PracticeSettings) {
         practice.hands = settings.hands
         practice.section = settings.section
         practice.goal = settings.goal
         tempo.enabled = settings.mode == .tempo
         tempo.tempoPercent = settings.tempoPercent
         tempo.metronome = settings.metronome
-        if launch == .listen {
-            mode = .demo
-        }
     }
 
     /// The settings the next pass uses.
@@ -728,6 +974,37 @@ struct ScoreScreen: View {
         PracticeSettings(
             hands: practice.hands, section: practice.section, mode: tempo.enabled ? .tempo : .wait,
             tempoPercent: tempo.tempoPercent, metronome: tempo.metronome, goal: practice.goal)
+    }
+
+    /// The chip's card edits the settings of the next pass.
+    private var settingsBinding: Binding<PracticeSettings> {
+        Binding(get: { currentSettings }, set: { apply($0) })
+    }
+
+    /// The settings differ from those the running session started with.
+    private var settingsChanged: Bool {
+        startedSettings.map { $0 != currentSettings } ?? false
+    }
+
+    /// The chip pauses whatever plays first, so nothing runs on under the settings.
+    private func openSettings() {
+        practice.pause()
+        tempo.pause()
+        if demo.state == .playing {
+            demo.pause()
+        }
+        showSettings = true
+    }
+
+    /// Restart begins the pass again; with changed settings it starts a new session with them.
+    private func restartPractice() {
+        if settingsChanged {
+            startPractice()
+        } else if tempo.isActive {
+            tempo.restart()
+        } else {
+            practice.restart()
+        }
     }
 
     /// Starts a pass or the demo once, when the score is first laid out.
@@ -775,10 +1052,10 @@ struct ScoreScreen: View {
         let output: NoteOutput = pianoRun ?? sampler
         guard output.prepare() else {
             demo.pause()
-            demoError = sampler.lastError ?? String(localized: "Sound is unavailable.")
+            showDemoNotice(sampler.lastError ?? String(localized: "Sound is unavailable."))
             return
         }
-        demoError = notice
+        showDemoNotice(notice)
         // The previous run's failure was shown when it paused; its unreleased notes stay in `midi.health`.
         pianoOutput = pianoRun
         demo.play(through: output)
@@ -803,27 +1080,31 @@ struct ScoreScreen: View {
                 scoreId: file.id, scoreTitle: score.title, hands: practice.hands, section: practice.section),
             practice.goal, tempo.tempoPercent
         )
+        startedSettings = currentSettings
         if tempo.enabled {
             practice.stop()
             tempo.clickOutput = sampler
             tempo.start(score: score, hands: practice.hands, section: practice.section)
         } else {
+            tempo.stop()
             practice.start(score: score)
         }
     }
 
     private func practiseAgain() {
-        if tempo.enabled {
-            if tempo.isActive { tempo.restart() } else { startPractice() }
-        } else if practice.session == nil {
-            startPractice()
+        if tempo.isActive || practice.session != nil {
+            restartPractice()
         } else {
-            practice.restart()
+            startPractice()
         }
     }
 
     /// Ends a running session; one ended after at least one pass is saved (R9.1) and shows its report.
     private func endPractice() {
+        if tempo.isActive {
+            showTempoReport = tempo.end()
+            return
+        }
         let running = practice.session.map { !$0.isFinished } ?? false
         showReport = practice.end()
         if running, showReport {
@@ -946,5 +1227,48 @@ extension Practice.Section {
         formatter.numberStyle = .ordinal
         let ordinal = formatter.string(from: NSNumber(value: fromOccurrence)) ?? "\(fromOccurrence)"
         return String(localized: "Measures \(from) (\(ordinal) time)–\(to)")
+    }
+}
+
+/// A transient notice over the score: an icon, the text and its actions, e.g. Reconnect.
+private struct PracticeBanner<Actions: View>: View {
+    let text: String
+    let systemImage: String
+    let tint: Color
+    /// For UI tests, on the text.
+    var identifier: String?
+    @ViewBuilder var actions: Actions
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Label {
+                Text(text)
+                    .foregroundStyle(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier(identifier ?? "")
+            } icon: {
+                Image(systemName: systemImage)
+                    .foregroundStyle(tint)
+                    .accessibilityHidden(true)
+            }
+            .font(.callout)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            actions
+        }
+        .modifier(BannerBackground(tint: tint))
+    }
+}
+
+/// The banners' card: material over the score, edged in the banner's colour.
+private struct BannerBackground: ViewModifier {
+    let tint: Color
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(tint.opacity(0.45), lineWidth: 1))
+            .shadow(color: .black.opacity(0.08), radius: 6, y: 2)
     }
 }
