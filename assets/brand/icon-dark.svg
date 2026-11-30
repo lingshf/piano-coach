@@ -1,12 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
-  <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-    <stop offset="0" stop-color="#2B2926"/><stop offset="1" stop-color="#171614"/></linearGradient></defs>
-  <rect width="1024" height="1024" fill="url(#bg)"/>
-  <g transform="translate(512 512) scale(0.85) translate(-652 -590)">
-    <rect x="368" y="286" width="116" height="548" rx="8" fill="#EDE6D8" stroke="#EDE6D8" stroke-width="22"/>
-    <path d="M404 286h44v222a8 8 0 0 1-8 8h-28a8 8 0 0 1-8-8z" fill="#1C1B19"/>
-    <rect x="422" y="516" width="8" height="318" fill="#1C1B19"/>
-    <path d="M856 438C815 405 775 392 735 392C640 392 565 450 565 518C565 590 640 628 730 667C810 702 862 728 862 752C862 800 825 845 770 850C700 852 640 815 560 808L528 808C507 808 495 797 495 778L476 778L476 845L600 845C660 847 700 860 760 876C840 895 888 800 886 745C884 690 830 650 760 618C690 588 630 560 630 490C630 440 680 403 740 402C785 402 830 418 856 438Z" fill="#EDE6D8"/>
-    <ellipse cx="902" cy="872" rx="48" ry="33" transform="rotate(-28 902 872)" fill="#7FB3AE"/>
+  <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#22292A"/><stop offset="1" stop-color="#0D1112"/></linearGradient></defs>
+  <rect width="1024" height="1024" rx="0" fill="url(#bg)"/>
+  <g transform="translate(512 512) scale(1.25) translate(-660 -600)">
+    <path d="M356 300a14 14 0 0 1 14-14h112a14 14 0 0 1 14 14v556H370a14 14 0 0 1-14-14zM402 312h48v196a10 10 0 0 1-10 10h-28a10 10 0 0 1-10-10zM422 518h8v310h-8z" fill="#E9F2EF" fill-rule="evenodd"/>
+    <path d="M856 438C815 405 775 392 735 392C640 392 565 450 565 518C565 590 640 628 730 667C810 702 862 728 862 752C862 800 825 845 770 850C700 852 640 815 560 808L544 808C515 808 484 790 484 760L460 760L460 845L600 845C660 847 700 860 760 876C840 895 888 800 886 745C884 690 830 650 760 618C690 588 630 560 630 490C630 440 680 403 740 402C785 402 830 418 856 438Z" fill="#E9F2EF" stroke="#E9F2EF" stroke-width="22" stroke-linejoin="round"/>
+    <ellipse cx="906" cy="872" rx="56" ry="39" transform="rotate(-28 906 872)" fill="#F0B44C"/>
   </g>
 </svg>
