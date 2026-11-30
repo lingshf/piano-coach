@@ -7,14 +7,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.caverock.androidsvg.SVG
+import io.github.lingshf.pianocoach.score.ScoreInfo
+import io.github.lingshf.pianocoach.ui.ImportDetailsDialog
 import io.github.lingshf.pianocoach.ui.PianoKeyboard
 import io.github.lingshf.pianocoach.ui.ProfileBar
 import io.github.lingshf.pianocoach.ui.ReportBody
@@ -31,8 +39,10 @@ import pianocoach.practice.PassSummary
 import pianocoach.practice.PracticeReport
 import pianocoach.practice.WrongNote
 import pianocoach.profile.Profile
+import pianocoach.score.Bilingual
 import pianocoach.score.ExpectedEventBuilder
 import pianocoach.score.HandSelection
+import pianocoach.score.ImportDetails
 import java.io.File
 import java.time.LocalDate
 import java.time.ZoneId
@@ -131,5 +141,24 @@ class UiTest {
         compose.onNodeWithTag("dailyGoal").assertTextEquals("Today 12/20 min")
         compose.onNodeWithTag("weekDays").assertContentDescriptionEquals("2 practice days this week")
         compose.onNodeWithTag("manageProfiles").assertIsDisplayed()
+    }
+
+    @Test
+    fun theImportDetailsArePrefilledAndSaveTheEditedLevelAndTags() {
+        val info =
+            ScoreInfo("t.musicxml", "t", imported = true)
+                .withDetails(ImportDetails(Bilingual("小星星", "Twinkle"), Bilingual("", "Mozart")))
+        var saved: ImportDetails? = null
+        compose.setContent { ImportDetailsDialog(info, null, null, onSave = { _, d -> saved = d }, onClose = {}) }
+        compose.onNodeWithTag("detailsTitleZh").assertTextContains("小星星")
+        compose.onNodeWithTag("detailsComposerEn").assertTextContains("Mozart")
+        compose.onNodeWithTag("detailsLevel-2").performScrollTo().performClick()
+        compose.onNodeWithTag("detailsTags").performTextInput("Folk, hands together")
+        compose.onNodeWithTag("saveDetails").performClick()
+        assertEquals(ImportDetails(Bilingual("小星星", "Twinkle"), Bilingual("", "Mozart"), 2, setOf("folk", "hands-together")), saved)
+
+        compose.onNodeWithTag("detailsTitleZh").performTextClearance()
+        compose.onNodeWithTag("detailsTitleEn").performTextClearance()
+        compose.onNodeWithTag("saveDetails").assertIsNotEnabled()
     }
 }

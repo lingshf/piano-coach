@@ -78,6 +78,7 @@ fun PracticeControls(
     onTempoPercent: (Int) -> Unit = {},
     onMetronome: (Boolean) -> Unit = {},
     onStartTempo: () -> Unit = {},
+    onEditDetails: (ScoreInfo) -> Unit = {},
 ) {
     val tempoMode = state.mode == PracticeMode.TEMPO
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -90,6 +91,7 @@ fun PracticeControls(
                 Text(if (state.importing) "Importing…" else "Import score")
             }
             state.selected?.takeIf { it.imported }?.let { s ->
+                TextButton(onClick = { onEditDetails(s) }, modifier = Modifier.testTag("editDetails")) { Text("Details") }
                 TextButton(onClick = { confirmDelete = s }, modifier = Modifier.testTag("deleteScore")) { Text("Remove") }
             }
         }
