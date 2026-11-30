@@ -730,7 +730,8 @@ class EmulatorJourneyTest {
             )
         compose.onNodeWithTag("detailsTitleEn").assertTextContains(prefilled.title.en)
         compose.onNodeWithTag("detailsLevel-2").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
-        compose.onNodeWithTag("detailsTags").performScrollTo().performTextInput("Coda, repeats")
+        compose.onNodeWithTag("detailsTag-dance").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithTag("detailsTag-sonata").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
         shot("emu-an23-import-details")
         compose.onNodeWithTag("saveDetails").performSemanticsAction(SemanticsActions.OnClick)
         waitFor("the details saved") {
@@ -740,7 +741,7 @@ class EmulatorJourneyTest {
                     ?.level == 2
         }
         assertEquals(
-            setOf("coda", "repeats"),
+            setOf("dance", "sonata"),
             vm.ui.value.selected
                 ?.piece
                 ?.tags,
@@ -911,6 +912,7 @@ class EmulatorJourneyTest {
         }
         val pieces =
             vm.ui.value.scores
+                .filterNot { it.imported }
                 .mapNotNull { it.piece?.id }
         assertEquals(43, pieces.size)
         val problems = mutableListOf<String>()
