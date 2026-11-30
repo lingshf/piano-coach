@@ -8,8 +8,8 @@ using PianoCoach.Practice;
 namespace PianoCoach.App;
 
 /// <summary>
-/// The song library (D12, docs/ux.md "Library"): the adult browser with levels, tag and length filters, search in
-/// Chinese, English or pinyin and sorting, and the kid home's shelf per level.
+/// The song library (D12, docs/ux.md "Library"): levels, tag and length filters, search in Chinese,
+/// English or pinyin, and sorting.
 /// </summary>
 public sealed partial class MainWindow
 {
@@ -34,11 +34,23 @@ public sealed partial class MainWindow
         return p => ids.TryGetValue(p, out var id) && last.TryGetValue(id, out var at) ? at : null;
     }
 
-    private async void OnLibrary(object sender, RoutedEventArgs e)
+    private Action? _refreshLibrary;
+
+    /// <summary>Shows 曲库: built once, then refreshed for the current scores and this profile's history.</summary>
+    private void ShowLibrary()
+    {
+        if (_refreshLibrary is null)
+        {
+            BuildLibrary();
+        }
+
+        _refreshLibrary?.Invoke();
+    }
+
+    private void BuildLibrary()
     {
         var catalog = _catalog;
-        var entries = Scores.ToList();
-        if (catalog is null || entries.Count == 0)
+        if (catalog is null || !Scores.Any())
         {
             return;
         }
@@ -84,12 +96,12 @@ public sealed partial class MainWindow
             });
         }
 
-        var list = new ListView { SelectionMode = ListViewSelectionMode.Single, IsItemClickEnabled = true, Height = 340 };
+        var list = new ListView { SelectionMode = ListViewSelectionMode.Single, IsItemClickEnabled = true };
         AutomationProperties.SetAutomationId(list, "LibraryList");
         var count = new TextBlock { Opacity = 0.8 };
         AutomationProperties.SetAutomationId(count, "LibraryCount");
-        var byPiece = entries.ToDictionary(s => s.Piece);
-        var lastPractised = LastPractised();
+        var byPiece = new Dictionary<Piece, ScoreEntry>();
+        Func<Piece, DateTimeOffset?> lastPractised = _ => null;
 
         void Refresh()
         {
@@ -118,40 +130,52 @@ public sealed partial class MainWindow
         search.TextChanged += (_, _) => Refresh();
         level.SelectionChanged += (_, _) => Refresh();
         sort.SelectionChanged += (_, _) => Refresh();
-        var dialog = new ContentDialog
-        {
-            XamlRoot = Root.XamlRoot,
-            Title = "📚 曲库 · Library",
-            PrimaryButtonText = "Open",
-            CloseButtonText = "Close",
-            DefaultButton = ContentDialogButton.Primary,
-            IsPrimaryButtonEnabled = false,
-            Content = new StackPanel
-            {
-                Spacing = 10,
-                Children =
-                {
-                    new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { search, level, sort } },
-                    chips, count, list,
-                },
-            },
-        };
-        dialog.Resources["ContentDialogMaxWidth"] = 1000.0;
-        dialog.Resources["ContentDialogMaxHeight"] = 900.0;
-        list.SelectionChanged += (_, _) => dialog.IsPrimaryButtonEnabled = list.SelectedItem is not null;
-        ScoreEntry? chosen = null;
+        var open = new Button { Content = "练习", Style = (Style)Application.Current.Resources["AccentButtonStyle"], IsEnabled = false, VerticalAlignment = VerticalAlignment.Bottom };
+        AutomationProperties.SetAutomationId(open, "LibraryOpen");
+        AutomationProperties.SetName(open, "Practise selected piece");
+        list.SelectionChanged += (_, _) => open.IsEnabled = list.SelectedItem is not null;
         list.ItemClick += (_, a) =>
         {
-            chosen = (a.ClickedItem as FrameworkElement)?.Tag as ScoreEntry;
-            dialog.Hide();
+            if ((a.ClickedItem as FrameworkElement)?.Tag is ScoreEntry chosen)
+            {
+                OpenPractice(chosen);
+            }
         };
-        Refresh();
-        var result = await dialog.ShowAsync();
-        chosen ??= result == ContentDialogResult.Primary ? (list.SelectedItem as FrameworkElement)?.Tag as ScoreEntry : null;
-        if (chosen is not null && !_closed)
+        open.Click += (_, _) =>
         {
-            ScoreBox.SelectedItem = chosen;
+            if ((list.SelectedItem as FrameworkElement)?.Tag is ScoreEntry chosen)
+            {
+                OpenPractice(chosen);
+            }
+        };
+
+        var header = new Grid { ColumnSpacing = 12 };
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        header.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { search, level, sort } });
+        Grid.SetColumn(open, 1);
+        header.Children.Add(open);
+        var page = new Grid { RowSpacing = 12, Padding = new Thickness(24, 8, 24, 16) };
+        foreach (var height in new[] { GridLength.Auto, GridLength.Auto, GridLength.Auto, new GridLength(1, GridUnitType.Star) })
+        {
+            page.RowDefinitions.Add(new RowDefinition { Height = height });
         }
+
+        page.Children.Add(header);
+        Grid.SetRow(chips, 1);
+        page.Children.Add(chips);
+        Grid.SetRow(count, 2);
+        page.Children.Add(count);
+        Grid.SetRow(list, 3);
+        page.Children.Add(list);
+        LibraryPage.Children.Clear();
+        LibraryPage.Children.Add(page);
+        _refreshLibrary = () =>
+        {
+            byPiece = Scores.ToDictionary(s => s.Piece);
+            lastPractised = LastPractised();
+            Refresh();
+        };
     }
 
     /// <summary>A list row: English title large, Chinese under it, the composer, and level, key, metre and length.</summary>
@@ -185,77 +209,5 @@ public sealed partial class MainWindow
         return panel;
     }
 
-    /// <summary>
-    /// The kid home's shelves: one per level from 启蒙 upwards, then 未分级 Unrated, without the levels the parent hid for
-    /// this profile; opens at <see cref="LibraryBrowse.StartLevel"/> of what is shown.
-    /// </summary>
-    private void FillShelves()
-    {
-        Shelf.Children.Clear();
-        var byPiece = Scores.ToDictionary(s => s.Piece);
-        int Best(Piece p) => Stars.Best(_entries, ScoreIdOf(byPiece[p]));
-        var shelves = LibraryBrowse.Shelves(byPiece.Keys, _profile?.Hidden);
-        var start = LibraryBrowse.StartLevel(shelves.SelectMany(s => s.Pieces), Best);
-        FrameworkElement? startHeader = null;
-        foreach (var (level, pieces) in shelves)
-        {
-            var name = _catalog?.Level(level) is { } l ? $"{l.Level} {l.Name.Zh} · {l.Name.En}" : "未分级 · Unrated";
-            var header = new TextBlock { Text = name, FontSize = 24, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Margin = new Thickness(8, 12, 0, 0) };
-            AutomationProperties.SetAutomationId(header, level is { } n ? $"ShelfLevel{n}" : "ShelfUnrated");
-            AutomationProperties.SetHeadingLevel(header, Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel.Level2);
-            Shelf.Children.Add(header);
-            if (level == start)
-            {
-                startHeader = header;
-            }
-
-            var grid = new VariableSizedWrapGrid { Orientation = Orientation.Horizontal, ItemWidth = 250, ItemHeight = 150 };
-            foreach (var piece in pieces)
-            {
-                grid.Children.Add(ShelfCard(byPiece[piece], Stars.Text(Best(piece))));
-            }
-
-            Shelf.Children.Add(grid);
-        }
-
-        if (startHeader is not null)
-        {
-            ShelfScroll.UpdateLayout();
-            var top = startHeader.TransformToVisual(Shelf).TransformPoint(default).Y;
-            ShelfScroll.ChangeView(null, top, null, disableAnimation: true);
-        }
-    }
-
-    /// <summary>A big kid card: Chinese title large, English under it, best stars.</summary>
-    private Button ShelfCard(ScoreEntry score, string stars)
-    {
-        var title = score.Piece.Title;
-        var content = new StackPanel { Spacing = 4 };
-        content.Children.Add(new TextBlock { Text = title.Zh, FontSize = 22, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, MaxLines = 2 });
-        if (title.En != title.Zh)
-        {
-            content.Children.Add(new TextBlock { Text = title.En, FontSize = 14, TextWrapping = TextWrapping.Wrap, MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis });
-        }
-
-        content.Children.Add(new TextBlock { Text = stars, FontSize = 28, Foreground = (Brush)Application.Current.Resources["PcStarBrush"] });
-        var card = new Button
-        {
-            Style = (Style)Application.Current.Resources["PcKidButton"],
-            Margin = new Thickness(8),
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            VerticalAlignment = VerticalAlignment.Stretch,
-            HorizontalContentAlignment = HorizontalAlignment.Left,
-            Tag = score,
-            Content = content,
-        };
-        AutomationProperties.SetName(card, $"{(title.En != title.Zh ? $"{title.Zh} {title.En}" : title.Zh)} {stars}");
-        if (score.Attribution is { } attribution)
-        {
-            ToolTipService.SetToolTip(card, attribution);
-        }
-
-        AutomationProperties.SetAutomationId(card, "ShelfCard");
-        card.Click += OnShelfCard;
-        return card;
-    }
+    private IEnumerable<ScoreEntry> Scores => ScoreBox.Items.OfType<ScoreEntry>();
 }

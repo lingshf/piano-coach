@@ -22,7 +22,6 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import pianocoach.practice.HistoryEntry
 import pianocoach.profile.ProfileList
-import pianocoach.profile.ProfileMode
 import pianocoach.profile.Profiles
 import pianocoach.score.ExpectedEvent
 import pianocoach.score.HandSelection
@@ -40,7 +39,7 @@ class ProfileDeletionTest {
 
     private fun entry() = HistoryEntry("kid-session", AppCore.historyId(imported), "Mine", HandSelection.BOTH, null, 1, 1, 1, true, 1.0, 0, 1, 1000)
 
-    private fun players() = Profiles.add(ProfileList(listOf(Profiles.legacyDefault()), null), "k1", "Test kid", "cat", ProfileMode.KID)
+    private fun players() = Profiles.add(ProfileList(listOf(Profiles.legacyDefault()), null), "k1", "Test player", "cat")
 
     private fun core(scope: TestScope, store: ProfileStore, backend: ScoreBackend = ReadyBackend(score)) =
         AppCore(
@@ -52,12 +51,6 @@ class ProfileDeletionTest {
             clockMs = { 0L },
             profileStore = store,
         )
-
-    private fun openParent(core: AppCore) {
-        core.askParentGate()
-        val gate = core.profiles.value.gate!!
-        assertTrue(core.answerParentGate((gate.a + gate.b).toString()))
-    }
 
     @Test
     fun aHistoryDeleteFailureKeepsThePlayerAvailable() =
@@ -75,7 +68,7 @@ class ProfileDeletionTest {
                 runCurrent()
                 core.selectProfile("p1")
                 runCurrent()
-                openParent(core)
+                core.openProfiles()
                 assertTrue(core.deleteProfile("k1"))
                 runCurrent()
                 assertNotNull(core.profiles.value.error)
@@ -110,7 +103,7 @@ class ProfileDeletionTest {
                 runCurrent()
                 core.selectProfile("p1")
                 runCurrent()
-                openParent(core)
+                core.openProfiles()
                 assertTrue(core.deleteProfile("k1"))
                 runCurrent()
                 assertTrue(
@@ -149,7 +142,7 @@ class ProfileDeletionTest {
                 assertTrue(File(dir, "history-k1.json.unreadable").exists())
                 assertTrue(
                     core.ui.value.importError!!
-                        .contains("Test kid"),
+                        .contains("Test player"),
                 )
                 core.selectProfile("k1")
                 runCurrent()
@@ -168,7 +161,7 @@ class ProfileDeletionTest {
         runTest(UnconfinedTestDispatcher()) {
             val dir = tmp.newFolder()
             val base = FileProfileStore(dir, UnconfinedTestDispatcher(testScheduler))
-            base.save(Profiles.add(players(), "k2", "Second kid", "dog", ProfileMode.KID))
+            base.save(Profiles.add(players(), "k2", "Second player", "dog"))
             base.history("k1").save(listOf(entry()))
             val gate = CompletableDeferred<Unit>()
             var saves = 0
@@ -189,7 +182,7 @@ class ProfileDeletionTest {
                 runCurrent()
                 core.selectProfile("p1")
                 runCurrent()
-                openParent(core)
+                core.openProfiles()
                 assertTrue(core.deleteProfile("k1"))
                 runCurrent()
                 assertTrue(core.deleteProfile("k2"))

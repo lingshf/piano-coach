@@ -108,7 +108,7 @@ data class Highlight(
  *
  * Above the score, − / N% / + change the [zoom] through [onZoom] (AN18), and so does a pinch, shown
  * scaled while the fingers move and engraved again when they lift; N% goes back to 100%, the
- * normal size. [kid] makes the buttons 56 dp.
+ * normal size.
  */
 @Composable
 fun ScoreView(
@@ -124,10 +124,9 @@ fun ScoreView(
     onPageError: (page: ScorePage, reason: String) -> Unit = { _, _ -> },
     zoom: Int = ScoreZoom.DEFAULT,
     onZoom: (Int) -> Unit = {},
-    kid: Boolean = false,
 ) {
     Column(modifier.background(Color.White)) {
-        ZoomBar(zoom, onZoom, kid)
+        ZoomBar(zoom, onZoom)
         ScoreColumn(pages, engraving, highlight, measure, following, onUserScroll, onFollow, onViewport, onPageError, zoom, onZoom)
     }
 }
@@ -136,27 +135,26 @@ fun ScoreView(
 private fun ZoomBar(
     zoom: Int,
     onZoom: (Int) -> Unit,
-    kid: Boolean,
 ) {
-    val size = if (kid) Modifier.sizeIn(minWidth = KidStyle.Target, minHeight = KidStyle.Target) else Modifier.sizeIn(minWidth = 40.dp, minHeight = 40.dp)
+    val size = Modifier.sizeIn(minWidth = 40.dp, minHeight = 40.dp)
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
         TextButton(
             onClick = { onZoom(ScoreZoom.zoomOut(zoom)) },
             enabled = zoom > ScoreZoom.MIN,
             modifier = size.testTag("zoomOut").semantics { contentDescription = "Zoom out" },
             contentPadding = PaddingValues(0.dp),
-        ) { Text("−", fontSize = if (kid) 26.sp else 20.sp) }
+        ) { Text("−", fontSize = 20.sp) }
         TextButton(
             onClick = { onZoom(ScoreZoom.DEFAULT) },
             modifier = size.testTag("zoomReset").semantics { contentDescription = "Zoom $zoom percent, back to 100" },
             contentPadding = PaddingValues(horizontal = 4.dp),
-        ) { Text("$zoom%", fontSize = if (kid) 18.sp else 14.sp) }
+        ) { Text("$zoom%", fontSize = 14.sp) }
         TextButton(
             onClick = { onZoom(ScoreZoom.zoomIn(zoom)) },
             enabled = zoom < ScoreZoom.MAX,
             modifier = size.testTag("zoomIn").semantics { contentDescription = "Zoom in" },
             contentPadding = PaddingValues(0.dp),
-        ) { Text("+", fontSize = if (kid) 26.sp else 20.sp) }
+        ) { Text("+", fontSize = 20.sp) }
     }
 }
 

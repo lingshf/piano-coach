@@ -3,7 +3,6 @@ package io.github.lingshf.pianocoach
 import android.graphics.Bitmap
 import android.os.SystemClock
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -42,7 +41,6 @@ import org.junit.runner.RunWith
 import pianocoach.practice.Section
 import pianocoach.practice.TempoGrade
 import pianocoach.practice.TempoSession
-import pianocoach.profile.ProfileMode
 import pianocoach.score.ExpectedEvent
 import java.io.File
 
@@ -156,45 +154,32 @@ class EmulatorJourneyTest {
         compose.onNodeWithTag("inputStatus").assertTextEquals("Connected: ${piano.name}")
     }
 
-    /** Opens the parent area through the core, answering its gate. */
-    private fun openParentArea() {
-        onUi { vm.core.askParentGate() }
-        val gate = checkNotNull(vm.core.profiles.value.gate)
-        onUi { vm.core.answerParentGate("${gate.a + gate.b}") }
-        waitFor("parent area open") { vm.core.profiles.value.parentOpen }
-    }
-
     /**
-     * Profiles are kept on the device: start every journey on the single adult profile, removing any
+     * Profiles are kept on the device: start every journey on the single profile, removing any
      * profile an earlier (failed) run left behind, so the app opens straight into practice.
      */
     @Before
-    fun startAsTheOnlyAdultProfile() {
+    fun startAsTheOnlyProfile() {
         waitFor("profiles read") { vm.core.profiles.value.list != null }
         val extra =
             vm.core.profiles.value.list!!
                 .profiles
                 .drop(1)
         if (extra.isNotEmpty()) {
-            openParentArea()
+            onUi { vm.core.openProfiles() }
             extra.forEach { p -> onUi { assertTrue(vm.core.deleteProfile(p.id)) } }
-            onUi { vm.core.closeParentArea() }
+            onUi { vm.core.closeProfiles() }
         }
         val first =
             vm.core.profiles.value.list!!
                 .profiles
                 .single()
-        if (first.mode != ProfileMode.ADULT) {
-            openParentArea()
-            onUi { assertTrue(vm.core.updateProfile(first.id, first.nickname, first.picture, ProfileMode.ADULT)) }
-            onUi { vm.core.closeParentArea() }
-        }
         if (vm.core.profiles.value.list!!
                 .activeId != first.id
         ) {
             onUi { vm.core.selectProfile(first.id) }
         }
-        waitFor("adult profile active") {
+        waitFor("first profile active") {
             vm.core.profiles.value.list
                 ?.active
                 ?.id == first.id
@@ -234,121 +219,82 @@ class EmulatorJourneyTest {
     }
 
     @Test
-    fun aParentAddsAKidWhosePracticeAndStarsStayInTheirOwnProfile() {
-        val adult =
+    fun aSecondPlayersPracticeAndStarsStayInTheirOwnProfile() {
+        val first =
             vm.core.profiles.value.list!!
                 .active!!
         openTwinkle()
-        // The history file is read in the background; give it time before taking the adult's entries.
+        // The history file is read in the background; give it time before taking the first player's entries.
         SystemClock.sleep(1_000)
         compose.waitForIdle()
-        val adultHistory = vm.core.history.value
+        val firstHistory = vm.core.history.value
         connectFakePiano()
 
-        // The parent gate guards adding a profile.
-        compose.onNodeWithTag("openParentArea").performClick()
-        compose.onNodeWithTag("parentGate").assertIsDisplayed()
-        compose.onNodeWithTag("gateAnswer").performTextInput("0")
-        compose.onNodeWithTag("gateOk").performClick()
-        compose.onNodeWithTag("gateQuestion").assertIsDisplayed()
-        assertFalse(vm.core.profiles.value.parentOpen)
-        val gate = checkNotNull(vm.core.profiles.value.gate)
-        compose.onNodeWithTag("gateAnswer").performTextInput("${gate.a + gate.b}")
-        compose.onNodeWithTag("gateOk").performClick()
-        compose.onNodeWithTag("parentArea").assertIsDisplayed()
+        // Profiles are plain named players: no gate, no modes.
+        compose.onNodeWithTag("manageProfiles").performClick()
+        compose.onNodeWithTag("profilesDialog").assertIsDisplayed()
         compose.onNodeWithTag("addProfile").performClick()
         compose.onNodeWithTag("nickname").performTextInput("Mia")
         compose.onNodeWithTag("picture-cat").performClick()
-        compose.onNodeWithTag("modeKid").performClick()
         compose.onNodeWithTag("saveProfile").performClick()
-        waitFor("kid profile added") {
+        waitFor("second profile added") {
             vm.core.profiles.value.list!!
                 .profiles.size == 2
         }
-        compose.onNodeWithTag("closeParentArea").performClick()
+        compose.onNodeWithTag("closeProfiles").performClick()
 
         try {
             compose.onNodeWithTag("switchProfile").performClick()
             compose.onNodeWithTag("profilePicker").assertIsDisplayed()
             shot("emu-an17-1-picker")
             compose.onNodeWithTag("pickProfile-Mia").performClick()
-            waitFor("kid profile active with its own history") {
-                val p = vm.core.profiles.value.list!!
-                p.active?.nickname == "Mia"
-            }
-            assertEquals(
-                ProfileMode.KID,
+            waitFor("second profile active") {
                 vm.core.profiles.value.list!!
-                    .active!!
-                    .mode,
-            )
+                    .active
+                    ?.nickname == "Mia"
+            }
             assertTrue(
-                "a new kid starts with no history",
+                "a new player starts with no history",
                 vm.core.history.value
                     .isEmpty(),
             )
-            compose.onNodeWithTag("kidHome").assertIsDisplayed()
-            compose.onNodeWithTag("weekStickers").assertIsDisplayed()
-            compose.onNodeWithTag("dailyGoal").performScrollTo().assertIsDisplayed()
-            compose.onNodeWithTag("inputStatus").assertDoesNotExist()
-            shot("emu-an17-2-kid-home")
-
-            val twinkle =
-                vm.ui.value.scores
-                    .first { it.asset.contains("twinkle") }
-            compose.onNodeWithTag("shelf-${twinkle.asset}").performScrollTo().performClick()
-            waitFor("kid practice ready", 60_000) {
-                val s = vm.ui.value
-                s.selected == twinkle && !s.loading && s.pages.isNotEmpty() && vm.practice.view.value != null
-            }
-            assertEquals("a kid always practises toward one clean pass", 1, vm.ui.value.goal)
-            compose.onNodeWithTag("kidHands-BOTH").assertIsDisplayed()
-            compose.onNodeWithTag("kidSpeed-0.5").assertIsDisplayed()
+            openTwinkle()
+            onUi { vm.setGoal(1) }
             assertTrue("the piano stays connected across profiles", piano.connected.value)
-            shot("emu-an17-3-kid-practice")
+            shot("emu-an17-2-second-player")
 
             compose.onNodeWithTag("fakePianoPlay").performScrollTo().performClick()
-            waitFor("kid result after a clean pass", 60_000, panelClock = true) { vm.ui.value.report != null }
+            waitFor("report after a clean pass", 60_000, panelClock = true) { vm.ui.value.report != null }
             compose.onNodeWithTag("report").assertIsDisplayed()
             compose.onNodeWithTag("stars-3").assertIsDisplayed()
             compose.onNodeWithTag("newBest").assertIsDisplayed()
-            shot("emu-an17-4-kid-result")
-            waitFor("the kid's session saved") { vm.core.history.value.size == 1 }
+            shot("emu-an17-3-result")
+            waitFor("the second player's session saved") { vm.core.history.value.size == 1 }
             assertEquals(
                 3,
                 vm.core.history.value
                     .single()
                     .stars,
             )
-            compose.onNodeWithTag("resultHome").performClick()
-            compose.onNodeWithTag("kidHome").assertIsDisplayed()
-            // The shelf card merges its stars into one node: its description carries the best stars.
-            compose
-                .onNodeWithTag("shelf-${twinkle.asset}")
-                .performScrollTo()
-                .assert(
-                    androidx.compose.ui.test
-                        .hasContentDescription("3 of 3 stars"),
-                ).assertIsDisplayed()
+            onUi { vm.core.dismissReport() }
 
-            // Back to the adult: none of the kid's practice or stars show there.
+            // Back to the first player: none of Mia's practice or stars show there.
             compose.onNodeWithTag("switchProfile").performClick()
-            compose.onNodeWithTag("pickProfile-${adult.nickname}").performClick()
-            waitFor("adult profile back") {
+            compose.onNodeWithTag("pickProfile-${first.nickname}").performClick()
+            waitFor("first profile back") {
                 vm.core.profiles.value.list!!
                     .active
-                    ?.id == adult.id &&
-                    vm.core.history.value == adultHistory
+                    ?.id == first.id &&
+                    vm.core.history.value == firstHistory
             }
-            compose.onNodeWithTag("kidHome").assertDoesNotExist()
             compose.onNodeWithTag("score").assertIsDisplayed()
         } finally {
-            openParentArea()
+            onUi { vm.core.openProfiles() }
             vm.core.profiles.value.list!!
                 .profiles
                 .filter { it.nickname == "Mia" }
                 .forEach { p -> onUi { vm.core.deleteProfile(p.id) } }
-            onUi { vm.core.closeParentArea() }
+            onUi { vm.core.closeProfiles() }
         }
     }
 
@@ -775,6 +721,38 @@ class EmulatorJourneyTest {
                 s.performanceOrder &&
                 vm.practice.view.value != null
         }
+        // The import asks for its library details (docs/ux.md), prefilled from the file; level 2 and a tag are saved.
+        waitFor("the details dialog") { vm.ui.value.editingDetails != null }
+        val prefilled =
+            checkNotNull(
+                vm.ui.value.editingDetails
+                    ?.details,
+            )
+        compose.onNodeWithTag("detailsTitleEn").assertTextContains(prefilled.title.en)
+        compose.onNodeWithTag("detailsLevel-2").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithTag("detailsTags").performScrollTo().performTextInput("Coda, repeats")
+        shot("emu-an23-import-details")
+        compose.onNodeWithTag("saveDetails").performSemanticsAction(SemanticsActions.OnClick)
+        waitFor("the details saved") {
+            vm.ui.value.editingDetails == null &&
+                vm.ui.value.selected
+                    ?.piece
+                    ?.level == 2
+        }
+        assertEquals(
+            setOf("coda", "repeats"),
+            vm.ui.value.selected
+                ?.piece
+                ?.tags,
+        )
+        assertEquals(
+            "saving the details keeps the loaded score",
+            vm.ui.value.selected
+                ?.asset,
+            vm.core.loadedScore
+                ?.info
+                ?.asset,
+        )
         val imported = checkNotNull(vm.ui.value.selected)
         try {
             assertEquals("measure 1 is played three times, 3 and 4 twice", mapOf(1 to 3, 3 to 2, 4 to 2), vm.ui.value.repeats)
@@ -876,6 +854,8 @@ class EmulatorJourneyTest {
         }
         for (name in listOf("synthetic-nested-repeats.musicxml", "synthetic-single-staff.musicxml")) {
             onUi { vm.core.importScore({ name }) { assets.open("complex/$name") } }
+            waitFor("$name's details asked for") { vm.ui.value.editingDetails != null || vm.ui.value.importError != null }
+            onUi { vm.core.closeDetails() }
             waitFor("$name imported and engraved", 90_000) {
                 val s = vm.ui.value
                 (s.selected?.imported == true && s.selected?.title != null && !s.loading && s.pages.isNotEmpty() && vm.core.loadedScore?.info == s.selected) ||

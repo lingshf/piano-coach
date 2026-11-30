@@ -1,12 +1,8 @@
 package io.github.lingshf.pianocoach
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
@@ -21,9 +17,9 @@ import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.lingshf.pianocoach.score.LibraryAssets
+import io.github.lingshf.pianocoach.score.PrivateFolderState
 import io.github.lingshf.pianocoach.score.ScoreEngine
 import io.github.lingshf.pianocoach.score.ScoreInfo
-import io.github.lingshf.pianocoach.ui.KidShelves
 import io.github.lingshf.pianocoach.ui.LibraryScreen
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -102,14 +98,42 @@ class LibraryUiTest {
     }
 
     @Test
-    fun kidShelvesGoByLevelWithAnUnratedShelf() {
+    fun privatePiecesAreMarkedAndTheFolderSaysWhatItAdded() {
+        val base = bundled.first { it.piece != null }
+        val mine = ScoreInfo("private:p-mine", "Private Song", piece = base.piece!!.copy(id = "p-mine", source = "private"))
+        var folder by mutableStateOf<PrivateFolderState?>(null)
+        var picks = 0
+        var removed = 0
         compose.setContent {
-            Column(Modifier.verticalScroll(rememberScrollState())) { KidShelves(bundled + imported, catalog, emptyList(), onOpen = {}) }
+            LibraryScreen(
+                bundled + mine,
+                catalog,
+                LibraryFilter(),
+                emptyList(),
+                null,
+                onFilter = {},
+                onOpen = {},
+                onClose = {},
+                privateFolder = folder,
+                onPickPrivateFolder = { picks++ },
+                onRemovePrivateFolder = { removed++ },
+            )
         }
-        for (level in 1..6) compose.onNodeWithTag("kidShelf-$level").assertExists()
-        compose.onNodeWithText("启蒙 Starter").assertIsDisplayed()
-        compose.onNodeWithText("小星星").assertIsDisplayed()
-        compose.onNodeWithTag("kidShelf-unrated").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithTag("shelf-mine.musicxml").assertExists()
+        compose.onNodeWithTag("addPrivateFolder").performClick()
+        assertEquals(1, picks)
+
+        folder = PrivateFolderState("scores", 1)
+        compose.waitForIdle()
+        compose.onNodeWithTag("privateFolderSummary").assertIsDisplayed()
+        compose.onNodeWithText("Private scores: scores · 1 piece").assertIsDisplayed()
+        compose.onNodeWithTag("libraryList").performScrollToNode(hasTestTag("library-private:p-mine"))
+        compose.onNodeWithText("private", substring = true).assertIsDisplayed()
+        compose.onNodeWithTag("libraryList").performScrollToNode(hasTestTag("privateFolder"))
+        compose.onNodeWithTag("removePrivateFolder").performClick()
+        assertEquals(1, removed)
+
+        folder = PrivateFolderState("scores", 0, "it has no catalog.json")
+        compose.waitForIdle()
+        compose.onNodeWithTag("privateFolderError").assertIsDisplayed()
     }
 }

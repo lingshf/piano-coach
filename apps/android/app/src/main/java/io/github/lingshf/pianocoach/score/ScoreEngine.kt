@@ -1,6 +1,8 @@
 package io.github.lingshf.pianocoach.score
 
 import android.content.Context
+import android.net.Uri
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.sync.Mutex
@@ -13,11 +15,13 @@ import kotlinx.serialization.json.jsonPrimitive
 import pianocoach.score.ExpectedEvent
 import pianocoach.score.ExpectedEventBuilder
 import pianocoach.score.HandSelection
+import pianocoach.score.ImportDetails
 import pianocoach.score.LibraryCatalog
 import pianocoach.score.LibraryPiece
 import pianocoach.score.PageLayout
 import pianocoach.score.PerformanceScore
 import pianocoach.score.PlayedMeasure
+import pianocoach.score.PrivateLibrary
 import pianocoach.score.RendererXml
 import pianocoach.score.ScoreImport
 import pianocoach.score.ScoreRejectedException
@@ -32,7 +36,8 @@ import kotlin.math.abs
 /**
  * A bundled score ([asset] in the APK) or one the user imported ([asset] in app storage).
  * [attribution] is the credit line shown with a bundled third-party piece (AN17); [piece] is its
- * library record (D12), null for an imported score or a bundled one outside the catalog ("Unrated").
+ * library record (D12): an imported score's comes from its import details, and a bundled one outside
+ * the catalog has none ("Unrated").
  */
 data class ScoreInfo(
     val asset: String,
@@ -40,7 +45,17 @@ data class ScoreInfo(
     val imported: Boolean = false,
     val attribution: String? = null,
     val piece: LibraryPiece? = null,
-)
+) {
+    /** An imported score with its library details: titled in the app's language, with a library record. */
+    fun withDetails(details: ImportDetails) = copy(title = details.shownTitle(LibraryAssets.chinese), piece = details.piece("imported:$asset"))
+
+    /** A piece read in place from the private scores folder (docs/ux.md). */
+    val isPrivate: Boolean get() = !imported && piece?.source == PrivateLibrary.SOURCE
+
+    /** The details to edit for an imported score. */
+    val details: ImportDetails?
+        get() = piece?.takeIf { imported }?.let { ImportDetails(it.title, it.composer, it.level, it.tags) }
+}
 
 /**
  * A loaded score: everything Practice and Playback need, independent of layout. Open for test scores.
@@ -204,6 +219,13 @@ data class ScorePage(val svg: String, val layout: PageLayout = PageLayout.EMPTY)
     }
 }
 
+/** The private scores folder (docs/ux.md): how many [pieces] it added, or why none could be ([error]). */
+data class PrivateFolderState(
+    val name: String,
+    val pieces: Int,
+    val error: String? = null,
+)
+
 /** What the app needs from the Score context; [ScoreEngine] is the Verovio implementation. */
 interface ScoreBackend {
     suspend fun listScores(): List<ScoreInfo>
@@ -225,6 +247,24 @@ interface ScoreBackend {
     ): ScoreInfo
 
     /**
+     * Chooses the private scores folder ([uri], a persisted SAF tree) or forgets it (null); the
+     * next [listScores] reads its pieces in place.
+     */
+    suspend fun setPrivateFolder(uri: String?) {}
+
+    /** The private scores folder as the last [listScores] found it; null when none is chosen. */
+    fun privateFolder(): PrivateFolderState? = null
+
+    /**
+     * Saves the library details of an imported score (docs/ux.md) and returns it with them; the
+     * score itself stays as it is.
+     */
+    suspend fun saveDetails(
+        info: ScoreInfo,
+        details: ImportDetails,
+    ): ScoreInfo = info.withDetails(details)
+
+    /**
      * Removes an imported score; bundled scores stay and a copy that is already gone is fine.
      * Throws if the copy is still there afterwards.
      */
@@ -243,7 +283,10 @@ interface ScoreBackend {
  * Score context on Android: bundled or imported MusicXML → Verovio → expected events and SVG pages.
  * All toolkit calls run on one dedicated thread because Verovio is not thread-safe.
  */
-class ScoreEngine(private val context: Context) : ScoreBackend {
+class ScoreEngine(
+    private val context: Context,
+    private val openFolder: (String) -> ScoreFolder = { TreeFolder(context.contentResolver, Uri.parse(it)) },
+) : ScoreBackend {
     private val thread = Executors.newSingleThreadExecutor { r -> Thread(r, "verovio") }.asCoroutineDispatcher()
     private var toolkit: VerovioToolkit? = null
 
@@ -255,6 +298,10 @@ class ScoreEngine(private val context: Context) : ScoreBackend {
     private val importLock = Mutex()
 
     private var loadedCatalog: LibraryCatalog? = null
+
+    private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    @Volatile private var privateState: PrivateFolderState? = null
 
     override suspend fun catalog(): LibraryCatalog? =
         withContext(Dispatchers.IO) {
@@ -287,11 +334,53 @@ class ScoreEngine(private val context: Context) : ScoreBackend {
                     importDir
                         .listFiles { f -> f.isFile && f.name.endsWith(".${ScoreImport.EXTENSION}") }
                         .orEmpty()
-                        .map { f -> ScoreInfo(f.name, titleOf(f.readText()) ?: f.nameWithoutExtension, imported = true) }
+                        .map { f -> ScoreInfo(f.name, f.nameWithoutExtension, imported = true).withDetails(detailsOf(f)) }
                         .sortedWith(compareBy({ it.title.lowercase() }, { it.asset.removeSuffix(".${ScoreImport.EXTENSION}").lowercase() }))
                 }
-            bundled + imported
+            bundled + privateScores() + imported
         }
+
+    override suspend fun setPrivateFolder(uri: String?) {
+        withContext(Dispatchers.IO) {
+            prefs.edit().apply { if (uri == null) remove(PRIVATE_FOLDER) else putString(PRIVATE_FOLDER, uri) }.commit()
+        }
+    }
+
+    override fun privateFolder() = privateState
+
+    /**
+     * The private folder's pieces (docs/ux.md), read in place; none, with the reason in
+     * [privateState], when its catalog is missing or wrong (as on Windows).
+     */
+    private suspend fun privateScores(): List<ScoreInfo> {
+        val uri = prefs.getString(PRIVATE_FOLDER, null)
+        if (uri == null) {
+            privateState = null
+            return emptyList()
+        }
+        val folder = openFolder(uri)
+        val name = runCatching { folder.name }.getOrNull() ?: "Private scores"
+        return try {
+            val shared = catalog() ?: throw IllegalStateException("the app has no library to add them to")
+            val text =
+                folder.read(listOf(PrivateLibrary.CATALOG_FILE))?.decodeToString() ?: throw IllegalArgumentException("it has no ${PrivateLibrary.CATALOG_FILE}")
+            val pieces = PrivateLibrary.load(text, shared) { path -> runCatching { folder.exists(path) }.getOrDefault(false) }
+            privateState = PrivateFolderState(name, pieces.size)
+            pieces.map { p -> ScoreInfo("$PRIVATE_PREFIX${p.id}", p.title.shown(LibraryAssets.chinese).ifBlank { p.id }, piece = p) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            privateState = PrivateFolderState(name, 0, e.message ?: "it could not be read")
+            emptyList()
+        }
+    }
+
+    private fun readPrivate(info: ScoreInfo): String {
+        val uri = prefs.getString(PRIVATE_FOLDER, null) ?: throw IllegalStateException("No private scores folder is chosen")
+        val path = info.piece?.file?.let(PrivateLibrary::segments) ?: throw IllegalStateException("Bad score ${info.asset}")
+        val data = openFolder(uri).read(path) ?: throw IllegalStateException("${info.title} is no longer in your private scores folder")
+        return ScoreImport.musicXml(data)
+    }
 
     override suspend fun importScore(
         displayName: () -> String,
@@ -311,9 +400,40 @@ class ScoreEngine(private val context: Context) : ScoreBackend {
                 } finally {
                     partial.delete()
                 }
-                ScoreInfo(name, ScoreImport.title(xml) ?: target.nameWithoutExtension, imported = true)
+                ScoreInfo(name, target.nameWithoutExtension, imported = true).withDetails(ImportDetails.prefill(xml, target.nameWithoutExtension))
             }
         }
+
+    override suspend fun saveDetails(
+        info: ScoreInfo,
+        details: ImportDetails,
+    ): ScoreInfo =
+        withContext(Dispatchers.IO) {
+            importLock.withLock {
+                val file = importedFile(info)
+                check(file.isFile) { "${info.title} is no longer in this app" }
+                val sidecar = detailsFile(file)
+                val partial = File(importDir, "${sidecar.name}.partial")
+                try {
+                    partial.writeText(details.encode())
+                    // renameTo does not replace on every file system.
+                    if (!partial.renameTo(sidecar)) {
+                        sidecar.delete()
+                        check(partial.renameTo(sidecar)) { "Could not save the details of ${info.title}" }
+                    }
+                } finally {
+                    partial.delete()
+                }
+                info.withDetails(details)
+            }
+        }
+
+    /** Saved details, or ones prefilled from the file for a score imported before they existed. */
+    private fun detailsOf(file: File): ImportDetails =
+        detailsFile(file).takeIf { it.isFile }?.let { runCatching { ImportDetails.decode(it.readText()) }.getOrNull() }
+            ?: ImportDetails.prefill(file.readText(), file.nameWithoutExtension)
+
+    private fun detailsFile(score: File) = File(importDir, "${score.name}.$DETAILS_EXTENSION")
 
     override suspend fun deleteScore(info: ScoreInfo) {
         if (!info.imported) return
@@ -321,6 +441,7 @@ class ScoreEngine(private val context: Context) : ScoreBackend {
             importLock.withLock {
                 val file = importedFile(info)
                 if (!file.delete() && file.exists()) throw IOException("the stored copy could not be removed")
+                detailsFile(file).delete()
             }
         }
     }
@@ -365,7 +486,12 @@ class ScoreEngine(private val context: Context) : ScoreBackend {
         }
 
     /** The MusicXML of [info]. */
-    private fun read(info: ScoreInfo): String = if (info.imported) importedFile(info).readText() else readBundled(info.asset)
+    internal fun read(info: ScoreInfo): String =
+        when {
+            info.imported -> importedFile(info).readText()
+            info.isPrivate -> readPrivate(info)
+            else -> readBundled(info.asset)
+        }
 
     private fun loadInto(
         info: ScoreInfo,
@@ -429,6 +555,10 @@ class ScoreEngine(private val context: Context) : ScoreBackend {
         const val VEROVIO_VERSION = "6.4.1"
         private const val SCORES_DIR = "scores"
         private const val IMPORT_DIR = "imported"
+        private const val DETAILS_EXTENSION = "details.json"
+        private const val PREFS = "scores"
+        private const val PRIVATE_FOLDER = "privateFolder"
+        const val PRIVATE_PREFIX = "private:"
         private const val DATA_ZIP = "verovio-data.zip"
         private const val TIMEMAP_OPTIONS = """{"includeMeasures": true, "includeRests": false}"""
 

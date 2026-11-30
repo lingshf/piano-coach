@@ -8,7 +8,7 @@ public sealed record ProfileState(IReadOnlyList<Profile> Profiles, string? SetAs
 /// <c>profiles.json</c> and one <c>history-{id}.json</c> per profile in the app's private local folder (W16; never uploaded).
 /// The first load after an upgrade creates the default profile and copies the old <c>history.json</c> into it before the
 /// profiles list is written, then renames the old file to <c>history.json.migrated</c>; a load cut short repeats the copy, so
-/// no session is lost. Creating, changing and deleting profiles needs an open <see cref="ParentGate"/> (parent area).
+/// no session is lost.
 /// </summary>
 public sealed class ProfileStore(string dir) : IDisposable
 {
@@ -24,43 +24,24 @@ public sealed class ProfileStore(string dir) : IDisposable
 
     private string HistoryPath(string id) => Path.Combine(Dir, $"history-{id}.json");
 
-    public Task<ProfileState> LoadAsync() => RunAsync(null, null);
+    public Task<ProfileState> LoadAsync() => RunAsync(null);
 
-    /// <summary>Adds a profile; throws <see cref="UnauthorizedAccessException"/> unless <paramref name="parent"/> is open, <see cref="ArgumentException"/> if it is not allowed.</summary>
-    public Task<ProfileState> CreateAsync(ParentGate parent, string name, string avatar, ProfileMode mode) =>
-        RunAsync(parent, list => Profiles.Add(list, Guid.NewGuid().ToString("N"), name, avatar, mode));
+    /// <summary>Adds a profile; throws <see cref="ArgumentException"/> if it is not allowed.</summary>
+    public Task<ProfileState> CreateAsync(string name, string avatar) =>
+        RunAsync(list => Profiles.Add(list, Guid.NewGuid().ToString("N"), name, avatar));
 
-    /// <summary>
-    /// Renames a profile and, with <paramref name="hiddenLevels"/>, sets its hidden levels too: one parent check and one
-    /// write, so both changes are saved or neither is.
-    /// </summary>
-    public Task<ProfileState> ChangeAsync(ParentGate parent, string id, string name, string avatar, ProfileMode mode, IEnumerable<int>? hiddenLevels = null)
-    {
-        var hidden = hiddenLevels?.ToList();
-        return RunAsync(parent, list =>
-        {
-            var changed = Profiles.Change(list, id, name, avatar, mode);
-            return hidden is null ? changed : Profiles.HideLevels(changed, id, hidden);
-        });
-    }
-
-    /// <summary>Sets the levels the profile's kid shelves leave out.</summary>
-    public Task<ProfileState> HideLevelsAsync(ParentGate parent, string id, IEnumerable<int> levels) =>
-        RunAsync(parent, list => Profiles.HideLevels(list, id, levels));
+    /// <summary>Renames a profile or gives it a new avatar, in one write.</summary>
+    public Task<ProfileState> ChangeAsync(string id, string name, string avatar) =>
+        RunAsync(list => Profiles.Change(list, id, name, avatar));
 
     /// <summary>Deletes a profile and its practice history.</summary>
-    public Task<ProfileState> DeleteAsync(ParentGate parent, string id) =>
-        RunAsync(parent, list => Profiles.Remove(list, id), deleted: id);
+    public Task<ProfileState> DeleteAsync(string id) =>
+        RunAsync(list => Profiles.Remove(list, id), deleted: id);
 
     public void Dispose() => _gate.Dispose();
 
-    private async Task<ProfileState> RunAsync(ParentGate? parent, Func<IReadOnlyList<Profile>, IReadOnlyList<Profile>>? change, string? deleted = null)
+    private async Task<ProfileState> RunAsync(Func<IReadOnlyList<Profile>, IReadOnlyList<Profile>>? change, string? deleted = null)
     {
-        if (change is not null && parent?.IsOpen != true)
-        {
-            throw new UnauthorizedAccessException("Profiles are changed in the parent area.");
-        }
-
         await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
@@ -210,7 +191,7 @@ public sealed class ProfileStore(string dir) : IDisposable
             }
 
             File.Delete(HistoryStore.RetiredPath(history));
-            IReadOnlyList<Profile> list = [new Profile(Profiles.DefaultId, Profiles.DefaultName, "🙂", ProfileMode.Adult, Profiles.AdultGoalMinutes)];
+            IReadOnlyList<Profile> list = [new Profile(Profiles.DefaultId, Profiles.DefaultName, "🙂", Profiles.DefaultGoalMinutes)];
             if (migrated)
             {
                 File.WriteAllBytes(HistoryStore.RetiredPath(LegacyHistoryPath), []);
@@ -260,7 +241,7 @@ public sealed class ProfileStore(string dir) : IDisposable
         var ids = Directory.EnumerateFiles(Dir, "history-*.json").Where(f => f.EndsWith(".json", StringComparison.Ordinal)).Concat(pending)
             .Select(f => Path.GetFileNameWithoutExtension(f)["history-".Length..])
             .Distinct(StringComparer.Ordinal)
-            .Where(id => Profiles.IsValid(new Profile(id, "x", "🙂", ProfileMode.Adult, 1)))
+            .Where(id => Profiles.IsValid(new Profile(id, "x", "🙂", 1)))
             .OrderBy(id => id == Profiles.DefaultId ? 0 : 1).ThenBy(id => File.GetLastWriteTimeUtc(File.Exists(HistoryPath(id)) ? HistoryPath(id) : HistoryPath(id) + ".deleting")).ThenBy(id => id, StringComparer.Ordinal)
             .Take(Profiles.MaxProfiles)
             .ToList();
@@ -269,6 +250,6 @@ public sealed class ProfileStore(string dir) : IDisposable
             ids.Add(Profiles.DefaultId);
         }
 
-        return [.. ids.Select((id, i) => new Profile(id, id == Profiles.DefaultId ? Profiles.DefaultName : $"Player {i + 1}", "🙂", ProfileMode.Adult, Profiles.AdultGoalMinutes))];
+        return [.. ids.Select((id, i) => new Profile(id, id == Profiles.DefaultId ? Profiles.DefaultName : $"Player {i + 1}", "🙂", Profiles.DefaultGoalMinutes))];
     }
 }

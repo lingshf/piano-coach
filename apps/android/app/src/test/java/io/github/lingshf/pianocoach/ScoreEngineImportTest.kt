@@ -10,6 +10,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import pianocoach.score.Bilingual
+import pianocoach.score.ImportDetails
 import pianocoach.score.ScoreImportException
 import java.io.File
 
@@ -27,7 +29,7 @@ class ScoreEngineImportTest {
             val xml = "<score-partwise><work><work-title>Mine</work-title></work></score-partwise>"
             val a = engine.importScore({ "../x/Mine.xml" }) { xml.byteInputStream() }
             val b = engine.importScore({ "Mine.mxl" }) { xml.byteInputStream() }
-            assertEquals(ScoreInfo("Mine.musicxml", "Mine", imported = true), a)
+            assertEquals(ScoreInfo("Mine.musicxml", "Mine", imported = true).withDetails(ImportDetails(Bilingual("", "Mine"))), a)
             assertEquals("Mine 2.musicxml", b.asset)
             assertEquals(setOf("Mine.musicxml", "Mine 2.musicxml"), dir.list()!!.toSet())
             assertEquals(bundled + listOf(a, b), engine.listScores())
@@ -40,11 +42,20 @@ class ScoreEngineImportTest {
             }
             assertEquals("nothing stored for a rejected file", 2, dir.list()!!.size)
 
-            engine.deleteScore(a)
-            engine.deleteScore(a)
+            // Saved details (docs/ux.md) sit beside the copy, list with it and go with it.
+            val details = ImportDetails(Bilingual("我的", "Mine"), Bilingual("", "Me"), 3, setOf("waltz"))
+            val saved = engine.saveDetails(a, details)
+            assertEquals(details, saved.details)
+            assertEquals(bundled + listOf(saved, b), engine.listScores())
+            File(dir, "Mine 2.musicxml.details.json").writeText("not json")
+            assertEquals("unreadable details fall back to the file's own", b, engine.listScores().last())
+
+            engine.deleteScore(saved)
+            engine.deleteScore(saved)
             engine.deleteScore(bundled.first())
             assertEquals(bundled + listOf(b), engine.listScores())
             assertFalse(File(dir, "Mine.musicxml").exists())
+            assertFalse(File(dir, "Mine.musicxml.details.json").exists())
 
             // A directory with content cannot be deleted, so removal fails and says so.
             val stuck = File(dir, "Stuck.musicxml").apply { mkdirs() }

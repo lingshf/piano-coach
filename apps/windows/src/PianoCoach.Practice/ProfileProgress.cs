@@ -3,7 +3,7 @@ namespace PianoCoach.Practice;
 /// <summary>One score in a profile's progress: its best stars and how often and when it was last practised.</summary>
 public sealed record ScoreProgress(string ScoreId, string Title, int BestStars, int Sessions, DateTimeOffset LastPlayed);
 
-/// <summary>A profile's practice at a glance for the parent area (W18), from its own history only.</summary>
+/// <summary>A profile's practice at a glance for 👥 Profiles (W18), from its own history only.</summary>
 public sealed record ProgressSummary(
     int Sessions,
     TimeSpan Total,

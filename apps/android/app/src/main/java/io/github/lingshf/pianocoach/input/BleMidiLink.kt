@@ -80,7 +80,11 @@ internal class BleMidiLink(
         gen: Int,
         done: (Boolean) -> Unit,
     ) {
-        if (device.bondState == BluetoothDevice.BOND_BONDED) return done(true)
+        if (device.bondState == BluetoothDevice.BOND_BONDED) {
+            // Already paired: still nothing continues once the request is stale (M0 on #81).
+            if (current == gen) done(true)
+            return
+        }
         val token = Any()
         val finished = AtomicBoolean(false)
         lateinit var receiver: BroadcastReceiver
@@ -95,7 +99,7 @@ internal class BleMidiLink(
         }
 
         fun finish(paired: Boolean) {
-            if (end()) done(paired)
+            if (end() && current == gen) done(paired)
         }
         cancel = { end() }
         receiver =

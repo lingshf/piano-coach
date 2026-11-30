@@ -23,7 +23,6 @@ public sealed partial class MainWindow : Window
     private static readonly Color MatchedKey = Colors.LightGreen;
     private static readonly Color ExpectedKey = Color.FromArgb(255, 150, 200, 255);
     private static readonly Color WrongKey = Color.FromArgb(255, 235, 80, 80);
-    private static readonly Color TryAgainKey = Color.FromArgb(255, 255, 159, 67); // kid mode: orange, never red (W16)
 
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly MidiInputService _input = new();
@@ -71,6 +70,7 @@ public sealed partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        InitShell();
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1400, 900));
         _demo = new DemoPlayer(
             async () => MidiInputService.FakePianoEnabled ? new SilentDemoOutput() : await SynthOutput.OpenAsync(),
@@ -294,7 +294,7 @@ public sealed partial class MainWindow : Window
     }
     /// <summary>
     /// A score in the picker: a library piece bundled with the app, or imported by the user into <see cref="ImportedScoresDir"/>
-    /// (a piece with no level: the "未分级 Unrated" shelf). <see cref="Title"/> is the English title.
+    /// (a piece with no level: "未分级 Unrated" in the Library). <see cref="Title"/> is the English title.
     /// </summary>
     private sealed record ScoreEntry(string Title, string Path, bool Imported, Piece Piece)
     {
@@ -589,7 +589,7 @@ public sealed partial class MainWindow : Window
         FromPassBox.Maximum = times;
         FromPassBox.Value = 1;
         _fromPassNeeded = times > 1;
-        FromPassBox.Visibility = _fromPassNeeded && !Kid ? Visibility.Visible : Visibility.Collapsed;
+        FromPassBox.Visibility = _fromPassNeeded ? Visibility.Visible : Visibility.Collapsed;
         if (place?.Clamp(last, times) is { } kept)
         {
             SectionCheck.IsChecked = kept.Section;
@@ -641,7 +641,7 @@ public sealed partial class MainWindow : Window
 
     private static string Ordinal(int n) => n + ((n % 100) is 11 or 12 or 13 ? "th" : (n % 10) switch { 1 => "st", 2 => "nd", 3 => "rd", _ => "th" });
 
-    private bool TempoMode => !Kid && ModeBox.SelectedIndex == 1; // a kid practises in wait mode (W16)
+    private bool TempoMode => ModeBox.SelectedIndex == 1;
 
     private void NewSession()
     {
@@ -663,11 +663,10 @@ public sealed partial class MainWindow : Window
             _drawn[pe] = ev;
             events.Add(pe);
         }
-        var section = !Kid && SectionCheck.IsChecked == true && !double.IsNaN(FromBox.Value) && !double.IsNaN(ToBox.Value)
+        var section = SectionCheck.IsChecked == true && !double.IsNaN(FromBox.Value) && !double.IsNaN(ToBox.Value)
             ? new Section((int)FromBox.Value, (int)ToBox.Value, double.IsNaN(FromPassBox.Value) ? 1 : (int)FromPassBox.Value)
             : null;
-        // A kid's goal is one clean pass, so the stars come after one play-through without a wrong note (W16).
-        var goal = Kid ? 1 : double.IsNaN(GoalBox.Value) ? PracticeSession.DefaultGoal : (int)GoalBox.Value;
+        var goal = double.IsNaN(GoalBox.Value) ? PracticeSession.DefaultGoal : (int)GoalBox.Value;
         RememberSetup(section, goal);
         Score.ResumeFollow(jump: false); // R8.11: a new (section) practice jumps to its start
         try
@@ -697,7 +696,7 @@ public sealed partial class MainWindow : Window
             Show(InfoBarSeverity.Warning, NothingToPractice, ex.Message);
         }
 
-        GoalBox.Visibility = TempoMode || Kid ? Visibility.Collapsed : Visibility.Visible;
+        GoalBox.Visibility = TempoMode ? Visibility.Collapsed : Visibility.Visible;
         StartButton.Visibility = MetronomeCheck.Visibility = TempoBox.Visibility = TempoMode ? Visibility.Visible : Visibility.Collapsed;
         ResetPracticeView();
     }
@@ -828,23 +827,16 @@ public sealed partial class MainWindow : Window
 
         var result = _session.Play(pitch, time);
         _lastWrong = result == GradeResult.Wrong ? pitch : null;
-        if (Kid)
+        LastResultText.Text = result switch
         {
-            ShowKidFeedback(result);
-        }
-        else
-        {
-            LastResultText.Text = result switch
-            {
-                GradeResult.Wrong => $"Wrong note: {NoteName(pitch)}",
-                GradeResult.PassCompleted => "Pass done. Back to the start of the section.",
-                GradeResult.GoalReached => $"Goal reached: {_session.Goal} clean passes in a row!",
-                GradeResult.PassLimitReached => $"Stopped after {PracticeSession.PassLimit} passes.",
-                GradeResult.Ignored => _session.Paused ? "Paused." : LastResultText.Text,
-                _ => "",
-            };
-        }
-        if (result is GradeResult.GoalReached && !Kid)
+            GradeResult.Wrong => $"Wrong note: {NoteName(pitch)}",
+            GradeResult.PassCompleted => "Pass done. Back to the start of the section.",
+            GradeResult.GoalReached => $"Goal reached: {_session.Goal} clean passes in a row!",
+            GradeResult.PassLimitReached => $"Stopped after {PracticeSession.PassLimit} passes.",
+            GradeResult.Ignored => _session.Paused ? "Paused." : LastResultText.Text,
+            _ => "",
+        };
+        if (result is GradeResult.GoalReached)
         {
             Show(InfoBarSeverity.Success, "Goal reached", LastResultText.Text);
         }
@@ -855,24 +847,6 @@ public sealed partial class MainWindow : Window
         }
 
         Refresh();
-    }
-
-    /// <summary>Kid feedback (W16): never red and never "wrong"; a gentle "try again" in orange, a green "good".</summary>
-    private void ShowKidFeedback(GradeResult result)
-    {
-        var (text, brush) = result switch
-        {
-            GradeResult.Wrong => ("🧡 再试一次 · Try again", "PcTryAgainBrush"),
-            GradeResult.Match or GradeResult.EventCompleted => ("✅ 很好！ · Good!", "PcGoodBrush"),
-            GradeResult.PassCompleted => ("👏 再从头弹一遍 · Once more from the start", "PcGoodBrush"),
-            GradeResult.GoalReached or GradeResult.PassLimitReached => ("🌟 完成啦！ · All done!", "PcGoodBrush"),
-            _ => (null, null),
-        };
-        if (text is not null)
-        {
-            LastResultText.Text = text;
-            LastResultText.Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources[brush];
-        }
     }
 
     private void Refresh()
@@ -892,12 +866,6 @@ public sealed partial class MainWindow : Window
             return;
         }
         var cur = _session.Finished ? null : _session.CurrentEvent;
-        if (Kid)
-        {
-            ProgressText.Text = cur is null ? $"🎵 第 {_session.Pass} 遍 · Pass {_session.Pass}" : $"🎵 第 {_session.Pass} 遍 · Pass {_session.Pass} · 第 {cur.Measure} 小节 · Bar {cur.Measure}";
-            return;
-        }
-
         ProgressText.Text = (cur is null ? $"Finished · clean streak {_session.Streak}/{_session.Goal}" : $"Pass {_session.Pass} in progress · clean streak {_session.Streak}/{_session.Goal}") +
             (cur is null ? "" : $" · {MeasureLabel(cur)}, beat {cur.Beat:0.##}: {string.Join(" ", cur.Pitches.Select(NoteName))}") +
             (_session.Paused ? " · paused" : "");
@@ -958,7 +926,7 @@ public sealed partial class MainWindow : Window
 
         if (_lastWrong is { } w)
         {
-            keys[w] = Kid ? TryAgainKey : WrongKey;
+            keys[w] = WrongKey;
         }
 
         return ev.NoteIds.Count > 0 ? ev.NoteIds[0] : null;
@@ -1270,7 +1238,7 @@ public sealed partial class MainWindow : Window
         _demoFollowId = null;
         _demoNotes.Clear();
         _demoPitches.Clear();
-        DemoButton.Content = "▶ Demo";
+        DemoButton.Content = "Demo";
         LastResultText.Text = "";
         ReleaseFromDemo();
         Refresh();
@@ -1391,6 +1359,7 @@ public sealed partial class MainWindow : Window
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(ConnectButton, name);
         ToolTipService.SetToolTip(ConnectButton, isConnected ? name : _connectedDevice is null ? "Connect to the picked device" : $"{name}; Connect switches to the picked device");
         DisconnectButton.IsEnabled = _connectedDevice is not null;
+        UpdateDevicePill();
     }
 
     private async void OnConnect(object sender, RoutedEventArgs e)
@@ -1465,11 +1434,12 @@ public sealed partial class MainWindow : Window
 
     /// <summary>
     /// W17: with the computer keyboard connected, letter keys play notes through the same input path as a piano, unless
-    /// a text box has the focus, Ctrl or Alt is held, or the profile picker is open. Key-ups always release.
+    /// a text box has the focus, Ctrl or Alt is held, the profile picker is open or another page than practice is shown.
+    /// Key-ups always release.
     /// </summary>
     private void OnKey(Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e, bool down)
     {
-        if (_input.ConnectedKeyboard is not { } keys || e.Key is < Windows.System.VirtualKey.A or > Windows.System.VirtualKey.Z || (down && _quickFix is not null))
+        if (_input.ConnectedKeyboard is not { } keys || e.Key is < Windows.System.VirtualKey.A or > Windows.System.VirtualKey.Z || (down && (_quickFix is not null || _screen != Screen.Practice)))
         {
             return;
         }
@@ -1500,9 +1470,7 @@ public sealed partial class MainWindow : Window
         Keyboard.SetLabels(keys?.Labels ?? new Dictionary<int, char>());
         var map = keys is null ? "" : $"Keys: {keys.Describe()}";
         KeyMapText.Text = map;
-        KidKeyMap.Text = keys is null ? "" : $"⌨️ {keys.Describe()}";
-        KeyMapText.Visibility = KidKeyMap.Visibility = keys is null ? Visibility.Collapsed : Visibility.Visible;
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(KidKeyMap, KidKeyMap.Text);
+        KeyMapText.Visibility = keys is null ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void OnDeviceLost(MidiDeviceEntry device)

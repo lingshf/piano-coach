@@ -8,8 +8,9 @@ and follows the [domain](../../docs/domain.md).
 
 ## Install (sideload)
 
-1. Open the latest green run of the **android** workflow on branch `android-native` and download
-   the `piano-coach-debug-apk` artifact (a zip containing `app-debug.apk`).
+1. Open the latest green run of the **android** workflow on branch `main` and download
+   the `piano-coach-debug-apk` artifact (a zip containing `app-debug.apk`), or run
+   `gh run download <run-id> -n piano-coach-debug-apk`.
 2. Copy the APK to the tablet/phone and open it (allow "Install unknown apps" for your file
    manager), or run `adb install -r app-debug.apk`.
 
@@ -90,11 +91,10 @@ The app bundles the 43 pieces of the song catalog (`fixtures/library/catalog.jso
 Chinese or English title, composer or pinyin (whole syllables or initials: `mlh` finds 茉莉花),
 pick a level, filter by period, type, origin, skill (OR within a group, AND across groups) and
 length, and sort by level, title or recently practised. Each row shows both titles, the level,
-key, metre and length; ⓘ shows the piece's tags and its attribution. Kid mode has a shelf per
-level with best stars and opens at the highest level with a starred piece. Imported scores and
-bundled pieces outside the catalog sit on the **未分级 Unrated** shelf. Pieces from PDMX show their
-credit under the score, and **Licenses → Music credits** lists every attribution. Not yet done:
-asking for titles, level and tags on import, and hiding levels from a kid's shelves.
+key, metre and length; ⓘ shows the piece's tags and its attribution. Imported scores join the
+library with the details you give them (below); without a level, and for bundled pieces outside the
+catalog, they show as **未分级 Unrated**. Pieces from PDMX show their
+credit under the score, and **Licenses → Music credits** lists every attribution.
 
 Also bundled outside the catalog: two longer public-domain pieces for practising page
 turns, a simplified Bach Prelude in C (BWV 846, 35 measures, 6 pages on a tablet) and Pachelbel's
@@ -142,10 +142,30 @@ provider (Downloads, Drive…).
 - The app keeps its own copy in private app storage (as `.musicxml`; " 2", " 3"… if the name is
   taken). It does not keep access to the original: the permission is not persisted, and changing
   or deleting the original does not affect the copy.
+- After an import, **Piece details** asks for both titles, composer, level and tags, prefilled
+  from the file (its work or movement title and `<creator type="composer">`; "小星星 / Twinkle" fills
+  both titles). Tags are separated by commas and stored as lower-case slugs (`hands together` →
+  `hands-together`). **Not now** keeps the prefilled details; **Details** next to an imported score
+  edits them later. They are saved beside the copy (`<name>.musicxml.details.json`), and scores
+  imported before details existed get them from their file.
 - **Remove** next to an imported score deletes only that copy, after you confirm; bundled scores
   cannot be removed. If something goes wrong the reason is shown under the import button and the current
   score and practice stay as they were.
 - Imported scores never leave the device: they are not in the repository or the CI artifacts.
+
+### Private scores (a lingshf/scores checkout)
+
+In the library, **Add private scores folder…** opens the system folder picker; choose a local
+checkout of the private `lingshf/scores` repo. Its pieces join the library and are read in place:
+nothing is copied into the app, the repository or the CI artifacts. The app keeps read access to
+that one folder (a persisted grant) and gives it up on **Change** or **Remove**.
+
+- The checkout's `catalog.json` uses the library format, with each `file` relative to the checkout.
+  Its levels and tag vocabulary must be the app's own.
+- Only pieces whose source is `private` are accepted; none may reuse a built-in id or another
+  private id, and every `file` must stay inside the checkout (no `..`, absolute paths or `\`).
+  Any such piece rejects the whole private catalog, and the library says why.
+- A piece whose file is missing is skipped. History and stars are kept under `private:<id>`.
 
 ## Practice history
 

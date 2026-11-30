@@ -2,7 +2,6 @@ package io.github.lingshf.pianocoach.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,13 +13,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -41,9 +37,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.lingshf.pianocoach.score.LibraryAssets
+import io.github.lingshf.pianocoach.score.PrivateFolderState
 import io.github.lingshf.pianocoach.score.ScoreInfo
 import pianocoach.practice.HistoryEntry
-import pianocoach.practice.PracticeHistory
 import pianocoach.score.LibraryCatalog
 import pianocoach.score.LibraryFilter
 import pianocoach.score.LibraryPiece
@@ -62,8 +58,8 @@ fun BothTitles(
     chinese: Boolean = LibraryAssets.chinese,
 ) {
     val title = info.piece?.title
-    Text(title?.inLanguage(chinese) ?: info.title, style = big)
-    title?.other(chinese)?.let { Text(it, style = small, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    Text(title?.shown(chinese)?.ifBlank { null } ?: info.title, style = big)
+    title?.second(chinese)?.let { Text(it, style = small, color = MaterialTheme.colorScheme.onSurfaceVariant) }
 }
 
 private fun levelName(
@@ -99,6 +95,9 @@ fun LibraryScreen(
     onFilter: (LibraryFilter) -> Unit,
     onOpen: (ScoreInfo) -> Unit,
     onClose: () -> Unit,
+    privateFolder: PrivateFolderState? = null,
+    onPickPrivateFolder: (() -> Unit)? = null,
+    onRemovePrivateFolder: () -> Unit = {},
 ) {
     val chinese = LibraryAssets.chinese
     var detail by remember { mutableStateOf<ScoreInfo?>(null) }
@@ -117,6 +116,9 @@ fun LibraryScreen(
                         if (filter.active) TextButton(onClick = { onFilter(LibraryFilter(sort = filter.sort)) }) { Text("Clear filters") }
                         TextButton(onClick = onClose, modifier = Modifier.testTag("libraryClose")) { Text("Close") }
                     }
+                }
+                if (onPickPrivateFolder != null) {
+                    item { PrivateFolderRow(privateFolder, onPickPrivateFolder, onRemovePrivateFolder) }
                 }
                 item {
                     OutlinedTextField(
@@ -223,7 +225,17 @@ fun LibraryScreen(
                         Column(Modifier.weight(1f)) {
                             BothTitles(s, MaterialTheme.typography.titleMedium, MaterialTheme.typography.bodySmall, chinese)
                             val p = s.piece
-                            val facts = listOfNotNull(p?.composer?.inLanguage(chinese), p?.key, p?.metre, lengthText(p), "imported".takeIf { s.imported })
+                            val facts =
+                                listOfNotNull(
+                                    p?.composer?.shown(chinese)?.ifBlank {
+                                        null
+                                    },
+                                    p?.key,
+                                    p?.metre,
+                                    lengthText(p),
+                                    "imported".takeIf { s.imported },
+                                    "private".takeIf { s.isPrivate },
+                                )
                             if (facts.isNotEmpty()) Text(facts.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
                         }
                         TextButton(onClick = { detail = s }, modifier = Modifier.testTag("libraryInfo-${s.asset}")) { Text("ⓘ") }
@@ -249,17 +261,20 @@ fun PieceDetail(
         title = { Column { BothTitles(info, MaterialTheme.typography.titleLarge, MaterialTheme.typography.titleSmall, chinese) } },
         text = {
             Column(Modifier.testTag("pieceDetail"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                p?.composer?.let { Text("${it.inLanguage(chinese)} · ${it.other(chinese)}") }
+                p?.composer?.takeIf { it.shown(chinese).isNotBlank() }?.let { c ->
+                    Text(listOfNotNull(c.shown(chinese), c.second(chinese)).joinToString(" · "))
+                }
                 Text(levelName(catalog, p?.level))
                 if (p != null) {
                     listOfNotNull(p.key, p.metre, lengthText(p)).takeIf { it.isNotEmpty() }?.let { Text(it.joinToString(" · ")) }
+                    // A tag outside the vocabulary (an imported piece's own) shows as typed.
                     val tags =
-                        p.tags.mapNotNull { t ->
+                        p.tags.map { t ->
                             catalog
                                 ?.facetOf(t)
                                 ?.values
                                 ?.get(t)
-                                ?.inLanguage(chinese)
+                                ?.inLanguage(chinese) ?: t
                         }
                     if (tags.isNotEmpty()) Text(tags.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
                 }
@@ -267,6 +282,7 @@ fun PieceDetail(
                     Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("pieceAttribution"))
                 }
                 if (info.imported) Text("Imported by you", style = MaterialTheme.typography.bodySmall)
+                if (info.isPrivate) Text("Private: read from your scores folder", style = MaterialTheme.typography.bodySmall)
             }
         },
         confirmButton = { TextButton(onClick = onClose) { Text("Close") } },
@@ -274,52 +290,36 @@ fun PieceDetail(
 }
 
 /**
- * Kid shelves (docs/ux.md "Library"): one per level from 启蒙 up, big cards with both titles and
- * the profile's best stars, then "未分级 Unrated". [onShelfY] reports each shelf's top so the home
- * can scroll to the highest level with a starred piece.
+ * The private scores folder (docs/ux.md): a lingshf/scores checkout whose private pieces join the
+ * library, read in place; says how many it added or why it added none.
  */
 @Composable
-fun KidShelves(
-    scores: List<ScoreInfo>,
-    catalog: LibraryCatalog?,
-    history: List<HistoryEntry>,
-    onOpen: (ScoreInfo) -> Unit,
-    shelfModifier: (Int?) -> Modifier = { Modifier },
+private fun PrivateFolderRow(
+    folder: PrivateFolderState?,
+    onPick: () -> Unit,
+    onRemove: () -> Unit,
 ) {
-    val chinese = LibraryAssets.chinese
-    val levels: List<Int?> = catalog?.levels?.map { it.level }.orEmpty() + listOf(null)
-    levels.forEach { level ->
-        val pieces = scores.filter { (if (catalog == null) null else it.piece?.level) == level }
-        if (pieces.isEmpty()) return@forEach
-        Column(shelfModifier(level).testTag("kidShelf-${level ?: "unrated"}"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(if (catalog == null) "Songs" else levelName(catalog, level), style = MaterialTheme.typography.titleLarge)
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                pieces.forEach { s ->
-                    Card(
-                        Modifier
-                            .width(200.dp)
-                            .heightIn(min = 112.dp)
-                            .clickable { onOpen(s) }
-                            .testTag("shelf-${s.asset}"),
-                    ) {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            BothTitles(s, MaterialTheme.typography.titleMedium, MaterialTheme.typography.bodyMedium, chinese)
-                            StarsRow(PracticeHistory.bestStars(history, AppCore.historyId(s)) ?: 0, size = 24)
-                        }
-                    }
-                }
-            }
+    Column(Modifier.fillMaxWidth().testTag("privateFolder")) {
+        if (folder == null) {
+            TextButton(onClick = onPick, modifier = Modifier.testTag("addPrivateFolder")) { Text("Add private scores folder…") }
+            return@Column
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Private scores: ${folder.name} · ${folder.pieces} ${if (folder.pieces == 1) "piece" else "pieces"}",
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f).testTag("privateFolderSummary"),
+            )
+            TextButton(onClick = onPick, modifier = Modifier.testTag("changePrivateFolder")) { Text("Change") }
+            TextButton(onClick = onRemove, modifier = Modifier.testTag("removePrivateFolder")) { Text("Remove") }
+        }
+        folder.error?.let {
+            Text(
+                "No private pieces were added: $it.",
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.testTag("privateFolderError"),
+            )
         }
     }
-}
-
-/** The shelf the kid home scrolls to: the highest level with a starred piece, else the first (docs/ux.md). */
-fun kidStartLevel(
-    scores: List<ScoreInfo>,
-    catalog: LibraryCatalog?,
-    history: List<HistoryEntry>,
-): Int? {
-    if (catalog == null) return null
-    val starred = scores.filter { (PracticeHistory.bestStars(history, AppCore.historyId(it)) ?: 0) > 0 }.mapNotNull { it.piece?.level }
-    return starred.maxOrNull() ?: catalog.levels.firstOrNull()?.level
 }
