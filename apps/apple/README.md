@@ -73,14 +73,12 @@ view at 50 %, 100 % and 200 %, on an iPhone and an iPad simulator.
 
 The library is the D12 song catalog (`fixtures/library/catalog.json`, 43 pieces in levels 1–6, plus the C
 major scale as a level 1 warm-up), bundled as `library/` with its scores; each piece's `attribution` shows
-under the score and in About. Adult mode has a level picker, chips for each tag facet (OR within a facet,
+under the score and in About. The library has a level picker, chips for each tag facet (OR within a facet,
 AND across) and for length, sorting by level, title or recently practised, and one search box for the
-Chinese and English titles, composer and pinyin ("mlh" finds 茉莉花). Rows and cards show both titles. Kid
-mode has a shelf per level, opened at the highest level with a starred piece. Imported scores have no level
-and sit on the "未分级 Unrated" shelf. The earlier built-in scores keep their ids (`twinkle`, `pdmx/fur-elise`,
+Chinese and English titles, composer and pinyin ("mlh" finds 茉莉花). Rows show both titles. Sorted by
+level, the list has a section per level; imported scores without a level sit under "未分级 Unrated". The earlier built-in scores keep their ids (`twinkle`, `pdmx/fur-elise`,
 …), so their history and stars carry over. The filter logic is `Score/Core/Library.swift`, tested in
-`LibraryCatalogTests`. Not yet: entering titles, level and tags when importing, and hiding levels from a
-kid's shelves in the parent area.
+`LibraryCatalogTests`.
 
 ## Piano sound
 
@@ -177,16 +175,14 @@ missed, a chord by its latest note. Each click is a short note that stops when p
 the metronome is switched off. The report adds the grade counts and your mean (signed and absolute)
 timing offset. Wait mode is unchanged.
 
-### Profiles, kid mode and stars
+### Profiles and stars
 
-Each family member has a local profile (up to 6; nickname, picture, kid or adult mode); tap the
-profile picture at the top left to switch. Adding, changing or deleting profiles, connecting the piano,
-importing and deleting scores sit in the **Parent area** behind a parent gate (a sum of two numbers,
-open for 5 minutes). A kid profile gets a home screen with *Continue*, a daily goal, the week's
-stickers and big piece cards; practice there is wait mode with one clean pass, big buttons (hands,
-*Listen* with tortoise/rabbit/normal speed, *Start*, *Pause*, *Stop*) and an orange *Try again*
-instead of red errors. Every saved session earns 0–3 stars (shared rule R9; best stars show on each
-piece). Adults keep the full screen described above.
+Everyone who plays on the device can have a profile (up to 6; nickname and picture), each with their own
+history and stars; tap the picture at the top left to switch, and add, rename or delete profiles under
+**Profiles** in the menu. Every user gets the same library and practice screen. Every saved session earns
+0–3 stars (shared rule R9; best stars show on each piece). Each profile keeps its practice days and a daily goal
+(20 minutes for new profiles). Profiles saved by earlier versions with a kid or adult mode or hidden levels
+still load; those settings are dropped.
 
 ### History
 
@@ -208,6 +204,14 @@ Under *My scores*, tap *Import from Files…* and pick MusicXML (`.musicxml`, `.
 `.mxl` files from iCloud Drive or any file provider. The app checks the content and keeps a copy in
 its own storage on the device; swipe left to delete. Imported scores never go into this public repo,
 CI or the IPA, so keep your own transcriptions in a private folder or repo and import them here.
+
+Each picked file opens *Add score*, prefilled from the file: both titles, composer, its key, metre,
+tempo, measures and length (read from the score, `Score/Core/ScoreFacts.swift`), level *Unrated* and
+free comma-separated tags. Edit and tap *Add to my scores*; the composer is then searchable like the
+bundled pieces. `.mxl` is unpacked and kept as `.musicxml` with a `<name>.meta.json` sidecar. An import
+is all or nothing: the score is written to a temp file, the sidecar is committed, then the score is
+moved into place; any failure removes both. A same name gets the next free number (`Name-1`, …), and a
+sweep at launch removes leftover temp files and sidecars without a score (`ScoreImportStore.swift`).
 
 Practice (wait and tempo modes) follows MusicXML scores in performance order (shared rule R8):
 repeats, first and second endings, D.C./D.S./Coda/Fine, optional grace notes, trills and other

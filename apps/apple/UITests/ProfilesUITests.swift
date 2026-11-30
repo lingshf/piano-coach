@@ -1,78 +1,82 @@
 import XCTest
 
-/// Profiles, the parent gate, kid mode and stars (D11, R9, docs/ux.md), from empty app data so the
+/// Plain named users, each with their own history and stars (R9, docs/ux.md), from empty app data so the
 /// journey does not depend on what other tests saved.
 @MainActor
 final class ProfilesUITests: XCTestCase {
     private var app: XCUIApplication!
 
-    func testKidProfilePractisesAndEarnsStarsInItsOwnHistory() {
+    func testEachUserPractisesAndEarnsStarsInTheirOwnHistory() {
         continueAfterFailure = false
         app = XCUIApplication()
         app.launchArguments = ["-uiTestFreshData", "YES", "-fakePiano", "YES"]
         app.launch()
 
-        // A fresh install has one adult profile and opens straight to the score list.
+        // A fresh install has one user and opens straight to the score list.
         XCTAssertTrue(textContaining("C Major Scale").waitForExistence(timeout: 30))
 
-        // Adding a profile is behind the parent gate.
-        tapToolbar("parentArea", label: "Parent area")
-        answerGate()
+        // Adding a user needs no gate.
+        tapToolbar("manageProfiles", label: "Profiles")
         tap(app.buttons["addProfile"])
+        XCTAssertFalse(app.segmentedControls["profileMode"].exists, "the kid/adult choice is back")
         let nickname = app.textFields["profileNickname"]
         tap(nickname)
         nickname.typeText("Mia")
         tap(app.buttons["saveProfile"])
         XCTAssertTrue(app.buttons["editProfile-Mia"].waitForExistence(timeout: 10), "Mia was not added")
-        tap(app.buttons["parentAreaDone"])
+        tap(app.buttons["profilesDone"])
 
         tap(app.buttons["switchProfile"])
         XCTAssertTrue(app.navigationBars["Who is playing?"].waitForExistence(timeout: 10))
         snapshot("16-profile-picker")
         tap(app.buttons["profile-Mia"])
-        XCTAssertTrue(app.navigationBars["Hi, Mia!"].waitForExistence(timeout: 10))
-        XCTAssertFalse(app.buttons["continue"].exists, "a new profile has nothing to continue")
-        snapshot("17-kid-home")
-
-        // Connecting the piano is for grown-ups too.
-        tapToolbar("Connect piano", label: "Connect piano")
-        answerGate()
-        tap(app.buttons["source.Fake Piano"])
-        tap(app.buttons["Done"])
+        // Every user gets the same library.
+        XCTAssertTrue(app.navigationBars["Piano Coach"].waitForExistence(timeout: 10))
 
         tap(textContaining("C Major Scale"))
+        tap(app.buttons["Connect piano"])
+        tap(app.buttons["source.Fake Piano"])
+        tap(app.buttons["Done"])
+        XCTAssertTrue(app.buttons["Demo"].exists, "the practice/demo picker is missing")
         tap(app.buttons["Right"])
-        tap(app.buttons["kidStart"])
-        XCTAssertTrue(app.buttons["kidEnd"].waitForExistence(timeout: 10))
-        XCTAssertFalse(app.buttons["Demo"].exists, "kid mode shows the adult mode picker")
-        // Kid key targets are at least 56 pt (docs/ux.md), black keys included.
-        for key in ["C4", "C♯4"] {
-            let frame = app.buttons[key].firstMatch.frame
-            XCTAssertGreaterThanOrEqual(frame.width, 56, "\(key) is \(frame.width) pt wide")
-            XCTAssertGreaterThanOrEqual(frame.height, 56, "\(key) is \(frame.height) pt tall")
-        }
-        snapshot("18-kid-practice")
+        let goal = app.steppers.firstMatch
+        XCTAssertTrue(goal.waitForExistence(timeout: 10))
+        goal.buttons.element(boundBy: 0).tap()
+        goal.buttons.element(boundBy: 0).tap()
+        tap(app.buttons["Start"])
 
-        // One clean pass is the kid goal: three stars, a new best.
+        // One clean pass reaches a goal of one: three stars, a new best.
         playFromMenu("Play this piece")
-        let stars = app.descendants(matching: .any)["resultStars"]
-        XCTAssertTrue(stars.waitForExistence(timeout: 30), "the kid result did not show")
-        XCTAssertEqual(stars.label, "3 of 3 stars")
-        XCTAssertTrue(app.descendants(matching: .any)["newBest"].exists)
-        // Let the stars finish popping in (350 ms each) so the frame shows all of them.
-        sleep(2)
-        snapshot("19-kid-result")
-        tap(app.buttons["resultDone"])
+        XCTAssertTrue(app.navigationBars["Practice report"].waitForExistence(timeout: 30), "the goal was not reached")
+        let stars = app.descendants(matching: .any)["reportStars"]
+        XCTAssertTrue(stars.waitForExistence(timeout: 10))
+        XCTAssertTrue(stars.label.contains("3 of 3 stars"), stars.label)
+        XCTAssertTrue(app.descendants(matching: .any)["newBest"].exists, "the first stars are not a new best")
+        snapshot("17-report-stars")
+        tap(app.buttons["Close"])
         app.navigationBars.buttons.element(boundBy: 0).tap()
-        XCTAssertTrue(app.buttons["continue"].waitForExistence(timeout: 10), "the session was not saved for Mia")
 
-        // Mia's session is not in the adult profile's history.
+        let entries = app.descendants(matching: .any).matching(identifier: "historyEntry")
+        tap(app.buttons["History"])
+        XCTAssertTrue(app.navigationBars["History"].waitForExistence(timeout: 10))
+        XCTAssertTrue(waitForCount(entries, 1), "the session was not saved for Mia")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+
+        // Mia's session is not in the first user's history.
         tap(app.buttons["switchProfile"])
         tap(app.buttons["profile-Me"])
         tap(app.buttons["History"])
         XCTAssertTrue(app.navigationBars["History"].waitForExistence(timeout: 10))
-        let entries = app.descendants(matching: .any).matching(identifier: "historyEntry")
-        XCTAssertEqual(entries.count, 0, "another profile's session shows in this history")
+        XCTAssertEqual(entries.count, 0, "another user's session shows in this history")
+    }
+
+    private func waitForCount(_ query: XCUIElementQuery, _ count: Int, timeout: TimeInterval = 10) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if query.count == count { return true }
+            usleep(200_000)
+        }
+        return query.count == count
     }
 
     /// On iPhone the toolbar keeps only some items and moves the rest into its "More" menu.
@@ -83,17 +87,6 @@ final class ProfilesUITests: XCTestCase {
             tap(app.buttons["More"])
         }
         tap(item)
-    }
-
-    private func answerGate() {
-        let question = app.staticTexts["gateQuestion"]
-        XCTAssertTrue(question.waitForExistence(timeout: 10))
-        let numbers = question.label.split(whereSeparator: { !$0.isNumber }).compactMap { Int($0) }
-        XCTAssertEqual(numbers.count, 2, "unexpected gate question \(question.label)")
-        let field = app.textFields["gateAnswer"]
-        tap(field)
-        field.typeText(String(numbers.reduce(0, +)))
-        tap(app.buttons["gateContinue"])
     }
 
     private func textContaining(_ text: String) -> XCUIElement {
