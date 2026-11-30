@@ -14,6 +14,8 @@ struct ScoreScreen: View {
     }
 
     let file: ScoreFile
+    /// Opened ready, starting a pass or playing the demo (the piece detail's Start and Listen).
+    let launch: PracticeLaunch
     @Binding var showDevices: Bool
 
     @Environment(MIDIManager.self) private var midi
@@ -21,6 +23,7 @@ struct ScoreScreen: View {
     @Environment(FakePiano.self) private var fakePiano
     @Environment(HistoryModel.self) private var history
     @Environment(ProfileModel.self) private var profiles
+    @Environment(PracticeSettingsStore.self) private var practiceSettings
     @Environment(\.scenePhase) private var scenePhase
 
     @State private var score: LoadedScore?
@@ -52,6 +55,10 @@ struct ScoreScreen: View {
     @State private var started: (context: PracticeHistory.Context, goal: Int, tempoPercent: Int)?
     /// The saved session beat this profile's best stars for the piece (R9), for its report.
     @State private var newBest = false
+    /// The practice settings were read from the piece detail's card.
+    @State private var settingsApplied = false
+    /// The launch (start a pass, play the demo) has run once the score was first laid out.
+    @State private var launched = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -219,7 +226,14 @@ struct ScoreScreen: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { enterBackground() }
         }
-        .onAppear(perform: attachMIDI)
+        .onAppear {
+            applySettings()
+            attachMIDI()
+        }
+        .onChange(of: currentSettings) { _, settings in
+            guard settingsApplied else { return }
+            practiceSettings.set(settings, profileId: profiles.current?.id, scoreId: file.id)
+        }
         .onChange(of: profiles.current?.id, initial: true) { _, id in
             zoom = ScoreZoomPreference.zoom(for: id)
         }
@@ -307,6 +321,7 @@ struct ScoreScreen: View {
                     Text("Pass \(session.passNumber) · Clean in a row \(session.streak)/\(session.goal)")
                         .font(.headline)
                     resultText
+                    sessionSummary
                 }
                 Spacer()
                 if session.isFinished {
@@ -342,17 +357,25 @@ struct ScoreScreen: View {
         } label: {
             Label(sectionTitle, systemImage: "rectangle.split.3x1")
         }
-        .popover(isPresented: $showSection) { sectionEditor }
+        .popover(isPresented: $showSection) {
+            if let score {
+                SectionEditor(section: $practice.section, score: score) { showSection = false }
+            }
+        }
+        .disabled(score == nil)
         Toggle("In tempo", isOn: $tempo.enabled)
             .fixedSize()
             .accessibilityIdentifier("tempoToggle")
         if tempo.enabled {
-            Stepper(tempoTitle, value: $tempo.tempoPercent, in: TempoSession.tempoPercentRange, step: 5)
-                .fixedSize()
+            Stepper(
+                TempoController.title(percent: tempo.tempoPercent, score: score), value: $tempo.tempoPercent,
+                in: TempoSession.tempoPercentRange, step: 5
+            )
+            .fixedSize()
             Toggle("Metronome", isOn: $tempo.metronome)
                 .fixedSize()
         } else {
-            Stepper("Goal: \(practice.goal) clean in a row", value: $practice.goal, in: 1...10)
+            Stepper("Goal: \(practice.goal) clean in a row", value: $practice.goal, in: PracticeSettings.goalRange)
                 .fixedSize()
         }
         Spacer(minLength: 0)
@@ -382,53 +405,6 @@ struct ScoreScreen: View {
         return section.title
     }
 
-    /// How often the performance order plays a written measure (R8.10): more than once inside repeats.
-    private func timesPlayed(_ measure: Int) -> Int {
-        max(1, score?.performance?.measures.filter { $0.measure == measure }.count ?? 1)
-    }
-
-    private var sectionEditor: some View {
-        let range = score?.measureRange ?? 1...1
-        let section = { practice.section ?? Practice.Section(from: range.lowerBound, to: range.upperBound) }
-        // With repeats a section may end on an earlier written measure played later (R8.10), so the ends
-        // move independently; otherwise they stay in ascending order.
-        let repeats = score?.performance?.hasRepeats ?? false
-        let from = Binding(
-            get: { section().from },
-            set: { value in
-                practice.section = Practice.Section(
-                    from: value, to: repeats ? section().to : max(value, section().to),
-                    fromOccurrence: min(section().fromOccurrence, timesPlayed(value)))
-            }
-        )
-        let to = Binding(
-            get: { section().to },
-            set: { value in
-                let from = repeats ? section().from : min(value, section().from)
-                practice.section = Practice.Section(
-                    from: from, to: value, fromOccurrence: min(section().fromOccurrence, timesPlayed(from)))
-            }
-        )
-        let occurrence = Binding(
-            get: { section().fromOccurrence },
-            set: { practice.section = Practice.Section(from: section().from, to: section().to, fromOccurrence: $0) }
-        )
-        let times = timesPlayed(from.wrappedValue)
-        return VStack(alignment: .leading, spacing: 12) {
-            Text("Practise a section").font(.headline)
-            Stepper("From measure \(from.wrappedValue)", value: from, in: range)
-            if times > 1 {
-                Stepper("Starting time \(occurrence.wrappedValue) of \(times)", value: occurrence, in: 1...times)
-                    .accessibilityIdentifier("sectionOccurrence")
-            }
-            Stepper("To measure \(to.wrappedValue)", value: to, in: range)
-            Button("Whole piece") { practice.section = nil }
-        }
-        .padding()
-        .frame(minWidth: 280)
-        .presentationCompactAdaptation(.popover)
-    }
-
     @ViewBuilder
     private var resultText: some View {
         if practice.pausedForDeviceLoss {
@@ -450,15 +426,22 @@ struct ScoreScreen: View {
         }
     }
 
-    private var tempoTitle: String {
-        let bpm = score.map { TempoController.markedBpm($0) * Double(tempo.tempoPercent) / 100 }
-        // Parsed tempos are bounded (R8); still never convert a non-finite or huge value.
-        let beat = bpm.flatMap { Int(exactly: $0.rounded()) }.map { " · ♩=\($0)" } ?? ""
-        return String(localized: "Tempo \(tempo.tempoPercent)%\(beat)")
-    }
-
     private var practiceHighlight: Set<String> {
         tempo.isActive ? tempo.currentNoteIDs : practice.currentNoteIDs
+    }
+
+    /// What the running session practises, e.g. "Right · 75 % · m. 5–12".
+    @ViewBuilder
+    private var sessionSummary: some View {
+        if let started {
+            let settings = PracticeSettings(
+                hands: started.context.hands, section: started.context.section, mode: tempo.isActive ? .tempo : .wait,
+                tempoPercent: started.tempoPercent)
+            Text(settings.summary)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("practiceSummary")
+        }
     }
 
     private func tempoControls(_ session: TempoSession) -> some View {
@@ -469,6 +452,7 @@ struct ScoreScreen: View {
                     .monospacedDigit()
                     .accessibilityIdentifier("tempoStatus")
                 tempoResultText
+                sessionSummary
             }
             Spacer()
             if session.isFinished {
@@ -723,6 +707,40 @@ struct ScoreScreen: View {
 
     // MARK: - Actions
 
+    /// The settings chosen on the piece detail's card; changes here go back to it (`currentSettings`).
+    private func applySettings() {
+        guard !settingsApplied else { return }
+        settingsApplied = true
+        let settings = practiceSettings.settings(profileId: profiles.current?.id, scoreId: file.id)
+        practice.hands = settings.hands
+        practice.section = settings.section
+        practice.goal = settings.goal
+        tempo.enabled = settings.mode == .tempo
+        tempo.tempoPercent = settings.tempoPercent
+        tempo.metronome = settings.metronome
+        if launch == .listen {
+            mode = .demo
+        }
+    }
+
+    /// The settings the next pass uses.
+    private var currentSettings: PracticeSettings {
+        PracticeSettings(
+            hands: practice.hands, section: practice.section, mode: tempo.enabled ? .tempo : .wait,
+            tempoPercent: tempo.tempoPercent, metronome: tempo.metronome, goal: practice.goal)
+    }
+
+    /// Starts a pass or the demo once, when the score is first laid out.
+    private func runLaunch() {
+        guard !launched else { return }
+        launched = true
+        switch launch {
+        case .ready: break
+        case .start: startPractice()
+        case .listen: playDemo()
+        }
+    }
+
     /// Nothing plays or counts in the background: the audio background mode is only there so CoreMIDI
     /// virtual endpoints (the fake piano) can be created.
     private func enterBackground() {
@@ -887,9 +905,12 @@ struct ScoreScreen: View {
             renderError = nil
             practice.noteIDPitch = loaded.pitches
             if firstLayout, !sessionRunning {
+                // The section was chosen on the detail screen; keep it inside this score.
+                practice.section = practice.section?.clamped(to: loaded.measureRange)
                 demo.load(
                     PlaybackSchedule(
                         timemap: loaded.timemap, mei: loaded.mei, pitches: loaded.pitches, hands: practice.hands))
+                runLaunch()
             }
         } catch  where score != nil {
             // A new layout failed: keep the one on screen and say why.
