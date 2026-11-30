@@ -754,6 +754,8 @@ try {
     $same = 'LibraryButton', 'ImportButton', 'ModeBox', 'SectionCheck', 'HandsBox', 'ReportText', 'ManageProfilesButton' | Where-Object { -not (Find $_) }
     Check ($same.Count -eq 0 -and -not (Find 'KidGreeting') -and -not (Find 'ContinueButton')) "a new profile sees the same app, with no kid home (missing: $same)"
     (Find 'GoalBox').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern).SetValue(1)
+    Click 'RefreshButton'
+    Wait-Until { (Text 'DeviceStatus') -like 'Test mode*' } 15 'test-mode device list' | Out-Null
     Select-Device 'Fake piano (test)'
     Click 'ConnectButton'
     $result = Wait-Until { $t = Text 'LastResultText'; if ($t -like 'Goal reached*★*') { $t } } 180 "Mia's stars"
