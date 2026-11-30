@@ -34,30 +34,20 @@ enum LibraryText {
     }
 }
 
-/// The level as a small coloured disc, "–" for an unrated piece.
+/// The level as a small tinted disc in the accent colour, "–" for an unrated piece.
 struct LevelBadge: View {
     let level: Int?
     var size: CGFloat = 30
 
     var body: some View {
+        let tint = level == nil ? Color.secondary : Style.accent
         Text(level.map(String.init) ?? "–")
-            .font(.system(size: size * 0.5, weight: .bold, design: .rounded))
-            .foregroundStyle(.white)
+            .font(.system(size: size * 0.5, weight: .semibold))
+            .monospacedDigit()
+            .foregroundStyle(tint)
             .frame(width: size, height: size)
-            .background(Self.colour(level).gradient, in: Circle())
+            .background(tint.opacity(0.12), in: Circle())
             .accessibilityLabel(level.map { "Level \($0)" } ?? LibraryText.unrated)
-    }
-
-    static func colour(_ level: Int?) -> Color {
-        switch level {
-        case 1: .green
-        case 2: .teal
-        case 3: .blue
-        case 4: .indigo
-        case 5: .purple
-        case 6: .pink
-        default: .gray
-        }
     }
 }
 

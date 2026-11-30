@@ -61,6 +61,23 @@ class EmulatorJourneyTest {
 
     private fun nowMs() = System.nanoTime() / 1_000_000
 
+    /**
+     * The clock time the tempo run started at. Song time is read between two clock readings close
+     * together, so a pause of this thread (the emulator is busy) cannot shift every stamp by it.
+     */
+    private fun runStartMs(): Long {
+        repeat(200) {
+            val before = nowMs()
+            val song =
+                vm.core.tempo
+                    .songTime()!!
+                    .toLong()
+            val after = nowMs()
+            if (after - before <= 2) return after - song
+        }
+        throw AssertionError("could not read the song time without a pause")
+    }
+
     private fun onUi(block: () -> Unit) = compose.runOnUiThread(block)
 
     private fun waitFor(
@@ -319,11 +336,7 @@ class EmulatorJourneyTest {
             vm.core.tempo.view.value
                 ?.started == true
         }
-        val t0 =
-            nowMs() -
-                vm.core.tempo
-                    .songTime()!!
-                    .toLong()
+        val t0 = runStartMs()
 
         // Event 1 early, 2 late, 3 a wrong note then on time, 4 missed, the rest on time. Each note
         // is sent once its time has come and carries that time as its stamp, as a piano would.
@@ -793,23 +806,30 @@ class EmulatorJourneyTest {
             assertEquals("demo measures in played order", played.map { idOf.getValue(it) }, stepMeasures)
 
             onUi { vm.setDemoTempo(1.0) }
-            compose.onNodeWithTag("demo").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
-            val followed = mutableListOf<String>()
-            var shotTaken = false
-            val end = SystemClock.uptimeMillis() + 60_000
-            while (SystemClock.uptimeMillis() < end) {
-                val s = vm.ui.value
-                s.followMeasure?.let { if (followed.lastOrNull() != it) followed += it }
-                if (!shotTaken && followed.size == 7) {
-                    shotTaken = true
-                    shot("emu-an16-2-demo-after-ds")
-                }
-                if (followed.size >= 2 && !s.demoPlaying) break
-                SystemClock.sleep(20)
+            // Every measure the view is told to follow, recorded as it is set: polling the state could
+            // miss a short measure while the emulator is busy.
+            val followed = java.util.Collections.synchronizedList(mutableListOf<String>())
+
+            fun record(m: String) {
+                if (followed.lastOrNull() != m) followed += m
             }
-            assertFalse("the demo finished", vm.ui.value.demoPlaying)
+            onUi {
+                vm.ui.value.followMeasure
+                    ?.let(::record)
+                vm.core.followListener = ::record
+            }
+            try {
+                compose.onNodeWithTag("demo").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+                waitFor("the demo started") { vm.ui.value.demoPlaying || followed.size >= 2 }
+                waitFor("the demo passed the D.S.", 60_000) { followed.size >= 7 || !vm.ui.value.demoPlaying }
+                shot("emu-an16-2-demo-after-ds")
+                waitFor("the demo finished", 60_000) { !vm.ui.value.demoPlaying }
+                compose.waitForIdle()
+            } finally {
+                onUi { vm.core.followListener = null }
+            }
             // Following starts on the practice cursor (measure 1) and returns there after the demo.
-            assertEquals("the view followed the D.S. jump back", stepMeasures + idOf.getValue(1), followed)
+            assertEquals("the view followed the D.S. jump back", stepMeasures + idOf.getValue(1), followed.toList())
 
             // Wait mode on the second pass of measure 1 (after the repeat) to measure 4: 1(2) 3 4.
             onUi {

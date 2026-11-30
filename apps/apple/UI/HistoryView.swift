@@ -31,8 +31,9 @@ struct HistoryView: View {
             }
         }
         .navigationTitle("History")
+        .modifier(TopLevelToolbar())
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
+            ToolbarItem(placement: .secondaryAction) {
                 Button("Clear All", role: .destructive) { confirmClear = true }
                     .disabled(history.entries.isEmpty)
             }
