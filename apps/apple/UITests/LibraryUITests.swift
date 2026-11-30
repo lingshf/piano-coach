@@ -60,7 +60,8 @@ final class LibraryUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts[LibraryText.unrated].exists, "not on the Unrated shelf")
         XCTAssertFalse(app.staticTexts["C Major Scale"].exists, "search did not filter")
         let details = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'G major · 3/4 · '"))
-        XCTAssertEqual(details.count, 2, "the import has no key, metre or length")
+        // Two built-in Petzold minuets (easy and original) plus the import.
+        XCTAssertEqual(details.count, 3, "the import has no key, metre or length")
         snapshot(app, "33-imported-found-by-composer")
     }
 
