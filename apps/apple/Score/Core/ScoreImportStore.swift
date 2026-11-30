@@ -61,6 +61,7 @@ extension ScoreImport {
                     let lost =
                         fm.fileExists(atPath: target.path)
                         || (meta != nil && sidecar == nil && fm.fileExists(atPath: sidecarURL.path))
+                        || Self.contended(error)
                     if !lost {
                         throw error
                     }
@@ -119,13 +120,25 @@ extension ScoreImport {
     private static func commit(_ meta: ScoreMeta, to url: URL, options: Data.WritingOptions) throws {
         let partial = url.deletingLastPathComponent()
             .appending(path: "\(url.lastPathComponent).\(UUID().uuidString).partial")
-        do {
-            try meta.encoded().write(to: partial, options: options.union(.withoutOverwriting))
+        defer { try? FileManager.default.removeItem(at: partial) }
+        try meta.encoded().write(to: partial, options: options.union(.withoutOverwriting))
+        // A hard link never replaces an existing file, so of two imports racing for a name only one gets it
+        // (a move checks and then renames, and the rename can overwrite the other's details).
+        // On Windows (local core tests) linking needs a privilege, and a move there never replaces a file.
+        #if os(Windows)
             try FileManager.default.moveItem(at: partial, to: url)
-        } catch {
-            try? FileManager.default.removeItem(at: partial)
-            throw error
+        #else
+            try FileManager.default.linkItem(at: partial, to: url)
+        #endif
+    }
+
+    /// Losing a name to another import shows up as "exists" or, mid-race on Linux, "no such file"; the
+    /// temporary files are this import's own, so neither means anything else.
+    private static func contended(_ error: Error) -> Bool {
+        guard let code = (error as? CocoaError)?.code else {
+            return false
         }
+        return [.fileWriteFileExists, .fileReadNoSuchFile, .fileNoSuchFile].contains(code)
     }
 
     /// The MusicXML in a compressed (.mxl) score: the root file named in META-INF/container.xml, else the first
