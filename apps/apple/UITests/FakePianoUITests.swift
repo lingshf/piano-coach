@@ -182,7 +182,9 @@ final class FakePianoUITests: XCTestCase {
         tap(app.buttons["Done"])
         XCTAssertTrue(routeLabel("Plays on Fake Piano").waitForExistence(timeout: 5))
         tap(app.buttons["Play"])
-        sleep(2)
+        // Pause as soon as the demo reaches the piano: the scale lasts about 8 s, and a fixed 2 s wait plus
+        // a slow runner's taps let it finish first (run 46329417882).
+        _ = waitForLog(timeout: 10) { $0.contains("+60") }
         tap(app.buttons["Pause"])
         let paused = waitForLog(timeout: 5, Self.isBalanced)
         XCTAssertTrue(Self.isBalanced(paused), "Pause did not release everything with CC123: \(paused)")
