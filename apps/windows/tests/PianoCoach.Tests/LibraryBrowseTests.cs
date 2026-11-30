@@ -2,7 +2,7 @@ using PianoCoach.Practice;
 
 namespace PianoCoach.Tests;
 
-/// <summary>The library browser's search, filters, sort and kid shelves (D12, docs/ux.md "Library") on the shared catalog.</summary>
+/// <summary>The library browser's search, filters and sort (D12, docs/ux.md "Library") on the shared catalog.</summary>
 public class LibraryBrowseTests
 {
     private static readonly Catalog Catalog = Catalog.Load(Path.Combine(FixtureTests.FixturesDir, "library", "catalog.json"));
@@ -153,23 +153,6 @@ public class LibraryBrowseTests
         var recent = LibraryBrowse.Sort(all, LibrarySort.Recent, Last).ToList();
         Assert.Equal(["liszt-liebestraum-3", "sakura"], recent.Take(2).Select(p => p.Id));
         Assert.Equal(byLevel.Where(p => Last(p) is null), recent.Skip(2));
-    }
-
-    [Fact]
-    public void KidShelvesGoUpByLevelWithUnratedLastAndOpenAtTheHighestStarredLevel()
-    {
-        var imported = Piece.Imported("imported:a.musicxml", "a", "a.musicxml");
-        var shelves = LibraryBrowse.Shelves(Catalog.Pieces.Append(imported));
-        Assert.Equal([1, 2, 3, 4, 5, 6, null], shelves.Select(s => s.Level));
-        Assert.Equal([imported], shelves[^1].Pieces);
-        Assert.Equal(Catalog.Pieces.Count(p => p.Level == 3), shelves[2].Pieces.Count);
-
-        Assert.Equal(1, LibraryBrowse.StartLevel(Catalog.Pieces, _ => 0));
-
-        var hidden = LibraryBrowse.Shelves(Catalog.Pieces.Append(imported), [2, 6]);
-        Assert.Equal([1, 3, 4, 5, null], hidden.Select(s => s.Level));
-        Assert.Equal(4, LibraryBrowse.StartLevel(Catalog.Pieces, p => p.Id is "sakura" or "fur-elise" ? 1 : 0));
-        Assert.Equal(1, LibraryBrowse.StartLevel([imported], _ => 3)); // an unrated piece does not move the shelf
     }
 
     [Fact]

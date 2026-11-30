@@ -18,10 +18,10 @@
     8. History: the finished wait and tempo sessions are listed and saved (PIANOCOACH_HISTORY_DIR, a scratch folder of
        this run, test mode only); Delete removes one, which stays removed after restarting the app; Clear all empties
        the list and the file.
-    9. Profiles and kid mode (W16): the parent area opens only after the parent check (a wrong answer is refused); a kid
-       profile is added; the picker switches to it; the kid home shows; the kid practises on the fake piano and gets
-       the star result (no report, no red); the history is saved to the kid's file only; switching back to the adult
-       profile shows none of the kid's sessions; after a restart (in the dark theme) the app starts on the picker.
+    9. Profiles (W16, W23): 👥 Profiles adds a plain profile (no kid or parent mode); the picker switches to it; it sees
+       the same app; it practises on the fake piano and gets stars in the result line; the history is saved to its file
+       only; switching back shows none of its sessions; Profiles shows each profile's practice; a profile is renamed and
+       deleted (second click); after a restart (in the dark theme) the app starts on the picker.
   Saves a screenshot after each step to -Shots. Exits non-zero on the first failed check.
 .EXAMPLE
   pwsh apps/windows/tests/ui/FakePianoE2E.ps1 -App out/PianoCoach/PianoCoach.exe -Shots out/ui-shots
@@ -207,15 +207,6 @@ function Saved-History {
 }
 function Set-Text([string]$Id, [string]$Value) {
     (Wait-Until { Find $Id } 15 "text box $Id").GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($Value)
-}
-# Answers the parent check (W16) from its question, or wrongly with -Wrong.
-function Answer-Gate([switch]$Wrong) {
-    $q = Wait-Until { $t = Text 'GateQuestion'; if ($t -match '^(\d+) \+ (\d+)') { $t } } 15 'the parent check'
-    $null = $q -match '^(\d+) \+ (\d+)'
-    $sum = [int]$Matches[1] + [int]$Matches[2] + $(if ($Wrong) { 1 } else { 0 })
-    Set-Text 'GateAnswer' "$sum"
-    Click 'PrimaryButton'
-    Start-Sleep -Milliseconds 800
 }
 # Scrolls the right-hand panel down to the history list (for the screenshots).
 function Show-History {
@@ -744,152 +735,79 @@ try {
     Show-History
     Shot '11-history-cleared'
 
-    # 9. Profiles and kid mode (W16).
-    Click 'ParentButton'
-    Answer-Gate -Wrong
-    Check ([bool](Find 'GateHint')) 'a wrong answer to the parent check is refused and a new question is asked'
-    Answer-Gate
-    Set-Text 'ParentName' 'Mia'
-    Select-Item 'ParentAvatar' '🐰'
-    Select-Item 'ParentMode' 'Kid · 儿童'
-    Click 'ParentAdd'
-    Wait-Until { (Text 'ParentStatus') -eq 'Added Mia.' } 15 'the kid profile to be added' | Out-Null
+    # 9. Profiles (W16, W23): plain named profiles, each with its own history and stars; everyone sees the same app.
+    Click 'ManageProfilesButton'
+    Set-Text 'ProfileName' 'Mia'
+    Select-Item 'ProfileAvatar' '🐰'
+    Click 'ProfileAdd'
+    Wait-Until { (Text 'ProfileStatus') -eq 'Added Mia.' } 15 'the profile to be added' | Out-Null
     $saved = (Get-Content (Join-Path $historyDir 'profiles.json') -Raw | ConvertFrom-Json).profiles
     $mia = $saved | Where-Object name -eq 'Mia'
-    Check ($saved.Count -eq 2 -and $mia.mode -eq 'Kid' -and $mia.dailyGoalMinutes -eq 10) 'the parent area adds a kid profile (saved, 10-minute goal)'
+    Check ($saved.Count -eq 2 -and $mia.dailyGoalMinutes -eq 20 -and -not $mia.PSObject.Properties['mode'] -and -not $mia.PSObject.Properties['hiddenLevels']) 'Profiles adds a plain profile (saved, 20-minute goal, no mode or hidden levels)'
     Click 'CloseButton'
     Click 'ProfileButton'
     $pick = Wait-Until { Find-Name '🐰 Mia' } 15 'Mia in the profile picker'
     Wait-Until { Find 'PickerTitle' } 15 'the picker title' | Out-Null
     Shot '12-picker' 1500
     $pick.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-    Wait-Until { (Text 'KidGreeting') -like '*Mia*' } 15 'the kid home' | Out-Null
-    Check ((Text 'ContinueButton') -like 'Continue: *☆*' -and (Text 'WeekStickers') -like 'This week: 0 days*') "a new kid starts on the kid home with no stars: $(Text 'ContinueButton')"
-    Shot '13-kid-home' 1500
-$shelves = @('ShelfLevel1', 'ShelfLevel2', 'ShelfLevel3') | Where-Object { Find $_ }
-$cards = @($script:Window.FindAll('Descendants', (New-Object $PC ($AE::AutomationIdProperty, 'ShelfCard'))) | ForEach-Object { $_.Current.Name })
-Check ($shelves.Count -eq 3 -and ($cards -like '茉莉花 Jasmine Flower *')) "the kid home has a shelf per level with both titles ($($cards.Count) cards; $($shelves -join ', '))"
-Check (-not (Find 'LibraryButton')) 'a kid picks from the shelves, not the adult library'
-    # The parent hides a level from Mia's shelves; practice is not interrupted, and the level comes back when shown again.
-    Click 'KidParentButton'
-    Answer-Gate
-    (Wait-Until { Find 'ParentHideLevel2' } 15 'the hide-level boxes').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
-    Click 'ParentSave'
-    Wait-Until { (Text 'ParentStatus') -eq 'Saved.' } 15 'the hidden level to be saved' | Out-Null
-    $miaSaved = (Get-Content (Join-Path $historyDir 'profiles.json') -Raw | ConvertFrom-Json).profiles | Where-Object name -eq 'Mia'
-    Click 'ParentLock'
-    Wait-Until { -not (Find 'ParentName') } 15 'the parent area to close' | Out-Null
-    Check (-not (Find 'ShelfLevel2') -and (Find 'ShelfLevel1') -and (Find 'ShelfLevel3') -and "$($miaSaved.hiddenLevels)" -eq '2') "a level hidden by the parent leaves Mia's shelves (saved: $($miaSaved.hiddenLevels))"
-    Click 'KidParentButton'
-    Answer-Gate
-    (Wait-Until { Find 'ParentHideLevel2' } 15 'the hide-level boxes').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
-    Click 'ParentSave'
-    Wait-Until { (Text 'ParentStatus') -eq 'Saved.' } 15 'the level to be shown again' | Out-Null
-    Click 'ParentLock'
-    Wait-Until { Find 'ShelfLevel2' } 15 'level 2 back on the shelves' | Out-Null
-    Click 'KidParentButton'
-    Wait-Until { Find 'GateQuestion' } 15 'the parent check for a kid' | Out-Null
-    Click 'CloseButton'
-    Start-Sleep -Milliseconds 800
-    Check (-not (Find 'ParentName') -and -not (Find 'ImportButton')) 'in kid mode the parent area, import and piano setup stay closed without the parent check'
-    Click 'KidParentButton'
-    Answer-Gate
-    (Wait-Until { Find 'ParentTools' } 15 'piano setup switch').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
-    Click 'CloseButton'
-    Click 'ContinueButton'
-    Wait-Until { (Text 'ProgressText') -like '*Pass 1*' } 30 'the kid practice' | Out-Null
-    Check (-not (Find 'ReportText') -and -not (Find 'ModeBox') -and -not (Find 'SectionCheck')) 'kid practice hides the report, tempo mode and section settings'
-    Click 'RefreshButton'
-    Wait-Until { (Text 'DeviceStatus') -like 'Test mode*' } 15 'test-mode device list' | Out-Null
+    Wait-Until { (Text 'ProfileButton') -eq 'Profile: Mia' -and (Text 'HistoryStatus') -like 'No finished sessions*' } 15 "Mia's empty history" | Out-Null
+    $same = 'LibraryButton', 'ImportButton', 'ModeBox', 'SectionCheck', 'HandsBox', 'ReportText', 'ManageProfilesButton' | Where-Object { -not (Find $_) }
+    Check ($same.Count -eq 0 -and -not (Find 'KidGreeting') -and -not (Find 'ContinueButton')) "a new profile sees the same app, with no kid home (missing: $same)"
+    (Find 'GoalBox').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern).SetValue(1)
     Select-Device 'Fake piano (test)'
     Click 'ConnectButton'
-    Wait-Until { (Text 'MidiActivity') -like 'Receiving:*' } 15 'notes arriving' | Out-Null
-    # The kid toolbar at the CI window size (1044x780 at 100%): every target is whole, inside the window, at least 56
-    # logical pixels high, and the left row ends before the profile buttons.
-    $h = [IntPtr]$script:Window.Current.NativeWindowHandle
-    $scale = [PcWin]::GetDpiForWindow($h) / 96.0
-    [void][PcWin]::SetWindowPos($h, [IntPtr]::Zero, 0, 0, [int](1044 * $scale), [int](780 * $scale), 0x0016) # NOMOVE|NOZORDER|NOACTIVATE
-    Start-Sleep -Milliseconds 1500
-    $win = $script:Window.Current.BoundingRectangle
-    $profileLeft = (Find 'ProfileButton').Current.BoundingRectangle.Left
-    $kidTargets = 'HomeButton', 'RestartButton', 'DemoButton', 'ProfileButton', 'ParentButton', 'KidBoth', 'KidRight', 'KidLeft', 'KidSlow', 'KidMedium', 'KidFast', 'ZoomOutButton', 'ZoomResetButton', 'ZoomInButton'
-    foreach ($id in $kidTargets + 'ImportButton', 'DeleteScoreButton') {
-        $e = Find $id
-        Check ([bool]$e) "kid toolbar: $id is shown"
-        $b = $e.Current.BoundingRectangle
-        $inside = -not $e.Current.IsOffscreen -and $b.Left -ge $win.Left -and $b.Right -le $win.Right -and $b.Top -ge $win.Top -and $b.Bottom -le $win.Bottom
-        $clear = $id -in 'ProfileButton', 'ParentButton' -or $id -like 'Kid*' -or $id -like 'Zoom*' -or $b.Right -le $profileLeft
-        $tall = $id -notin $kidTargets -or $b.Height -ge 56 * $scale - 1
-        Check ($inside -and $clear -and $tall) "kid toolbar at 1044x780: $id is whole and in the window$(if ($id -in $kidTargets) { ', 56 px high' }) ($([int]($b.Width / $scale))x$([int]($b.Height / $scale)) at $([int](($b.Left - $win.Left) / $scale)),$([int](($b.Top - $win.Top) / $scale)))"
-    }
-    Shot '14-kid-practice'
-    $stars = Wait-Until { $t = Text 'ResultStars'; if ($t -like '* of 3 stars') { $t } } 180 'the star result'
-    # The history is written in the background after the result shows.
-    $kidSaved = @(Wait-Until { $k = @(Saved-History $mia.id); if ($k.Count -ge 1) { ,$k } } 15 "Mia's saved session")
-    Check ($kidSaved.Count -eq 1 -and $kidSaved[0].goal -eq 1 -and $kidSaved[0].wrongNotes -eq 1) "after one clean pass the kid gets $stars; the session (goal 1, one wrong note) is in Mia's history"
-    Check ((Text 'LastResultText') -notmatch 'Wrong') "kid feedback never says wrong: $(Text 'LastResultText')"
-    Shot '15-kid-result'
-    Click 'ResultHome'
-    Wait-Until { (Text 'ContinueButton') -like 'Continue: *★*' } 15 'the stars on the kid home' | Out-Null
-    Check ((Text 'WeekStickers') -like 'This week: 1 day*' -and (Text 'StreakText') -like '*1-day streak*') "the kid home shows today's sticker and streak: $(Text 'ContinueButton')"
-    # The computer keyboard in kid practice at 1044x780: the whole key map is drawn inside the window (its last words have
-    # glyph rectangles, not just an element with the full name).
-    Click 'ContinueButton'
-    Wait-Until { (Text 'ProgressText') -like '*Pass 1*' } 30 'the kid practice again' | Out-Null
-    Select-Device 'Computer keyboard (QWERTY)'
-    Click 'ConnectButton'
-    $map = Wait-Until { $t = Text 'KidKeyMap'; if ($t -like '*octave down/up') { $t } } 15 'the kid key map'
-    Start-Sleep -Milliseconds 800
-    $win = $script:Window.Current.BoundingRectangle
-    # The text element can be re-created while it is read (a stale element throws): read it again until it answers.
-    # WinUI's TextBlock text pattern has no FindText, so take the document's last seven characters ('down/up').
-    $glyphs = Wait-Until {
-        $doc = (Find 'KidKeyMap').GetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern).DocumentRange
-        $tail = $doc.Clone()
-        $tail.MoveEndpointByRange([System.Windows.Automation.Text.TextPatternRangeEndpoint]::Start, $doc, [System.Windows.Automation.Text.TextPatternRangeEndpoint]::End)
-        [void]$tail.MoveEndpointByUnit([System.Windows.Automation.Text.TextPatternRangeEndpoint]::Start, [System.Windows.Automation.Text.TextUnit]::Character, -7)
-        if ($tail.GetText(-1) -eq 'down/up') { [pscustomobject]@{ Rects = @($tail.GetBoundingRectangles()); All = @($doc.GetBoundingRectangles()) } }
-    } 15 'the kid key map text'
-    $rects = $glyphs.Rects
-    $out = @(@($rects) + @($glyphs.All) | Where-Object { $_.Width -le 0 -or $_.Left -lt $win.Left -or $_.Right -gt $win.Right -or $_.Bottom -gt $win.Bottom })
-    $drawn = $rects.Count -gt 0 -and $out.Count -eq 0
-    Check $drawn "kid key map at 1044x780 is drawn to its end inside the window: $map ($($rects.Count) glyph boxes for 'down/up', $($glyphs.All.Count) lines)"
-    Shot '15b-kid-computer-keyboard'
+    $result = Wait-Until { $t = Text 'LastResultText'; if ($t -like 'Goal reached*★*') { $t } } 180 "Mia's stars"
+    $miaSaved = @(Wait-Until { $k = @(Saved-History $mia.id); if ($k.Count -ge 1) { ,$k } } 15 "Mia's saved session")
     Click 'DisconnectButton'
-    Click 'HomeButton'
-    Wait-Until { Find 'KidSwitchButton' } 15 'the kid home again' | Out-Null
-    Click 'KidSwitchButton'
+    Check ($miaSaved.Count -eq 1 -and $miaSaved[0].goal -eq 1 -and (Saved-History).Count -eq 0) "Mia's practice ends with stars in the result line ($result) and is saved to her history only"
+    $today = Wait-Until { $t = Text 'TodayText'; if ($t -like 'Today * of 20 min*1-day streak') { $t } } 15 "Mia's day and streak"
+    Check $true "the profile's day and streak are shown: $today"
+    Shot '13-profile-result'
+    Click 'ProfileButton'
     (Wait-Until { Find-Name '🙂 Me' } 15 'Me in the picker').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-    Wait-Until { (Text 'HistoryStatus') -like 'No finished sessions*' } 15 'the adult history' | Out-Null
-    Check ((History-Items).Count -eq 0 -and (Saved-History).Count -eq 0) "switching to the adult profile shows none of the kid's sessions"
-    Check ([bool](Find 'ImportButton') -and [bool](Find 'ReportText')) 'the adult profile has the full layout back'
+    Wait-Until { (Text 'ProfileButton') -eq 'Profile: Me' -and (Text 'HistoryStatus') -like 'No finished sessions*' } 15 "Me's history" | Out-Null
+    Check ((History-Items).Count -eq 0) "switching back to Me shows none of Mia's sessions"
 
-    # W18: behind the parent check, a parent sees each profile's practice: Mia's session and stars, none for Me.
-    Click 'ParentButton'
-    $first = Wait-Until { if (Find 'ParentProfiles') { 'open' } elseif (Find 'GateQuestion') { 'gate' } } 15 'the parent check or area'
-    if ($first -eq 'gate') { Answer-Gate }
-    Select-Item 'ParentProfiles' '🐰 Mia (kid)'
-    $progress = Wait-Until { $t = Text 'ParentProgress'; if ($t -like '🐰 Mia: 1 session*') { $t } } 15 "Mia's progress"
-    Check ($progress -match '★ [1-3] in total' -and $progress -like '*Songs (best stars)*★*' -and $progress -like '*Latest 1 session*') "the parent area shows Mia's sessions and stars: $progress"
-    Shot '15c-parent-progress'
-    Select-Item 'ParentProfiles' '🙂 Me (adult)'
-    Wait-Until { (Text 'ParentProgress') -eq '🙂 Me has no finished sessions yet.' } 15 "Me's empty progress" | Out-Null
-    Check $true "the parent area shows each profile's own practice (Me: none)"
-    # M0 #46 R1: an inactive profile's malformed history is set aside, and the parent is told so instead of "no sessions".
+    # W18: Profiles shows each profile's practice: Mia's session and stars, none for Me.
+    Click 'ManageProfilesButton'
+    Select-Item 'ProfilesList' '🐰 Mia'
+    $progress = Wait-Until { $t = Text 'ProfileProgress'; if ($t -like '🐰 Mia: 1 session*') { $t } } 15 "Mia's progress"
+    Check ($progress -match '★ [1-3] in total' -and $progress -like '*Songs (best stars)*★*' -and $progress -like '*Latest 1 session*') "Profiles shows Mia's sessions and stars: $progress"
+    Shot '14-profile-progress'
+    Select-Item 'ProfilesList' '🙂 Me'
+    Wait-Until { (Text 'ProfileProgress') -eq '🙂 Me has no finished sessions yet.' } 15 "Me's empty progress" | Out-Null
+    Check $true "Profiles shows each profile's own practice (Me: none)"
+    # M0 #46 R1: an inactive profile's malformed history is set aside, and Profiles says so instead of "no sessions".
     $miaFile = Join-Path $historyDir "history-$($mia.id).json"
     $miaGood = Get-Content $miaFile -Raw
     Set-Content $miaFile '{"version":1,"entries":[{"id":"broken"}]}' -NoNewline
-    Select-Item 'ParentProfiles' '🐰 Mia (kid)'
-    $warn = Wait-Until { $t = Text 'ParentProgress'; if ($t -like '⚠ Mia*could not be read*') { $t } } 15 "Mia's set-aside notice"
-    Check ($warn -like '*history-*.json.unreadable*' -and (Test-Path "$miaFile.unreadable")) "the parent area reports a set-aside history: $($warn.Split([char]10)[0])"
-    Select-Item 'ParentProfiles' '🙂 Me (adult)'
-    Wait-Until { (Text 'ParentProgress') -eq '🙂 Me has no finished sessions yet.' } 15 "Me again" | Out-Null
-    Select-Item 'ParentProfiles' '🐰 Mia (kid)'
-    Wait-Until { (Text 'ParentProgress') -like '⚠ Mia*' } 15 "the notice on a second look" | Out-Null
-    Check $true 'the set-aside notice stays while the parent area is open'
+    Select-Item 'ProfilesList' '🐰 Mia'
+    $warn = Wait-Until { $t = Text 'ProfileProgress'; if ($t -like '⚠ Mia*could not be read*') { $t } } 15 "Mia's set-aside notice"
+    Check ($warn -like '*history-*.json.unreadable*' -and (Test-Path "$miaFile.unreadable")) "Profiles reports a set-aside history: $($warn.Split([char]10)[0])"
+    Select-Item 'ProfilesList' '🙂 Me'
+    Wait-Until { (Text 'ProfileProgress') -eq '🙂 Me has no finished sessions yet.' } 15 "Me again" | Out-Null
+    Select-Item 'ProfilesList' '🐰 Mia'
+    Wait-Until { (Text 'ProfileProgress') -like '⚠ Mia*' } 15 "the notice on a second look" | Out-Null
+    Check $true 'the set-aside notice stays while Profiles is open'
     Set-Content $miaFile $miaGood -NoNewline
     Remove-Item "$miaFile.unreadable"
+    # Rename, then delete with a second click.
+    Set-Text 'ProfileName' 'Tom'
+    Click 'ProfileAdd'
+    Wait-Until { (Text 'ProfileStatus') -eq 'Added Tom.' } 15 'Tom to be added' | Out-Null
+    Set-Text 'ProfileName' 'Tim'
+    Click 'ProfileSave'
+    Wait-Until { (Text 'ProfileStatus') -eq 'Saved.' } 15 'the rename' | Out-Null
+    $names = @((Get-Content (Join-Path $historyDir 'profiles.json') -Raw | ConvertFrom-Json).profiles.name)
+    Check (($names -join ',') -eq 'Me,Mia,Tim') "a profile is renamed ($($names -join ', '))"
+    Click 'ProfileDelete'
+    Check ((Text 'ProfileStatus') -eq 'Saved.' -and @((Get-Content (Join-Path $historyDir 'profiles.json') -Raw | ConvertFrom-Json).profiles).Count -eq 3) 'the first Delete click only asks'
+    Click 'ProfileDelete'
+    Wait-Until { (Text 'ProfileStatus') -eq 'Deleted Tim.' } 15 'the delete' | Out-Null
+    $names = @((Get-Content (Join-Path $historyDir 'profiles.json') -Raw | ConvertFrom-Json).profiles.name)
+    Check (($names -join ',') -eq 'Me,Mia') "the second click deletes it ($($names -join ', '))"
     Click 'CloseButton'
+    Wait-Until { -not (Find 'ProfileName') } 15 'Profiles to close' | Out-Null
 
     # M0 #55: a stopped practice (one completed pass, goal not reached) whose save fails is never lost silently. Me's history
     # file is replaced by a folder, so every write to it fails.
@@ -910,9 +828,9 @@ Check (-not (Find 'LibraryButton')) 'a kid picks from the shelves, not the adult
     (Wait-Until { Find-Name '🐰 Mia' } 15 'Mia in the picker').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     Wait-Until { Find-Name 'Me: Could not save this session to the history' } 30 "the failed save of Me's practice after switching to Mia" | Out-Null
     Check $true "switching profiles reports the old profile's failed save by its name"
-    Click 'KidSwitchButton'
+    Click 'ProfileButton'
     (Wait-Until { Find-Name '🙂 Me' } 15 'Me in the picker').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-    Wait-Until { [bool](Find 'ImportButton') } 15 'the adult layout' | Out-Null
+    Wait-Until { (Text 'ProfileButton') -eq 'Profile: Me' } 15 'Me again' | Out-Null
     # M0 #66: the practice is left by Restart (its save fails in the background) and the new one has no pass to save;
     # closing must still wait for the earlier saves (this one and the one from the switch) and ask.
     $onePass = @(Stop-After-One-Pass 'before a restart')[-1]
@@ -932,7 +850,7 @@ Check (-not (Find 'LibraryButton')) 'a kid picks from the shelves, not the adult
     $kept = Saved-History
     Check ($kept.Count -eq 2 -and -not ($kept | Where-Object goalReached)) "Retry saved both left practices (switch and restart) and nothing played after closing ($($kept.Count) entries)"
 
-    # Dark theme (test-only override): with two profiles the app starts on the picker; the kid home and practice follow.
+    # Dark theme (test-only override): with two profiles the app starts on the picker; Mia's practice follows.
     if (-not $proc.HasExited) { Stop-Process -Id $proc.Id }
     $proc.WaitForExit()
     $env:PIANOCOACH_THEME = 'Dark'
@@ -943,11 +861,8 @@ Check (-not (Find 'LibraryButton')) 'a kid picks from the shelves, not the adult
     Check $true 'with more than one profile the app starts on the profile picker'
     Shot '16-dark-picker' 2500
     $pick.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-    Wait-Until { (Text 'ContinueButton') -like 'Continue: *★*' } 15 "Mia's kid home after a restart" | Out-Null
-    Shot '17-dark-kid-home' 1500
-    Click 'ContinueButton'
-    Wait-Until { (Text 'ProgressText') -like '*Pass 1*' -and -not (Find 'KidGreeting') -and (Find 'KidBoth') } 30 'the dark kid practice' | Out-Null
-    Shot '18-dark-kid-practice' 1500
+    Wait-Until { (Text 'ProfileButton') -eq 'Profile: Mia' -and (History-Items).Count -eq 1 } 15 "Mia's history after a restart" | Out-Null
+    Shot '17-dark-practice' 1500
     Write-Host 'Fake piano end-to-end: all checks passed.'
 }
 catch {
