@@ -105,7 +105,7 @@ targets:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: Piano Coach
-        NSHumanReadableCopyright: "© 2026 lingshf. All rights reserved."
+        NSHumanReadableCopyright: "© 2026 Shaofeng Ling (LingWind Studio)"
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}

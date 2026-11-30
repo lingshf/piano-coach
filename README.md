@@ -13,3 +13,7 @@ sharing one set of matching rules and test fixtures.
 | [`apps/android/`](apps/android/README.md) | Android app (planned: Kotlin, Compose) |
 
 Start with [`docs/README.md`](docs/README.md).
+
+## License
+
+Piano Coach is proprietary; see [LICENSE](LICENSE).

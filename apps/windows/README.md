@@ -245,8 +245,9 @@ Verovio is LGPL-3.0-or-later. The app meets the dynamic-linking terms this way:
   build options change. This is our reading of the notices, not a legal review.
 - **Replacing it:** build any compatible Verovio (e.g. `.\native\build-verovio.ps1 -Repo <your fork> -Tag <branch>`)
   and copy `native\out\*` over the app's `verovio\` folder. No app rebuild is needed.
-- **Publisher and icon:** Piano Coach is proprietary (not open source), by `lingshf`. About shows the app name,
-  version and `© 2026 lingshf. All rights reserved.`; the exe carries the same Company, Product and Copyright. The
+- **Publisher and icon:** Piano Coach is proprietary (not open source), by LingWind Studio. About shows the app name,
+  version, `© 2026 Shaofeng Ling (LingWind Studio)` and the [privacy policy](https://lingwindstudio.github.io/piano-coach/privacy/);
+  the exe carries the same publisher and copyright. The
   icon (`Assets\PianoCoach.ico`: 16/24/32 from `assets/brand/icon-small.svg`, 48/256 from `icon.svg`, plus the
   title-bar `TitleIcon.png`) is built by `python apps/windows/tools/make-icon.py` from the brand PNGs. The
   same teal tile is used in light and dark themes (not `icon-dark`).
