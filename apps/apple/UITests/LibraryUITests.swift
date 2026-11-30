@@ -47,6 +47,11 @@ final class LibraryUITests: XCTestCase {
         app.buttons["importAdd"].tap()
         let closed = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: facts)
         wait(for: [closed], timeout: 30)
+        // The new score opens; on iPhone the library is behind it.
+        XCTAssertTrue(app.staticTexts["My Minuet"].waitForExistence(timeout: 30), "the import did not open")
+        if !app.searchFields.firstMatch.exists {
+            app.navigationBars.buttons.element(boundBy: 0).tap()
+        }
 
         // The list is long and the Unrated shelf comes last: search by the composer to bring it up.
         let search = app.searchFields.firstMatch
