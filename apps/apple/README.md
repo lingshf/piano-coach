@@ -61,15 +61,17 @@ Für Elise (CC0 1.0), Chopin's Nocturne Op. 9 No. 2 (Public Domain Mark 1.0) and
 [SOURCES.md](../../fixtures/complex/SOURCES.md). The other `fixtures/complex` scores are test-only. While
 practising or during the demo, the current measure is outlined and the score scrolls so its whole system
 (slurs, ornaments, dynamics and ledger lines included) sits at the top of the score area, under the
-controls; a tall view (iPad, Mac) shows the next systems below it. The score re-lays out on rotation or
-resize. Zoom with − / % / + under the score (% goes back to 100 %), a pinch, or ⌘− / ⌘+ / ⌘0 with a
+top bar; a tall view (iPad, Mac) shows the next systems below it. The score re-lays out on rotation or
+resize. Zoom with − / % / + in the transport's ⋯ (% goes back to 100 %), a pinch, or ⌘− / ⌘+ / ⌘0 with a
 keyboard: 50–200 %, drawn again by Verovio, kept on the current measure, remembered for each profile.
-If a zoom can't be drawn, the previous layout stays and the screen says why. Dragging the score stops
-following until you tap **Follow**.
+If a zoom can't be drawn, the previous layout stays and a banner says why. During a pass the current
+measure is found from the highlighted notes; if a new layout draws none of them, it falls back to the
+current event's measure (`ScoreFollowTarget.find`). Dragging the score stops following until you tap
+**Back to current**; with Reduce Motion the score jumps instead of gliding.
 In the demo the outline follows the playback position, so a silent measure or an opening rest is still
 the current measure. `UITests/ScoreFollowUITests.swift` checks this on Für Elise split into short pages
 (`-scorePageHeight`), so the demo turns a real engraved page, and that the whole current system is in
-view at 50 %, 100 % and 200 %, on an iPhone and an iPad simulator.
+view at 50 %, 100 % and 200 % during a pass, on an iPhone and an iPad simulator.
 
 ### Navigation
 
@@ -92,10 +94,20 @@ the practice screen on top, which gets the whole width. `AppNavigation` holds th
   practice and starts the first pass). The ⋯ menu holds Delete for imported pieces.
 - **Practice settings card** (`UI/PracticeSettingsCard.swift`): hands, section (whole piece or a measure range),
   wait or tempo mode, tempo presets 50/75/90/100 % and **More** (custom tempo, metronome, goal). Count-in is
-  always one measure in tempo mode. The settings and their summary text ("Right · 75 % · m. 5–12", also shown
-  under the session on the practice screen) are `Practice/PracticeSettings.swift` (`PracticeSettingsTests`).
+  always one measure in tempo mode. The settings and their summary text ("Right · 75 % · m. 5–12", also the
+  practice screen's settings chip) are `Practice/PracticeSettings.swift` (`PracticeSettingsTests`).
   `UI/PracticeSettingsStore.swift` keeps them per profile and piece in memory for the app session; the
   practice screen reads them when it opens and writes back changes made there, so they apply to the next pass.
+- **Practice screen** (`UI/ScoreScreen.swift`, docs/ux.md "Practice screen"): a top bar (back, title, the
+  settings chip, the piano dot), the score, the optional on-screen keyboard and a transport (play/pause,
+  restart, progress such as "Pass 2 · Clean 1/3 · m. 8", Demo, keyboard, ⋯ with zoom, the demo speed and
+  End practice): eight persistent controls. The chip pauses practice (or the demo) and opens the same card in a
+  popover (a sheet on iPhone); changes apply to the next pass: a running wait session starts again with them when
+  its pass completes, and Restart uses them at once. Errors and notices are banners over the score (the demo
+  notice hides itself after 12 s). The on-screen keyboard starts hidden when a piano is connected. With a
+  hardware keyboard: Space play/pause, R restart (Stop in the demo), D demo, H hands, [ and ] previous/next
+  section, Esc back. The progress text and the shortcut keys are `Practice/PracticeScreen.swift`
+  (`PracticeScreenTests`).
 - **History** (`UI/HistoryView.swift`): see History below.
 - **Settings** (`UI/SettingsView.swift`): the piano, switching and managing profiles, the private scores
   folder and About.
@@ -194,8 +206,8 @@ The app never connects by itself; you choose the device.
   Bluetooth settings.
 - **USB:** connect the FP-10's USB *to Host* port to the iPad (USB-C cable, or the Lightning to USB
   Camera Adapter), then tap the piano in *Play from*.
-- If the piano disconnects, practice pauses with a notice; reconnect it in the same screen and tap
-  *Resume*.
+- If the piano disconnects, practice pauses and a banner over the score offers *Reconnect*, which opens the
+  piano list; choose it again, then tap *Resume*.
 - **Demo output follows the piano:** while a piano is connected, the demo plays on the piano itself
   (MIDI out to the same device, no sound from the phone, iPad or Mac); with no piano connected it
   plays on this device. If the piano disconnects mid-demo, or one is connected, the demo pauses;
@@ -208,13 +220,13 @@ The app never connects by itself; you choose the device.
 ## Practise
 
 Choose a piece; on its detail pick hands, an optional measure section and (under More) the clean-pass goal,
-then tap *Start*: practice opens and the first pass begins. The same choices stay on the practice screen
-while no session runs. Play the highlighted notes. The cursor waits for each right note (wait mode); wrong notes are
+then tap *Start*: practice opens and the first pass begins. The settings chip at the top changes them during
+practice; they apply from the next pass. Play the highlighted notes. The cursor waits for each right note (wait mode); wrong notes are
 recorded. Each pass restarts from the section start; the report shows passes, errors by measure and
 wrong notes. The on-screen keyboard works without a piano. *Demo* plays the piece with the cursor
-following, at 50–125 % speed.
+following, at 50–125 % speed (in ⋯).
 
-Choose *Tempo* mode on the detail (or turn on *In tempo* on the practice screen) for tempo mode (rule R6):
+Choose *Tempo* mode on the detail (or in the practice screen's settings chip) for tempo mode (rule R6):
 choose 50–120 % of the marked tempo, optionally a
 metronome, and tap *Start*. After a count-in as long as the first played measure (one click per quarter)
 the cursor moves on by itself; each note is graded at the moment it reached the app (stamped in the MIDI
