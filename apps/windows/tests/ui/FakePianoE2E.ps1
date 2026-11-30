@@ -437,6 +437,10 @@ try {
     Shot 'w24-practice' 800
     [void][PcWin]::SetWindowPos($hw, [IntPtr]::Zero, 0, 0, $was.R - $was.L, $was.B - $was.T, 0x0016)
     Start-Sleep -Milliseconds 800
+    # Pause the whole-piece practice started above: step 4's piano plays the scale on connecting, which would otherwise
+    # complete it and add a fourth history entry.
+    Click 'PauseButton'
+    Wait-Until { if ((Find-Once 'PauseButton').Current.Name -eq 'Resume') { $true } } 10 'the practice to pause' | Out-Null
 
     # 3. With a piano connected the demo plays on it (D8/R7): the fake piano records it, ending with All Notes Off.
     # Locally, about 1 run in 8 the button got a second click (from no call of this script) that stops the demo
