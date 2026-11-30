@@ -167,9 +167,19 @@ public sealed partial class MainWindow
 
         var composer = piece.Composer.En.Length == 0 ? "" : piece.Composer.Zh.Length > 0 && piece.Composer.Zh != piece.Composer.En
             ? $"{piece.Composer.En} · {piece.Composer.Zh}" : piece.Composer.En;
-        var details = piece.Level is null && piece.Key.Length == 0
-            ? LevelName(null) + (entry.Imported ? " · imported" : "")
-            : $"{LevelName(piece.Level)} · {piece.Key} · {piece.Metre} · {LengthName(piece.Length)}";
+        var parts = new List<string> { LevelName(piece.Level) };
+        parts.AddRange(new[] { piece.Key, piece.Metre }.Where(p => p.Length > 0));
+        if (!entry.Imported || piece.DurationSeconds > 0)
+        {
+            parts.Add(LengthName(piece.Length));
+        }
+
+        if (entry.Imported)
+        {
+            parts.Add("imported");
+        }
+
+        var details = string.Join(" · ", parts);
         panel.Children.Add(new TextBlock { Text = composer.Length > 0 ? $"{composer}   ·   {details}" : details, FontSize = 12, Foreground = secondary });
         AutomationProperties.SetName(panel, $"{entry.Both} — {(composer.Length > 0 ? composer + " — " : "")}{details}");
         return panel;

@@ -43,11 +43,24 @@ public sealed record Piece(string Id, Named Title, Named Composer, int? Level, I
 
     /// <summary>
     /// A user's own score: the titles, level and tags given on import (a missing title takes the other, or the file name;
-    /// no level puts it on the "未分级 Unrated" shelf), no other details.
+    /// no level puts it on the "未分级 Unrated" shelf), and the composer, key, metre, tempo, measures and length read from
+    /// the file (<paramref name="details"/>), so it browses, filters and searches like a built-in piece.
     /// </summary>
-    public static Piece Imported(string id, string name, string file, string zh = "", string en = "", int? level = null, IReadOnlyList<string>? tags = null) =>
-        new(id, new Named(zh.Length > 0 ? zh : en.Length > 0 ? en : name, en.Length > 0 ? en : zh.Length > 0 ? zh : name, ""),
-            new Named("", "", ""), level is >= 1 and <= 6 ? level : null, tags ?? [], "", "", 0, 0, 0, "imported", file, "", "", "");
+    public static Piece Imported(string id, string name, string file, string zh = "", string en = "", int? level = null,
+        IReadOnlyList<string>? tags = null, ImportedDetails? details = null)
+    {
+        var d = details ?? ImportedDetails.None;
+        return new(id, new Named(zh.Length > 0 ? zh : en.Length > 0 ? en : name, en.Length > 0 ? en : zh.Length > 0 ? zh : name, ""),
+            new Named(d.ComposerZh.Length > 0 ? d.ComposerZh : d.ComposerEn, d.ComposerEn.Length > 0 ? d.ComposerEn : d.ComposerZh, ""),
+            level is >= 1 and <= 6 ? level : null, tags ?? [], d.Key, d.Metre, d.Tempo, d.Measures, Math.Max(0, d.DurationSeconds),
+            "imported", file, "", "", "");
+    }
+}
+
+/// <summary>What an imported score's file says about it: the composer (as given on import) and the played facts.</summary>
+public sealed record ImportedDetails(string ComposerZh, string ComposerEn, string Key, string Metre, double Tempo, int Measures, int DurationSeconds)
+{
+    public static ImportedDetails None { get; } = new("", "", "", "", 0, 0, 0);
 }
 
 /// <summary>The shared library catalog, <c>fixtures/library/catalog.json</c> (D12).</summary>

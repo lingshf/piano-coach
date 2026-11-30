@@ -296,6 +296,9 @@ public sealed record ScoreMeta
 
     public BilingualTitle Title { get; init; } = new("", "");
 
+    /// <summary>The composer as given on import; null in a sidecar written before composers were asked for (the file's is used).</summary>
+    public BilingualTitle? Composer { get; init; }
+
     /// <summary>1..6, or null for 未分级 Unrated.</summary>
     public int? Level { get; init; }
 

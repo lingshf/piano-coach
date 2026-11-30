@@ -241,6 +241,14 @@ function Import-File([string]$Path, [string]$MenuItem = '') {
     Wait-Until { [PcWin]::PickFile($dialog, $Path) } 15 'the File name box and Open button' | Out-Null
     Wait-Until { -not (Find-Picker $before) } 15 'the file picker to close' | Out-Null
 }
+# A MusicXML import asks for the library details (docs/ux.md); adds it under the English title $En (file name titles).
+function Accept-Import([string]$En) {
+    Wait-Until { Find-Name 'Add score' } 60 'the Add score dialog' | Out-Null
+    Set-Text 'OmrTitleZh' ''
+    Set-Text 'OmrTitleEn' $En
+    Click 'PrimaryButton'
+}
+function Value([string]$Id) { (Wait-Until { Find $Id } 15 "box $Id").GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value }
 # A compressed MusicXML (.mxl): the score is found through META-INF/container.xml, not by its name.
 # Opens the Import… split button's menu (image/PDF recognition and the fixes) and returns its expand/collapse pattern.
 function Import-Menu {
@@ -427,6 +435,7 @@ try {
     $nested = Join-Path $work "e2e-nested-$tag.musicxml"
     Copy-Item (Join-Path $fixtures 'scores\synthetic-nested-repeats.musicxml') $nested
     Import-File $nested
+    Accept-Import "e2e-nested-$tag"
     Wait-Until { Find-Name 'Score imported' } 60 'the nested-repeats import' | Out-Null
     Wait-Until { (Text 'ProgressText') -like 'Pass 1*' } 30 'the nested-repeats score to load' | Out-Null
     $passBox = Wait-Until { $b = Find 'FromPassBox'; if ($b -and -not $b.Current.IsOffscreen) { $b } } 15 'the section Time box'
@@ -448,6 +457,7 @@ try {
     $long = Join-Path $work "e2e-follow-$tag.musicxml"
     Copy-Item (Join-Path $fixtures 'scores\fur-elise.musicxml') $long
     Import-File $long
+    Accept-Import "e2e-follow-$tag"
     Wait-Until { @($script:Window.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }) -like "*e2e-follow-$tag.musicxml*is now in the score list*" } 90 'the long-score import' | Out-Null
     Wait-Until { ((Text 'ProgressText') -like 'Pass 1*') -and (Find 'ImportButton').Current.IsEnabled } 30 'the long score to load' | Out-Null
     $scroll = (Find 'ScoreScroller').GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern)
@@ -523,6 +533,11 @@ try {
     $mxl = Join-Path $work "e2e-import-$tag.mxl"
     New-Mxl $mxl (Get-Content (Join-Path (Split-Path $App) 'Scores\twinkle.musicxml') -Raw)
     Import-File $mxl
+    Wait-Until { Find-Name 'Add score' } 60 'the Add score dialog' | Out-Null
+    $prefill = (Value 'OmrTitleZh'), (Value 'OmrTitleEn'), (Value 'OmrComposerEn')
+    Check (($prefill -join '|') -eq '小星星|Twinkle, Twinkle, Little Star|Traditional') "the import form is prefilled with both titles and the composer from the file ($($prefill -join ' | '))"
+    Set-Text 'OmrComposerZh' '传统'
+    Accept-Import "e2e-import-$tag"
     Wait-Until { Find-Name 'Score imported' } 60 'the import success notice' | Out-Null
     Wait-Until { (Text 'ProgressText') -like 'Pass 1*' } 30 'the imported score to load' | Out-Null
     # The drop-down's items are read while it is open; a read can come back incomplete, so look again until it lists it.
@@ -531,6 +546,8 @@ try {
     Shot '6-imported'
     $stored = Join-Path $scores "e2e-import-$tag.musicxml"
     Check ((Test-Path $stored) -and -not (Get-ChildItem $scores -Filter *.partial)) 'the imported copy is a complete file in the test scores folder'
+    $meta = Get-Content (Join-Path $scores "e2e-import-$tag.meta.json") -Raw | ConvertFrom-Json
+    Check ($meta.composer.en -eq 'Traditional' -and $meta.composer.zh -eq '传统' -and $meta.origin -eq 'musicxml') "a MusicXML import keeps its composer in the sidecar: $($meta | ConvertTo-Json -Compress)"
     Click 'DeleteScoreButton'
     Click 'PrimaryButton'
     Wait-Until { (Score-Items) -notcontains "e2e-import-$tag (imported)" } 15 'the imported score to be removed' | Out-Null
@@ -559,6 +576,14 @@ try {
     $meta = Get-Content (Join-Path $scores "$omrTitle.meta.json") -Raw | ConvertFrom-Json
     Check ($listed -and (Test-Path $omrStored) -and $meta.title.zh -eq '小星星' -and $meta.level -eq 1 -and ($meta.tags -join ',') -eq 'folk,kids' -and $meta.source -eq 'imported' -and $meta.origin -eq 'omr') "the recognised score is added with its title, level and tags: $($meta | ConvertTo-Json -Compress)"
     Shot '6e-omr-added' 500
+    # M0 #69 R2: the library row names an imported piece's Chinese title once.
+    Click 'LibraryButton'
+    Set-Text 'LibrarySearch' $omrTitle
+    $row = Wait-Until { $r = @(Library-Rows); if ($r.Count -eq 1) { $r[0] } } 10 'the recognised score in the library'
+    $rowName = $row.Current.Name
+    Check ($rowName -like "小星星 · $omrTitle — *imported" -and ([regex]::Matches($rowName, '小星星')).Count -eq 1) "the library row names both titles once: $rowName"
+    Click 'CloseButton'
+    Wait-Until { -not (Find 'LibraryList') } 10 'the library to close' | Out-Null
 
     $fix = Import-Menu
     $items = Wait-Until { $m = Find-Name 'Edit in MuseScore…'; $a = Find-Name 'Fix recognition in Audiveris…'; if ($m -and $a -and $m.Current.IsEnabled -and $a.Current.IsEnabled -and (Find-Name 'Save MusicXML as…')) { $true } } 10 'the fixes in the Import menu'
