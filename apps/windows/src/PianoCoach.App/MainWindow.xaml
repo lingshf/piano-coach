@@ -40,7 +40,7 @@
         <RowDefinition Height="*" />
     </Grid.RowDefinitions>
     <!-- Top bar: back (practice), page title, practice settings chip, return to practice, piano status, profile and ⋯. -->
-    <Grid x:Name="TopBar" Padding="24,10,16,10" ColumnSpacing="8" MinHeight="48">
+    <Grid x:Name="TopBar" Padding="24,8,16,8" ColumnSpacing="8" MinHeight="48">
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="Auto" />
             <ColumnDefinition Width="*" />
@@ -157,7 +157,8 @@
         </StackPanel>
     </Grid>
 
-    <InfoBar x:Name="Notice" Grid.Row="1" IsOpen="False" Margin="24,0,24,8" />
+    <!-- On the practice screen the notice floats over the top of the score (ShowScreen), so the score keeps its space. -->
+    <InfoBar x:Name="Notice" Grid.Row="1" IsOpen="False" Margin="24,0,24,8" Canvas.ZIndex="1" VerticalAlignment="Top" />
 
     <Grid x:Name="Pages" Grid.Row="2">
     <!-- 首页: continue the current piece, today's progress, recent and next pieces (MainWindow.Shell.cs). -->
@@ -270,7 +271,7 @@
     </ScrollViewer>
 
     <!-- Practice (docs/ux.md): the score fills the page; a transport bar below; the keyboard folds away with a piano. -->
-    <Grid x:Name="PracticePage" AutomationProperties.AutomationId="PracticePage" Visibility="Collapsed" Padding="12,0,12,0">
+    <Grid x:Name="PracticePage" AutomationProperties.AutomationId="PracticePage" Visibility="Collapsed" Padding="8,0,8,0">
         <Grid.RowDefinitions>
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />

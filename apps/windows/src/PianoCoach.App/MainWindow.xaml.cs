@@ -71,6 +71,7 @@ public sealed partial class MainWindow : Window
     {
         InitializeComponent();
         InitShell();
+        InitPracticeScreen();
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1400, 900));
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "PianoCoach.ico"));
         _demo = new DemoPlayer(
@@ -232,7 +233,7 @@ public sealed partial class MainWindow : Window
             ScoreBox.SelectedIndex = 0;
         }
 
-        ImportButton.IsEnabled = true;
+        SetImportEnabled(true);
         _ = AddImportedScoresAsync();
     }
 
@@ -397,8 +398,6 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private void OnImportSplit(SplitButton sender, SplitButtonClickEventArgs e) => OnImport(sender, new RoutedEventArgs());
-
     private async void OnImport(object sender, RoutedEventArgs e)
     {
         if (_loader is null)
@@ -419,7 +418,7 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        ImportButton.IsEnabled = false;
+        SetImportEnabled(false);
         try
         {
             var text = await Task.Run(async () =>
@@ -472,7 +471,7 @@ public sealed partial class MainWindow : Window
         }
         finally
         {
-            ImportButton.IsEnabled = true;
+            SetImportEnabled(true);
         }
     }
 
@@ -527,7 +526,7 @@ public sealed partial class MainWindow : Window
     private async void OnScoreChanged(object sender, SelectionChangedEventArgs e)
     {
         var entry = ScoreBox.SelectedItem as ScoreEntry;
-        DeleteScoreButton.IsEnabled = QuickFixItem.IsEnabled = EditMuseScoreItem.IsEnabled = FixAudiverisItem.IsEnabled = SaveScoreAsItem.IsEnabled = entry?.Imported == true;
+        DeleteScoreItem.IsEnabled = QuickFixItem.IsEnabled = EditMuseScoreItem.IsEnabled = FixAudiverisItem.IsEnabled = SaveScoreAsItem.IsEnabled = entry?.Imported == true;
         ToolTipService.SetToolTip(ScoreBox, entry?.ToString()); // the picker is narrower than long titles
         if (_loader is not { } loader || entry is null)
         {
@@ -628,7 +627,7 @@ public sealed partial class MainWindow : Window
 
     private void OnSettingsChanged(object sender, object e)
     {
-        if (!_selection.Loading)
+        if (!_selection.Loading && !_batchSettings)
         {
             NewSession();
         }
@@ -698,7 +697,7 @@ public sealed partial class MainWindow : Window
         }
 
         GoalBox.Visibility = TempoMode ? Visibility.Collapsed : Visibility.Visible;
-        StartButton.Visibility = MetronomeCheck.Visibility = TempoBox.Visibility = TempoMode ? Visibility.Visible : Visibility.Collapsed;
+        MetronomeCheck.Visibility = TempoBox.Visibility = TempoMode ? Visibility.Visible : Visibility.Collapsed;
         ResetPracticeView();
     }
 
@@ -724,9 +723,12 @@ public sealed partial class MainWindow : Window
         _nextClick = 0;
         _metronome.ResetCount();
         PauseButton.IsChecked = false;
-        PauseButton.Content = "Pause";
         LastResultText.Text = _tempo is null ? "" : "Press Start, then play along after the count-in.";
+        _reportDismissed = false;
+        _pausedForLoss = false;
+        ReportStars.Visibility = Visibility.Collapsed;
         HoldForDemo();
+        HoldForSettings();
         Refresh();
     }
 
@@ -788,7 +790,7 @@ public sealed partial class MainWindow : Window
         }
 
         PauseButton.IsChecked = PracticePaused;
-        PauseButton.Content = PracticePaused ? "Resume" : "Pause";
+        _pausedForSettings = _pausedForLoss = false;
         Refresh();
     }
 
@@ -851,6 +853,12 @@ public sealed partial class MainWindow : Window
     }
 
     private void Refresh()
+    {
+        RefreshPractice();
+        RefreshPracticeChrome();
+    }
+
+    private void RefreshPractice()
     {
         UpdateHighlights();
         TempoInfo.Text = "";
@@ -1190,7 +1198,8 @@ public sealed partial class MainWindow : Window
         _demoPiano = pianoOut is null ? null : _input.Connected;
         var where = _demoPiano is { } p ? $"on {p.Name}" : MidiInputService.FakePianoEnabled ? "on this PC (silent in test mode)" : "on this PC";
         var start = _demo.StartAsync(plan, pianoOut is null ? null : new PianoDemoOutput(pianoOut));
-        DemoButton.Content = "■ Cancel demo";
+        SetDemoLabel("Cancel demo", stop: true);
+        _reportDismissed = true;
         LastResultText.Text = "Starting the demo… Practice waits until it stops.";
         HoldForDemo();
         Refresh();
@@ -1198,7 +1207,7 @@ public sealed partial class MainWindow : Window
         {
             if (await start && _demo.Active)
             {
-                DemoButton.Content = "■ Stop demo";
+                SetDemoLabel("Stop demo", stop: true);
                 LastResultText.Text = $"Demo playing {where}. Practice waits until it stops.";
             }
         }
@@ -1239,7 +1248,7 @@ public sealed partial class MainWindow : Window
         _demoFollowId = null;
         _demoNotes.Clear();
         _demoPitches.Clear();
-        DemoButton.Content = "Demo";
+        SetDemoLabel("Demo", stop: false);
         LastResultText.Text = "";
         ReleaseFromDemo();
         Refresh();
@@ -1461,6 +1470,12 @@ public sealed partial class MainWindow : Window
             return;
         }
 
+        // A fresh press of a key still marked held means its key-up went elsewhere (focus moved): release it first.
+        if (!e.KeyStatus.WasKeyDown)
+        {
+            keys.KeyUp(key);
+        }
+
         e.Handled = keys.KeyDown(key);
     }
 
@@ -1487,6 +1502,7 @@ public sealed partial class MainWindow : Window
         var closed = _connectedOut;
         _connectedOut = null;
         Show(InfoBarSeverity.Warning, "Piano disconnected", PianoOut.LossNotice(device.ToString(), demoStopped, closed));
+        OnPianoLost(device);
     }
 
     /// <summary>The piano stopped accepting MIDI out (e.g. a refused Bluetooth write): stop a demo on it and say so.</summary>
@@ -1528,6 +1544,7 @@ public sealed partial class MainWindow : Window
         Notice.Severity = severity;
         Notice.Title = title;
         Notice.Message = message;
+        Notice.ActionButton = null;
         Notice.IsOpen = true;
     }
 

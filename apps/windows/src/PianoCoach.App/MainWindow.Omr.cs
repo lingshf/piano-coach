@@ -54,7 +54,7 @@ public sealed partial class MainWindow
             return;
         }
 
-        ImportButton.IsEnabled = false;
+        SetImportEnabled(false);
         string? work = null;
         try
         {
@@ -92,7 +92,7 @@ public sealed partial class MainWindow
                 TryDeleteDirectory(work);
             }
 
-            ImportButton.IsEnabled = true;
+            SetImportEnabled(true);
         }
     }
 

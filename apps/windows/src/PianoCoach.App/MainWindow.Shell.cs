@@ -76,7 +76,16 @@ public sealed partial class MainWindow
         SettingsPage.Visibility = Shown(screen == Screen.Settings);
         PracticePage.Visibility = Shown(screen == Screen.Practice);
         Nav.IsPaneVisible = screen != Screen.Practice;
-        PracticeBack.Visibility = Shown(screen == Screen.Practice);
+        PracticeBack.Visibility = PracticeChip.Visibility = PracticeDot.Visibility = PracticeMore.Visibility = Shown(screen == Screen.Practice);
+        DevicePill.Visibility = ProfileButton.Visibility = Shown(screen != Screen.Practice);
+        Grid.SetRow(Notice, screen == Screen.Practice ? 2 : 1);
+        if (screen != Screen.Practice)
+        {
+            SettingsFlyout.Hide();
+            PracticeMoreMenu.Hide();
+            ViewFlyout.Hide();
+        }
+
         ResumePracticeButton.Visibility = Shown(screen != Screen.Practice && _practiceOpened);
         PageTitle.Text = screen switch
         {
@@ -145,6 +154,7 @@ public sealed partial class MainWindow
         DevicePillText.Text = _connectedDevice is { } d ? d.ToString() : "未连接钢琴";
         DeviceDot.Fill = (Brush)Application.Current.Resources[connected ? "SystemFillColorSuccessBrush" : "SystemFillColorCautionBrush"];
         AutomationProperties.SetName(DevicePill, connected ? $"Piano: {_connectedDevice}" : "Piano: not connected");
+        SyncKeyboardToPiano();
     }
 
     // ---- 首页 ----
@@ -172,11 +182,8 @@ public sealed partial class MainWindow
         }.Where(p => p.Length > 0));
         if (entry is not null)
         {
-            var section = SectionCheck.IsChecked == true && !double.IsNaN(FromBox.Value) && !double.IsNaN(ToBox.Value)
-                ? $"第 {FromBox.Value:0}–{ToBox.Value:0} 小节" : "整首";
-            var mode = ModeBox.SelectedIndex == 1 ? $"跟拍 {(double.IsNaN(TempoBox.Value) ? 100 : TempoBox.Value):0}%" : "等待";
             var best = Stars.Best(_entries, ScoreIdOf(entry));
-            HomePieceSetup.Text = $"{HandsName(HandsBox.SelectedItem as string)} · {section} · {mode}" + (best > 0 ? $" · 最佳 {Stars.Text(best)}" : "");
+            HomePieceSetup.Text = SetupText() + (best > 0 ? $" · 最佳 {Stars.Text(best)}" : "");
         }
         else
         {

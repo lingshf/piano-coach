@@ -41,6 +41,16 @@ piano status pill (click: Settings › Piano) and the profile (click: switch). P
 back arrow; a practice left running stays as **回到练习** in the top bar. Fluent styling with Mica, no emoji in labels.
 The computer keyboard plays notes only on the practice screen.
 
+The **practice screen** gives the score at least 75 % of a 1280×800 window with at most 8 persistent controls. The
+slim top bar has the back arrow, the title, a **settings chip** ("右手 · 第 5–12 小节 · 等待"; opening it pauses the
+practice and Done resumes it), the piano dot and **⋯** (import, from image/PDF, quick fix, delete). The bottom
+transport has Start/Pause, Restart, the progress line, Demo, the keyboard toggle and **⋯** (zoom). The on-screen
+keyboard folds away when a piano connects and comes back when it disconnects; a lost piano pauses the practice and
+the notice offers **重新连接 · Reconnect**. At the end a report overlays the score (stars, errors by measure,
+**Practise these measures** sets the section to the worst measures). Shortcuts: Space start/pause, R restart,
+D demo, H hands, [ and ] section start/end at the current measure, Esc back (letters are left to the computer
+keyboard while it is the input). Gap: a settings change restarts the pass rather than applying to the next pass.
+
 1. Pick a score (a song-library piece or one you import), hands, optional section and the clean-pass goal.
    A section starts at measure **From** on its **Time**-th playing and runs in performance order (repeats and jumps
    expanded, R8) until measure **To**, so it may run on through a repeat; the progress line names the playing, e.g.
