@@ -283,6 +283,19 @@ $env:PIANOCOACH_SCORES_DIR = $scores
 # Practice history likewise goes to this run's folder (PIANOCOACH_HISTORY_DIR, test mode only).
 $historyDir = Join-Path $work 'history'
 $env:PIANOCOACH_HISTORY_DIR = $historyDir
+# A stand-in for a checkout of the private lingshf/scores repo (PIANOCOACH_PRIVATE_SCORES): one piece, read in place.
+$private = Join-Path $work 'private-scores'
+New-Item -ItemType Directory -Force (Join-Path $private 'scores') | Out-Null
+Copy-Item (Join-Path (Split-Path $App) 'Scores\twinkle.musicxml') (Join-Path $private 'scores\e2e-private.musicxml')
+$privateCatalog = Get-Content (Join-Path (Split-Path $App) 'Library\catalog.json') -Raw -Encoding utf8 | ConvertFrom-Json
+$privateCatalog.pieces = @([ordered]@{
+        id = 'e2e-private'; title = @{ zh = '私人曲'; en = 'Private Tune'; pinyin = 'si ren qu' }
+        composer = @{ zh = '某人'; en = 'Someone'; pinyin = 'mou ren' }; level = 6; tags = @('modern'); key = 'C major'; metre = '4/4'
+        tempo = 100; measures = 4; durationSeconds = 10; source = 'private'; file = 'scores/e2e-private.musicxml'
+        licence = @{ name = 'All rights reserved (personal copy)'; url = '' }; attribution = 'Someone, Private Tune · personal copy'
+    })
+$privateCatalog | ConvertTo-Json -Depth 20 | Set-Content (Join-Path $private 'catalog.json') -Encoding utf8
+$env:PIANOCOACH_PRIVATE_SCORES = $private
 # From image/PDF… runs the real tools/omr/omr.py (shipped with the app) against a fake Audiveris: it reports progress,
 # then writes the bundled twinkle.musicxml as the "recognised" score and a stand-in Audiveris book.
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..\..')).Path
@@ -663,6 +676,9 @@ try {
     Set-Text 'LibrarySearch' 'mlh'
     $rows = Wait-Until { $r = @(Library-Rows); if ($r.Count -eq 1) { , $r } } 10 "the pinyin initials 'mlh' to leave one piece"
     Check ($rows[0].Current.Name -like 'Jasmine Flower · 茉莉花 — *') "pinyin initials find 茉莉花 with both titles: $($rows[0].Current.Name)"
+    Set-Text 'LibrarySearch' 'srq'
+    $rows = Wait-Until { $r = @(Library-Rows); if ($r.Count -eq 1) { , $r } } 10 "'srq' to find the private piece"
+    Check ($rows[0].Current.Name -like 'Private Tune · 私人曲 — *private*') "a piece from the private scores checkout is in the library: $($rows[0].Current.Name)"
     Set-Text 'LibrarySearch' ''
     (Wait-Until { Find 'Tag-japan' } 10 'the Japan tag').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
     $japan = Wait-Until { $t = Text 'LibraryCount'; if ($t -match '^(\d+) of') { if ([int]$Matches[1] -lt $all -and [int]$Matches[1] -gt 0) { $t } } } 10 'the Japan tag to narrow the list'

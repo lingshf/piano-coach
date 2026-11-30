@@ -206,9 +206,9 @@ public sealed partial class MainWindow : Window
 
         // Test mode first lists the bundled fixture scores that are not library pieces (the scale the UI test starts on).
         var catalogued = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var piece in LibraryBrowse.Sort(_catalog?.Pieces ?? [], LibrarySort.Level, _ => null))
+        foreach (var piece in LibraryBrowse.Sort([.. _catalog?.Pieces ?? [], .. PrivatePieces()], LibrarySort.Level, _ => null))
         {
-            var file = Path.Combine(dir, AppFileOf(piece));
+            var file = piece.Source == "private" ? piece.File : Path.Combine(dir, AppFileOf(piece));
             if (File.Exists(file))
             {
                 catalogued.Add(Path.GetFileName(file));
@@ -320,6 +320,30 @@ public sealed partial class MainWindow : Window
 
         /// <summary>An imported score shows its titles as given on import, Chinese first ("小星星 · Twinkle (imported)").</summary>
         public override string ToString() => Imported ? $"{Title} (imported)" : Both;
+    }
+
+    /// <summary>
+    /// Pieces from a local checkout of the private lingshf/scores repo (<see cref="PrivateLibrary"/>): the folder in
+    /// PIANOCOACH_PRIVATE_SCORES, else a "scores" checkout beside the one the app runs from (not in test mode).
+    /// </summary>
+    private IReadOnlyList<Piece> PrivatePieces()
+    {
+        var root = PrivateLibrary.Find(Environment.GetEnvironmentVariable(PrivateLibrary.Variable),
+            MidiInputService.FakePianoEnabled ? null : AppContext.BaseDirectory);
+        if (root is null || _catalog is null)
+        {
+            return [];
+        }
+
+        try
+        {
+            return PrivateLibrary.Load(root, _catalog);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            Show(InfoBarSeverity.Warning, "Your private scores were not added", $"{root}: {e.Message}");
+            return [];
+        }
     }
 
     /// <summary>The file name a catalog piece is bundled under: its own, except the full Für Elise (the easy one has its name).</summary>
@@ -524,7 +548,8 @@ public sealed partial class MainWindow : Window
         {
             var select = _selection.SelectAsync(entry, async () =>
             {
-                var xml = await Task.Run(() => File.ReadAllText(entry.Path));
+                var xml = await Task.Run(() => entry.Piece.Source == "private"
+                    ? ScoreImport.MusicXml(File.ReadAllBytes(entry.Path)) : File.ReadAllText(entry.Path));
                 var doc = await loader.LoadAsync(xml, Score.WantedPageWidth);
                 return doc.Timeline.ExpectedEvents(Hands.Both).Any() ? doc : throw new FormatException("The score has no notes to practise.");
             });
@@ -535,7 +560,7 @@ public sealed partial class MainWindow : Window
                 WatchSelected();
             }
         }
-        catch (Exception ex) when (ex is FormatException or IOException or UnauthorizedAccessException or ObjectDisposedException)
+        catch (Exception ex) when (ex is FormatException or IOException or UnauthorizedAccessException or ObjectDisposedException or ScoreImportException)
         {
             Show(InfoBarSeverity.Error, $"Could not load \"{entry.Title}\"", ex.Message);
             ScoreBox.SelectedItem = _selection.CurrentKey; // back to the score that is still loaded
@@ -1626,15 +1651,16 @@ public sealed partial class MainWindow : Window
         if (_catalog is { } catalog)
         {
             // docs/ux.md: each library piece's attribution line is on the About screen.
+            var privates = Scores.Select(s => s.Piece).Where(p => p.Source == "private").ToList();
             var credits = new Expander
             {
-                Header = $"The {catalog.Pieces.Count} pieces of the song library",
+                Header = $"The {catalog.Pieces.Count} pieces of the song library" + (privates.Count > 0 ? $" and {privates.Count} private ones" : ""),
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch,
                 Margin = new Thickness(0, 12, 0, 0),
                 Content = new TextBlock
                 {
-                    Text = string.Join("\n", catalog.Pieces.Select(p => $"{p.Title.En} ({p.Title.Zh}): {p.Attribution}")),
+                    Text = string.Join("\n", catalog.Pieces.Concat(privates).Select(p => $"{p.Title.En} ({p.Title.Zh}): {p.Attribution}")),
                     TextWrapping = TextWrapping.Wrap,
                     IsTextSelectionEnabled = true,
                     FontSize = 12,

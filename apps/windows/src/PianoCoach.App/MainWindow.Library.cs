@@ -174,9 +174,9 @@ public sealed partial class MainWindow
             parts.Add(LengthName(piece.Length));
         }
 
-        if (entry.Imported)
+        if (entry.Imported || piece.Source == "private")
         {
-            parts.Add("imported");
+            parts.Add(entry.Imported ? "imported" : "private");
         }
 
         var details = string.Join(" · ", parts);
