@@ -370,6 +370,37 @@ public sealed record ScoreMeta
         File.WriteAllText(partial, JsonSerializer.Serialize(this, Options), new UTF8Encoding(false));
         File.Move(partial, path, true);
     }
+
+    /// <summary>Writes the sidecar of a score being imported, never over an existing file; on failure nothing of it is left. Returns its path.</summary>
+    internal string Commit(string scorePath)
+    {
+        if (Level is < 1 or > 6)
+        {
+            throw new ArgumentOutOfRangeException(nameof(scorePath), Level, "The level is 1..6 or unrated.");
+        }
+
+        var path = PathFor(scorePath);
+        var partial = $"{path}.{Guid.NewGuid():N}.partial";
+        try
+        {
+            File.WriteAllText(partial, JsonSerializer.Serialize(this, Options), new UTF8Encoding(false));
+            File.Move(partial, path, false);
+            return path;
+        }
+        catch
+        {
+            try
+            {
+                File.Delete(partial);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // The original error is the one to report; the next start sweeps it.
+            }
+
+            throw;
+        }
+    }
 }
 
 public sealed record BilingualTitle(string Zh, string En)

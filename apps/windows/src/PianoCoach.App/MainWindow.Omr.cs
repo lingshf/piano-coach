@@ -312,9 +312,7 @@ public sealed partial class MainWindow
                 };
                 var (path, facts) = await Task.Run(() =>
                 {
-                    var stored = ScoreImport.Store(ImportedScoresDir, baseName + "." + ScoreImport.Extension, text);
-                    meta.Save(stored);
-                    return (stored, ScoreFacts.Read(text));
+                    return (ScoreImport.Store(ImportedScoresDir, baseName + "." + ScoreImport.Extension, text, meta), ScoreFacts.Read(text));
                 });
                 var entry = ScoreEntry.Import(path, meta, facts);
                 AddImported(entry);

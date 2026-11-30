@@ -159,6 +159,54 @@ public class ScoreImportTests
         }
     }
 
+    /// <summary>M0 #79 R1: a refused sidecar fails the whole import; nothing of it is left or listed after a restart.</summary>
+    [Fact]
+    public void AnImportWhoseSidecarIsRefusedLeavesNothing()
+    {
+        var dir = Directory.CreateTempSubdirectory("pianocoach-store-").FullName;
+        try
+        {
+            var blocker = Path.Combine(dir, "form-blocked" + ScoreMeta.Suffix);
+            Directory.CreateDirectory(blocker);
+            var meta = new ScoreMeta { Title = new("小星星", "Twinkle"), Level = 1 };
+            Assert.ThrowsAny<Exception>(() => ScoreImport.Store(dir, "form-blocked.musicxml", "<score-partwise/>", meta));
+            Assert.Empty(Directory.GetFiles(dir));
+            Assert.True(Directory.Exists(blocker));
+
+            ScoreImport.Sweep(dir);
+            Assert.Empty(Directory.EnumerateFiles(dir, "*." + ScoreImport.Extension));
+
+            Directory.Delete(blocker);
+            var stored = ScoreImport.Store(dir, "form-blocked.musicxml", "<score-partwise/>", meta);
+            Assert.Equal((meta.Title, meta.Level), ScoreMeta.Load(stored) is { } m ? (m.Title, m.Level) : default);
+            Assert.Equal(["form-blocked.meta.json", "form-blocked.musicxml"], Directory.GetFiles(dir).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
+    public void SweepRemovesWhatAnInterruptedImportLeft()
+    {
+        var dir = Directory.CreateTempSubdirectory("pianocoach-store-").FullName;
+        try
+        {
+            foreach (var name in new[] { "Kept.musicxml", "Kept.meta.json", "Legacy.musicxml", "~import-1.partial", "Gone.meta.json", "Kept.meta.json.partial", "Kept.meta.json.ab12.partial" })
+            {
+                File.WriteAllText(Path.Combine(dir, name), "{}");
+            }
+
+            ScoreImport.Sweep(dir);
+            Assert.Equal(["Kept.meta.json", "Kept.musicxml", "Legacy.musicxml"], Directory.GetFiles(dir).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
     [Theory]
     [InlineData("Hymn.MXL", "Hymn.musicxml")]
     [InlineData("ode.MXL", "ode 3.musicxml")]

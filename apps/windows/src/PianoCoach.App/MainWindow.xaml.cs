@@ -340,10 +340,14 @@ public sealed partial class MainWindow : Window
     {
         try
         {
-            var files = await Task.Run(() => Directory.Exists(ImportedScoresDir)
-                ? Directory.EnumerateFiles(ImportedScoresDir, "*." + ScoreImport.Extension).Order(StringComparer.OrdinalIgnoreCase)
-                    .Select(f => (File: f, Meta: ScoreMeta.Load(f), Facts: FactsOf(f))).ToList()
-                : []);
+            var files = await Task.Run(() =>
+            {
+                ScoreImport.Sweep(ImportedScoresDir);
+                return Directory.Exists(ImportedScoresDir)
+                    ? Directory.EnumerateFiles(ImportedScoresDir, "*." + ScoreImport.Extension).Order(StringComparer.OrdinalIgnoreCase)
+                        .Select(f => (File: f, Meta: ScoreMeta.Load(f), Facts: FactsOf(f))).ToList()
+                    : [];
+            });
             foreach (var (file, meta, facts) in files)
             {
                 AddImported(ScoreEntry.Import(file, meta, facts));
@@ -430,9 +434,7 @@ public sealed partial class MainWindow : Window
             var meta = form.Meta("musicxml");
             var path = await Task.Run(() =>
             {
-                var stored = ScoreImport.Store(ImportedScoresDir, file.Name, text);
-                meta.Save(stored);
-                return stored;
+                return ScoreImport.Store(ImportedScoresDir, file.Name, text, meta);
             });
             var entry = ScoreEntry.Import(path, meta, facts);
             AddImported(entry);
