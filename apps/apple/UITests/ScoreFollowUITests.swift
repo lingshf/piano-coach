@@ -86,6 +86,9 @@ final class ScoreFollowUITests: XCTestCase {
         openFurElise()
         chooseSectionFromMeasure18()
         startWithoutKeyboard()
+        // Zoom with the section's start at rest, as before Start began a pass at once: end that pass.
+        tap(app.buttons["End"])
+        XCTAssertTrue(app.buttons["Start"].waitForExistence(timeout: 10), "the pass did not end")
         XCTAssertTrue(waitUntil { self.currentMeasure == 18 && self.systemInView }, describe())
         XCTAssertEqual(zoomLabel, "100%")
         snapshot("25-zoom-100")
