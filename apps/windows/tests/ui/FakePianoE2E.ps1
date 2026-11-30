@@ -819,7 +819,8 @@ try {
     # 8. History (R4.4): the finished sessions (wait, computer keyboard, tempo) are saved in this run's history file; delete one, it stays deleted after a
     #    restart; Clear all empties it.
     $tempoRow = Wait-Until { (History-Items) | Where-Object { $_ -like '* · Tempo 80% · * 1 early, 1 late, 1 missed*' } } 15 'the tempo run in the history'
-    Check ((History-Items).Count -eq 3) "the history lists the wait session, the computer-keyboard session and the tempo run: $tempoRow"
+    $rows = @(History-Items)
+    Check ($rows.Count -eq 3) "the history lists the wait session, the computer-keyboard session and the tempo run: $($rows -join ' | ')"
     Check ((Saved-History).Count -eq 3) 'all three sessions are saved in history.json'
     Show-History
     Shot '10-history'
