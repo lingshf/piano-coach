@@ -70,6 +70,7 @@ public sealed partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        InitShell();
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1400, 900));
         _demo = new DemoPlayer(
             async () => MidiInputService.FakePianoEnabled ? new SilentDemoOutput() : await SynthOutput.OpenAsync(),
@@ -1237,7 +1238,7 @@ public sealed partial class MainWindow : Window
         _demoFollowId = null;
         _demoNotes.Clear();
         _demoPitches.Clear();
-        DemoButton.Content = "▶ Demo";
+        DemoButton.Content = "Demo";
         LastResultText.Text = "";
         ReleaseFromDemo();
         Refresh();
@@ -1358,6 +1359,7 @@ public sealed partial class MainWindow : Window
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(ConnectButton, name);
         ToolTipService.SetToolTip(ConnectButton, isConnected ? name : _connectedDevice is null ? "Connect to the picked device" : $"{name}; Connect switches to the picked device");
         DisconnectButton.IsEnabled = _connectedDevice is not null;
+        UpdateDevicePill();
     }
 
     private async void OnConnect(object sender, RoutedEventArgs e)
@@ -1432,11 +1434,12 @@ public sealed partial class MainWindow : Window
 
     /// <summary>
     /// W17: with the computer keyboard connected, letter keys play notes through the same input path as a piano, unless
-    /// a text box has the focus, Ctrl or Alt is held, or the profile picker is open. Key-ups always release.
+    /// a text box has the focus, Ctrl or Alt is held, the profile picker is open or another page than practice is shown.
+    /// Key-ups always release.
     /// </summary>
     private void OnKey(Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e, bool down)
     {
-        if (_input.ConnectedKeyboard is not { } keys || e.Key is < Windows.System.VirtualKey.A or > Windows.System.VirtualKey.Z || (down && _quickFix is not null))
+        if (_input.ConnectedKeyboard is not { } keys || e.Key is < Windows.System.VirtualKey.A or > Windows.System.VirtualKey.Z || (down && (_quickFix is not null || _screen != Screen.Practice)))
         {
             return;
         }
