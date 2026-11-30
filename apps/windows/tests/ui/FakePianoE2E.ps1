@@ -123,7 +123,7 @@ foreach ($id in 'RestartButton', 'DemoButton', 'ProgressText', 'ReportText', 'La
     'TempoInfo', 'StartButton', 'PauseButton', 'ScoreAttribution', 'VerovioNotices', 'PracticeChip', 'PracticeMore', 'KeyboardToggle', 'ViewMore') { $PageOf[$id] = 'Practice' }
 # docs/ux.md practice screen: the settings are in the summary chip's flyout, the score tools in the ⋯ menu, zoom in the view flyout.
 foreach ($id in 'ScoreBox', 'HandsBox', 'GoalBox', 'SpeedBox', 'ModeBox', 'TempoBox', 'MetronomeCheck', 'SectionCheck', 'FromBox', 'FromPassBox', 'ToBox',
-    'SettingsDone') { $PageOf[$id] = 'PracticeSettings' }
+    'SettingsDone', 'PendingNote') { $PageOf[$id] = 'PracticeSettings' }
 foreach ($id in 'ImportItem', 'OmrImportItem', 'QuickFixItem', 'DeleteScoreItem') { $PageOf[$id] = 'PracticeMenu' }
 foreach ($id in 'ZoomResetButton', 'ZoomInButton', 'ZoomOutButton') { $PageOf[$id] = 'PracticeView' }
 function Page-Of([string]$Id) { if ($Id -like 'Tag-*' -or $Id -like 'Length-*') { 'Library' } else { $PageOf[$Id] } }
@@ -431,6 +431,15 @@ try {
     $view = (Find 'ScoreScroller').Current.BoundingRectangle
     $share = ($view.Width * $view.Height) / ($win.Width * $win.Height)
     Check ($share -ge 0.75) "the score takes at least 75% of a 1280x800 window ($([math]::Round($share * 100))%)"
+    # M0 #112 R3: the on-screen keyboard (shown without a piano) may take space; one click hides it and gives the 75% back.
+    $toggle = (Find 'KeyboardToggle').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+    $toggle.Toggle(); Start-Sleep -Milliseconds 1200
+    $view = (Find 'ScoreScroller').Current.BoundingRectangle
+    $withKeys = ($view.Width * $view.Height) / ($win.Width * $win.Height)
+    $toggle.Toggle(); Start-Sleep -Milliseconds 1200
+    $view = (Find 'ScoreScroller').Current.BoundingRectangle
+    $hidden = ($view.Width * $view.Height) / ($win.Width * $win.Height)
+    Check ($withKeys -ge 0.60 -and $hidden -ge 0.75) "with the keyboard shown the score keeps $([math]::Round($withKeys * 100))% (at least 60%); one click hides it: $([math]::Round($hidden * 100))%"
     $persistent = @('PracticeBack', 'PracticeChip', 'PracticeMore', 'PauseButton', 'StartButton', 'RestartButton', 'DemoButton', 'KeyboardToggle', 'ViewMore', 'FollowButton') |
         Where-Object { $e = Find-Once $_; $e -and -not $e.Current.IsOffscreen }
     Check ($persistent.Count -le 8) "at most 8 persistent practice controls: $($persistent -join ', ')"
@@ -469,6 +478,22 @@ try {
     Check ($closing -match 'received \d+ MIDI note messages and [1-9]\d* All Notes Off') "disconnecting mid-demo sends All Notes Off to the piano: $closing"
     Wait-Until { (Text 'DemoButton') -notmatch 'Stop|Cancel' } 15 'the demo to stop' | Out-Null
     Check $true 'the demo stopped with the disconnect'
+
+    # M0 #112 R2: a demo that ends while the settings are open leaves the practice paused until they close.
+    if ((Find 'PauseButton').Current.Name -eq 'Resume') { (Find 'PauseButton').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle() }
+    Wait-Until { if ((Find-Once 'PauseButton').Current.Name -eq 'Pause') { $true } } 10 'the practice to run' | Out-Null
+    Click 'DemoButton'
+    Wait-Until { (Text 'DemoButton') -match 'Stop demo' } 30 'the demo to play' | Out-Null
+    Open-Flyout 'PracticeChip'
+    Wait-Until { if ((Find-Once 'DemoButton').Current.Name -eq 'Demo') { $true } } 180 'the demo to end with the settings open' | Out-Null
+    Start-Sleep -Milliseconds 500
+    $held = (Find-Once 'HandsBox') -and (Find-Once 'PauseButton').Current.Name -eq 'Resume'
+    Check $held 'a demo that ends while the settings are open leaves the practice paused'
+    Close-Settings
+    $resumed = Wait-Until { if ((Find-Once 'PauseButton').Current.Name -eq 'Pause') { $true } } 10 'the practice to resume'
+    Check $resumed 'closing the settings then resumes the practice'
+    if ((Find 'PauseButton').Current.Name -eq 'Pause') { (Find 'PauseButton').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle() }
+    Wait-Until { if ((Find-Once 'PauseButton').Current.Name -eq 'Resume') { $true } } 10 'the practice to pause' | Out-Null
 
     # 4. A dropped connection is reported.
     Select-Device 'Fake piano, drops after playing (test)'
@@ -523,6 +548,24 @@ try {
     Type-Keys 'Z'
     Wait-Until { (Text 'KeyMapText') -like '*C4–C5*' } 10 'the octave back down' | Out-Null
     Check $true "X and Z shift the octave up ($up) and back down"
+    # M0 #112 R1: settings changed mid-pass never drop the pass. The goal changes in place; other settings wait for the next pass.
+    Type-Keys 'ASD'
+    $before = Wait-Until { $t = Text 'ProgressText'; if ($t -like 'Pass 1 in progress*' -and $t -notmatch 'measure 1, beat 1:') { $t } } 10 'a pass in progress'
+    $where = ([regex]::Match($before, 'measure \d+.*?beat [\d.]+')).Value
+    Open-Flyout 'PracticeChip'
+    (Find 'GoalBox').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern).SetValue(2)
+    Start-Sleep -Milliseconds 300
+    Check (-not (Find-Once 'PendingNote')) 'a goal change applies at once'
+    Select-Item 'HandsBox' 'Both'
+    $pending = Wait-Until { Find-Once 'PendingNote' } 10 'the next-pass note'
+    Check ([bool]$pending) "a hands change mid-pass waits for the next pass: $($pending.Current.Name)"
+    Select-Item 'HandsBox' 'Right'
+    Close-Settings
+    $after = Text 'ProgressText'
+    Check ($after -like 'Pass 1 in progress · clean streak 0/2*' -and $after -like "*$where*") "the pass keeps its place ($where) with the new goal: $after"
+    (Find 'GoalBox').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern).SetValue(1)
+    Click 'RestartButton'
+    Wait-Until { (Text 'ProgressText') -like 'Pass 1 in progress · clean streak 0/1 · measure 1, beat 1*' } 15 'a new pass with the new settings' | Out-Null
     Type-Keys 'ASDFGHJKKJHGFDSA'
     Wait-Until { (Text 'ProgressText') -like 'Finished*' } 30 'the keyboard-only piece to be finished' | Out-Null
     $report = Text 'ReportText'

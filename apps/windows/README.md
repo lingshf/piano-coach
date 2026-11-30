@@ -49,7 +49,10 @@ keyboard folds away when a piano connects and comes back when it disconnects; a 
 the notice offers **重新连接 · Reconnect**. At the end a report overlays the score (stars, errors by measure,
 **Practise these measures** sets the section to the worst measures). Shortcuts: Space start/pause, R restart,
 D demo, H hands, [ and ] section start/end at the current measure, Esc back (letters are left to the computer
-keyboard while it is the input). Gap: a settings change restarts the pass rather than applying to the next pass.
+keyboard while it is the input). Settings changed mid-pass keep the pass: the goal changes in place, other settings
+start with the next pass (the flyout says so). A demo that ends while the settings are open keeps the practice paused
+until they close. Without a piano the on-screen keyboard takes some space (score ≥ 60 % at 1280×800); one click on
+its toggle hides it (≥ 75 %).
 
 1. Pick a score (a song-library piece or one you import), hands, optional section and the clean-pass goal.
    A section starts at measure **From** on its **Time**-th playing and runs in performance order (repeats and jumps

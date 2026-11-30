@@ -43,8 +43,9 @@ from the practice screen's summary chip, which pauses practice first. Changes ap
 ## Practice screen
 
 - **Top bar** (≤ 48 px/pt/dp): back, title, settings summary chip (e.g. "Right · 75 % · m. 5–12"), piano status dot, ⋯.
-- **Score** fills the rest: at least 75 % of a 1280×800 window. Follow keeps the current measure and the next system
-  visible (D10); after the player scrolls away, a "Back to current" button appears.
+- **Score** fills the rest: at least 75 % of a 1280×800 window with a piano connected. Without a piano the on-screen
+  keyboard may take space (the score keeps at least 60 %), and one click on the keyboard toggle hides it and restores
+  75 %. Follow keeps the current measure and the next system visible (D10); after the player scrolls away, a "Back to current" button appears.
 - **Bottom transport** (≤ 56): play/pause, restart, progress ("Pass 2/3 · m. 8"), demo, keyboard toggle, ⋯ (zoom).
 - At most 8 persistent controls. The on-screen keyboard is hidden by default when a piano is connected.
 - Errors and notices are a transient banner, never a permanent panel. When the piano disconnects, practice pauses and
@@ -103,7 +104,8 @@ The catalog and its rules are D12 in [domain.md](domain.md); the data is `fixtur
 - **E2E with the fake piano:** launch → continue the last piece in ≤ 2 taps; pick a piece, change hands and tempo on
   the detail screen, practise, open the settings chip (practice pauses), finish, see the report and its stars; switch
   profile and see none of the first profile's history.
-- **Layout checks:** at most 8 persistent practice controls; the score covers ≥ 75 % of a 1280×800 window (Windows,
-  iPad landscape) and of an Android phone in landscape.
+- **Layout checks:** at most 8 persistent practice controls; with a piano connected the score covers ≥ 75 % of a
+  1280×800 window (Windows, iPad landscape) and of an Android phone in landscape. Without a piano, with the on-screen
+  keyboard shown, it covers ≥ 60 %, and hiding the keyboard (one click) restores ≥ 75 %.
 - **Screenshots in CI:** Home, Library, Detail, Practice, Report and Settings on every platform, light and dark, for
   review and QA.

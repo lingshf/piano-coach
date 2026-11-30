@@ -627,11 +627,37 @@ public sealed partial class MainWindow : Window
 
     private void OnSettingsChanged(object sender, object e)
     {
-        if (!_selection.Loading && !_batchSettings)
+        if (_selection.Loading || _batchSettings)
+        {
+            return;
+        }
+
+        if (ReferenceEquals(sender, GoalBox) && _session is { Finished: false } && !_pendingSetup)
+        {
+            // The goal is checked when a pass ends, so it changes without losing the pass in progress.
+            _session.SetGoal(double.IsNaN(GoalBox.Value) ? PracticeSession.DefaultGoal : (int)GoalBox.Value);
+            if (_setup is not null)
+            {
+                _setup = _setup with { Goal = _session.Goal };
+            }
+
+            Refresh();
+        }
+        else if (MidPass)
+        {
+            _pendingSetup = true; // docs/ux.md: changes apply to the next pass; the current one keeps its place
+            Refresh();
+        }
+        else
         {
             NewSession();
         }
     }
+
+    /// <summary>A pass (or tempo run) has started and not ended: setting changes wait for the next pass.</summary>
+    private bool MidPass =>
+        _session is { Finished: false } s && (s.CurrentIndex > 0 || s.MatchedPitches.Count > 0)
+        || _tempo is { Started: true, Finished: false };
 
     private const string NothingToPractice = "Nothing to practice";
 
@@ -655,6 +681,7 @@ public sealed partial class MainWindow : Window
         SaveStoppedSession();
         _session = null;
         _tempo = null;
+        _pendingSetup = false;
         _drawn.Clear();
         var events = new List<PracticeEvent>();
         foreach (var ev in _score.Timeline.ExpectedEvents(SelectedHands))
@@ -703,7 +730,7 @@ public sealed partial class MainWindow : Window
 
     private void OnRestart(object sender, RoutedEventArgs e)
     {
-        if (_tempo is not null)
+        if (_tempo is not null || _pendingSetup)
         {
             NewSession(); // a tempo run is played once; restarting sets up a new one
             return;
@@ -764,11 +791,18 @@ public sealed partial class MainWindow : Window
 
     private void ReleaseFromDemo()
     {
-        if (_pausedForDemo)
+        if (_pausedForDemo && _settingsOpen)
+        {
+            // The settings are still open: practice stays paused until they close.
+            _pausedForSettings = true;
+            PauseButton.IsChecked = true;
+        }
+        else if (_pausedForDemo)
         {
             ResumePractice();
-            _pausedForDemo = false;
         }
+
+        _pausedForDemo = false;
         PauseButton.IsEnabled = true;
         StartButton.IsEnabled = _tempo is { Started: false };
     }
@@ -839,6 +873,13 @@ public sealed partial class MainWindow : Window
             GradeResult.Ignored => _session.Paused ? "Paused." : LastResultText.Text,
             _ => "",
         };
+        if (result is GradeResult.PassCompleted && _pendingSetup)
+        {
+            NewSession();
+            LastResultText.Text = "Pass done. The new settings start now.";
+            return;
+        }
+
         if (result is GradeResult.GoalReached)
         {
             Show(InfoBarSeverity.Success, "Goal reached", LastResultText.Text);

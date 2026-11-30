@@ -49,7 +49,7 @@ public sealed class PracticeSession
     /// <summary>The section's expected events, in order.</summary>
     public IReadOnlyList<PracticeEvent> Events { get; }
     public Section? Section { get; }
-    public int Goal { get; }
+    public int Goal { get; private set; }
 
     public int CurrentIndex { get; private set; }
     public PracticeEvent CurrentEvent => Events[CurrentIndex];
@@ -193,6 +193,16 @@ public sealed class PracticeSession
         if (_clockStarted && !Finished)
         {
             _runningSince = timeMs;
+        }
+    }
+
+    /// <summary>Changes the clean-pass goal without losing progress; it is checked when the current pass ends.</summary>
+    public void SetGoal(int goal)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(goal, 1);
+        if (!Finished)
+        {
+            Goal = goal;
         }
     }
 
