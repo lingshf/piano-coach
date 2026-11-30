@@ -23,6 +23,25 @@ final class LibraryUITests: XCTestCase {
         snapshot(app, "31-library-search")
     }
 
+    /// About names the app, its version and the publisher, before the third-party notices.
+    func testAboutShowsTheVersionAndThePublisher() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-fakePiano", "NO"]
+        app.launch()
+
+        XCTAssertTrue(app.staticTexts["C Major Scale"].waitForExistence(timeout: 30))
+        if !app.buttons["About"].exists {
+            app.navigationBars.buttons["More"].tap()
+        }
+        app.buttons["About"].firstMatch.tap()
+        let copyright = app.staticTexts["aboutCopyright"]
+        XCTAssertTrue(copyright.waitForExistence(timeout: 10), "About has no publisher line")
+        XCTAssertEqual(copyright.label, "© 2026 lingshf. All rights reserved.")
+        XCTAssertTrue(app.staticTexts["Version"].exists)
+        snapshot(app, "34-about")
+    }
+
     /// Importing (docs/ux.md "Library"): "Add score" is prefilled from the file, with its key, metre and length;
     /// the imported score goes on the "未分级 Unrated" shelf with them and is found by its composer.
     func testImportPrefillsAddScoreAndTheComposerIsSearchable() {
@@ -63,6 +82,31 @@ final class LibraryUITests: XCTestCase {
         // Two built-in Petzold minuets (easy and original) plus the import.
         XCTAssertEqual(details.count, 3, "the import has no key, metre or length")
         snapshot(app, "33-imported-found-by-composer")
+    }
+
+    /// Private scores (docs/ux.md "Library"): a lingshf/scores checkout's pieces join the library, marked private,
+    /// found by pinyin initials and read in place. The app makes a stand-in checkout (`-uiTestPrivateScores`).
+    func testPiecesFromThePrivateScoresCheckoutJoinTheLibrary() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-fakePiano", "NO", "-uiTestFreshData", "YES", "-uiTestPrivateScores", "YES"]
+        app.launch()
+
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 30))
+        search.tap()
+        search.typeText("tkzc")
+        let row = app.staticTexts["Castle in the Sky"]
+        XCTAssertTrue(row.waitForExistence(timeout: 30), "the private piece is not in the library")
+        XCTAssertTrue(app.staticTexts["天空之城"].exists)
+        XCTAssertTrue(
+            app.descendants(matching: .any)["privatePiece"].firstMatch.exists, "the row is not marked private")
+        XCTAssertFalse(app.staticTexts["C Major Scale"].exists, "search did not filter")
+        snapshot(app, "34-private-score")
+
+        row.tap()
+        XCTAssertTrue(
+            app.scrollViews["scoreScroll"].firstMatch.waitForExistence(timeout: 30), "the private score did not open")
     }
 
     private enum LibraryText {

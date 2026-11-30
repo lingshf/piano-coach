@@ -98,6 +98,7 @@ struct LibraryView: View {
     @State private var showImporter = false
     @State private var importError: String?
     @State private var importing = false
+    @State private var choosePrivateFolder = false
     @State private var filter = LibraryFilter()
     /// The list shows while no piece is chosen, also in iPad portrait, where it would start hidden; a chosen
     /// piece gets the whole width (the sidebar button brings the list back).
@@ -143,6 +144,7 @@ struct LibraryView: View {
                 } footer: {
                     Text("MusicXML (.musicxml, .xml) or .mxl. Copies stay on this device only.")
                 }
+                privateScoresSection
             }
             .navigationTitle("Piano Coach")
             .searchable(
@@ -191,7 +193,7 @@ struct LibraryView: View {
                 }
                 ToolbarItem(placement: .secondaryAction) {
                     NavigationLink {
-                        AboutView()
+                        AboutView(privatePieces: library.privatePieces)
                     } label: {
                         Label("About", systemImage: "info.circle")
                     }
@@ -213,11 +215,48 @@ struct LibraryView: View {
         }
     }
 
-    /// Built-in and imported pieces that pass the filter; an import without a level is "未分级 Unrated".
+    /// The lingshf/scores checkout (docs/ux.md Library): chosen once in Files, then read in place.
+    private var privateScoresSection: some View {
+        Section {
+            if let folder = library.privateFolder {
+                LabeledContent {
+                    Text("\(library.privatePieces.count) pieces")
+                } label: {
+                    Label(folder, systemImage: "folder")
+                }
+                .accessibilityIdentifier("privateScoresFolder")
+                if let error = library.privateError {
+                    Text(error).foregroundStyle(Style.tryAgain)
+                        .accessibilityIdentifier("privateScoresError")
+                }
+                Button("Stop using this folder", systemImage: "folder.badge.minus", role: .destructive) {
+                    library.forgetPrivateFolder()
+                }
+            } else {
+                Button("Choose private scores folder…", systemImage: "folder.badge.plus") {
+                    choosePrivateFolder = true
+                }
+                .accessibilityIdentifier("choosePrivateScores")
+            }
+        } header: {
+            Text("Private scores")
+        } footer: {
+            Text(
+                "A local checkout of your lingshf/scores repo, for example in Files or iCloud Drive. Its pieces are read from that folder and never copied."
+            )
+        }
+        .fileImporter(isPresented: $choosePrivateFolder, allowedContentTypes: [.folder]) { result in
+            if case .success(let folder) = result {
+                Task { await library.choosePrivateFolder(folder) }
+            }
+        }
+    }
+
+    /// Built-in, private and imported pieces that pass the filter; an import without a level is "未分级 Unrated".
     private var results: [ScoreFile] {
         let last = Dictionary(history.entries.map { ($0.scoreId, $0.finishedAtMs) }, uniquingKeysWith: max)
         return LibraryText.catalog.select(
-            library.bundled + library.imported, filter: filter, piece: \.piece, title: \.title,
+            library.bundled + library.privatePieces + library.imported, filter: filter, piece: \.piece, title: \.title,
             lastPractisedMs: { last[$0.id] })
     }
 

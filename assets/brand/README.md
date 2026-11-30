@@ -6,40 +6,42 @@ The mark is the author's initials, L and S, drawn as part of a piano score:
 - The L's foot turns into a calligraphic S, shaped like a phrase slur.
 - The S ends in a teal note head.
 
-The style is calm and not childish (see [ux.md](../../docs/ux.md) Principle). The icon was hand-built from the
-approved concept; `build.py` generates every SVG from one geometry.
-
-## Files
+Ivory mark on a solid deep-teal tile with a gold note head, so it holds its own beside full-colour icons on a
+taskbar or home screen. The style is calm and not childish (see [ux.md## Files
 
 | File | Use |
 | --- | --- |
-| `icon.svg` | Master app icon. Full-bleed square with no rounded corners; each platform applies its own mask. Use it at 48 px and above. |
-| `icon-dark.svg` | Dark and tinted appearance (iOS 18 dark icon; Windows dark taskbar where wanted) |
-| `icon-small.svg`, `icon-small-dark.svg` | 16–32 px (Windows `.ico` 16/24/32, title bar, favicon). Larger mark, heavier key frame, no divider line. |
-| `icon-foreground.svg` | Android adaptive foreground. Transparent, with the mark inside the 66/108 safe circle. |
-| `icon-background.svg` | Android adaptive background (the gradient) |
-| `icon-monochrome.svg` | Android 13+ themed icon, and any one-colour use. Only the alpha matters. |
+| `icon.svg` | Master app icon: full-bleed square, no rounded corners (each platform masks it). 48 px and above. |
+| `icon-dark.svg` | iOS dark appearance only. Too dark for a dark Windows taskbar; Windows uses the teal icon in both themes. |
+| `icon-small.svg`, `icon-small-dark.svg` | 16–32 px (Windows `.ico` 16/24/32, title bar, favicon): rounded tile with transparent corners, heavier mark, no divider |
+| `icon-foreground.svg` | Android adaptive foreground: ivory mark, transparent, inside the 66/108 safe circle |
+| `icon-background.svg` | Android adaptive background: the teal gradient |
+| `icon-monochrome.svg` | Android 13+ themed icon and one-colour use (alpha only) |
 | `png/*-{1024,180,48,16}.png` | Previews and raster sources |
+| `png/taskbar-preview.png` | 24 and 32 px on light and dark Windows taskbars beside typical colourful icons, with the previous sand icon as "before" |
 
 ## Colours
 
 | Role | Light | Dark |
 | --- | --- | --- |
-| Background gradient (top-left → bottom-right) | `#FBF6EC` → `#E4D3BA` | `#2B2926` → `#171614` |
-| Ink (frame, black key, S) | `#1E1D1B` | `#EDE6D8` (black key `#1C1B19`) |
-| Ivory key | `#FBF7EF` | `#EDE6D8` |
-| Note head (teal) | `#4E7E7B` | `#7FB3AE` |
+| Tile gradient (top-left → bottom-right) | `#21766F` → `#0E4A49` | `#22292A` → `#0D1112` |
+| Mark (key, S) | `#FBF5E9` | `#E9F2EF` |
+| Black key and divider | cut out, the tile shows through | same |
+| Note head (gold) | `#F0B44C` | `#F0B44C` |
 
 ## Platform use
 
-- **Apple:** a single 1024 × 1024 PNG from `icon.svg` (plus `icon-dark.svg` for the dark variant) in `AppIcon`.
-  Don't round the corners; the system masks them.
+- **Apple:** `AppIcon` gets a 1024 × 1024 PNG of `icon.svg`, plus `icon-dark.svg` for the dark appearance. Don't round
+  the corners.
 - **Windows:**
-  - App/taskbar `.ico`: sizes 16, 24 and 32 from `icon-small.svg`; 48 and 256 from `icon.svg`.
+  - `.ico`: 16, 24 and 32 from `icon-small.svg`; 48 and 256 from `icon.svg`. Use the teal icons, not the dark ones,
+    in both themes.
   - MSIX logos come from `icon.svg`.
 - **Android:**
-  - `ic_launcher` adaptive icon: `icon-foreground.svg` as the foreground, `icon-background.svg` as the background and
-    `icon-monochrome.svg` as the monochrome layer, all converted to vector drawables.
+  - `ic_launcher` adaptive icon: foreground, background and monochrome layers as vector drawables.
+  - Legacy and Play Store icons come from `icon.svg`.
+
+on-monochrome.svg` as the monochrome layer, all converted to vector drawables.
   - Legacy and Play Store icons come from `icon.svg`.
 
 ## Regenerate

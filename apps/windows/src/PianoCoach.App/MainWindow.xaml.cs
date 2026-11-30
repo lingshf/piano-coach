@@ -72,6 +72,7 @@ public sealed partial class MainWindow : Window
         InitializeComponent();
         InitShell();
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1400, 900));
+        AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "PianoCoach.ico"));
         _demo = new DemoPlayer(
             async () => MidiInputService.FakePianoEnabled ? new SilentDemoOutput() : await SynthOutput.OpenAsync(),
             action => DispatcherQueue.TryEnqueue(() => action()));
@@ -1532,6 +1533,8 @@ public sealed partial class MainWindow : Window
 
     // ---- About ----
 
+    internal const string Copyright = "© 2026 lingshf. All rights reserved.";
+
     private async void OnAbout(object sender, RoutedEventArgs e)
     {
         var verovioDir = Path.Combine(AppContext.BaseDirectory, "verovio");
@@ -1555,9 +1558,11 @@ public sealed partial class MainWindow : Window
         var version = typeof(MainWindow).Assembly.GetName().Version;
         panel.Children.Add(new TextBlock
         {
-            Text = $"Piano Coach for Windows {version?.ToString(3)}. It uses these components:",
-            TextWrapping = TextWrapping.Wrap,
+            Text = $"Piano Coach for Windows {version?.ToString(3)}",
+            Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"],
         });
+        panel.Children.Add(new TextBlock { Text = Copyright });
+        panel.Children.Add(new TextBlock { Text = "It uses these components:", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) });
         foreach (var c in ThirdPartyNotices.Components)
         {
             panel.Children.Add(new TextBlock
