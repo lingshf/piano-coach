@@ -155,9 +155,10 @@ struct LibraryView: View {
                 text: $filter.query, placement: .navigationBarDrawer(displayMode: .always),
                 prompt: Text("Title, composer or pinyin")
             )
-            .fileImporter(
-                isPresented: $showImporter, allowedContentTypes: Self.importTypes, allowsMultipleSelection: true,
-                onCompletion: importFiles
+            .modifier(
+                ScoreImportFlow(
+                    isPresented: $showImporter, busy: $importing, library: library, testHook: true,
+                    onImported: { selection = $0 }, onError: { importError = $0 })
             )
             .alert(
                 "Import failed",
@@ -218,46 +219,7 @@ struct LibraryView: View {
         }
     }
 
-    /// MusicXML has no system type, so any file can be picked; `ScoreImport` checks the content.
-    static let importTypes: [UTType] =
-        [UTType(filenameExtension: "musicxml"), UTType(filenameExtension: "mxl"), .xml, .zip, .data]
-        .compactMap { $0 }
-
-    /// Imports the picked files; returns the last one imported and the failures, one per line.
-    static func importFiles(
-        _ result: Result<[URL], Error>, into library: ScoreLibrary
-    ) async -> (last: ScoreFile?, failures: String?) {
-        let urls: [URL]
-        do {
-            urls = try result.get()
-        } catch {
-            return (nil, error.localizedDescription)
-        }
-        var failures: [String] = []
-        var last: ScoreFile?
-        for url in urls {
-            do {
-                last = try await library.importFile(at: url)
-            } catch {
-                failures.append("\(url.lastPathComponent): \(error.localizedDescription)")
-            }
-        }
-        return (last, failures.isEmpty ? nil : failures.joined(separator: "\n"))
-    }
-
-    private func importFiles(_ result: Result<[URL], Error>) {
-        importing = true
-        Task {
-            let (last, failures) = await Self.importFiles(result, into: library)
-            importing = false
-            if let last {
-                selection = last
-            }
-            importError = failures
-        }
-    }
-
-    /// Built-in and imported pieces that pass the filter; imported ones have no level ("未分级 Unrated").
+    /// Built-in and imported pieces that pass the filter; an import without a level is "未分级 Unrated".
     private var results: [ScoreFile] {
         let last = Dictionary(history.entries.map { ($0.scoreId, $0.finishedAtMs) }, uniquingKeysWith: max)
         return LibraryText.catalog.select(

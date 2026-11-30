@@ -23,6 +23,47 @@ final class LibraryUITests: XCTestCase {
         snapshot(app, "31-library-search")
     }
 
+    /// Importing (docs/ux.md "Library"): "Add score" is prefilled from the file, with its key, metre and length;
+    /// the imported score goes on the "未分级 Unrated" shelf with them and is found by its composer.
+    func testImportPrefillsAddScoreAndTheComposerIsSearchable() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-fakePiano", "NO", "-uiTestFreshData", "YES", "-uiTestImport", "petzold-minuet-in-g",
+        ]
+        app.launch()
+
+        let facts = app.staticTexts["importFacts"]
+        XCTAssertTrue(facts.waitForExistence(timeout: 60), "Add score did not open")
+        XCTAssertTrue(facts.label.contains("G major") && facts.label.contains("3/4"), facts.label)
+        XCTAssertTrue(facts.label.contains("64 measures"), facts.label)
+        XCTAssertEqual(app.textFields["importComposerEn"].value as? String, "Christian Petzold")
+        let title = app.textFields["importTitleEn"]
+        XCTAssertEqual(title.value as? String, "Minuet in G major, BWV Anh. 114")
+        snapshot(app, "32-add-score")
+
+        title.tap()
+        title.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 40) + "My Minuet")
+        app.buttons["importAdd"].tap()
+        let closed = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: facts)
+        wait(for: [closed], timeout: 30)
+
+        // The list is long and the Unrated shelf comes last: search by the composer to bring it up.
+        let search = app.searchFields.firstMatch
+        search.tap()
+        search.typeText("petzold")
+        XCTAssertTrue(app.staticTexts["My Minuet"].waitForExistence(timeout: 30), "not found by its composer")
+        XCTAssertTrue(app.staticTexts[LibraryText.unrated].exists, "not on the Unrated shelf")
+        XCTAssertFalse(app.staticTexts["C Major Scale"].exists, "search did not filter")
+        let details = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'G major · 3/4 · '"))
+        XCTAssertEqual(details.count, 2, "the import has no key, metre or length")
+        snapshot(app, "33-imported-found-by-composer")
+    }
+
+    private enum LibraryText {
+        static let unrated = "未分级 Unrated"
+    }
+
     private func snapshot(_ app: XCUIApplication, _ name: String) {
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = name

@@ -164,6 +164,7 @@ struct ParentAreaView: View {
     @State private var editing: EditTarget?
     @State private var library = ScoreLibrary()
     @State private var showImporter = false
+    @State private var importing = false
     @State private var message: String?
 
     enum EditTarget: Identifiable {
@@ -207,6 +208,7 @@ struct ParentAreaView: View {
                 }
                 SwiftUI.Section {
                     Button("Import from Files…", systemImage: "square.and.arrow.down") { showImporter = true }
+                        .disabled(importing)
                     ForEach(library.imported) { score in
                         Label(score.title, systemImage: "doc.richtext")
                     }
@@ -234,12 +236,10 @@ struct ParentAreaView: View {
             .sheet(item: $editing) { target in
                 ProfileEditor(target: target)
             }
-            .fileImporter(
-                isPresented: $showImporter, allowedContentTypes: LibraryView.importTypes,
-                allowsMultipleSelection: true
-            ) { result in
-                Task { message = await LibraryView.importFiles(result, into: library).failures }
-            }
+            .modifier(
+                ScoreImportFlow(
+                    isPresented: $showImporter, busy: $importing, library: library, onError: { message = $0 })
+            )
             .alert(
                 "Import failed",
                 isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })
