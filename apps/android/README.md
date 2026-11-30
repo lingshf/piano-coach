@@ -16,9 +16,17 @@ and follows the [domain](../../docs/domain.md).
 
 It is a debug build signed with the debug key; it is not on the Play Store.
 
+## Navigation
+
+The app has four places: **Home** (continue the last piece, today against the daily goal, recent
+pieces), **Library**, **History** and **Settings** (piano, profiles, display, About). On phones they
+are in a bottom navigation bar; from 600 dp wide (tablets, phones in landscape) in a navigation
+rail. The piano status pill at the top shows the connection; tap it to reconnect or disconnect.
+The calm Material 3 theme follows the system light/dark setting.
+
 ## Connect the piano (Roland FP-10)
 
-The app never opens a device by itself; you pick it under **Input**.
+The app never opens a device by itself; you pick it under **Settings ▸ Piano** (or tap the piano pill).
 
 - **USB:** connect the FP-10's USB-B port to the tablet with a USB-OTG cable; it appears in the
   list as `USB`. Tap **Use**.
@@ -198,7 +206,7 @@ back by a late read.
 
 ## Fake piano (debug builds)
 
-Debug APKs list **Fake piano (debug)** under Input, next to real devices. Pick it with **Use**
+Debug APKs list **Fake piano (debug)** under Settings ▸ Piano, next to real devices. Pick it with **Use**
 like a real piano; its card at the bottom of the side panel can:
 
 - **Play notes** / **Play with a mistake**: the current section played in time, chords as near

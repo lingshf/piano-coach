@@ -23,6 +23,7 @@ import io.github.lingshf.pianocoach.score.ScoreInfo
 import io.github.lingshf.pianocoach.score.ScorePage
 import io.github.lingshf.pianocoach.ui.AppCore
 import io.github.lingshf.pianocoach.ui.PianoCoachScreen
+import io.github.lingshf.pianocoach.ui.Screen
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -103,6 +104,8 @@ class FakePianoRig(
     val piano: FakePiano = FakePiano(),
     /** More simulated devices listed next to [piano]. */
     others: List<FakePiano> = emptyList(),
+    /** The screen the journey starts on: practice unless it is about navigation. */
+    screen: Screen = Screen.PRACTICE,
 ) {
     val scope = TestScope(StandardTestDispatcher())
     var now = 0L
@@ -122,6 +125,7 @@ class FakePianoRig(
         )
 
     init {
+        core.navigate(screen)
         compose.setContent {
             rootView = LocalView.current
             PianoCoachScreen(core, midi, piano, onImport = {}, onScan = {})

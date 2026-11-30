@@ -7,6 +7,7 @@ import io.github.lingshf.pianocoach.score.ScoreInfo
 import io.github.lingshf.pianocoach.score.ScorePage
 import io.github.lingshf.pianocoach.ui.AppCore
 import io.github.lingshf.pianocoach.ui.PracticeMode
+import io.github.lingshf.pianocoach.ui.Screen
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -303,6 +304,34 @@ class AppCoreTest {
         }
 
     @Test
+    fun leavingThePracticeScreenPausesTheRunAndBackReturnsWhereItWasOpened() =
+        runTest(UnconfinedTestDispatcher()) {
+            val h = harness(twinkle)
+            h.backend.finishLoad(twinkle)
+            runCurrent()
+            assertEquals(Screen.HOME, h.core.ui.value.screen)
+
+            h.core.navigate(Screen.LIBRARY)
+            h.core.practise(twinkle.info)
+            assertEquals(Screen.PRACTICE, h.core.ui.value.screen)
+            assertFalse(
+                h.core.practice.view.value!!
+                    .paused,
+            )
+
+            h.core.navigate(Screen.SETTINGS)
+            assertTrue(
+                "practice waits while away",
+                h.core.practice.view.value!!
+                    .paused,
+            )
+            h.core.navigate(Screen.PRACTICE)
+            h.core.back()
+            assertEquals("Back goes where practice was last opened from", Screen.SETTINGS, h.core.ui.value.screen)
+            assertEquals(twinkle.info, h.core.ui.value.selected)
+        }
+
+    @Test
     fun aStaleLoadNeverOverwritesTheNewSelection() =
         runTest(UnconfinedTestDispatcher()) {
             val h = harness(cMajor, twinkle)
@@ -459,6 +488,7 @@ class AppCoreTest {
             assertEquals("My Song", mine.title)
             assertEquals(listOf(cMajor.info, mine), h.core.ui.value.scores)
             assertTrue("the imported score is loading", h.core.ui.value.loading)
+            assertEquals("the imported piece opens for practice", Screen.PRACTICE, h.core.ui.value.screen)
             assertFalse(h.core.ui.value.importing)
             assertNull(h.core.ui.value.importError)
 
@@ -573,6 +603,7 @@ class AppCoreTest {
             )
             assertFalse(h.core.ui.value.importing)
             assertTrue("practice is untouched", before === h.core.practice.view.value)
+            assertEquals("a failed import stays where it was", Screen.HOME, h.core.ui.value.screen)
 
             h.core.importScore({ "broken.xml" }) { throw java.io.IOException("permission revoked") }
             runCurrent()

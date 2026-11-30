@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -25,7 +24,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -49,12 +47,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import pianocoach.practice.HistoryEntry
-import pianocoach.practice.PracticeDays
 import pianocoach.profile.Profile
 import pianocoach.profile.Profiles
-import java.time.LocalDate
-import java.time.ZoneId
 
 /** Shared colours: orange hints, green success, gold stars. */
 object Palette {
@@ -71,8 +65,6 @@ fun reduceMotion(): Boolean {
         Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
     }
 }
-
-fun pictureOf(profile: Profile) = Profiles.PICTURES[profile.picture] ?: "🙂"
 
 /** [count] of three stars; with [animate] they pop in one after another. */
 @Composable
@@ -102,43 +94,7 @@ fun StarsRow(
     }
 }
 
-/** The top row: who is practising, today against the daily goal, this week's practice days, Switch and Profiles (D11). */
-@Composable
-fun ProfileBar(
-    profile: Profile,
-    history: List<HistoryEntry>,
-    onSwitch: () -> Unit,
-    onManage: () -> Unit,
-    modifier: Modifier = Modifier,
-    zone: ZoneId = ZoneId.systemDefault(),
-    today: LocalDate = LocalDate.now(zone),
-) {
-    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(pictureOf(profile), fontSize = 22.sp)
-        Text(profile.nickname, style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("activeProfile"))
-        val minutes = PracticeDays.practisedMs(history, today, zone) / 60_000
-        Text(
-            "Today $minutes/${Profiles.DAILY_GOAL_MINUTES} min",
-            style = MaterialTheme.typography.bodySmall,
-            color = if (minutes >= Profiles.DAILY_GOAL_MINUTES) Palette.Good else Color.Unspecified,
-            modifier = Modifier.testTag("dailyGoal"),
-        )
-        val week = PracticeDays.week(history, today, zone)
-        Text(
-            week.joinToString("") { if (it) "●" else "○" },
-            style = MaterialTheme.typography.bodySmall,
-            modifier =
-                Modifier
-                    .semantics { contentDescription = "${week.count { it }} practice days this week" }
-                    .testTag("weekDays"),
-        )
-        Spacer(Modifier.weight(1f))
-        OutlinedButton(onClick = onSwitch, modifier = Modifier.testTag("switchProfile")) { Text("👥 Switch") }
-        TextButton(onClick = onManage, modifier = Modifier.testTag("manageProfiles")) { Text("Profiles") }
-    }
-}
-
-/** Big pictures with nicknames; shown at start with two or more profiles and after Switch (D11). */
+/** Profiles with their initials; shown at start with two or more profiles and after Switch (D11). */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ProfilePicker(
@@ -165,7 +121,7 @@ fun ProfilePicker(
                                 .testTag("pickProfile-${p.nickname}"),
                         ) {
                             Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(pictureOf(p), fontSize = 64.sp)
+                                Avatar(p, 72.dp)
                                 Text(p.nickname, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
                             }
                         }
@@ -198,12 +154,12 @@ fun ProfilesDialog(
                     TextButton(onClick = onClose, modifier = Modifier.testTag("closeProfiles")) { Text("Close") }
                 }
                 Text(
-                    "Profiles stay on this device. Use a nickname and a picture, never a real name or photo.",
+                    "Profiles stay on this device. Use a nickname, never a real name.",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 list.profiles.forEach { p ->
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(pictureOf(p), fontSize = 28.sp)
+                        Avatar(p, 32.dp)
                         Text(p.nickname, Modifier.weight(1f))
                         TextButton(onClick = { editing = p }, modifier = Modifier.testTag("editProfile-${p.nickname}")) { Text("Edit") }
                         TextButton(
@@ -271,16 +227,17 @@ private fun ProfileEditor(
                     modifier = Modifier.testTag("nickname"),
                 )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Profiles.PICTURES.forEach { (key, emoji) ->
+                    // The stored keys stay as they were; each now picks a colour for the initials.
+                    Profiles.PICTURES.keys.forEachIndexed { i, key ->
                         Box(
                             Modifier
                                 .size(48.dp)
                                 .background(if (key == picture) MaterialTheme.colorScheme.primaryContainer else Color.Transparent, RoundedCornerShape(8.dp))
                                 .clickable { picture = key }
-                                .semantics { contentDescription = key }
+                                .semantics { contentDescription = "Colour ${i + 1}" }
                                 .testTag("picture-$key"),
                             contentAlignment = Alignment.Center,
-                        ) { Text(emoji, fontSize = 28.sp) }
+                        ) { Avatar(nickname.ifBlank { "?" }, key, 36.dp) }
                     }
                 }
             }

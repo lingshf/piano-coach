@@ -30,6 +30,7 @@ import io.github.lingshf.pianocoach.ui.AppViewModel
 import io.github.lingshf.pianocoach.ui.PageRenderer
 import io.github.lingshf.pianocoach.ui.PracticeMode
 import io.github.lingshf.pianocoach.ui.ScoreFollow
+import io.github.lingshf.pianocoach.ui.Screen
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -149,7 +150,7 @@ class EmulatorJourneyTest {
         val twinkle =
             vm.ui.value.scores
                 .first { it.asset.contains("twinkle") }
-        onUi { vm.selectScore(twinkle) }
+        onUi { vm.core.practise(twinkle) }
         waitFor("Twinkle loaded and rendered", 60_000) {
             val s = vm.ui.value
             s.selected == twinkle && !s.loading && s.error == null && s.pages.isNotEmpty() && vm.practice.view.value != null
@@ -247,8 +248,10 @@ class EmulatorJourneyTest {
         val firstHistory = vm.core.history.value
         connectFakePiano()
 
-        // Profiles are plain named players: no gate, no modes.
-        compose.onNodeWithTag("manageProfiles").performClick()
+        // Profiles are plain named players: no gate, no modes. They are managed in Settings.
+        compose.onNodeWithTag("back").performClick()
+        compose.onNodeWithTag("openSettings").performClick()
+        compose.onNodeWithTag("manageProfiles").performScrollTo().performClick()
         compose.onNodeWithTag("profilesDialog").assertIsDisplayed()
         compose.onNodeWithTag("addProfile").performClick()
         compose.onNodeWithTag("nickname").performTextInput("Mia")
@@ -296,6 +299,7 @@ class EmulatorJourneyTest {
             onUi { vm.core.dismissReport() }
 
             // Back to the first player: none of Mia's practice or stars show there.
+            compose.onNodeWithTag("back").performClick()
             compose.onNodeWithTag("switchProfile").performClick()
             compose.onNodeWithTag("pickProfile-${first.nickname}").performClick()
             waitFor("first profile back") {
@@ -304,6 +308,7 @@ class EmulatorJourneyTest {
                     ?.id == first.id &&
                     vm.core.history.value == firstHistory
             }
+            onUi { vm.core.navigate(Screen.PRACTICE) }
             compose.onNodeWithTag("score").assertIsDisplayed()
         } finally {
             onUi { vm.core.openProfiles() }
@@ -513,7 +518,7 @@ class EmulatorJourneyTest {
         val prelude =
             vm.ui.value.scores
                 .first { it.asset == "prelude-in-c.musicxml" }
-        onUi { vm.selectScore(prelude) }
+        onUi { vm.core.practise(prelude) }
         waitFor("Prelude loaded and rendered", 90_000) {
             val s = vm.ui.value
             s.selected == prelude && !s.loading && s.error == null && s.pages.size > 1 && vm.practice.view.value != null
@@ -617,7 +622,7 @@ class EmulatorJourneyTest {
         val prelude =
             vm.ui.value.scores
                 .first { it.asset == "prelude-in-c.musicxml" }
-        onUi { vm.selectScore(prelude) }
+        onUi { vm.core.practise(prelude) }
         waitFor("Prelude loaded and rendered", 90_000) {
             val s = vm.ui.value
             s.selected == prelude && !s.loading && s.error == null && s.pages.isNotEmpty() && vm.practice.view.value != null
@@ -674,7 +679,7 @@ class EmulatorJourneyTest {
         val prelude =
             vm.ui.value.scores
                 .first { it.asset == "prelude-in-c.musicxml" }
-        onUi { vm.selectScore(prelude) }
+        onUi { vm.core.practise(prelude) }
         waitFor("Prelude loaded and rendered", 90_000) {
             val s = vm.ui.value
             s.selected == prelude && !s.loading && s.error == null && s.pages.size > 1 && vm.practice.view.value != null
@@ -942,7 +947,7 @@ class EmulatorJourneyTest {
                     vm.ui.value.scores
                         .firstOrNull { it.piece?.id == id },
                 ) { "$id is not bundled" }
-            onUi { vm.selectScore(info) }
+            onUi { vm.core.practise(info) }
             waitFor("$id loaded", 180_000) {
                 val s = vm.ui.value
                 (s.selected == info && !s.loading && vm.core.loadedScore?.info == info) || s.error != null
