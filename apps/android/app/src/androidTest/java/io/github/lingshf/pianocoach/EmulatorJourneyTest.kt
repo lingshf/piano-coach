@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -160,9 +161,26 @@ class EmulatorJourneyTest {
         compose.onNodeWithTag("score").assertIsDisplayed()
     }
 
+    /** Opens the practice screen's Piano sheet (⋯ › Piano) unless it is already open. */
+    private fun openPianoSheet() {
+        compose.waitForIdle()
+        if (compose.onAllNodesWithTag("inputStatus").fetchSemanticsNodes().isNotEmpty()) return
+        compose.onNodeWithTag("practiceMenu").performClick()
+        compose.onNodeWithTag("practicePiano").performClick()
+        waitFor("the piano sheet") { compose.onAllNodesWithTag("inputStatus").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    private fun closeSheet() {
+        compose.waitForIdle()
+        if (compose.onAllNodesWithTag("sheetDone").fetchSemanticsNodes().isEmpty()) return
+        compose.onNodeWithTag("sheetDone").performSemanticsAction(SemanticsActions.OnClick)
+        waitFor("the sheet closed") { compose.onAllNodesWithTag("sheetDone").fetchSemanticsNodes().isEmpty() }
+    }
+
     private fun connectFakePiano() {
-        // The device list is a height-capped LazyColumn inside the scrolling side panel, so on this
-        // tablet the row can stay clipped below the fold; invoke the button's own click action.
+        openPianoSheet()
+        // The device list is a height-capped LazyColumn inside the scrolling sheet, so the row can
+        // stay clipped below the fold; invoke the button's own click action.
         compose.onNodeWithTag("inputStatus").performScrollTo()
         compose.onNodeWithTag("use-fake:${piano.name}").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
         runCatching { waitFor("fake piano connected") { piano.connected.value } }.onFailure {
@@ -170,6 +188,22 @@ class EmulatorJourneyTest {
             throw AssertionError("${it.message}; midi=${vm.midi.state.value} plugged=${piano.plugged.value}", it)
         }
         compose.onNodeWithTag("inputStatus").assertTextEquals("Connected: ${piano.name}")
+        closeSheet()
+    }
+
+    /** The zoom controls live in the transport's zoom menu. */
+    private fun openZoomMenu() {
+        compose.waitForIdle()
+        if (compose.onAllNodesWithTag("zoomReset").fetchSemanticsNodes().isEmpty()) compose.onNodeWithTag("zoomMenu").performClick()
+        compose.waitForIdle()
+    }
+
+    private fun closeZoomMenu() {
+        compose.waitForIdle()
+        if (compose.onAllNodesWithTag("zoomReset").fetchSemanticsNodes().isNotEmpty()) {
+            InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        }
+        waitFor("the zoom menu closed") { compose.onAllNodesWithTag("zoomReset").fetchSemanticsNodes().isEmpty() }
     }
 
     /**
@@ -216,6 +250,7 @@ class EmulatorJourneyTest {
         onUi { vm.setGoal(1) }
         connectFakePiano()
 
+        openPianoSheet()
         compose.onNodeWithText("Play with a mistake").performScrollTo().performClick()
         waitFor("first pass played", 30_000, panelClock = true) {
             vm.practice.view.value!!
@@ -283,6 +318,7 @@ class EmulatorJourneyTest {
             assertTrue("the piano stays connected across profiles", piano.connected.value)
             shot("emu-an17-2-second-player")
 
+            openPianoSheet()
             compose.onNodeWithTag("fakePianoPlay").performScrollTo().performClick()
             waitFor("report after a clean pass", 60_000, panelClock = true) { vm.ui.value.report != null }
             compose.onNodeWithTag("report").assertIsDisplayed()
@@ -297,6 +333,7 @@ class EmulatorJourneyTest {
                     .stars,
             )
             onUi { vm.core.dismissReport() }
+            closeSheet()
 
             // Back to the first player: none of Mia's practice or stars show there.
             compose.onNodeWithTag("back").performClick()
@@ -324,14 +361,16 @@ class EmulatorJourneyTest {
     fun tempoModeRunIsGradedByStampAndReported() {
         openTwinkle()
         connectFakePiano()
-        compose.onNodeWithTag("mode-tempo").performScrollTo().performClick()
+        compose.onNodeWithTag("settingsChip").performClick()
+        compose.onNodeWithTag("practice-mode-tempo").performScrollTo().performClick()
+        closeSheet()
         waitFor("tempo mode ready") { vm.ui.value.mode == PracticeMode.TEMPO && vm.core.tempo.view.value != null }
         val ready = vm.core.tempo.view.value!!
         shot("emu-tempo-1-ready")
 
         val events = sectionEvents()
         val plan = TempoSession(events, null, ready.bpm, ready.tempoPercent, ready.countInBeats)
-        compose.onNodeWithTag("tempoStart").performScrollTo().performClick()
+        compose.onNodeWithTag("tempoStart").performClick()
         waitFor("tempo run started") {
             vm.core.tempo.view.value
                 ?.started == true
@@ -393,7 +432,7 @@ class EmulatorJourneyTest {
     fun demoPlaysOnTheConnectedPianoAndFallsBackWhenItIsDisconnected() {
         openTwinkle()
         connectFakePiano()
-        compose.onNodeWithTag("demo").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithTag("demo").performSemanticsAction(SemanticsActions.OnClick)
         waitFor("demo notes received by the piano") { piano.received.value.count { it.type == OutMessage.Type.ON } >= 3 }
         assertTrue(vm.ui.value.demoOnPiano)
         compose.onNodeWithTag("feedback").assertTextEquals("Demo playing on the piano")
@@ -406,7 +445,7 @@ class EmulatorJourneyTest {
         compose.onNodeWithTag("feedback").assertTextEquals("Demo playing")
         shot("emu-demo-2-fell-back-to-device")
 
-        compose.onNodeWithTag("demo").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithTag("demo").performSemanticsAction(SemanticsActions.OnClick)
         waitFor("demo stopped") { !vm.ui.value.demoPlaying }
         assertEquals("the piano hears nothing after the disconnect", received, piano.received.value)
     }
@@ -426,11 +465,17 @@ class EmulatorJourneyTest {
             vm.practice.view.value!!
                 .current.pitches
 
+        openPianoSheet()
         compose.onNodeWithTag("fakePianoPlug").performScrollTo().performClick()
         waitFor("connection lost") { vm.midi.state.value is ConnectionState.Lost }
         compose.onNodeWithTag("inputStatus").assertTextContains("was disconnected", substring = true)
         compose.onNodeWithTag("use-fake:${piano.name}").assertDoesNotExist()
         compose.onNodeWithTag("fakePianoStatus").assertTextEquals("Unplugged")
+        assertTrue(
+            "a lost piano pauses practice",
+            vm.practice.view.value!!
+                .paused,
+        )
         // Bytes still in flight on the lost connection are never graded (R2.3).
         next.forEach { piano.links[0].noteOn(it) }
         SystemClock.sleep(500)
@@ -559,12 +604,12 @@ class EmulatorJourneyTest {
         val sectionStart = vm.ui.value.followMeasure
         shot("emu-follow-5-section-28")
 
-        compose.onNodeWithTag("demo").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithTag("demo").performSemanticsAction(SemanticsActions.OnClick)
         waitFor("the demo moves to the next measure", 30_000) { vm.ui.value.followMeasure != sectionStart }
         assertTrue(vm.ui.value.demoPlaying)
         assertMeasureInView("demo")
         shot("emu-follow-6-demo")
-        compose.onNodeWithTag("demo").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithTag("demo").performSemanticsAction(SemanticsActions.OnClick)
         waitFor("demo stopped, back at the section start") { !vm.ui.value.demoPlaying && vm.ui.value.followMeasure == sectionStart }
     }
 
@@ -607,7 +652,7 @@ class EmulatorJourneyTest {
         waitFor("engraved at $percent%", 30_000) {
             vm.ui.value.zoom == percent && vm.ui.value.engraving != before && vm.ui.value.following
         }
-        compose.onNodeWithTag("zoomReset").assertTextEquals("$percent%")
+        compose.onNodeWithTag("zoomMenu").assertTextEquals("$percent%")
         // The follow scroll animates after the new pages are laid out.
         SystemClock.sleep(800)
     }
@@ -628,7 +673,7 @@ class EmulatorJourneyTest {
             s.selected == prelude && !s.loading && s.error == null && s.pages.isNotEmpty() && vm.practice.view.value != null
         }
         connectFakePiano()
-        compose.onNodeWithTag("zoomReset").assertTextEquals("100%")
+        compose.onNodeWithTag("zoomMenu").assertTextEquals("100%")
         playUntilMeasure(12)
         // The follow scroll animates after the cursor moves.
         SystemClock.sleep(800)
@@ -639,14 +684,18 @@ class EmulatorJourneyTest {
         shot("emu-zoom-100")
 
         zoomTo(50) { onUi { vm.core.setZoom(50) } }
+        openZoomMenu()
         compose.onNodeWithTag("zoomOut").assertIsNotEnabled()
+        closeZoomMenu()
         assertMeasureInView("50%")
         currentSystemInView("50%")
         systems[50] = systemCount()
         shot("emu-zoom-50")
 
         zoomTo(200) { onUi { vm.core.setZoom(200) } }
+        openZoomMenu()
         compose.onNodeWithTag("zoomIn").assertIsNotEnabled()
+        closeZoomMenu()
         assertMeasureInView("200%")
         currentSystemInView("200%")
         systems[200] = systemCount()
@@ -654,8 +703,10 @@ class EmulatorJourneyTest {
 
         assertTrue("smaller notes fit more measures on a line: $systems", systems[50]!! < systems[100]!! && systems[100]!! < systems[200]!!)
 
+        openZoomMenu()
         zoomTo(175) { compose.onNodeWithTag("zoomOut").performClick() }
         zoomTo(100) { compose.onNodeWithTag("zoomReset").performClick() }
+        closeZoomMenu()
         currentSystemInView("back to 100%")
         assertEquals("the same layout as before", systems[100], systemCount())
         val profiles = checkNotNull(vm.core.profiles.value.list)
@@ -701,7 +752,7 @@ class EmulatorJourneyTest {
         val steps = vm.core.demoSteps()
         val expected = steps.flatMap { step -> step.on.map { step.atMs } }
         piano.clearReceived()
-        compose.onNodeWithTag("demo").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithTag("demo").performSemanticsAction(SemanticsActions.OnClick)
         // Polled without the test harness, whose idle sync runs on the main thread and would itself hold notes back.
         val end = SystemClock.uptimeMillis() + 60_000
         while (vm.ui.value.demoPlaying && SystemClock.uptimeMillis() < end) SystemClock.sleep(50)
@@ -819,7 +870,7 @@ class EmulatorJourneyTest {
                 vm.core.followListener = ::record
             }
             try {
-                compose.onNodeWithTag("demo").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+                compose.onNodeWithTag("demo").performSemanticsAction(SemanticsActions.OnClick)
                 waitFor("the demo started") { vm.ui.value.demoPlaying || followed.size >= 2 }
                 waitFor("the demo passed the D.S.", 60_000) { followed.size >= 7 || !vm.ui.value.demoPlaying }
                 shot("emu-an16-2-demo-after-ds")

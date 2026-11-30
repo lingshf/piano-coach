@@ -207,6 +207,7 @@ fun PracticeSettingsCard(
     core: AppCore,
     state: AppUiState,
     modifier: Modifier = Modifier,
+    tagPrefix: String = "detail",
 ) {
     var more by rememberSaveable { mutableStateOf(false) }
     val tempoMode = state.mode == PracticeMode.TEMPO
@@ -228,7 +229,7 @@ fun PracticeSettingsCard(
                                 },
                             )
                         },
-                        modifier = Modifier.testTag("detail-hands-${h.name.lowercase()}"),
+                        modifier = Modifier.testTag("$tagPrefix-hands-${h.name.lowercase()}"),
                     )
                 }
             }
@@ -238,7 +239,7 @@ fun PracticeSettingsCard(
                     selected = state.section == null,
                     onClick = { core.setSection(null) },
                     label = { Text("All") },
-                    modifier = Modifier.testTag("detail-section-all"),
+                    modifier = Modifier.testTag("$tagPrefix-section-all"),
                 )
             }
             SectionSteppers(state, core::setSection, onGoal = null)
@@ -248,13 +249,13 @@ fun PracticeSettingsCard(
                     selected = !tempoMode,
                     onClick = { core.setMode(PracticeMode.WAIT) },
                     label = { Text("Wait") },
-                    modifier = Modifier.testTag("detail-mode-wait"),
+                    modifier = Modifier.testTag("$tagPrefix-mode-wait"),
                 )
                 FilterChip(
                     selected = tempoMode,
                     onClick = { core.setMode(PracticeMode.TEMPO) },
                     label = { Text("Tempo") },
-                    modifier = Modifier.testTag("detail-mode-tempo"),
+                    modifier = Modifier.testTag("$tagPrefix-mode-tempo"),
                 )
             }
             Text("Tempo", style = MaterialTheme.typography.labelLarge)
@@ -265,28 +266,28 @@ fun PracticeSettingsCard(
                         selected = current == p,
                         onClick = { core.setTempoPreset(p) },
                         label = { Text("$p %") },
-                        modifier = Modifier.testTag("detail-tempo-$p"),
+                        modifier = Modifier.testTag("$tagPrefix-tempo-$p"),
                     )
                 }
             }
-            TextButton(onClick = { more = !more }, modifier = Modifier.testTag("detail-more-settings")) {
+            TextButton(onClick = { more = !more }, modifier = Modifier.testTag("$tagPrefix-more-settings")) {
                 Text(if (more) "Fewer settings" else "More settings")
             }
             if (more) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Custom tempo (%)", Modifier.weight(1f))
-                    Stepper("", current, TempoSession.MIN_PERCENT..TempoSession.MAX_PERCENT, step = 5, tag = "detail-tempo") { core.setTempoPreset(it) }
+                    Stepper("", current, TempoSession.MIN_PERCENT..TempoSession.MAX_PERCENT, step = 5, tag = "$tagPrefix-tempo") { core.setTempoPreset(it) }
                 }
                 if (!tempoMode) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Clean passes to finish", Modifier.weight(1f))
-                        Stepper("", state.goal, 1..20, tag = "detail-goal", onChange = core::setGoal)
+                        Stepper("", state.goal, 1..20, tag = "$tagPrefix-goal", onChange = core::setGoal)
                     }
                 }
                 if (tempoMode) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Metronome", Modifier.weight(1f))
-                        Switch(checked = state.metronome, onCheckedChange = core::setMetronome, modifier = Modifier.testTag("detail-metronome"))
+                        Switch(checked = state.metronome, onCheckedChange = core::setMetronome, modifier = Modifier.testTag("$tagPrefix-metronome"))
                     }
                 }
             }

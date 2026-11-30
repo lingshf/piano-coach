@@ -133,7 +133,7 @@ fun ScoreView(
 }
 
 @Composable
-private fun ZoomBar(
+internal fun ZoomBar(
     zoom: Int,
     onZoom: (Int) -> Unit,
 ) {

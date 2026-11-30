@@ -773,15 +773,53 @@ class AppCore(
     }
 
     private fun leavePractice() {
-        stopDemo()
-        if (_ui.value.mode == PracticeMode.TEMPO) {
+        pausedForPiano = false
+        pauseRunning()
+    }
+
+    /** Stops the demo (unless [keepDemo]) and pauses a running practice; true when there was one to pause. */
+    private fun pauseRunning(keepDemo: Boolean = false): Boolean {
+        if (!keepDemo) stopDemo()
+        return if (_ui.value.mode == PracticeMode.TEMPO) {
             tempo.view.value
                 ?.takeIf { it.started && !it.paused && !it.finished }
-                ?.let { tempo.pause() }
+                ?.let { tempo.pause() } != null
         } else {
             practice.view.value
                 ?.takeIf { !it.paused && !it.finished }
-                ?.let { practice.pause() }
+                ?.let { practice.pause() } != null
+        }
+    }
+
+    /** The settings chip pauses practice before its settings open (docs/ux.md "Practice settings"). */
+    fun pausePractice() {
+        pausedForPiano = false
+        pauseRunning()
+    }
+
+    private var pausedForPiano = false
+
+    /**
+     * The piano disconnected: a running practice pauses (docs/ux.md "Practice screen").
+     * A demo carries on through this device's speaker.
+     */
+    fun pianoLost() {
+        if (_ui.value.screen == Screen.PRACTICE && pauseRunning(keepDemo = true)) pausedForPiano = true
+    }
+
+    /** The piano is connected again: practice paused by [pianoLost] carries on. */
+    fun pianoBack() {
+        if (!pausedForPiano) return
+        pausedForPiano = false
+        if (_ui.value.screen != Screen.PRACTICE) return
+        if (_ui.value.mode == PracticeMode.TEMPO) {
+            tempo.view.value
+                ?.takeIf { it.started && it.paused && !it.finished }
+                ?.let { tempo.resume() }
+        } else {
+            practice.view.value
+                ?.takeIf { it.paused && !it.finished }
+                ?.let { practice.resume() }
         }
     }
 

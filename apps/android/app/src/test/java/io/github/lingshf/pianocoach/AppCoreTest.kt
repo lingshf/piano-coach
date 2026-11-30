@@ -332,6 +332,30 @@ class AppCoreTest {
         }
 
     @Test
+    fun aLostPianoPausesPracticeUntilItIsBackButTheSettingsPauseStays() =
+        runTest(UnconfinedTestDispatcher()) {
+            val h = harness(twinkle)
+            h.backend.finishLoad(twinkle)
+            runCurrent()
+            h.core.practise(twinkle.info)
+            val paused = {
+                h.core.practice.view.value!!
+                    .paused
+            }
+
+            h.core.pianoLost()
+            assertTrue("a disconnect pauses practice", paused())
+            h.core.pianoBack()
+            assertFalse("the piano coming back resumes it", paused())
+
+            h.core.pausePractice()
+            assertTrue(paused())
+            h.core.pianoLost()
+            h.core.pianoBack()
+            assertTrue("a pause the player chose is never undone by a reconnect", paused())
+        }
+
+    @Test
     fun aPieceDetailOpensPracticeAndBackRetracesTheWay() =
         runTest(UnconfinedTestDispatcher()) {
             val h = harness(cMajor, twinkle)

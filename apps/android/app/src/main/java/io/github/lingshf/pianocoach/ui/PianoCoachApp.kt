@@ -3,51 +3,27 @@ package io.github.lingshf.pianocoach.ui
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.lingshf.pianocoach.input.ConnectionState
 import io.github.lingshf.pianocoach.input.FakePiano
 import io.github.lingshf.pianocoach.input.MidiInput
-import io.github.lingshf.pianocoach.score.LibraryAssets
-import io.github.lingshf.pianocoach.score.ScoreInfo
-import pianocoach.practice.NoteResult
-import pianocoach.practice.TempoResult
 
 /** Root screen bound to the app's [AppViewModel]. */
 @Composable
@@ -120,6 +96,17 @@ fun PianoCoachScreen(
         PianoPill(connection, reconnect, midi::disconnect, onSettings = { core.navigate(Screen.SETTINGS) }, compact = compact)
     }
 
+    LaunchedEffect(connection) {
+        when (connection) {
+            is ConnectionState.Lost -> core.pianoLost()
+            is ConnectionState.Connected -> core.pianoBack()
+            else -> {}
+        }
+    }
+    val importBanner = @Composable {
+        state.importError?.let { Banner(it, "OK", core::dismissImportError, tag = "importError") }
+    }
+
     PianoCoachTheme {
         Surface(Modifier.fillMaxSize()) {
             if (active == null) {
@@ -128,36 +115,40 @@ fun PianoCoachScreen(
                 BackHandler(enabled = state.screen != Screen.HOME) { core.back() }
                 BoxWithConstraints(Modifier.safeDrawingPadding()) {
                     val rail = maxWidth >= RailWidth
+                    val wide = maxWidth >= 840.dp
                     if (state.screen == Screen.PRACTICE) {
                         PracticeScreen(
                             core,
                             state,
                             fakePiano,
-                            onImport = onImport,
                             input = inputPanel,
-                            pianoPill = { pianoPill(!rail) },
+                            connection = connection,
+                            onReconnect = reconnect,
                             onHistory = { info ->
                                 historyScore = AppCore.historyId(info)
                                 historyTitle = info.title
                             },
-                            wide = maxWidth >= 840.dp,
+                            wide = wide,
+                            compactHeight = maxHeight < 480.dp,
                             widthDp = maxWidth.value.toInt(),
-                            height = maxHeight,
                         )
                     } else if (state.screen == Screen.DETAIL) {
                         NavigationShell(state.detailBack, rail, core::navigate) { m ->
-                            PieceDetailScreen(
-                                core,
-                                state,
-                                history,
-                                pianoPill = { pianoPill(!rail) },
-                                onHistory = { info ->
-                                    historyScore = AppCore.historyId(info)
-                                    historyTitle = info.title
-                                },
-                                wide = maxWidth >= 840.dp,
-                                modifier = m,
-                            )
+                            Column(m) {
+                                importBanner()
+                                PieceDetailScreen(
+                                    core,
+                                    state,
+                                    history,
+                                    pianoPill = { pianoPill(!rail) },
+                                    onHistory = { info ->
+                                        historyScore = AppCore.historyId(info)
+                                        historyTitle = info.title
+                                    },
+                                    wide = wide,
+                                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                                )
+                            }
                         }
                     } else {
                         NavigationShell(state.screen, rail, core::navigate) { m ->
@@ -177,6 +168,7 @@ fun PianoCoachScreen(
                                         onSettings = { core.navigate(Screen.SETTINGS) }.takeIf { state.screen != Screen.SETTINGS },
                                     )
                                 }
+                                importBanner()
                                 val body = Modifier.weight(1f).fillMaxWidth()
                                 when (state.screen) {
                                     Screen.LIBRARY ->
@@ -261,183 +253,6 @@ fun PianoCoachScreen(
                 TempoReportDialog(r, onRestart = core::restartPractice, onDismiss = core::dismissReport, bestBefore = state.bestBefore)
             }
         }
-    }
-}
-
-/** The full-screen practice screen: a top bar with Back, the score, its controls and the keyboard. */
-@Composable
-private fun PracticeScreen(
-    core: AppCore,
-    state: AppUiState,
-    fakePiano: FakePiano?,
-    onImport: () -> Unit,
-    input: @Composable (Modifier) -> Unit,
-    pianoPill: @Composable () -> Unit,
-    onHistory: (ScoreInfo) -> Unit,
-    wide: Boolean,
-    widthDp: Int,
-    height: Dp,
-) {
-    val view by core.practice.view.collectAsState()
-    val tempoView by core.tempo.view.collectAsState()
-    val tempoMode = state.mode == PracticeMode.TEMPO
-    val current = if (tempoMode) tempoView?.nextEvent?.takeIf { tempoView?.started == true } else view?.current
-    val matchedPitches = if (tempoMode) tempoView?.matchedPitches.orEmpty() else view?.matchedPitches.orEmpty()
-    val currentIds = if (state.demoPlaying) emptyList() else current?.noteIds.orEmpty()
-    val matchedIds = currentIds.filter { state.pitches[it] in matchedPitches }
-    val highlight =
-        remember(currentIds, matchedIds, state.demoHighlight) {
-            Highlight(currentIds - matchedIds.toSet(), matchedIds, state.demoHighlight)
-        }
-    val allPitches = remember(state.pitches) { state.pitches.values.toSet() }
-    val demoPitches = state.demoHighlight.mapNotNull { state.pitches[it] }.toSet()
-    val wrong =
-        if (state.demoPlaying) {
-            null
-        } else if (tempoMode) {
-            tempoView?.takeIf { it.lastResult == TempoResult.WRONG }?.lastPlayed
-        } else {
-            view?.takeIf { it.lastResult == NoteResult.WRONG }?.lastPlayed
-        }
-    val selected = state.selected
-    val scoreHeight = height * 0.45f
-    val keyboardRange = keyboardRangeFor(allPitches, if (wide) 4 else 2)
-    val controls = @Composable { m: Modifier ->
-        PracticeControls(
-            state,
-            view,
-            onLibrary = { core.navigate(Screen.LIBRARY) },
-            onImport = onImport,
-            onDelete = core::deleteScore,
-            onDismissImportError = core::dismissImportError,
-            onHands = core::setHands,
-            onSection = core::setSection,
-            onGoal = core::setGoal,
-            onDemo = core::toggleDemo,
-            onTempo = core::setDemoTempo,
-            onPause = core::togglePause,
-            onRestart = core::restartPractice,
-            onReport = core::showReport,
-            modifier = m,
-            tempoView = tempoView,
-            onMode = core::setMode,
-            onTempoPercent = core::setTempoPercent,
-            onMetronome = core::setMetronome,
-            onStartTempo = core::startTempo,
-            onEditDetails = core::editDetails,
-        )
-    }
-    val fake = @Composable { m: Modifier ->
-        fakePiano?.let { FakePianoPanel(it, core, m) }
-    }
-    val about = @Composable {
-        TextButton(onClick = { selected?.let(onHistory) }, enabled = selected != null, modifier = Modifier.testTag("openHistory")) {
-            Text("Practice history")
-        }
-    }
-    val score = @Composable { m: Modifier ->
-        Box(m) {
-            ScoreView(
-                state.pages,
-                state.engraving,
-                highlight,
-                state.followMeasure,
-                state.following,
-                onUserScroll = core::pauseFollow,
-                onFollow = core::resumeFollow,
-                onViewport = { w, h -> core.setViewport(w, h, verovioScaleFor(widthDp)) },
-                modifier = Modifier.fillMaxSize(),
-                onPageError = core::pageFailed,
-                zoom = state.zoom,
-                onZoom = core::setZoom,
-            )
-            if (state.loading) CircularProgressIndicator(Modifier.align(Alignment.Center))
-            selected?.attribution?.let {
-                Text(
-                    it,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier =
-                        Modifier
-                            .align(Alignment.BottomStart)
-                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f))
-                            .padding(4.dp)
-                            .testTag("attribution"),
-                )
-            }
-        }
-    }
-    Column(Modifier.fillMaxSize().testTag("practiceScreen")) {
-        Row(Modifier.fillMaxWidth().height(48.dp).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = core::back, modifier = Modifier.testTag("back")) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-            }
-            Text(
-                selected?.piece?.title?.inLanguage(LibraryAssets.chinese) ?: selected?.title.orEmpty(),
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).testTag("practiceTitle"),
-            )
-            pianoPill()
-        }
-        if (wide) {
-            Row(Modifier.weight(1f)) {
-                score(Modifier.weight(1f).fillMaxHeight())
-                Column(
-                    Modifier
-                        .width(360.dp)
-                        .fillMaxHeight()
-                        .verticalScroll(rememberScrollState())
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    controls(Modifier.fillMaxWidth())
-                    input(Modifier.fillMaxWidth())
-                    fake(Modifier.fillMaxWidth())
-                    about()
-                }
-            }
-        } else {
-            Column(
-                Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                score(Modifier.fillMaxWidth().height(scoreHeight))
-                controls(Modifier.fillMaxWidth())
-                input(Modifier.fillMaxWidth())
-                fake(Modifier.fillMaxWidth())
-                about()
-            }
-        }
-        val errorColour = MaterialTheme.colorScheme.error
-        state.audioError?.let { Text(it, color = errorColour, modifier = Modifier.padding(horizontal = 12.dp)) }
-        state.pianoError?.let {
-            Text(
-                it,
-                color = errorColour,
-                modifier = Modifier.padding(horizontal = 12.dp).testTag("piano-error"),
-            )
-        }
-        state.pianoStuckNotes?.let {
-            Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(it, color = errorColour, modifier = Modifier.weight(1f).testTag("piano-stuck-notes"))
-                TextButton(onClick = core::dismissStuckNotes, modifier = Modifier.testTag("piano-stuck-dismiss")) { Text("Dismiss") }
-            }
-        }
-        state.error?.let { Text(it, color = errorColour, modifier = Modifier.padding(horizontal = 12.dp)) }
-        if (tempoMode) {
-            TempoStatus(tempoView, state.demoPlaying, Modifier.padding(horizontal = 12.dp, vertical = 6.dp), state.demoOnPiano)
-        } else {
-            PracticeStatus(view, state.demoPlaying, Modifier.padding(horizontal = 12.dp, vertical = 6.dp), state.demoOnPiano)
-        }
-        PianoKeyboard(
-            range = keyboardRange,
-            expected = if (state.demoPlaying) demoPitches else current?.pitches?.toSet().orEmpty(),
-            matched = matchedPitches,
-            wrong = wrong,
-            onKey = core::onScreenKey,
-            modifier = Modifier.fillMaxWidth().height(if (wide) 180.dp else 130.dp),
-        )
     }
 }
 

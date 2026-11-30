@@ -5,7 +5,6 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import io.github.lingshf.pianocoach.input.FakePianoScripts
 import io.github.lingshf.pianocoach.score.ScoreInfo
 import kotlinx.serialization.json.Json
@@ -68,8 +67,10 @@ class FakePianoFixtureTest(private val name: String) {
         fx["section"]?.jsonObject?.let { rig.core.setSection(Section(it["from"]!!.jsonPrimitive.int, it["to"]!!.jsonPrimitive.int)) }
         rig.core.setGoal(fx["goal"]?.jsonPrimitive?.int ?: PracticeSession.DEFAULT_GOAL)
         rig.settle()
+        rig.openPiano()
         rig.connect()
         compose.onNodeWithTag("inputStatus").assertTextEquals("Connected: ${rig.piano.name}")
+        rig.closeSheet()
 
         val steps = FakePianoScripts.parseFixture(text)
         val input = fx["input"]!!.jsonArray
@@ -90,7 +91,7 @@ class FakePianoFixtureTest(private val name: String) {
 
         rig.now = fx["reportAt"]!!.jsonPrimitive.long
         val want = fx["report"]!!.jsonObject
-        if (rig.core.ui.value.report == null) compose.onNodeWithTag("reportButton").performClick()
+        if (rig.core.ui.value.report == null) rig.menu("reportButton")
         rig.settle()
         // The finished report is shown on its own; any other is taken at reportAt.
         val shown = rig.core.ui.value.report!!
