@@ -298,20 +298,25 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private sealed record ScoreEntry(string Title, string Path, bool Imported, Piece Piece)
     {
-        /// <summary>An imported score with the titles, level and tags given on import (<see cref="ScoreMeta"/>), if any.</summary>
-        public static ScoreEntry Import(string path, ScoreMeta? meta = null)
+        /// <summary>
+        /// An imported score with the titles, composer, level and tags given on import (<see cref="ScoreMeta"/>), if any,
+        /// and the key, metre, tempo, measures and length read from the file (<paramref name="facts"/>).
+        /// </summary>
+        public static ScoreEntry Import(string path, ScoreMeta? meta, ScoreFacts facts)
         {
             var name = System.IO.Path.GetFileNameWithoutExtension(path);
+            var composer = meta?.Composer ?? new BilingualTitle("", facts.Composer);
+            var details = new ImportedDetails(composer.Zh.Trim(), composer.En.Trim(), facts.Key, facts.Metre, facts.Tempo, facts.Measures, facts.DurationSeconds);
             var piece = Piece.Imported("imported:" + System.IO.Path.GetFileName(path), name, path,
-                meta?.Title.Zh.Trim() ?? "", meta?.Title.En.Trim() ?? "", meta?.Level, meta?.Tags);
+                meta?.Title.Zh.Trim() ?? "", meta?.Title.En.Trim() ?? "", meta?.Level, meta?.Tags, details);
             var t = piece.Title;
             return new(t.Zh != t.En ? $"{t.Zh} · {t.En}" : t.En, path, true, piece);
         }
 
         public string? Attribution => Piece.Attribution is { Length: > 0 } a ? a : null;
 
-        /// <summary>Both titles when they differ ("Jasmine Flower · 茉莉花").</summary>
-        public string Both => Piece.Title.Zh is { Length: > 0 } zh && zh != Title ? $"{Title} · {zh}" : Title;
+        /// <summary>Both titles when they differ ("Jasmine Flower · 茉莉花"); an imported score's <see cref="Title"/> has both already.</summary>
+        public string Both => !Imported && Piece.Title.Zh is { Length: > 0 } zh && zh != Title ? $"{Title} · {zh}" : Title;
 
         /// <summary>An imported score shows its titles as given on import, Chinese first ("小星星 · Twinkle (imported)").</summary>
         public override string ToString() => Imported ? $"{Title} (imported)" : Both;
@@ -337,16 +342,29 @@ public sealed partial class MainWindow : Window
         {
             var files = await Task.Run(() => Directory.Exists(ImportedScoresDir)
                 ? Directory.EnumerateFiles(ImportedScoresDir, "*." + ScoreImport.Extension).Order(StringComparer.OrdinalIgnoreCase)
-                    .Select(f => (File: f, Meta: ScoreMeta.Load(f))).ToList()
+                    .Select(f => (File: f, Meta: ScoreMeta.Load(f), Facts: FactsOf(f))).ToList()
                 : []);
-            foreach (var (file, meta) in files)
+            foreach (var (file, meta, facts) in files)
             {
-                AddImported(ScoreEntry.Import(file, meta));
+                AddImported(ScoreEntry.Import(file, meta, facts));
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             Show(InfoBarSeverity.Warning, "Could not list your imported scores", e.Message);
+        }
+    }
+
+    /// <summary>The library details of a stored score; none if it cannot be read (it then shows no key, metre or length).</summary>
+    private static ScoreFacts FactsOf(string path)
+    {
+        try
+        {
+            return ScoreFacts.Read(File.ReadAllText(path));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return ScoreFacts.None;
         }
     }
 
@@ -388,8 +406,35 @@ public sealed partial class MainWindow : Window
                 throw new FormatException("The score has no notes to practise.");
             }
 
-            var path = await Task.Run(() => ScoreImport.Store(ImportedScoresDir, file.Name, text));
-            var entry = ScoreEntry.Import(path);
+            // Like a recognised score: the titles, composer, level and tags, prefilled from the file (docs/ux.md).
+            var facts = await Task.Run(() => ScoreFacts.Read(text));
+            var form = new ImportForm(facts.Title.Length > 0 ? facts.Title : Path.GetFileNameWithoutExtension(file.Name), facts.Composer);
+            var panel = new StackPanel { Spacing = 10, Width = 520 };
+            panel.Children.Add(new TextBlock { Text = ImportFactsText(facts), TextWrapping = TextWrapping.Wrap, Opacity = 0.8 });
+            form.AddTo(panel);
+            var add = new ContentDialog
+            {
+                XamlRoot = Content.XamlRoot,
+                RequestedTheme = Root.RequestedTheme,
+                Title = "Add score",
+                Content = new ScrollViewer { Content = panel, MaxHeight = 560 },
+                PrimaryButtonText = "Add to my scores",
+                CloseButtonText = "Cancel",
+                DefaultButton = ContentDialogButton.Primary,
+            };
+            if (await add.ShowAsync() != ContentDialogResult.Primary)
+            {
+                return;
+            }
+
+            var meta = form.Meta("musicxml");
+            var path = await Task.Run(() =>
+            {
+                var stored = ScoreImport.Store(ImportedScoresDir, file.Name, text);
+                meta.Save(stored);
+                return stored;
+            });
+            var entry = ScoreEntry.Import(path, meta, facts);
             AddImported(entry);
             ScoreBox.SelectedItem = entry;
             Show(InfoBarSeverity.Success, "Score imported", $"\"{file.Name}\" is now in the score list.");

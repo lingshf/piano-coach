@@ -553,7 +553,7 @@ class EmulatorJourneyTest {
         }
         val prelude =
             vm.ui.value.scores
-                .first { it.asset.contains("prelude") }
+                .first { it.asset == "prelude-in-c.musicxml" }
         onUi { vm.selectScore(prelude) }
         waitFor("Prelude loaded and rendered", 90_000) {
             val s = vm.ui.value
@@ -657,7 +657,7 @@ class EmulatorJourneyTest {
         }
         val prelude =
             vm.ui.value.scores
-                .first { it.asset.contains("prelude") }
+                .first { it.asset == "prelude-in-c.musicxml" }
         onUi { vm.selectScore(prelude) }
         waitFor("Prelude loaded and rendered", 90_000) {
             val s = vm.ui.value
@@ -714,7 +714,7 @@ class EmulatorJourneyTest {
         }
         val prelude =
             vm.ui.value.scores
-                .first { it.asset.contains("prelude") }
+                .first { it.asset == "prelude-in-c.musicxml" }
         onUi { vm.selectScore(prelude) }
         waitFor("Prelude loaded and rendered", 90_000) {
             val s = vm.ui.value
@@ -916,5 +916,47 @@ class EmulatorJourneyTest {
                 }
             }
         }
+    }
+
+    /**
+     * Every note of every library piece links to its engraved note, for each hand choice: this covers
+     * cross-staff notes (K545, Moonlight III, Clair de lune, Arabesque 1, Liebestraum 3, the C# minor
+     * Nocturne), principal notes after graces and cadenza runs (Apple #67's cases).
+     */
+    @Test
+    fun everyLibraryNoteLinksToItsEngravedNote() {
+        waitFor("bundled scores listed") {
+            vm.ui.value.scores
+                .isNotEmpty()
+        }
+        val pieces =
+            vm.ui.value.scores
+                .mapNotNull { it.piece?.id }
+        assertEquals(43, pieces.size)
+        val problems = mutableListOf<String>()
+        for (id in pieces) {
+            val info =
+                checkNotNull(
+                    vm.ui.value.scores
+                        .firstOrNull { it.piece?.id == id },
+                ) { "$id is not bundled" }
+            onUi { vm.selectScore(info) }
+            waitFor("$id loaded", 180_000) {
+                val s = vm.ui.value
+                (s.selected == info && !s.loading && vm.core.loadedScore?.info == info) || s.error != null
+            }
+            assertEquals(id, null, vm.ui.value.error)
+            val score = checkNotNull(vm.core.loadedScore)
+            for (hands in pianocoach.score.HandSelection.entries) {
+                val events = score.events(hands)
+                assertTrue("$id $hands has events", events.isNotEmpty())
+                val unlinked = events.filter { e -> e.noteIds.mapNotNull { score.pitches[it] }.toSet() != e.pitches.toSet() }
+                if (unlinked.isNotEmpty()) {
+                    problems +=
+                        "$id $hands: ${unlinked.size}/${events.size} events miss notes, first m${unlinked.first().measure} beat ${unlinked.first().beat}"
+                }
+            }
+        }
+        assertEquals(emptyList<String>(), problems)
     }
 }

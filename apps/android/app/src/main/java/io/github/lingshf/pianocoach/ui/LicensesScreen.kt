@@ -55,11 +55,15 @@ class LicenseDocs(
     }
 }
 
-/** Full-screen list of the bundled licenses; tapping one shows its full text. */
+/**
+ * Full-screen list of the bundled licenses; tapping one shows its full text. [credits] are the
+ * bundled pieces' attribution lines (docs/ux.md "Library"), listed under "Music credits".
+ */
 @Composable
 fun LicensesScreen(
     docs: LicenseDocs,
     onClose: () -> Unit,
+    credits: List<String> = emptyList(),
 ) {
     var names by remember { mutableStateOf<List<String>?>(null) }
     var open by remember { mutableStateOf<String?>(null) }
@@ -67,6 +71,10 @@ fun LicensesScreen(
     LaunchedEffect(docs) { names = withContext(Dispatchers.IO) { docs.names() } }
     LaunchedEffect(open) {
         text = null
+        if (open == MUSIC_CREDITS) {
+            text = credits.joinToString("\n\n")
+            return@LaunchedEffect
+        }
         open?.let { n -> text = withContext(Dispatchers.IO) { runCatching { docs.read(n) }.getOrElse { "Could not read $n: ${it.message}" } } }
     }
     Dialog(
@@ -77,7 +85,7 @@ fun LicensesScreen(
             Column(Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        open?.let(LicenseDocs::title) ?: "Licenses",
+                        open?.let { if (it == MUSIC_CREDITS) "Music credits" else LicenseDocs.title(it) } ?: "Licenses",
                         style = MaterialTheme.typography.titleLarge,
                         modifier = Modifier.weight(1f),
                     )
@@ -94,9 +102,9 @@ fun LicensesScreen(
                         modifier = Modifier.padding(vertical = 8.dp),
                     )
                     LazyColumn(Modifier.fillMaxWidth().testTag("licenseList")) {
-                        items(names.orEmpty()) { n ->
+                        items(names.orEmpty() + if (credits.isEmpty()) emptyList() else listOf(MUSIC_CREDITS)) { n ->
                             Text(
-                                LicenseDocs.title(n),
+                                if (n == MUSIC_CREDITS) "Music credits" else LicenseDocs.title(n),
                                 modifier =
                                     Modifier
                                         .fillMaxWidth()
@@ -125,3 +133,5 @@ fun LicensesScreen(
         }
     }
 }
+
+private const val MUSIC_CREDITS = "music-credits"
