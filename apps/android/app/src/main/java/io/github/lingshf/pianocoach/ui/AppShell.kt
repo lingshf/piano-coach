@@ -91,6 +91,12 @@ private val LightColors =
         surfaceVariant = Color(0xFFE0E4E9),
         onSurfaceVariant = Color(0xFF42484F),
         outline = Color(0xFF737980),
+        outlineVariant = Color(0xFFC2C7CE),
+        surfaceContainerLowest = Color(0xFFFFFFFF),
+        surfaceContainerLow = Color(0xFFF2F4F7),
+        surfaceContainer = Color(0xFFECEFF3),
+        surfaceContainerHigh = Color(0xFFE6E9EE),
+        surfaceContainerHighest = Color(0xFFE0E4E9),
     )
 
 private val DarkColors =
@@ -108,6 +114,12 @@ private val DarkColors =
         surfaceVariant = Color(0xFF42484F),
         onSurfaceVariant = Color(0xFFC2C7CE),
         outline = Color(0xFF8C9199),
+        outlineVariant = Color(0xFF42484F),
+        surfaceContainerLowest = Color(0xFF0C0E11),
+        surfaceContainerLow = Color(0xFF1A1C1F),
+        surfaceContainer = Color(0xFF1E2023),
+        surfaceContainerHigh = Color(0xFF282A2E),
+        surfaceContainerHighest = Color(0xFF333539),
     )
 
 /** The calm Material 3 theme; light or dark as the system is set. */
@@ -196,7 +208,7 @@ fun PianoPill(
         AssistChip(
             onClick = { open = true },
             label = {
-                if (!compact) Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 160.dp))
+                Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = if (compact) 96.dp else 160.dp))
             },
             leadingIcon = { Box(Modifier.size(10.dp).clip(CircleShape).background(dot)) },
             modifier = Modifier.semantics { contentDescription = "Piano: $label" }.testTag("pianoStatus"),
@@ -389,7 +401,7 @@ fun HomeScreen(
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 val minutes = PracticeDays.practisedMs(history, today, zone) / 60_000
                 val goal = Profiles.DAILY_GOAL_MINUTES
-                Text("Today", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Daily goal", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("Today $minutes/$goal min", style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("dailyGoal"))
                 LinearProgressIndicator(progress = { (minutes.toFloat() / goal).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
                 val week = PracticeDays.week(history, today, zone)
@@ -404,7 +416,7 @@ fun HomeScreen(
                             Modifier
                                 .size(12.dp)
                                 .clip(CircleShape)
-                                .background(if (practised) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant),
+                                .background(if (practised) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
                         )
                     }
                 }
