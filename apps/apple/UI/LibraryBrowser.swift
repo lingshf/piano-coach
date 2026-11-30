@@ -81,6 +81,13 @@ struct LibraryRow: View {
                 }
             }
             Spacer(minLength: 0)
+            if file.isPrivate {
+                Image(systemName: "lock.fill")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel(Text("Private"))
+                    .accessibilityIdentifier("privatePiece")
+            }
             if best > 0 {
                 StarsView(count: best, size: 11)
             }

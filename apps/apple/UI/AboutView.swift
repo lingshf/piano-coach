@@ -4,6 +4,12 @@ import SwiftUI
 /// replaceable dynamic framework; the full notices for everything bundled are in ThirdPartyNotices.txt.
 struct AboutView: View {
     @State private var verovioRuntimeVersion = ""
+    /// Pieces from the private lingshf/scores checkout, credited with the built-in ones.
+    private let privatePieces: [ScoreFile]
+
+    init(privatePieces: [ScoreFile] = []) {
+        self.privatePieces = privatePieces
+    }
 
     private static let repository = URL(string: "https://github.com/lingshf/piano-coach")!
     private static let buildInstructions = URL(string: "https://github.com/lingshf/piano-coach/tree/main/apps/apple")!
@@ -70,9 +76,10 @@ struct AboutView: View {
                     """
                     The built-in pieces are public-domain works: most are arranged for this app, and some \
                     come unchanged from PDMX / MuseScore.com, each under the licence in its line below. Scores \
-                    you import stay on this device and are never part of the app download.
+                    you import stay on this device, and pieces from your private scores folder are read from it; neither is \
+                    ever part of the app download.
                     """)
-                ForEach(ScoreFile.bundled().filter { $0.attribution != nil }) { file in
+                ForEach((ScoreFile.bundled() + privatePieces).filter { $0.attribution != nil }) { file in
                     Text(file.attribution ?? "")
                         .font(.footnote)
                 }

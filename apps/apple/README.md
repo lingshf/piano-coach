@@ -80,6 +80,13 @@ level, the list has a section per level; imported scores without a level sit und
 …), so their history and stars carry over. The filter logic is `Score/Core/Library.swift`, tested in
 `LibraryCatalogTests`.
 
+Private scores: "Choose private scores folder…" in the library picks a local checkout of the private
+`lingshf/scores` repo in Files (for example iCloud Drive or a Git client's folder). The app remembers it with a
+security-scoped bookmark and reads its `catalog.json` and scores in place; nothing is copied or bundled. The
+catalog must use the app's levels and tags, and every piece must be `"private"`, have its own id and a file
+inside the checkout; pieces whose file is missing are skipped. Their history id is `private:<id>`
+(`Score/Core/PrivateLibrary.swift`, `PrivateLibraryTests`).
+
 ## Piano sound
 
 The demo plays FreePats "Upright Piano KW" (small SF2, 2019-07-03, about 9 MB), dedicated to the public
