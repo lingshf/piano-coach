@@ -133,21 +133,27 @@ public struct ScoreFollowTarget: Sendable, Equatable {
     public var follow: ScoreFollow
 
     /// The explicit current `measure` (the demo position) wins; otherwise the measures of `notes`;
-    /// otherwise the `resting` measures (a section start). `nil` when none of them is engraved.
+    /// otherwise the `resting` measures (a section start, or the current event's measure). Notes none of the
+    /// pages draws fall back to `resting`, so the current measure stays followed if a new layout (zoom,
+    /// rotation) does not draw a note the running session still names. `nil` when none of them is engraved.
     public static func find(
         in pages: [ScorePage], measure: String? = nil, notes: Set<String> = [], resting: Set<String> = []
     ) -> ScoreFollowTarget? {
+        if let measure {
+            return first(in: pages) { $0.follow(measures: [measure]) }
+        }
+        if !notes.isEmpty, let target = first(in: pages, { $0.follow(notes) }) {
+            return target
+        }
+        return first(in: pages) { $0.follow(measures: resting) }
+    }
+
+    private static func first(
+        in pages: [ScorePage], _ follow: (ScorePage) -> ScoreFollow?
+    ) -> ScoreFollowTarget? {
         for (index, page) in pages.enumerated() {
-            let follow: ScoreFollow?
-            if let measure {
-                follow = page.follow(measures: [measure])
-            } else if !notes.isEmpty {
-                follow = page.follow(notes)
-            } else {
-                follow = page.follow(measures: resting)
-            }
-            if let follow {
-                return ScoreFollowTarget(page: index, follow: follow)
+            if let found = follow(page) {
+                return ScoreFollowTarget(page: index, follow: found)
             }
         }
         return nil
