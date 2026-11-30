@@ -274,9 +274,11 @@ public static partial class ScoreImport
     /// <summary>
     /// Saves an imported score in <paramref name="directory"/> under <see cref="StoredName"/>. The content is written to a
     /// temporary file that is not listed as a score, flushed, and only then renamed into place, so a failed or interrupted
-    /// write never leaves a partial score; on failure this attempt's temporary file is removed.
+    /// write never leaves a partial score; on failure this attempt's temporary file is removed. With <paramref name="meta"/>
+    /// the import is all or nothing: its sidecar is committed first (never over an existing file), the score only after
+    /// that, and a failure of either removes both; <see cref="Sweep"/> clears what an interrupted import left.
     /// </summary>
-    public static string Store(string directory, string originalName, Action<Stream> write)
+    public static string Store(string directory, string originalName, Action<Stream> write, ScoreMeta? meta = null)
     {
         ArgumentNullException.ThrowIfNull(write);
         Directory.CreateDirectory(directory);
@@ -292,6 +294,7 @@ public static partial class ScoreImport
             for (var attempt = 0; ; attempt++)
             {
                 var target = Path.Combine(directory, StoredName(originalName, Directory.EnumerateFiles(directory).Select(f => Path.GetFileName(f))));
+                var sidecar = meta?.Commit(target);
                 try
                 {
                     File.Move(partial, target, false);
@@ -300,6 +303,12 @@ public static partial class ScoreImport
                 catch (IOException) when (attempt < 10 && File.Exists(target))
                 {
                     // Another import took the name in the meantime; pick the next free one.
+                    DeleteQuietly(sidecar);
+                }
+                catch
+                {
+                    DeleteQuietly(sidecar);
+                    throw;
                 }
             }
         }
@@ -318,13 +327,55 @@ public static partial class ScoreImport
         }
     }
 
-    /// <summary>Saves <paramref name="musicXml"/> as UTF-8 without a BOM, see <see cref="Store(string, string, Action{Stream})"/>.</summary>
-    public static string Store(string directory, string originalName, string musicXml) =>
+    /// <summary>Saves <paramref name="musicXml"/> as UTF-8 without a BOM, see <see cref="Store(string, string, Action{Stream}, ScoreMeta?)"/>.</summary>
+    public static string Store(string directory, string originalName, string musicXml, ScoreMeta? meta = null) =>
         Store(directory, originalName, output =>
         {
             using var writer = new StreamWriter(output, new UTF8Encoding(false), leaveOpen: true);
             writer.Write(musicXml);
-        });
+        }, meta);
+
+    /// <summary>
+    /// Removes what an interrupted import or sidecar write left in <paramref name="directory"/>: temporary files and a
+    /// sidecar whose score was never committed. Scores themselves are kept (older imports have no sidecar).
+    /// </summary>
+    public static void Sweep(string directory)
+    {
+        if (!Directory.Exists(directory))
+        {
+            return;
+        }
+
+        foreach (var file in Directory.EnumerateFiles(directory))
+        {
+            var name = Path.GetFileName(file);
+            var junk = (name.StartsWith("~import-", StringComparison.Ordinal) && name.EndsWith(".partial", StringComparison.Ordinal))
+                || (name.EndsWith(".partial", StringComparison.Ordinal) && name.Contains(ScoreMeta.Suffix + ".", StringComparison.Ordinal))
+                || (name.EndsWith(ScoreMeta.Suffix, StringComparison.Ordinal)
+                    && !File.Exists(Path.Combine(directory, name[..^ScoreMeta.Suffix.Length] + "." + Extension)));
+            if (junk)
+            {
+                DeleteQuietly(file);
+            }
+        }
+    }
+
+    private static void DeleteQuietly(string? path)
+    {
+        if (path is null)
+        {
+            return;
+        }
+
+        try
+        {
+            File.Delete(path);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // Swept at the next start.
+        }
+    }
 
     /// <summary>Replaces the stored score at <paramref name="path"/> with <paramref name="musicXml"/> (UTF-8, no BOM) through a temporary file, so a reader never sees half of it.</summary>
     public static void Overwrite(string path, string musicXml)

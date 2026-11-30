@@ -98,7 +98,7 @@ the app and uploads it as the `PianoCoach-win-x64` artifact: unzip and run `Pian
    in `%LOCALAPPDATA%\PianoCoach\Scores` (written to a temporary file and renamed into place, so a failed write leaves
    nothing behind). Before it is added, an **Add score** dialog asks for both titles, the composer, the level (or
    "未分级 Unrated") and tags, prefilled from the file's work title ("小星星 / Twinkle" fills both) and composer; they are
-   kept next to the copy as `<name>.meta.json`. The key, metre, tempo, measures and length (short under 1 minute,
+   kept next to the copy as `<name>.meta.json`. The import is all or nothing: the details are saved first and the score only after them, a failure of either keeps neither, and leftovers of an interrupted import are removed at the next start. The key, metre, tempo, measures and length (short under 1 minute,
    medium to 3, long over) are read from the file in performance order, as for the catalog. **Delete** removes an imported copy; the original file is never touched. While a score loads
    (file read and Verovio run off the UI thread, one at a time), the current score stays, notes are not graded and the
    practice settings wait; if it fails, the previous score stays selected.
