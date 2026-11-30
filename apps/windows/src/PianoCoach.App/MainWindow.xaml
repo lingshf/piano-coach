@@ -39,11 +39,12 @@
         <RowDefinition Height="Auto" />
         <RowDefinition Height="*" />
     </Grid.RowDefinitions>
-    <!-- Top bar: back (practice), page title, return to practice, piano status and profile. -->
-    <Grid x:Name="TopBar" Padding="24,10,16,10" ColumnSpacing="8">
+    <!-- Top bar: back (practice), page title, practice settings chip, return to practice, piano status, profile and ⋯. -->
+    <Grid x:Name="TopBar" Padding="24,8,16,8" ColumnSpacing="8" MinHeight="48">
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="Auto" />
             <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
             <ColumnDefinition Width="Auto" />
         </Grid.ColumnDefinitions>
         <Button x:Name="PracticeBack" AutomationProperties.AutomationId="PracticeBack" AutomationProperties.Name="Back" Visibility="Collapsed"
@@ -52,7 +53,54 @@
         </Button>
         <TextBlock x:Name="PageTitle" AutomationProperties.AutomationId="PageTitle" Grid.Column="1" Style="{ThemeResource SubtitleTextBlockStyle}"
                    VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Text="首页" />
-        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
+        <!-- The practice settings (docs/ux.md): the chip names them; opening it pauses the practice. -->
+        <Button x:Name="PracticeChip" AutomationProperties.AutomationId="PracticeChip" Grid.Column="2" Visibility="Collapsed" CornerRadius="16" Padding="12,5"
+                ToolTipService.ToolTip="练习设置（打开时暂停）· Practice settings (pauses the practice)">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <FontIcon Glyph="&#xE9E9;" FontSize="14" />
+                <TextBlock x:Name="PracticeChipText" />
+            </StackPanel>
+            <Button.Flyout>
+                <Flyout x:Name="SettingsFlyout" Placement="BottomEdgeAlignedRight" Opened="OnSettingsOpened" Closed="OnSettingsClosed">
+                    <StackPanel Width="360" Spacing="12">
+                        <ComboBox x:Name="ScoreBox" AutomationProperties.AutomationId="ScoreBox" Header="Score" HorizontalAlignment="Stretch" SelectionChanged="OnScoreChanged" />
+                        <ComboBox x:Name="HandsBox" AutomationProperties.AutomationId="HandsBox" Header="Hands (H)" SelectedIndex="0" HorizontalAlignment="Stretch" SelectionChanged="OnSettingsChanged">
+                            <x:String>Both</x:String>
+                            <x:String>Right</x:String>
+                            <x:String>Left</x:String>
+                        </ComboBox>
+                        <StackPanel Spacing="4">
+                            <CheckBox x:Name="SectionCheck" AutomationProperties.AutomationId="SectionCheck" Content="Section ([ and ] set it at the current measure)" Click="OnSettingsChanged" />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <NumberBox x:Name="FromBox" AutomationProperties.AutomationId="FromBox" Header="From" Value="1" Minimum="1" Width="100" SpinButtonPlacementMode="Compact" ValueChanged="OnSettingsChanged" />
+                                <NumberBox x:Name="FromPassBox" AutomationProperties.AutomationId="FromPassBox" Header="Time" Value="1" Minimum="1" Maximum="1" Width="80" SpinButtonPlacementMode="Compact" Visibility="Collapsed"
+                                           ToolTipService.ToolTip="Which time through the From measure the section starts at (repeats)" ValueChanged="OnSettingsChanged" />
+                                <NumberBox x:Name="ToBox" AutomationProperties.AutomationId="ToBox" Header="To" Value="4" Minimum="1" Width="100" SpinButtonPlacementMode="Compact" ValueChanged="OnSettingsChanged" />
+                            </StackPanel>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <ComboBox x:Name="ModeBox" AutomationProperties.AutomationId="ModeBox" Header="Mode" SelectedIndex="0" Width="120" SelectionChanged="OnSettingsChanged"
+                                      ToolTipService.ToolTip="Wait: the score waits for each note. Tempo: play along with a count-in, graded on time, early, late or missed.">
+                                <x:String>Wait</x:String>
+                                <x:String>Tempo</x:String>
+                            </ComboBox>
+                            <NumberBox x:Name="GoalBox" AutomationProperties.AutomationId="GoalBox" Header="Clean passes" Value="3" Minimum="1" Maximum="100" Width="120" SpinButtonPlacementMode="Compact" ValueChanged="OnSettingsChanged" />
+                            <NumberBox x:Name="TempoBox" AutomationProperties.AutomationId="TempoBox" Header="Tempo %" Value="100" Minimum="50" Maximum="120" SmallChange="5" LargeChange="10" Width="110"
+                                       SpinButtonPlacementMode="Compact" ValueChanged="OnSettingsChanged" ToolTipService.ToolTip="Percent of the score's marked tempo (50–120)" />
+                        </StackPanel>
+                        <CheckBox x:Name="MetronomeCheck" AutomationProperties.AutomationId="MetronomeCheck" Content="Metronome" IsChecked="True" />
+                        <ComboBox x:Name="SpeedBox" AutomationProperties.AutomationId="SpeedBox" Header="Demo speed" SelectedIndex="2" Width="120">
+                            <x:String>50%</x:String>
+                            <x:String>75%</x:String>
+                            <x:String>100%</x:String>
+                        </ComboBox>
+                        <Button x:Name="SettingsDone" AutomationProperties.AutomationId="SettingsDone" Content="继续练习 · Continue" HorizontalAlignment="Right"
+                                Style="{ThemeResource AccentButtonStyle}" Click="OnSettingsDone" />
+                    </StackPanel>
+                </Flyout>
+            </Button.Flyout>
+        </Button>
+        <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="8">
             <Button x:Name="ResumePracticeButton" AutomationProperties.AutomationId="ResumePractice" Visibility="Collapsed" Click="OnResumePractice"
                     Style="{ThemeResource AccentButtonStyle}" ToolTipService.ToolTip="回到练习 · Back to the practice">
                 <StackPanel Orientation="Horizontal" Spacing="8">
@@ -74,10 +122,43 @@
                     <TextBlock x:Name="ProfileNameText" VerticalAlignment="Center" />
                 </StackPanel>
             </Button>
+            <!-- Practice: the piano status as a dot, and the score tools. -->
+            <Ellipse x:Name="PracticeDot" AutomationProperties.AutomationId="PracticeDot" Width="10" Height="10" Margin="6,0" VerticalAlignment="Center" Visibility="Collapsed"
+                     Fill="{ThemeResource SystemFillColorCautionBrush}" />
+            <Button x:Name="PracticeMore" AutomationProperties.AutomationId="PracticeMore" AutomationProperties.Name="Score tools" Visibility="Collapsed"
+                    Style="{ThemeResource SubtleButtonStyle}" ToolTipService.ToolTip="曲谱 · Score tools">
+                <FontIcon Glyph="&#xE712;" FontSize="16" />
+                <Button.Flyout>
+                    <MenuFlyout x:Name="PracticeMoreMenu" Placement="BottomEdgeAlignedRight">
+                        <MenuFlyoutItem x:Name="ImportItem" AutomationProperties.AutomationId="ImportItem" Text="Import MusicXML…" IsEnabled="False" Click="OnImport"
+                                        ToolTipService.ToolTip="Add a MusicXML (.musicxml, .xml) or compressed .mxl score, up to 20 MB">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8E5;" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem x:Name="OmrImportItem" AutomationProperties.AutomationId="OmrImportItem" Text="From image/PDF…" IsEnabled="False" Click="OnOmrImport"
+                                        ToolTipService.ToolTip="Recognise printed sheet music in a PNG, JPG, TIFF or PDF with Audiveris (free, installed separately). Proof-read the result." />
+                        <MenuFlyoutSeparator />
+                        <MenuFlyoutItem x:Name="QuickFixItem" AutomationProperties.AutomationId="QuickFixItem" Text="Quick fix in Piano Coach" IsEnabled="False" Click="OnQuickFix"
+                                        ToolTipService.ToolTip="Correct wrong notes here: pick a note, change its pitch, accidental or length, and save">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE70F;" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem x:Name="EditMuseScoreItem" Text="Edit in MuseScore…" IsEnabled="False" Click="OnEditInMuseScore"
+                                        ToolTipService.ToolTip="Correct an imported score in MuseScore; Piano Coach reloads it when you save" />
+                        <MenuFlyoutItem x:Name="FixAudiverisItem" Text="Fix recognition in Audiveris…" IsEnabled="False" Click="OnFixInAudiveris" />
+                        <MenuFlyoutItem x:Name="SaveScoreAsItem" Text="Save MusicXML as…" IsEnabled="False" Click="OnSaveScoreAs">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE74E;" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutSeparator />
+                        <MenuFlyoutItem x:Name="DeleteScoreItem" AutomationProperties.AutomationId="DeleteScoreItem" Text="Delete imported score…" IsEnabled="False" Click="OnDeleteScore">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE74D;" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                    </MenuFlyout>
+                </Button.Flyout>
+            </Button>
         </StackPanel>
     </Grid>
 
-    <InfoBar x:Name="Notice" Grid.Row="1" IsOpen="False" Margin="24,0,24,8" />
+    <!-- On the practice screen the notice floats over the top of the score (ShowScreen), so the score keeps its space. -->
+    <InfoBar x:Name="Notice" Grid.Row="1" IsOpen="False" Margin="24,0,24,8" Canvas.ZIndex="1" VerticalAlignment="Top" />
 
     <Grid x:Name="Pages" Grid.Row="2">
     <!-- 首页: continue the current piece, today's progress, recent and next pieces (MainWindow.Shell.cs). -->
@@ -189,73 +270,15 @@
         </StackPanel>
     </ScrollViewer>
 
-    <Grid x:Name="PracticePage" AutomationProperties.AutomationId="PracticePage" Visibility="Collapsed" Padding="16,0,16,12" RowSpacing="8" ColumnSpacing="12">
+    <!-- Practice (docs/ux.md): the score fills the page; a transport bar below; the keyboard folds away with a piano. -->
+    <Grid x:Name="PracticePage" AutomationProperties.AutomationId="PracticePage" Visibility="Collapsed" Padding="8,0,8,0">
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="0" />
             <RowDefinition Height="*" />
-            <RowDefinition Height="150" />
-        </Grid.RowDefinitions>
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*" />
-            <ColumnDefinition Width="320" />
-        </Grid.ColumnDefinitions>
-
-        <!-- Score and practice commands -->
-        <Grid Grid.ColumnSpan="2" ColumnSpacing="8" RowSpacing="8">
-        <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
+            <RowDefinition Height="56" />
         </Grid.RowDefinitions>
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*" />
-            <ColumnDefinition Width="Auto" />
-        </Grid.ColumnDefinitions>
-        <StackPanel Orientation="Horizontal" Spacing="8">
-            <ComboBox x:Name="ScoreBox" Header="Score" Width="200" SelectionChanged="OnScoreChanged" />
-            <!-- One split button for every way a score comes in or is corrected, so the toolbar keeps its width: the
-                 button imports MusicXML, its menu recognises an image or PDF and fixes an imported score. -->
-            <SplitButton x:Name="ImportButton" AutomationProperties.AutomationId="ImportButton" Content="Import…" VerticalAlignment="Bottom" IsEnabled="False" Click="OnImportSplit"
-                         ToolTipService.ToolTip="Add a MusicXML (.musicxml, .xml) or compressed .mxl score, up to 20 MB; the arrow has image/PDF recognition and fixes">
-                <SplitButton.Flyout>
-                    <MenuFlyout Placement="Bottom">
-                        <MenuFlyoutItem x:Name="OmrImportItem" AutomationProperties.AutomationId="OmrImportItem" Text="From image/PDF…" Click="OnOmrImport"
-                                        ToolTipService.ToolTip="Recognise printed sheet music in a PNG, JPG, TIFF or PDF with Audiveris (free, installed separately). Proof-read the result." />
-                        <MenuFlyoutSeparator />
-                        <MenuFlyoutItem x:Name="QuickFixItem" AutomationProperties.AutomationId="QuickFixItem" Text="Quick fix in Piano Coach" IsEnabled="False" Click="OnQuickFix"
-                                        ToolTipService.ToolTip="Correct wrong notes here: pick a note, change its pitch, accidental or length, and save" />
-                        <MenuFlyoutItem x:Name="EditMuseScoreItem" Text="Edit in MuseScore…" IsEnabled="False" Click="OnEditInMuseScore"
-                                        ToolTipService.ToolTip="Correct an imported score in MuseScore; Piano Coach reloads it when you save" />
-                        <MenuFlyoutItem x:Name="FixAudiverisItem" Text="Fix recognition in Audiveris…" IsEnabled="False" Click="OnFixInAudiveris" />
-                        <MenuFlyoutItem x:Name="SaveScoreAsItem" Text="Save MusicXML as…" IsEnabled="False" Click="OnSaveScoreAs" />
-                    </MenuFlyout>
-                </SplitButton.Flyout>
-            </SplitButton>
-            <Button x:Name="DeleteScoreButton" Content="Delete" VerticalAlignment="Bottom" IsEnabled="False" Click="OnDeleteScore" ToolTipService.ToolTip="Remove an imported score" />
-            <ComboBox x:Name="HandsBox" Header="Hands" SelectedIndex="0" SelectionChanged="OnSettingsChanged">
-                <x:String>Both</x:String>
-                <x:String>Right</x:String>
-                <x:String>Left</x:String>
-            </ComboBox>
-            <CheckBox x:Name="SectionCheck" Content="Section" VerticalAlignment="Bottom" Click="OnSettingsChanged" />
-            <NumberBox x:Name="FromBox" Header="From" Value="1" Minimum="1" SpinButtonPlacementMode="Compact" ValueChanged="OnSettingsChanged" />
-            <NumberBox x:Name="FromPassBox" Header="Time" Value="1" Minimum="1" Maximum="1" SpinButtonPlacementMode="Compact" Visibility="Collapsed"
-                       ToolTipService.ToolTip="Which time through the From measure the section starts at (repeats)" ValueChanged="OnSettingsChanged" />
-            <NumberBox x:Name="ToBox" Header="To" Value="4" Minimum="1" SpinButtonPlacementMode="Compact" ValueChanged="OnSettingsChanged" />
-            <NumberBox x:Name="GoalBox" Header="Clean passes" Value="3" Minimum="1" Maximum="100" SpinButtonPlacementMode="Compact" ValueChanged="OnSettingsChanged" />
-            <Button x:Name="RestartButton" Content="Restart" VerticalAlignment="Bottom" Click="OnRestart" />
-            <ToggleButton x:Name="PauseButton" Content="Pause" VerticalAlignment="Bottom" Click="OnPause" />
-            <AppBarSeparator x:Name="DemoSeparator" />
-            <ComboBox x:Name="SpeedBox" Header="Demo speed" SelectedIndex="2">
-                <x:String>50%</x:String>
-                <x:String>75%</x:String>
-                <x:String>100%</x:String>
-            </ComboBox>
-            <Button x:Name="DemoButton" Content="Demo" VerticalAlignment="Bottom" Click="OnDemo" />
-        </StackPanel>
-        </Grid>
 
-        <Border Grid.Row="2" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="4">
+        <Border BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Background="{ThemeResource LayerFillColorDefaultBrush}">
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
@@ -291,57 +314,105 @@
                     </Grid.ColumnDefinitions>
                     <TextBlock x:Name="ScoreAttribution" AutomationProperties.AutomationId="ScoreAttribution" Visibility="Collapsed" VerticalAlignment="Center"
                                Margin="8,4" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                    <!-- Score zoom; also Ctrl + mouse wheel, pinch, Ctrl −/+ and Ctrl 0 (100%). -->
-                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" Margin="4">
-                        <Button x:Name="ZoomOutButton" AutomationProperties.AutomationId="ZoomOutButton" AutomationProperties.Name="Zoom out"
-                                Content="−" Click="OnZoomOut" ToolTipService.ToolTip="Zoom out (Ctrl −)" />
-                        <Button x:Name="ZoomResetButton" AutomationProperties.AutomationId="ZoomResetButton" Content="100%" Click="OnZoomReset"
-                                ToolTipService.ToolTip="Back to 100% (Ctrl 0)" />
-                        <Button x:Name="ZoomInButton" AutomationProperties.AutomationId="ZoomInButton" AutomationProperties.Name="Zoom in"
-                                Content="+" Click="OnZoomIn" ToolTipService.ToolTip="Zoom in (Ctrl +)" />
-                    </StackPanel>
                 </Grid>
                 <Button x:Name="FollowButton" Grid.Row="1" AutomationProperties.AutomationId="FollowButton" Content="跟随 · Follow"
                         Visibility="Collapsed" Click="OnFollow" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="8"
                         Style="{StaticResource AccentButtonStyle}" ToolTipService.ToolTip="Following paused because you scrolled. Jump back to the current measure." />
+                <!-- The report of a finished practice (docs/ux.md): result and stars, details, and what to do next. -->
+                <Border x:Name="ReportOverlay" AutomationProperties.AutomationId="ReportOverlay" Grid.Row="1" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center"
+                        Margin="24" MaxWidth="560" Padding="24" CornerRadius="8" BorderThickness="1" BorderBrush="{ThemeResource SurfaceStrokeColorFlyoutBrush}"
+                        Background="{ThemeResource SolidBackgroundFillColorTertiaryBrush}">
+                    <Grid RowSpacing="12">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <TextBlock x:Name="ReportTitle" AutomationProperties.AutomationId="ReportTitle" Style="{ThemeResource SubtitleTextBlockStyle}" TextWrapping="Wrap" />
+                        <TextBlock x:Name="ReportStars" AutomationProperties.AutomationId="ReportStars" Grid.Row="1" FontSize="28" Visibility="Collapsed"
+                                   Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                        <ScrollViewer Grid.Row="2" MaxHeight="260">
+                            <TextBlock x:Name="ReportText" AutomationProperties.AutomationId="ReportText" TextWrapping="Wrap" IsTextSelectionEnabled="True" FontFamily="Consolas" FontSize="12" />
+                        </ScrollViewer>
+                        <StackPanel Grid.Row="3" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                            <Button x:Name="ReportMeasures" AutomationProperties.AutomationId="ReportMeasures" Content="练习出错的小节 · Practise these measures" Click="OnReportMeasures" />
+                            <Button x:Name="ReportBack" AutomationProperties.AutomationId="ReportBack" Content="返回 · Back" Click="OnPracticeBack" />
+                            <Button x:Name="ReportAgain" AutomationProperties.AutomationId="ReportAgain" Content="再来一次 · Again" Style="{ThemeResource AccentButtonStyle}" Click="OnRestart" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
             </Grid>
         </Border>
 
-        <!-- Input device and report -->
-        <Grid Grid.Row="2" Grid.Column="1" RowSpacing="4">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="*" />
-            <RowDefinition Height="Auto" />
-        </Grid.RowDefinitions>
-        <ScrollViewer>
-            <StackPanel Spacing="8">
-                <TextBlock x:Name="PracticeHeading" Style="{ThemeResource BodyStrongTextBlockStyle}" Text="Practice" />
-                <StackPanel x:Name="ModePanel" Orientation="Horizontal" Spacing="8">
-                    <ComboBox x:Name="ModeBox" Header="Mode" SelectedIndex="0" SelectionChanged="OnSettingsChanged" ToolTipService.ToolTip="Wait: the score waits for each note. Tempo: play along with a count-in, graded on time, early, late or missed.">
-                        <x:String>Wait</x:String>
-                        <x:String>Tempo</x:String>
-                    </ComboBox>
-                    <NumberBox x:Name="TempoBox" Header="Tempo %" Value="100" Minimum="50" Maximum="120" SmallChange="5" LargeChange="10" SpinButtonPlacementMode="Compact" ValueChanged="OnSettingsChanged" ToolTipService.ToolTip="Percent of the score's marked tempo (50–120)" />
-                </StackPanel>
-                <StackPanel x:Name="StartPanel" Orientation="Horizontal" Spacing="8">
-                    <CheckBox x:Name="MetronomeCheck" Content="Metronome" IsChecked="True" />
-                    <Button x:Name="StartButton" Content="Start" Style="{ThemeResource AccentButtonStyle}" Click="OnStart" ToolTipService.ToolTip="Start tempo practice with a one-measure count-in" />
-                </StackPanel>
-                <TextBlock x:Name="ProgressText" TextWrapping="Wrap" />
-                <TextBlock x:Name="TempoInfo" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                <TextBlock x:Name="LastResultText" TextWrapping="Wrap" />
+        <!-- On-screen keyboard: shown without a piano, folded away when one is connected (the transport toggles it). -->
+        <StackPanel x:Name="KeyboardPanel" Grid.Row="1" Spacing="4" Margin="0,8,0,0">
+            <TextBlock x:Name="KeyMapText" AutomationProperties.AutomationId="KeyMapText" TextWrapping="Wrap" FontSize="12" Visibility="Collapsed"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            <local:KeyboardView x:Name="Keyboard" Height="150" />
+        </StackPanel>
 
-                <TextBlock x:Name="KeyMapText" AutomationProperties.AutomationId="KeyMapText" TextWrapping="Wrap" Visibility="Collapsed" />
-                <StackPanel x:Name="ReportPanel" Spacing="8">
-                <TextBlock Style="{ThemeResource BodyStrongTextBlockStyle}" Text="Report" Margin="0,12,0,0" />
-                <TextBlock x:Name="ReportText" TextWrapping="Wrap" IsTextSelectionEnabled="True" FontFamily="Consolas" FontSize="12" />
-
+        <!-- Transport (≤ 56): play/pause (tempo: start), restart, progress, demo, keyboard, view options. -->
+        <Grid x:Name="Transport" Grid.Row="2" ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <ToggleButton x:Name="PauseButton" AutomationProperties.AutomationId="PauseButton" VerticalAlignment="Center" Click="OnPause" Width="44" Height="36" Padding="0"
+                          AutomationProperties.Name="Pause" ToolTipService.ToolTip="Pause / resume (Space)">
+                <FontIcon x:Name="PauseIcon" Glyph="&#xE769;" FontSize="16" />
+            </ToggleButton>
+            <Button x:Name="StartButton" AutomationProperties.AutomationId="StartButton" AutomationProperties.Name="Start" VerticalAlignment="Center" Visibility="Collapsed"
+                    Width="44" Height="36" Padding="0" Style="{ThemeResource AccentButtonStyle}" Click="OnStart" ToolTipService.ToolTip="Start tempo practice with a one-measure count-in (Space)">
+                <FontIcon Glyph="&#xE768;" FontSize="16" />
+            </Button>
+            <Button x:Name="RestartButton" AutomationProperties.AutomationId="RestartButton" AutomationProperties.Name="Restart" Grid.Column="1" VerticalAlignment="Center"
+                    Width="44" Height="36" Padding="0" Style="{ThemeResource SubtleButtonStyle}" Click="OnRestart" ToolTipService.ToolTip="Restart (R)">
+                <FontIcon Glyph="&#xE72C;" FontSize="16" />
+            </Button>
+            <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="1" Margin="8,0">
+                <TextBlock x:Name="ProgressText" AutomationProperties.AutomationId="ProgressText" TextTrimming="CharacterEllipsis" Style="{ThemeResource BodyStrongTextBlockStyle}" />
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                    <TextBlock x:Name="LastResultText" AutomationProperties.AutomationId="LastResultText" TextTrimming="CharacterEllipsis" FontSize="12" />
+                    <TextBlock x:Name="TempoInfo" AutomationProperties.AutomationId="TempoInfo" TextTrimming="CharacterEllipsis" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 </StackPanel>
             </StackPanel>
-        </ScrollViewer>
+            <Button x:Name="DemoButton" AutomationProperties.AutomationId="DemoButton" AutomationProperties.Name="Demo" Grid.Column="3" VerticalAlignment="Center" Click="OnDemo" Height="36"
+                    ToolTipService.ToolTip="Listen: play the selected hands (D)">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <FontIcon x:Name="DemoIcon" Glyph="&#xE767;" FontSize="14" />
+                    <TextBlock x:Name="DemoText" Text="Demo" />
+                </StackPanel>
+            </Button>
+            <ToggleButton x:Name="KeyboardToggle" AutomationProperties.AutomationId="KeyboardToggle" AutomationProperties.Name="On-screen keyboard" Grid.Column="4"
+                          VerticalAlignment="Center" Width="44" Height="36" Padding="0" IsChecked="True" Click="OnKeyboardToggle" ToolTipService.ToolTip="On-screen keyboard">
+                <FontIcon Glyph="&#xE765;" FontSize="16" />
+            </ToggleButton>
+            <Button x:Name="ViewMore" AutomationProperties.AutomationId="ViewMore" AutomationProperties.Name="View" Grid.Column="5" VerticalAlignment="Center"
+                    Width="44" Height="36" Padding="0" Style="{ThemeResource SubtleButtonStyle}" ToolTipService.ToolTip="Zoom">
+                <FontIcon Glyph="&#xE712;" FontSize="16" />
+                <Button.Flyout>
+                    <!-- Score zoom; also Ctrl + mouse wheel, pinch, Ctrl −/+ and Ctrl 0 (100%). -->
+                    <Flyout x:Name="ViewFlyout" Placement="TopEdgeAlignedRight">
+                        <StackPanel Spacing="8">
+                            <TextBlock Text="缩放 · Zoom" Style="{ThemeResource BodyStrongTextBlockStyle}" />
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <Button x:Name="ZoomOutButton" AutomationProperties.AutomationId="ZoomOutButton" AutomationProperties.Name="Zoom out"
+                                        Click="OnZoomOut" ToolTipService.ToolTip="Zoom out (Ctrl −)"><FontIcon Glyph="&#xE71F;" FontSize="14" /></Button>
+                                <Button x:Name="ZoomResetButton" AutomationProperties.AutomationId="ZoomResetButton" Content="100%" MinWidth="72" Click="OnZoomReset"
+                                        ToolTipService.ToolTip="Back to 100% (Ctrl 0)" />
+                                <Button x:Name="ZoomInButton" AutomationProperties.AutomationId="ZoomInButton" AutomationProperties.Name="Zoom in"
+                                        Click="OnZoomIn" ToolTipService.ToolTip="Zoom in (Ctrl +)"><FontIcon Glyph="&#xE8A3;" FontSize="14" /></Button>
+                            </StackPanel>
+                        </StackPanel>
+                    </Flyout>
+                </Button.Flyout>
+            </Button>
         </Grid>
-
-        <local:KeyboardView x:Name="Keyboard" Grid.Row="3" Grid.ColumnSpan="2" />
     </Grid>
     </Grid>
     </Grid>

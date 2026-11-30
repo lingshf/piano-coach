@@ -163,6 +163,8 @@ public sealed partial class MainWindow
         var stars = Stars.For(entry);
         var before = Stars.Best(_entries, entry.ScoreId);
         LastResultText.Text += $" {Stars.Text(stars)}" + (stars > before && before > 0 ? " New best!" : "");
+        ReportStars.Text = Stars.Text(stars) + (stars > before && before > 0 ? "  新纪录 · New best" : "");
+        ReportStars.Visibility = Visibility.Visible;
     }
 
     // ---- Picker ----

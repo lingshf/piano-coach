@@ -118,17 +118,37 @@ foreach ($id in 'RefreshButton', 'DeviceBox', 'ConnectButton', 'DisconnectButton
 foreach ($id in 'HistoryList', 'DeleteHistoryButton', 'ClearHistoryButton', 'HistoryStatus', 'RecordsSummary') { $PageOf[$id] = 'Records' }
 foreach ($id in 'TodayText', 'HomeContinue') { $PageOf[$id] = 'Home' }
 foreach ($id in 'LibrarySearch', 'LibraryList', 'LibraryCount', 'LibraryOpen', 'LibraryLevel', 'LibrarySort') { $PageOf[$id] = 'Library' }
-foreach ($id in 'NavHome', 'NavLibrary', 'NavRecords', 'NavSettings') { $PageOf[$id] = 'Shell' }
-foreach ($id in 'ScoreBox', 'HandsBox', 'GoalBox', 'RestartButton', 'DemoButton', 'SpeedBox', 'ProgressText', 'ReportText', 'LastResultText', 'KeyMapText',
-    'ImportButton', 'DeleteScoreButton', 'FollowButton', 'ScoreScroller', 'ZoomResetButton', 'ZoomInButton', 'ZoomOutButton', 'ModeBox', 'TempoBox',
-    'TempoInfo', 'StartButton', 'PauseButton', 'MetronomeCheck', 'SectionCheck', 'FromBox', 'FromPassBox', 'ToBox', 'ScoreAttribution', 'VerovioNotices') { $PageOf[$id] = 'Practice' }
+foreach ($id in 'NavHome', 'NavLibrary', 'NavRecords', 'NavSettings', 'ProfileButton', 'DevicePill') { $PageOf[$id] = 'Shell' }
+foreach ($id in 'RestartButton', 'DemoButton', 'ProgressText', 'ReportText', 'LastResultText', 'KeyMapText', 'FollowButton', 'ScoreScroller',
+    'TempoInfo', 'StartButton', 'PauseButton', 'ScoreAttribution', 'VerovioNotices', 'PracticeChip', 'PracticeMore', 'KeyboardToggle', 'ViewMore') { $PageOf[$id] = 'Practice' }
+# docs/ux.md practice screen: the settings are in the summary chip's flyout, the score tools in the ⋯ menu, zoom in the view flyout.
+foreach ($id in 'ScoreBox', 'HandsBox', 'GoalBox', 'SpeedBox', 'ModeBox', 'TempoBox', 'MetronomeCheck', 'SectionCheck', 'FromBox', 'FromPassBox', 'ToBox',
+    'SettingsDone') { $PageOf[$id] = 'PracticeSettings' }
+foreach ($id in 'ImportItem', 'OmrImportItem', 'QuickFixItem', 'DeleteScoreItem') { $PageOf[$id] = 'PracticeMenu' }
+foreach ($id in 'ZoomResetButton', 'ZoomInButton', 'ZoomOutButton') { $PageOf[$id] = 'PracticeView' }
 function Page-Of([string]$Id) { if ($Id -like 'Tag-*' -or $Id -like 'Length-*') { 'Library' } else { $PageOf[$Id] } }
 function Invoke-Element($e) {
     try { $e.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }
     catch { $e.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
 }
 # Shows a page the way a user would: Back out of practice, then the navigation item; practice through 回到练习 or 首页's Continue.
+function Open-Flyout([string]$Button) {
+    $b = Wait-Until { $e = Find-Once $Button; if ($e -and $e.Current.IsEnabled) { $e } } 15 "$Button enabled"
+    try { $b.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand() }
+    catch { $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
+    Start-Sleep -Milliseconds 500
+}
+# Closes the settings flyout (Done), which resumes a practice it paused.
+function Close-Settings {
+    $done = Find-Once 'SettingsDone'
+    if ($done) { $done.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Milliseconds 400 }
+}
 function Go-Page([string]$Page) {
+    if ($Page -in 'PracticeSettings', 'PracticeMenu', 'PracticeView') {
+        if (-not (Find-Once 'PracticeChip')) { Go-Page 'Practice' }
+        Open-Flyout @{ PracticeSettings = 'PracticeChip'; PracticeMenu = 'PracticeMore'; PracticeView = 'ViewMore' }[$Page]
+        return
+    }
     if ($Page -eq 'Practice') {
         $resume = Find-Once 'ResumePractice'
         if ($resume) { $resume.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
@@ -150,6 +170,7 @@ function Go-Page([string]$Page) {
 }
 # Finds a control by AutomationId, showing its page first when it is on another one.
 function Find([string]$Id) {
+    if ((Page-Of $Id) -ne 'PracticeSettings') { Close-Settings }
     $e = Find-Once $Id
     if ($e) { return $e }
     $page = Page-Of $Id
@@ -272,7 +293,7 @@ function Find-Picker([int[]]$Before) {
 function Import-File([string]$Path, [string]$MenuItem = '') {
     $before = [int[]]@(Get-Process PickerHost -ErrorAction SilentlyContinue | ForEach-Object Id)
     if ($MenuItem) { Import-Menu | Out-Null; (Wait-Until { Find-Name $MenuItem } 10 "the $MenuItem menu item").GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
-    else { Click 'ImportButton' }
+    else { Click 'ImportItem' }
     $dialog = Wait-Until { Find-Picker $before } 60 'the file picker'
     Wait-Until { [PcWin]::PickFile($dialog, $Path) } 15 'the File name box and Open button' | Out-Null
     Wait-Until { -not (Find-Picker $before) } 15 'the file picker to close' | Out-Null
@@ -286,11 +307,18 @@ function Accept-Import([string]$En) {
 }
 function Value([string]$Id) { (Wait-Until { Find $Id } 15 "box $Id").GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value }
 # A compressed MusicXML (.mxl): the score is found through META-INF/container.xml, not by its name.
-# Opens the Import… split button's menu (image/PDF recognition and the fixes) and returns its expand/collapse pattern.
+# Opens the practice screen's ⋯ menu (import, image/PDF recognition, the fixes, delete); returns an object whose
+# Collapse() closes it with Esc (a button's flyout does not always offer the expand/collapse pattern).
 function Import-Menu {
-    $b = Wait-Until { $e = Find 'ImportButton'; if ($e -and $e.Current.IsEnabled) { $e } } 15 'Import… enabled'
-    $menu = $b.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
-    $menu.Expand()
+    Close-Settings
+    if (-not (Find-Once 'PracticeChip')) { Go-Page 'Practice' }
+    Open-Flyout 'PracticeMore'
+    Wait-Until { (Find-Once 'ImportItem').Current.IsEnabled } 15 'Import… enabled' | Out-Null
+    $menu = [pscustomobject]@{}
+    $menu | Add-Member ScriptMethod Collapse {
+        [void][PcWin]::SetForegroundWindow([IntPtr]$script:Window.Current.NativeWindowHandle)
+        [PcWin]::Tap([char]0x1B, 60)
+    }
     $menu
 }
 function New-Mxl([string]$Path, [string]$Xml) {
@@ -371,6 +399,49 @@ try {
     Shot '2-goal-reached'
     Check-ConnectState 'Fake piano (test)' 'Computer keyboard (QWERTY)'
 
+    # W24 (docs/ux.md practice screen): a finished practice opens its report over the score; Practise these measures
+    # starts a section on the measures with mistakes.
+    Go-Page 'Practice'
+    $title = Wait-Until { $t = Text 'ReportTitle'; if ($t -like '*Practice complete*') { $t } } 10 'the report'
+    Check ([bool]$title -and (Find-Once 'ReportMeasures').Current.IsEnabled) "a finished practice shows its report and offers its measures with mistakes ($title)"
+    Shot 'w24-report' 800
+    Click 'ReportMeasures'
+    $chip = Wait-Until { $t = Text 'PracticeChip'; if ($t -like '*小节*') { $t } } 15 'the section of the mistakes'
+    Check (-not (Find-Once 'ReportTitle')) "Practise these measures closes the report and practises a section: $chip"
+    (Find 'SectionCheck').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    Wait-Until { ((Text 'ProgressText') -like 'Pass 1*') -and ((Text 'PracticeChip') -like '*整首*') } 15 'the whole piece again' | Out-Null
+    # Opening the settings chip pauses the practice; closing it resumes.
+    Open-Flyout 'PracticeChip'
+    $paused = Wait-Until { $p = Find-Once 'PauseButton'; if ($p -and $p.Current.Name -eq 'Resume' -and (Find-Once 'HandsBox')) { $true } } 10 'the practice to pause while the settings are open'
+    Check $paused 'opening the settings chip pauses the practice'
+    Shot 'w24-settings' 800
+    Close-Settings
+    $resumed = Wait-Until { if ((Find-Once 'PauseButton').Current.Name -eq 'Pause') { $true } } 10 'the practice to resume'
+    Check $resumed 'closing the settings resumes the practice'
+    # Layout at 1280×800 with the piano connected: the keyboard is folded away, the score takes at least 75% of the
+    # window and at most 8 controls stay on screen.
+    $hw = [IntPtr]$script:Window.Current.NativeWindowHandle
+    $dpi = [PcWin]::GetDpiForWindow($hw) / 96.0
+    $was = New-Object PcWin+RECT; [void][PcWin]::GetWindowRect($hw, [ref]$was)
+    [void][PcWin]::SetWindowPos($hw, [IntPtr]::Zero, 0, 0, [int](1280 * $dpi), [int](800 * $dpi), 0x0016)
+    Start-Sleep -Milliseconds 1500
+    $folded = (Find 'KeyboardToggle').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -eq 'Off'
+    Check $folded 'with a piano connected the on-screen keyboard is folded away'
+    $win = $script:Window.Current.BoundingRectangle
+    $view = (Find 'ScoreScroller').Current.BoundingRectangle
+    $share = ($view.Width * $view.Height) / ($win.Width * $win.Height)
+    Check ($share -ge 0.75) "the score takes at least 75% of a 1280x800 window ($([math]::Round($share * 100))%)"
+    $persistent = @('PracticeBack', 'PracticeChip', 'PracticeMore', 'PauseButton', 'StartButton', 'RestartButton', 'DemoButton', 'KeyboardToggle', 'ViewMore', 'FollowButton') |
+        Where-Object { $e = Find-Once $_; $e -and -not $e.Current.IsOffscreen }
+    Check ($persistent.Count -le 8) "at most 8 persistent practice controls: $($persistent -join ', ')"
+    Shot 'w24-practice' 800
+    [void][PcWin]::SetWindowPos($hw, [IntPtr]::Zero, 0, 0, $was.R - $was.L, $was.B - $was.T, 0x0016)
+    Start-Sleep -Milliseconds 800
+    # Pause the whole-piece practice started above: step 4's piano plays the scale on connecting, which would otherwise
+    # complete it and add a fourth history entry.
+    (Find 'PauseButton').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    Wait-Until { if ((Find-Once 'PauseButton').Current.Name -eq 'Resume') { $true } } 10 'the practice to pause' | Out-Null
+
     # 3. With a piano connected the demo plays on it (D8/R7): the fake piano records it, ending with All Notes Off.
     # Locally, about 1 run in 8 the button got a second click (from no call of this script) that stops the demo
     # ("Stopped by: Stop demo button"). That case alone is retried once and reported; the count check stays exact.
@@ -409,8 +480,8 @@ try {
     Check ($null -ne $notice) 'Piano disconnected notice shown'
     Shot '4-lost'
 
-    # 5. Reconnect.
-    Click 'ConnectButton'
+    # 5. Reconnect, from the notice's Reconnect button (docs/ux.md: a lost piano pauses the practice and offers it).
+    Click 'NoticeReconnect'
     Wait-Until { (Text 'DeviceStatus') -like 'Connected: Fake piano, drops after playing*' } 15 'reconnected' | Out-Null
     Check $true 'reconnect after the loss'
     Shot '5-reconnected'
@@ -490,15 +561,15 @@ try {
     $passBox = Wait-Until { $b = Find 'FromPassBox'; if ($b -and -not $b.Current.IsOffscreen) { $b } } 15 'the section Time box'
     Check ($null -ne $passBox) 'a score with repeats offers the time through the section start measure'
     $section = Find 'SectionCheck'
-    $section.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    (Find 'SectionCheck').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
     foreach ($b in @(@('ToBox', 3), @('FromBox', 2), @('FromPassBox', 2))) {
         (Find $b[0]).GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern).SetValue($b[1])
     }
     $label = Wait-Until { $t = Text 'ProgressText'; if ($t -like '*measure 2 (2nd time)*') { $t } } 15 'the section to start at the second time through measure 2'
     Check ([bool]$label) "a section starts at the chosen time through a repeated measure, named in performance order ($label)"
     Shot '6-nested-repeats'
-    $section.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
-    Click 'DeleteScoreButton'
+    (Find 'SectionCheck').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    Click 'DeleteScoreItem'
     Click 'PrimaryButton'
     Wait-Until { (Score-Items) -notcontains "e2e-nested-$tag (imported)" } 15 'the nested-repeats score to be removed' | Out-Null
 
@@ -508,13 +579,13 @@ try {
     Import-File $long
     Accept-Import "e2e-follow-$tag"
     Wait-Until { @($script:Window.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }) -like "*e2e-follow-$tag.musicxml*is now in the score list*" } 90 'the long-score import' | Out-Null
-    Wait-Until { ((Text 'ProgressText') -like 'Pass 1*') -and (Find 'ImportButton').Current.IsEnabled } 30 'the long score to load' | Out-Null
+    Wait-Until { (Text 'ProgressText') -like 'Pass 1*' } 30 'the long score to load' | Out-Null
     $scroll = (Find 'ScoreScroller').GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern)
     function Scroll-Percent { $scroll.Current.VerticalScrollPercent }
     # A collapsed button leaves the automation tree.
     function Follow-Hidden { $b = Find 'FollowButton'; -not $b -or $b.Current.IsOffscreen }
     Check ((Scroll-Percent) -le 1) "the long score starts at the top ($(Scroll-Percent)%)"
-    $section.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    (Find 'SectionCheck').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
     foreach ($b in @(@('ToBox', 80), @('FromBox', 70))) {
         (Find $b[0]).GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern).SetValue($b[1])
     }
@@ -531,7 +602,7 @@ try {
     Click 'FollowButton'
     $back = Wait-Until { $v = Scroll-Percent; if ($v -gt 20) { $v } } 15 'the score to return to the current measure'
     Check ([bool]$back -and (Follow-Hidden)) "跟随 resumes following at the current measure ($back%)"
-    $section.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    (Find 'SectionCheck').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
     Wait-Until { (Text 'ProgressText') -like '*measure 0, beat 1*' } 15 'the whole piece to start at the pickup' | Out-Null
     Click 'DemoButton'
     # ScoreView reports the followed measure's page and whether it and the next system are in view.
@@ -573,9 +644,13 @@ try {
     Click 'ZoomResetButton'
     Wait-Until { if ((Find 'ScoreScroller').Current.HelpText -match 'zoom 100%') { $true } } 20 'zoom back to 100%' | Out-Null
     [void][PcWin]::SetWindowPos($h, [IntPtr]::Zero, 0, 0, $r.R - $r.L, $r.B - $r.T, 0x0016)
-    Click 'DemoButton'
-    Wait-Until { (Text 'DemoButton') -notmatch 'Stop|Cancel' } 15 'the follow demo to stop' | Out-Null
-    Click 'DeleteScoreButton'
+    # Stop the follow demo (it may also have ended during the zoom re-renders). A stray second invoke (see step 3) would
+    # start it again, so click until it stays stopped.
+    Wait-Until {
+        if ((Text 'DemoButton') -notmatch 'Stop|Cancel') { $true }
+        else { Click 'DemoButton'; Start-Sleep -Seconds 2 }
+    } 30 'the follow demo to stop' | Out-Null
+    Click 'DeleteScoreItem'
     Click 'PrimaryButton'
     Wait-Until { (Score-Items) -notcontains "e2e-follow-$tag (imported)" } 15 'the long score to be removed' | Out-Null
 
@@ -597,7 +672,7 @@ try {
     Check ((Test-Path $stored) -and -not (Get-ChildItem $scores -Filter *.partial)) 'the imported copy is a complete file in the test scores folder'
     $meta = Get-Content (Join-Path $scores "e2e-import-$tag.meta.json") -Raw | ConvertFrom-Json
     Check ($meta.composer.en -eq 'Traditional' -and $meta.composer.zh -eq '传统' -and $meta.origin -eq 'musicxml') "a MusicXML import keeps its composer in the sidecar: $($meta | ConvertTo-Json -Compress)"
-    Click 'DeleteScoreButton'
+    Click 'DeleteScoreItem'
     Click 'PrimaryButton'
     Wait-Until { (Score-Items) -notcontains "e2e-import-$tag (imported)" } 15 'the imported score to be removed' | Out-Null
     Check (-not (Test-Path $stored)) 'deleting the imported score removes it from the list and from disk'
@@ -660,7 +735,7 @@ try {
     Wait-Until { (Text 'QuickFixNote') -like 'Measure 1: C4, quarter*' } 30 'quick fix on the first note' | Out-Null
     function Tap-Vk([int[]]$Keys) {
         [void][PcWin]::SetForegroundWindow([IntPtr]$script:Window.Current.NativeWindowHandle)
-        (Find 'ZoomResetButton').SetFocus()
+        (Find 'RestartButton').SetFocus()
         Start-Sleep -Milliseconds 300
         foreach ($k in $Keys) { [PcWin]::Tap([char]$k, 60); Start-Sleep -Milliseconds 300 }
     }
@@ -678,7 +753,7 @@ try {
     Click 'QuickFixDone'
     Wait-Until { -not (Find 'QuickFixPanel') -or (Find 'QuickFixPanel').Current.IsOffscreen } 10 'quick fix closed' | Out-Null
     Check $true 'Done leaves quick fix'
-    Click 'DeleteScoreButton'
+    Click 'DeleteScoreItem'
     Click 'PrimaryButton'
     Wait-Until { (Score-Items) -notcontains $omrName } 15 'the recognised score to be removed' | Out-Null
     Check (-not (Test-Path $omrStored) -and -not (Test-Path (Join-Path $scores "$omrTitle.meta.json"))) 'deleting it removes the score and its sidecar'
@@ -752,7 +827,8 @@ try {
     # 8. History (R4.4): the finished sessions (wait, computer keyboard, tempo) are saved in this run's history file; delete one, it stays deleted after a
     #    restart; Clear all empties it.
     $tempoRow = Wait-Until { (History-Items) | Where-Object { $_ -like '* · Tempo 80% · * 1 early, 1 late, 1 missed*' } } 15 'the tempo run in the history'
-    Check ((History-Items).Count -eq 3) "the history lists the wait session, the computer-keyboard session and the tempo run: $tempoRow"
+    $rows = History-Items
+    Check ($rows.Count -eq 3) "the history lists the wait session, the computer-keyboard session and the tempo run: $($rows -join ' | ') (saved: $((Saved-History).Count))"
     Check ((Saved-History).Count -eq 3) 'all three sessions are saved in history.json'
     Show-History
     Shot '10-history'
@@ -794,7 +870,7 @@ try {
     Shot '12-picker' 1500
     $pick.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     Wait-Until { (Text 'ProfileButton') -eq 'Profile: Mia' -and (Text 'HistoryStatus') -like 'No finished sessions*' } 15 "Mia's empty history" | Out-Null
-    $same = 'NavLibrary', 'ImportButton', 'ModeBox', 'SectionCheck', 'HandsBox', 'ReportText', 'ManageProfilesButton' | Where-Object { -not (Find $_) }
+    $same = 'NavLibrary', 'PracticeChip', 'PracticeMore', 'ModeBox', 'SectionCheck', 'HandsBox', 'ManageProfilesButton' | Where-Object { -not (Find $_) }
     Check ($same.Count -eq 0 -and -not (Find 'KidGreeting') -and -not (Find 'ContinueButton')) "a new profile sees the same app, with no kid home (missing: $same)"
     (Find 'GoalBox').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern).SetValue(1)
     Click 'RefreshButton'
