@@ -1,9 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
   <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#22292A"/><stop offset="1" stop-color="#0D1112"/></linearGradient></defs>
   <rect width="1024" height="1024" rx="200" fill="url(#bg)"/>
-  <g transform="translate(512 512) scale(1.2) translate(-660 -600)">
-    <path d="M360 300a14 14 0 0 1 14-14h124a14 14 0 0 1 14 14v565H374a14 14 0 0 1-14-14zM406 328h56v214a10 10 0 0 1-10 10h-36a10 10 0 0 1-10-10z" fill="#E9F2EF" fill-rule="evenodd"/>
-    <path d="M856 438C815 405 775 392 735 392C640 392 565 450 565 518C565 590 640 628 730 667C810 702 862 728 862 752C862 800 825 845 770 850C700 852 640 815 560 808L544 808C515 808 484 790 484 760L460 760L460 845L600 845C660 847 700 860 760 876C840 895 888 800 886 745C884 690 830 650 760 618C690 588 630 560 630 490C630 440 680 403 740 402C785 402 830 418 856 438Z" fill="#E9F2EF" stroke="#E9F2EF" stroke-width="40" stroke-linejoin="round"/>
-    <ellipse cx="912" cy="874" rx="70" ry="50" transform="rotate(-28 912 874)" fill="#F0B44C"/>
+  <g transform="translate(512 512) scale(1.18) translate(-340 -316)">
+    <path d="M0 0H150.0V350A28 28 0 0 0 178.0 378H200V596A36 36 0 0 1 164 632H36A36 36 0 0 1 0 596Z" fill="#E9F2EF"/>
+    <path d="M290.0 0H390.0V350A28 28 0 0 0 418.0 378H440V596A36 36 0 0 1 404 632H276A36 36 0 0 1 240 596V378H262.0A28 28 0 0 0 290.0 350Z" fill="#F0B44C"/>
+    <path d="M530.0 0H680V596A36 36 0 0 1 644 632H516A36 36 0 0 1 480 596V378H502.0A28 28 0 0 0 530.0 350Z" fill="#E9F2EF"/>
   </g>
 </svg>
