@@ -57,8 +57,8 @@ fun BothTitles(
     chinese: Boolean = LibraryAssets.chinese,
 ) {
     val title = info.piece?.title
-    Text(title?.inLanguage(chinese) ?: info.title, style = big)
-    title?.other(chinese)?.let { Text(it, style = small, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    Text(title?.shown(chinese)?.ifBlank { null } ?: info.title, style = big)
+    title?.second(chinese)?.let { Text(it, style = small, color = MaterialTheme.colorScheme.onSurfaceVariant) }
 }
 
 private fun levelName(
@@ -218,7 +218,8 @@ fun LibraryScreen(
                         Column(Modifier.weight(1f)) {
                             BothTitles(s, MaterialTheme.typography.titleMedium, MaterialTheme.typography.bodySmall, chinese)
                             val p = s.piece
-                            val facts = listOfNotNull(p?.composer?.inLanguage(chinese), p?.key, p?.metre, lengthText(p), "imported".takeIf { s.imported })
+                            val facts =
+                                listOfNotNull(p?.composer?.shown(chinese)?.ifBlank { null }, p?.key, p?.metre, lengthText(p), "imported".takeIf { s.imported })
                             if (facts.isNotEmpty()) Text(facts.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
                         }
                         TextButton(onClick = { detail = s }, modifier = Modifier.testTag("libraryInfo-${s.asset}")) { Text("ⓘ") }
@@ -244,17 +245,20 @@ fun PieceDetail(
         title = { Column { BothTitles(info, MaterialTheme.typography.titleLarge, MaterialTheme.typography.titleSmall, chinese) } },
         text = {
             Column(Modifier.testTag("pieceDetail"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                p?.composer?.let { Text("${it.inLanguage(chinese)} · ${it.other(chinese)}") }
+                p?.composer?.takeIf { it.shown(chinese).isNotBlank() }?.let { c ->
+                    Text(listOfNotNull(c.shown(chinese), c.second(chinese)).joinToString(" · "))
+                }
                 Text(levelName(catalog, p?.level))
                 if (p != null) {
                     listOfNotNull(p.key, p.metre, lengthText(p)).takeIf { it.isNotEmpty() }?.let { Text(it.joinToString(" · ")) }
+                    // A tag outside the vocabulary (an imported piece's own) shows as typed.
                     val tags =
-                        p.tags.mapNotNull { t ->
+                        p.tags.map { t ->
                             catalog
                                 ?.facetOf(t)
                                 ?.values
                                 ?.get(t)
-                                ?.inLanguage(chinese)
+                                ?.inLanguage(chinese) ?: t
                         }
                     if (tags.isNotEmpty()) Text(tags.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
                 }

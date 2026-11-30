@@ -13,6 +13,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import pianocoach.score.ExpectedEvent
 import pianocoach.score.ExpectedEventBuilder
 import pianocoach.score.HandSelection
+import pianocoach.score.ImportDetails
 import pianocoach.score.LibraryCatalog
 import pianocoach.score.LibraryPiece
 import pianocoach.score.PageLayout
@@ -32,7 +33,8 @@ import kotlin.math.abs
 /**
  * A bundled score ([asset] in the APK) or one the user imported ([asset] in app storage).
  * [attribution] is the credit line shown with a bundled third-party piece (AN17); [piece] is its
- * library record (D12), null for an imported score or a bundled one outside the catalog ("Unrated").
+ * library record (D12): an imported score's comes from its import details, and a bundled one outside
+ * the catalog has none ("Unrated").
  */
 data class ScoreInfo(
     val asset: String,
@@ -40,7 +42,14 @@ data class ScoreInfo(
     val imported: Boolean = false,
     val attribution: String? = null,
     val piece: LibraryPiece? = null,
-)
+) {
+    /** An imported score with its library details: titled in the app's language, with a library record. */
+    fun withDetails(details: ImportDetails) = copy(title = details.shownTitle(LibraryAssets.chinese), piece = details.piece("imported:$asset"))
+
+    /** The details to edit for an imported score. */
+    val details: ImportDetails?
+        get() = piece?.takeIf { imported }?.let { ImportDetails(it.title, it.composer, it.level, it.tags) }
+}
 
 /**
  * A loaded score: everything Practice and Playback need, independent of layout. Open for test scores.
@@ -225,6 +234,15 @@ interface ScoreBackend {
     ): ScoreInfo
 
     /**
+     * Saves the library details of an imported score (docs/ux.md) and returns it with them; the
+     * score itself stays as it is.
+     */
+    suspend fun saveDetails(
+        info: ScoreInfo,
+        details: ImportDetails,
+    ): ScoreInfo = info.withDetails(details)
+
+    /**
      * Removes an imported score; bundled scores stay and a copy that is already gone is fine.
      * Throws if the copy is still there afterwards.
      */
@@ -287,7 +305,7 @@ class ScoreEngine(private val context: Context) : ScoreBackend {
                     importDir
                         .listFiles { f -> f.isFile && f.name.endsWith(".${ScoreImport.EXTENSION}") }
                         .orEmpty()
-                        .map { f -> ScoreInfo(f.name, titleOf(f.readText()) ?: f.nameWithoutExtension, imported = true) }
+                        .map { f -> ScoreInfo(f.name, f.nameWithoutExtension, imported = true).withDetails(detailsOf(f)) }
                         .sortedWith(compareBy({ it.title.lowercase() }, { it.asset.removeSuffix(".${ScoreImport.EXTENSION}").lowercase() }))
                 }
             bundled + imported
@@ -311,9 +329,40 @@ class ScoreEngine(private val context: Context) : ScoreBackend {
                 } finally {
                     partial.delete()
                 }
-                ScoreInfo(name, ScoreImport.title(xml) ?: target.nameWithoutExtension, imported = true)
+                ScoreInfo(name, target.nameWithoutExtension, imported = true).withDetails(ImportDetails.prefill(xml, target.nameWithoutExtension))
             }
         }
+
+    override suspend fun saveDetails(
+        info: ScoreInfo,
+        details: ImportDetails,
+    ): ScoreInfo =
+        withContext(Dispatchers.IO) {
+            importLock.withLock {
+                val file = importedFile(info)
+                check(file.isFile) { "${info.title} is no longer in this app" }
+                val sidecar = detailsFile(file)
+                val partial = File(importDir, "${sidecar.name}.partial")
+                try {
+                    partial.writeText(details.encode())
+                    // renameTo does not replace on every file system.
+                    if (!partial.renameTo(sidecar)) {
+                        sidecar.delete()
+                        check(partial.renameTo(sidecar)) { "Could not save the details of ${info.title}" }
+                    }
+                } finally {
+                    partial.delete()
+                }
+                info.withDetails(details)
+            }
+        }
+
+    /** Saved details, or ones prefilled from the file for a score imported before they existed. */
+    private fun detailsOf(file: File): ImportDetails =
+        detailsFile(file).takeIf { it.isFile }?.let { runCatching { ImportDetails.decode(it.readText()) }.getOrNull() }
+            ?: ImportDetails.prefill(file.readText(), file.nameWithoutExtension)
+
+    private fun detailsFile(score: File) = File(importDir, "${score.name}.$DETAILS_EXTENSION")
 
     override suspend fun deleteScore(info: ScoreInfo) {
         if (!info.imported) return
@@ -321,6 +370,7 @@ class ScoreEngine(private val context: Context) : ScoreBackend {
             importLock.withLock {
                 val file = importedFile(info)
                 if (!file.delete() && file.exists()) throw IOException("the stored copy could not be removed")
+                detailsFile(file).delete()
             }
         }
     }
@@ -429,6 +479,7 @@ class ScoreEngine(private val context: Context) : ScoreBackend {
         const val VEROVIO_VERSION = "6.4.1"
         private const val SCORES_DIR = "scores"
         private const val IMPORT_DIR = "imported"
+        private const val DETAILS_EXTENSION = "details.json"
         private const val DATA_ZIP = "verovio-data.zip"
         private const val TIMEMAP_OPTIONS = """{"includeMeasures": true, "includeRests": false}"""
 

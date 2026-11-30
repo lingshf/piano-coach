@@ -14,6 +14,12 @@ data class Bilingual(val zh: String, val en: String, val pinyin: String? = null)
     fun inLanguage(chinese: Boolean) = if (chinese) zh else en
 
     fun other(chinese: Boolean) = if (chinese) en else zh
+
+    /** [inLanguage], or the other language when that one is empty (an imported piece may have only one). */
+    fun shown(chinese: Boolean) = inLanguage(chinese).ifBlank { other(chinese) }
+
+    /** The other language for a second line, or null when there is none to add. */
+    fun second(chinese: Boolean) = other(chinese).takeIf { it.isNotBlank() && inLanguage(chinese).isNotBlank() }
 }
 
 data class LibraryLevel(val level: Int, val name: Bilingual, val description: Bilingual)
