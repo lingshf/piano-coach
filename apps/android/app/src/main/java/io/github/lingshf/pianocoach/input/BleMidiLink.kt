@@ -18,17 +18,58 @@ import androidx.core.content.ContextCompat
 import pianocoach.input.BleMidiOutCheck
 import pianocoach.input.BleMidiOutCheck.Outcome
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Pairs a BLE-MIDI piano and checks that it takes MIDI from this device (D8, R7; see
  * [BleMidiOutCheck]). Android MIDI writes carry no acknowledgement, so the check uses its own GATT
  * client on the same link: one write with response to the MIDI characteristic. Callbacks arrive
- * on [handler], each at most once.
+ * on [handler], each at most once. [cancelAll] ends every pending operation from any thread, so
+ * an owner that closes never leaves a bond receiver registered or a GATT client open.
  */
 internal class BleMidiLink(
     private val context: Context,
     private val handler: Handler,
 ) {
+    private val pending = mutableSetOf<() -> Unit>()
+    private var generation = 0
+
+    /** The current generation; operations started with an older one are cancelled from the start. */
+    val current: Int get() = synchronized(pending) { generation }
+
+    /** Pending operations still registered or connected, for tests. */
+    internal val pendingCount: Int get() = synchronized(pending) { pending.size }
+
+    /**
+     * Ends every pending operation now, on the calling thread: a pair unregisters its receiver
+     * and never calls back (nothing is open yet); a check closes its GATT client and reports
+     * [Outcome.NotChecked], so the caller still releases the ports it opened. Owners call this
+     * after making the request stale, so nothing reported here is committed.
+     */
+    fun cancelAll() {
+        val cancels =
+            synchronized(pending) {
+                generation++
+                pending.toList().also { pending.clear() }
+            }
+        cancels.forEach { it() }
+    }
+
+    /** Registers [cancel] and runs [start] unless [gen] was cancelled; returns whether it did. */
+    private fun track(
+        gen: Int,
+        cancel: () -> Unit,
+        start: () -> Unit = {},
+    ): Boolean =
+        synchronized(pending) {
+            if (gen != generation) return false
+            pending += cancel
+            start()
+            true
+        }
+
+    private fun untrack(cancel: () -> Unit) = synchronized(pending) { pending -= cancel }
+
     /**
      * Makes sure [device] is paired before MIDI is written to it (an unpaired FP-10 drops every
      * write), asking for pairing when it is not; [done] gets whether it is paired.
@@ -36,20 +77,27 @@ internal class BleMidiLink(
     @SuppressLint("MissingPermission")
     fun pair(
         device: BluetoothDevice,
+        gen: Int,
         done: (Boolean) -> Unit,
     ) {
         if (device.bondState == BluetoothDevice.BOND_BONDED) return done(true)
         val token = Any()
-        var finished = false
+        val finished = AtomicBoolean(false)
         lateinit var receiver: BroadcastReceiver
+        lateinit var cancel: () -> Unit
 
-        fun finish(paired: Boolean) {
-            if (finished) return
-            finished = true
+        fun end(): Boolean {
+            if (!finished.compareAndSet(false, true)) return false
+            untrack(cancel)
             handler.removeCallbacksAndMessages(token)
             runCatching { context.unregisterReceiver(receiver) }
-            done(paired)
+            return true
         }
+
+        fun finish(paired: Boolean) {
+            if (end()) done(paired)
+        }
+        cancel = { end() }
         receiver =
             object : BroadcastReceiver() {
                 override fun onReceive(
@@ -63,14 +111,19 @@ internal class BleMidiLink(
                     }
                 }
             }
-        ContextCompat.registerReceiver(
-            context,
-            receiver,
-            IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED),
-            null,
-            handler,
-            ContextCompat.RECEIVER_NOT_EXPORTED,
-        )
+        val started =
+            track(gen, cancel) {
+                ContextCompat.registerReceiver(
+                    context,
+                    receiver,
+                    IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED),
+                    null,
+                    handler,
+                    ContextCompat.RECEIVER_NOT_EXPORTED,
+                )
+            }
+        // Cancelled before it started: nothing is registered and nothing is opened.
+        if (!started) return
         handler.postAtTime({ finish(device.bondState == BluetoothDevice.BOND_BONDED) }, token, SystemClock.uptimeMillis() + PAIR_MILLIS)
         if (device.bondState != BluetoothDevice.BOND_BONDING && !runCatching { device.createBond() }.getOrDefault(false)) {
             finish(device.bondState == BluetoothDevice.BOND_BONDED)
@@ -81,22 +134,26 @@ internal class BleMidiLink(
     @SuppressLint("MissingPermission")
     fun check(
         device: BluetoothDevice,
+        gen: Int,
         done: (Outcome) -> Unit,
     ) {
         val token = Any()
-        var finished = false
+        val finished = AtomicBoolean(false)
         var gatt: BluetoothGatt? = null
+        lateinit var cancel: () -> Unit
 
         fun finish(outcome: Outcome) {
-            if (finished) return
-            finished = true
+            if (!finished.compareAndSet(false, true)) return
+            untrack(cancel)
             handler.removeCallbacksAndMessages(token)
-            gatt?.let {
+            synchronized(finished) { gatt }?.let {
                 runCatching { it.disconnect() }
                 runCatching { it.close() }
             }
             done(outcome)
         }
+        cancel = { finish(Outcome.NotChecked("the connection was closed")) }
+        if (!track(gen, cancel)) return cancel()
         val callback =
             object : BluetoothGattCallback() {
                 override fun onConnectionStateChange(
@@ -133,14 +190,20 @@ internal class BleMidiLink(
                 }
 
                 private fun post(block: () -> Unit) {
-                    handler.post(block)
+                    handler.post { if (!finished.get()) block() }
                 }
             }
         handler.postAtTime({ finish(Outcome.NoAnswer) }, token, SystemClock.uptimeMillis() + CHECK_MILLIS)
-        gatt =
+        val g =
             runCatching { device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE) }
                 .getOrElse { return finish(Outcome.NotChecked(it.message ?: it::class.java.simpleName)) }
                 ?: return finish(Outcome.NotChecked("it could not be reached"))
+        synchronized(finished) { gatt = g }
+        // Cancelled while connecting: finish() ran before the client existed.
+        if (finished.get()) {
+            runCatching { g.disconnect() }
+            runCatching { g.close() }
+        }
     }
 
     @SuppressLint("MissingPermission")

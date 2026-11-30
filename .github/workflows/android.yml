@@ -69,6 +69,14 @@ jobs:
       - name: Core tests (shared fixtures, JVM)
         run: ./gradlew :core:score:test :core:input:test :core:practice:test --console=plain
 
+      # Robolectric fetches its Android jars from Maven Central at test time; caching them avoids its 429 rate limits.
+      - name: Cache Robolectric Android jars
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('apps/android/gradle/libs.versions.toml') }}
+          restore-keys: robolectric-
+
       - name: App unit tests
         run: ./gradlew :app:testDebugUnitTest --console=plain
 

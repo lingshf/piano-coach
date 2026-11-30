@@ -77,8 +77,8 @@ class MidiInput(
 ) {
     private val midi = context.getSystemService(MidiManager::class.java)
     private val handlerThread = HandlerThread("midi-input").apply { start() }
-    private val handler = Handler(handlerThread.looper)
-    private val ble = BleMidiLink(context, handler)
+    internal val handler = Handler(handlerThread.looper)
+    internal val ble = BleMidiLink(context, handler)
 
     private val attached = MutableStateFlow<List<MidiSource>>(emptyList())
     private val scanned = MutableStateFlow<List<MidiSource>>(emptyList())
@@ -330,6 +330,8 @@ class MidiInput(
         val m = midi ?: return
         stopBluetoothScan()
         val ticket = lifecycle.request { _state.value = ConnectionState.Connecting(source.name) } ?: return
+        ble.cancelAll()
+        val gen = ble.current
         if (source.info == null && !hasBluetoothPermissions()) return fail(ticket, source, "Bluetooth permission is missing")
         val bluetooth =
             source.bluetooth
@@ -339,7 +341,7 @@ class MidiInput(
                     ?.getParcelable<BluetoothDevice>(MidiDeviceInfo.PROPERTY_BLUETOOTH_DEVICE)
 
         fun open(paired: Boolean?) {
-            val listener = MidiManager.OnDeviceOpenedListener { opened -> onOpened(ticket, source, opened, bluetooth, paired) }
+            val listener = MidiManager.OnDeviceOpenedListener { opened -> onOpened(ticket, gen, source, opened, bluetooth, paired) }
             when {
                 source.info != null -> m.openDevice(source.info, listener, handler)
                 source.bluetooth != null -> m.openBluetoothDevice(source.bluetooth, listener, handler)
@@ -348,7 +350,7 @@ class MidiInput(
         // A BLE piano is paired before MIDI is written to it: an unpaired FP-10 drops every write (D8, R7).
         when {
             bluetooth == null -> open(null)
-            hasBluetoothPermissions() -> handler.post { ble.pair(bluetooth) { paired -> open(paired) } }
+            hasBluetoothPermissions() -> handler.post { ble.pair(bluetooth, gen) { paired -> open(paired) } }
             else -> open(null)
         }
     }
@@ -360,6 +362,7 @@ class MidiInput(
      */
     private fun onOpened(
         ticket: Int,
+        gen: Int,
         source: MidiSource,
         opened: MidiDevice?,
         bluetooth: BluetoothDevice?,
@@ -384,7 +387,7 @@ class MidiInput(
         when {
             bluetooth == null || input == null -> commit(null)
             paired == null -> commit("its MIDI in could not be checked (Bluetooth permission is missing)")
-            else -> ble.check(bluetooth) { outcome -> commit(BleMidiOutCheck.problem(outcome, paired)) }
+            else -> ble.check(bluetooth, gen) { outcome -> commit(BleMidiOutCheck.problem(outcome, paired)) }
         }
     }
 
@@ -434,6 +437,7 @@ class MidiInput(
 
     fun disconnect() {
         lifecycle.disconnect { _state.value = ConnectionState.None }
+        ble.cancelAll()
     }
 
     private fun receiverFor(ump: Boolean, connection: Int): MidiReceiver =
@@ -460,6 +464,8 @@ class MidiInput(
         fakes.forEach { it.socket = null }
         stopBluetoothScan()
         lifecycle.close()
+        // Synchronously: quitSafely drops the delayed pairing/check timeouts that would clean up.
+        ble.cancelAll()
         midi?.unregisterDeviceCallback(deviceCallback)
         handlerThread.quitSafely()
     }
