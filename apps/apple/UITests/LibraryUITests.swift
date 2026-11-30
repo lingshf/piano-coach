@@ -39,7 +39,7 @@ final class LibraryUITests: XCTestCase {
         XCTAssertTrue(facts.label.contains("64 measures"), facts.label)
         XCTAssertEqual(app.textFields["importComposerEn"].value as? String, "Christian Petzold")
         let title = app.textFields["importTitleEn"]
-        XCTAssertEqual(title.value as? String, "Minuet in G major, BWV Anh. 114")
+        XCTAssertEqual(title.value as? String, "Minuet in G Major")
         snapshot(app, "32-add-score")
 
         title.tap()
