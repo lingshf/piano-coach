@@ -120,7 +120,7 @@ the app and uploads it as the `PianoCoach-win-x64` artifact: unzip and run `Pian
    never undo each other's changes. A file that cannot be read, or holds impossible values, is kept as
    `….unreadable` with a warning and a new history starts.
 8. **Profiles** (W16; up to 6, only on this PC, no account): each has a nickname, a picture (preset animals/faces),
-   its own history, stars, practice days and a 20-minute daily goal; every profile sees the same app (W23: no kid or
+   its own history, stars, practice days and daily goal (20 minutes for a new profile; an older profile keeps its saved goal); every profile sees the same app (W23: no kid or
    parent modes; `mode` and `hiddenLevels` in an older `profiles.json` are ignored and dropped on the next save). With
    one profile the app opens it; with more it starts on **Who's practising?**. Today's minutes against the goal and the
    streak are shown above the history. **👥 Profiles** (in the toolbar and on the picker) adds, renames and deletes
