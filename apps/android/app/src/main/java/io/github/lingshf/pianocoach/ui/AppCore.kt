@@ -399,7 +399,15 @@ class AppCore(
             try {
                 val list = backend.listScores()
                 val catalog = backend.catalog()
-                _ui.update { it.copy(scores = list, library = catalog, privateFolder = backend.privateFolder(), importError = unreadableDetailsNotice(list) ?: it.importError) }
+                _ui.update {
+                    it.copy(
+                        scores = list,
+                        library = catalog,
+                        privateFolder = backend.privateFolder(),
+                        importError =
+                            unreadableDetailsNotice(list) ?: it.importError,
+                    )
+                }
                 list.firstOrNull()?.let(::selectScore) ?: _ui.update { it.copy(loading = false, error = "No scores bundled") }
             } catch (e: CancellationException) {
                 throw e
