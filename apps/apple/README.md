@@ -77,21 +77,35 @@ The app opens on **Home**. A sidebar (`UI/AppShell.swift`) lists **Home**, **Lib
 **Settings** at its bottom; on iPhone it collapses to a stack that opens on Home, with the list one step
 back. Every top-level screen has, top right, the piano status (tap it for the connection state and
 Connect/Reconnect/Choose piano, which opens the piano list), the profile's initials (tap to switch profile)
-and Settings. An opened piece is pushed on top of Home or the Library and gets the whole width.
-`AppNavigation` holds the destination and the open piece.
+and Settings. A Library row or a recent piece on Home opens the piece's **detail**; Start or Listen there pushes
+the practice screen on top, which gets the whole width. `AppNavigation` holds the destination and the
+`PieceRoute` path (detail, then practice).
 
-- **Home** (`UI/HomeView.swift`): **Continue** opens the most recently practised piece in one tap; below it
-  are today's practice time against the profile's daily goal and the other recent pieces. With no history
-  it says to pick a piece in the Library. The rules are `Practice/HomeSummary.swift` (`HomeSummaryTests`).
+- **Home** (`UI/HomeView.swift`): **Continue** opens the most recently practised piece straight in practice,
+  in one tap; below it are today's practice time against the profile's daily goal and the other recent
+  pieces. With no history it says to pick a piece in the Library. The rules are `Practice/HomeSummary.swift`
+  (`HomeSummaryTests`).
 - **Library** (`UI/LibraryView.swift`): filters, search and importing your own scores (below).
+- **Piece detail** (`UI/PieceDetailView.swift`): both titles, composer, level, key · metre · length, the best
+  stars for this profile, a preview of the first system (`ScorePreview` in `Score/App/ScoreView.swift`), the
+  attribution, the practice settings card, **Listen** (opens practice playing the demo) and **Start** (opens
+  practice and starts the first pass). The ⋯ menu holds Delete for imported pieces.
+- **Practice settings card** (`UI/PracticeSettingsCard.swift`): hands, section (whole piece or a measure range),
+  wait or tempo mode, tempo presets 50/75/90/100 % and **More** (custom tempo, metronome, goal). Count-in is
+  always one measure in tempo mode. The settings and their summary text ("Right · 75 % · m. 5–12", also shown
+  under the session on the practice screen) are `Practice/PracticeSettings.swift` (`PracticeSettingsTests`).
+  `UI/PracticeSettingsStore.swift` keeps them per profile and piece in memory for the app session; the
+  practice screen reads them when it opens and writes back changes made there, so they apply to the next pass.
 - **History** (`UI/HistoryView.swift`): see History below.
 - **Settings** (`UI/SettingsView.swift`): the piano, switching and managing profiles, the private scores
   folder and About.
 
 `UITests/HomeUITests.swift` checks that a launch continues the last piece in one tap (the launch argument
 `-uiTestLastPiece <score id>` saves one five-minute session of that piece first) and that the piano status
-connects the fake piano. `UITests/AppNavigation.swift` has the helpers the UI tests use to reach each
-destination.
+connects the fake piano. `UITests/PieceDetailUITests.swift` changes the hands, mode and tempo on the detail,
+starts, plays with the fake piano and checks the practice screen, the report and History used them; it also
+checks Listen. `UITests/AppNavigation.swift` has the helpers the UI tests use to reach each destination and to
+open a piece and start it from its detail.
 
 The library is the D12 song catalog (`fixtures/library/catalog.json`, 43 pieces in levels 1–6, plus the C
 major scale as a level 1 warm-up), bundled as `library/` with its scores; each piece's `attribution` shows
@@ -193,13 +207,15 @@ The app never connects by itself; you choose the device.
 
 ## Practise
 
-Choose a piece, pick hands, an optional measure section and the clean-pass goal, tap *Start*, and
-play the highlighted notes. The cursor waits for each right note (wait mode); wrong notes are
+Choose a piece; on its detail pick hands, an optional measure section and (under More) the clean-pass goal,
+then tap *Start*: practice opens and the first pass begins. The same choices stay on the practice screen
+while no session runs. Play the highlighted notes. The cursor waits for each right note (wait mode); wrong notes are
 recorded. Each pass restarts from the section start; the report shows passes, errors by measure and
 wrong notes. The on-screen keyboard works without a piano. *Demo* plays the piece with the cursor
 following, at 50–125 % speed.
 
-Turn on *In tempo* for tempo mode (rule R6): choose 50–120 % of the marked tempo, optionally a
+Choose *Tempo* mode on the detail (or turn on *In tempo* on the practice screen) for tempo mode (rule R6):
+choose 50–120 % of the marked tempo, optionally a
 metronome, and tap *Start*. After a count-in as long as the first played measure (one click per quarter)
 the cursor moves on by itself; each note is graded at the moment it reached the app (stamped in the MIDI
 callback, so a busy screen does not make it late; notes from MIDI and the on-screen keyboard are graded
