@@ -1,11 +1,80 @@
 # Backlog
 
-One Backlog for all platforms. Each platform session edits only its own section; the shared
-section is owned by the Apple session (writer of `docs/domain.md`, `spec/` and `fixtures/`).
+One Backlog for all platforms. Product/Design owns order and meaning; the unique native Piano Coach
+Project Team Leader records execution evidence and serializes shared edits. Platform writers receive
+bounded sections/scopes; the shared Domain, spec and fixtures are not permanently Apple-owned.
 
 Status: `todo`, `doing`, `review` (handoff sent), `accepted`, `returned`, `blocked`.
 "Rules" cites [`domain.md`](domain.md) (D) and [`spec/matching-rules.md`](../spec/matching-rules.md) (R).
 The reviewer records the verdict in the last column.
+
+## Reconciliation — 2026-11-30
+
+This is an evidence annotation, not a status upgrade or new feature baseline. Existing rows,
+historical verdicts and scoped limitations remain intact. Source: dispatched `m2:product-design`
+read-only code/live-forge refinement, accepted by the Team Leader as input to this bounded
+documentation increment. Local HEAD and observed live `main` both resolve to
+`931427bd1c31650e5035f33c9d4507450521369c`; this is an observation at refinement, not a perpetual
+freshness claim. The only observed open PR was #117 (Windows release setup), outside this scope.
+Current working branch: `lingshf-team-adoption-next-increment`; current mode:
+`auto-2026-11-30-r2` as scoped in [team.md](team.md#development_mode).
+
+| Existing scope | Observed merge/source evidence | Retained limits and owned next action |
+| --- | --- | --- |
+| S5 ordinary profiles; historical S4/A18/AN17/W16/W18/W21/A21/AN21 kid/gate requirements | Shared docs #90, `b959c821848d4f755549971eae31be07bab7f5f0`; Apple ordinary profiles #93, `f4627dc6f0dccd8a7753942af2d4f047e7b3fc4f`; Android AN22 #91, `a676135dbea3963b5bc7ba8c27b2fa57ebf2189b`; Windows W23 #92, `7f2175dbe3ecd7fbc59491d19db4d61368f3dece` | S5 supersedes kid/adult modes, gates and hidden levels, not plain profiles/history/stars or deliberate old-file compatibility. Older kid/gate prose and evidence below are historical, not newly assigned behavior. S5's “Apple and Android follow” note predates these merge observations. Product/Design and platform Developers reconcile remaining retirement/compatibility and documentation gaps on S5; independent current acceptance is not established by these merges. A18 status is unchanged. |
+| A23 and W22 private scores | Apple #97, `18687e0015418bd34ae18bc2751dd7b5103e1e80`; Windows #87, `98b494923465aedc0b574ad20485e2f74d1930d2` | Merge facts do not close device/provider, independent review or QA gaps. Assigned platform Developers supply current evidence to Reviewer/QA on the same IDs; no private score data is copied into repository documentation. |
+| A24 navigation, detail and practice | Navigation #110, `de7d81d0f7e6dbd9ad6f62ee0734f1de0aa68997`; detail #123, `247b6d0669e9d9d903e1d7d0d0a7e507d94c6ec3`; practice #127, `931427bd1c31650e5035f33c9d4507450521369c` | A24 remains doing. Product/Design owns the next report refinement; independent design review and QA feasibility precede an implementation baseline. No code work is started by this annotation. |
+| AN15 follow | Existing record already gives merged #27, `c6d5e16`, independent scoped review and QA | Preserve that evidence and “in review” status; no new device acceptance. QA/Team Leader reconcile only the remaining applicable closure evidence on AN15. |
+| AN17 profile recovery; AN19 BLE output | Existing post-merge findings and fix narratives remain below | Independent closure evidence is still missing. Assigned Android Developer supplies exact fix baseline; non-author Reviewer/QA verify it. S5 retirement does not erase applicable persistence/recovery or output-safety obligations. |
+
+No submitted PR reviews were present on inspected #93/#97/#87/#127. That observation does not
+prove independent evidence is absent elsewhere; the Team Leader must locate and bind actual
+non-author receipts before relying on them. Historical evidence is not discarded or silently
+extended to a different revision.
+
+### A24 next candidate, not an accepted baseline
+
+The current report lacks **Practise these measures**. Product/Design must clarify the action,
+the **Back** destination and a continuous performance-order range under D9, including
+noncontiguous written measures and repeated occurrences. Obtain independent design review and
+QA feasibility/scenarios, then the non-author Team Leader's bounded baseline decision before
+Developer activation. Do not choose the range semantics in this migration, silently expand
+the work into P8, or start any unscheduled P item.
+
+### Verification and knowledge gaps on existing items
+
+- **S5 / A24 documentation integration:** Knowledge Lead edits only `docs/team.md`, `docs/backlog.md`
+  and `docs/README.md`, with no feature/Domain/UX change. Parent execution child inspects the final
+  diff and commits locally within the accepted scope; parent-dispatched non-author Reviewer and QA must evaluate the
+  exact resulting revision. QA readiness is received, not current-revision acceptance.
+  Completion of the edits is not independent acceptance, Done, release or deployment.
+- **S5 retirement and compatibility:** Product/Design confirms remaining obsolete behavior versus
+  deliberate old-profile compatibility; Developers supply code/config/dependency/switch facts and
+  Knowledge Lead reconciles guides on this same item. This is not a full platform audit or authority
+  to delete material. Unknown residual coverage returns here for investigation and Retro.
+- **A24 / W24 / AN25 visual and performance coverage:** platform owners and QA retain responsibility
+  for current rendered/behavioral evidence. Shared matching fixtures constrain matching, not UI;
+  PR green does not establish UI acceptance or performance. Platform runtime and critical guides
+  were not independently revalidated by this documentation migration.
+- **A6 / AN6 CI applicability:** caller-verified Apple triggers cover `apps/apple/**`, `fixtures/**`,
+  `spec/**` and its workflow; PR checks are lint/core, not IPA/UI builds. Android triggers cover
+  `apps/android/**`, `fixtures/**`, `spec/**` and its workflow. These docs-only edits do not trigger
+  either workflow. No current required-CI PASS is claimed from a run that did not occur.
+  **W6 workflow coverage remains unknown:** current workflow verification was unavailable.
+  Team Leader owns obtaining authorized evidence; this migration does not change the workflow.
+- **A7 / W7 / AN7 and existing platform items:** keep actual device/FP-10, runtime and critical-guide
+  gaps with their recorded owners/limits; W7's historical Bluetooth evidence does not establish USB
+  or current output acceptance. A6/W6/AN6 retain package/install/recovery limitations; no safe local
+  deployment target or actual deployment record is configured/verified. Delivery is not activated.
+- **S5 / A24 reconciliation receiving gate:** Team Leader owns the next inspection and bounded
+  acceptance decision after exact-revision review/QA; Knowledge Lead supplies structural coverage,
+  factual owners verify truth and QA exercises applicable critical instructions or records justified
+  inapplicability. Material knowledge/safety errors block the affected handoff.
+- **Current Sprint mapping:** Team Leader has no verified current Sprint ID/dates/Retro/snapshot;
+  closure is blocked, not retroactively completed. At the real due/close entry, reuse these affected
+  IDs for owned improvements (or record reasoned none), obtain Knowledge Lead's Sprint-wide
+  code/design/config diff-to-doc audit with independent receipts, and invoke actual `check_close`
+  or the installed CLI against mapped current sources. This annotation is not that audit or gate run.
 
 ## Shared (spec and fixtures)
 
@@ -160,3 +229,6 @@ fingering actually used, arm tension or an acoustic piano without MIDI.
 ## Later
 
 Timing windows and tempo mode, photo score recognition, Mac build.
+
+Historical planning note retained: tempo mode and Mac Catalyst now have implementation/evidence
+in the existing platform rows. This line does not reassign them as new work or confer runtime acceptance.
