@@ -948,8 +948,20 @@ try {
     $today = Wait-Until { $t = Text 'TodayText'; if ($t -like 'Today * of 20 min*1-day streak') { $t } } 15 "Mia's day and streak"
     Check $true "the profile's day and streak are shown: $today"
     Shot '13-profile-result'
+    # The piece detail shows the profile's best stars, and another profile's after a switch (#133 review).
+    Go-Page 'Practice'
+    Click 'PracticeBack'
+    $best = Wait-Until { $e = Find-Once 'DetailBest'; if ($e -and $e.Current.Name -like 'Best: * stars') { $e.Current.Name } } 15 "Mia's best on the detail page"
+    # Start after a finished practice begins a new attempt, not the old report (#133 review).
+    Click 'DetailStart'
+    $fresh = Wait-Until { $t = Text 'ProgressText'; if ($t -like 'Pass 1*' -and -not (Find-Once 'ReportTitle')) { $t } } 15 'a new attempt from Start'
+    Check ([bool]$fresh) "Start on a finished practice begins a new attempt: $fresh"
+    Click 'PracticeBack'
+    Wait-Until { Find-Once 'DetailBest' } 15 'the detail page again' | Out-Null
     Click 'ProfileButton'
     (Wait-Until { Find-Pick 'Me' } 15 'Me in the picker').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    $meBest = Wait-Until { $e = Find-Once 'DetailBest'; if ($e -and $e.Current.Name -eq 'Not practised yet') { $e.Current.Name } } 15 "Me's best on the detail page"
+    Check ([bool]$meBest) "the detail page's best follows the profile: Mia '$best', then Me '$meBest'"
     Wait-Until { (Text 'ProfileButton') -eq 'Profile: Me' -and (Text 'HistoryStatus') -like 'No finished sessions*' } 15 "Me's history" | Out-Null
     Check ((History-Items).Count -eq 0) "switching back to Me shows none of Mia's sessions"
 

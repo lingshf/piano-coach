@@ -95,7 +95,16 @@ public sealed partial class MainWindow
         }
     }
 
-    private void OnDetailStart(object sender, RoutedEventArgs e) => OpenPractice();
+    /// <summary>Start: a finished practice starts a new attempt with the current settings; an unfinished one resumes.</summary>
+    private void OnDetailStart(object sender, RoutedEventArgs e)
+    {
+        if (_session is { Finished: true } || _tempo is { Finished: true })
+        {
+            NewSession();
+        }
+
+        OpenPractice();
+    }
 
     /// <summary>Listen: the practice screen with the demo of the selected hands, which follows the score.</summary>
     private void OnDetailListen(object sender, RoutedEventArgs e)
