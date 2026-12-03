@@ -34,6 +34,7 @@ public sealed partial class MainWindow
         ApplyTheme(theme);
         ThemeBox.SelectionChanged += (_, _) => OnThemeChanged();
         ZoomDefaultBox.SelectionChanged += (_, _) => OnZoomDefaultChanged();
+        InitFingering();
     }
 
     // The end-to-end test shoots the dark theme.
@@ -86,16 +87,23 @@ public sealed partial class MainWindow
 
         var i = ThemeBox.SelectedIndex;
         ApplyTheme(Themes[i]);
+        SaveDisplay();
+    }
+
+    /// <summary>Saves the theme and whether fingering is shown to display.json.</summary>
+    private void SaveDisplay()
+    {
         var temp = DisplayFile + ".tmp";
         try
         {
             Directory.CreateDirectory(HistoryDir);
-            File.WriteAllText(temp, JsonSerializer.Serialize(new Dictionary<string, string> { ["theme"] = ThemeNames[i] }));
+            var theme = ThemeNames[Math.Max(0, ThemeBox.SelectedIndex)];
+            File.WriteAllText(temp, JsonSerializer.Serialize(new Dictionary<string, object> { ["theme"] = theme, ["fingering"] = _showFingering }));
             File.Move(temp, DisplayFile, overwrite: true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Show(InfoBarSeverity.Warning, "Theme not saved", $"The theme applies now but could not be remembered: {ex.Message}");
+            Show(InfoBarSeverity.Warning, "Display settings not saved", $"They apply now but could not be remembered: {ex.Message}");
         }
     }
 

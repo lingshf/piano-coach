@@ -414,7 +414,7 @@ public sealed partial class MainWindow
         _quickFixIssues = [];
         _quickFixRender++;
         QuickFixPanel.Visibility = Visibility.Collapsed;
-        Score.PickNotes = false;
-        Score.NoteClicked -= OnQuickFixClicked;
+        Score.NoteClicked -= OnQuickFixClicked; // picking notes stays on for setting fingers
+        _ = RedrawFingeringAsync();
     }
 }

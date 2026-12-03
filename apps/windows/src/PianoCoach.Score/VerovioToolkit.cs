@@ -25,7 +25,12 @@ public sealed partial class VerovioToolkit : IDisposable
         {
             throw new InvalidOperationException("Verovio could not start.");
         }
+
+        ResourcePath = resourcePath;
     }
+
+    /// <summary>Verovio's data/ folder this toolkit was started with.</summary>
+    public string ResourcePath { get; }
 
     public string Version => Str(Native.GetVersion(Handle));
 

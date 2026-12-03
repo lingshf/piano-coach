@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
   End-to-end check of the published app with the fake piano (no MIDI hardware, no sound), driven by UI Automation.
 .DESCRIPTION
@@ -118,14 +118,14 @@ foreach ($id in 'RefreshButton', 'DeviceBox', 'ConnectButton', 'DisconnectButton
 foreach ($id in 'HistoryList', 'DeleteHistoryButton', 'ClearHistoryButton', 'HistoryStatus', 'RecordsSummary') { $PageOf[$id] = 'Records' }
 foreach ($id in 'TodayText', 'HomeContinue') { $PageOf[$id] = 'Home' }
 foreach ($id in 'LibrarySearch', 'LibraryList', 'LibraryCount', 'LibraryOpen', 'LibraryLevel', 'LibrarySort', 'LibraryAdd') { $PageOf[$id] = 'Library' }
-foreach ($id in 'SettingsImport', 'SettingsOmrImport', 'ThemeBox', 'ZoomDefaultBox') { $PageOf[$id] = 'Settings' }
+foreach ($id in 'SettingsImport', 'SettingsOmrImport', 'ThemeBox', 'ZoomDefaultBox', 'FingeringSwitch') { $PageOf[$id] = 'Settings' }
 foreach ($id in 'NavHome', 'NavLibrary', 'NavRecords', 'NavSettings', 'ProfileButton', 'DevicePill') { $PageOf[$id] = 'Shell' }
 foreach ($id in 'RestartButton', 'DemoButton', 'ProgressText', 'ReportText', 'LastResultText', 'KeyMapText', 'FollowButton', 'ScoreScroller',
     'TempoInfo', 'StartButton', 'PauseButton', 'ScoreAttribution', 'VerovioNotices', 'PracticeChip', 'PracticeMore', 'KeyboardToggle', 'ViewMore') { $PageOf[$id] = 'Practice' }
 # docs/ux.md practice screen: the settings are in the summary chip's flyout, the score tools in the ⋯ menu, zoom in the view flyout.
 foreach ($id in 'ScoreBox', 'HandsBox', 'GoalBox', 'SpeedBox', 'ModeBox', 'TempoBox', 'MetronomeCheck', 'SectionCheck', 'FromBox', 'FromPassBox', 'ToBox',
     'SettingsDone', 'PendingNote') { $PageOf[$id] = 'PracticeSettings' }
-foreach ($id in 'ImportItem', 'OmrImportItem', 'QuickFixItem', 'DeleteScoreItem') { $PageOf[$id] = 'PracticeMenu' }
+foreach ($id in 'ImportItem', 'OmrImportItem', 'QuickFixItem', 'DeleteScoreItem', 'FingeringItem') { $PageOf[$id] = 'PracticeMenu' }
 foreach ($id in 'ZoomResetButton', 'ZoomInButton', 'ZoomOutButton') { $PageOf[$id] = 'PracticeView' }
 function Page-Of([string]$Id) { if ($Id -like 'Tag-*' -or $Id -like 'Length-*') { 'Library' } else { $PageOf[$Id] } }
 function Invoke-Element($e) {
@@ -447,6 +447,25 @@ try {
         Where-Object { $e = Find-Once $_; $e -and -not $e.Current.IsOffscreen }
     Check ($persistent.Count -le 8) "at most 8 persistent practice controls: $($persistent -join ', ')"
     Shot 'w24-practice' 800
+    # docs/fingering.md: finger numbers are shown by default; the ⋯ menu and Settings › Display turn them off and on,
+    # the two stay in step and the choice is saved with the display settings.
+    $displayJson = Join-Path $historyDir 'display.json'
+    Go-Page 'PracticeMenu'
+    $fingerItem = (Find-Once 'FingeringItem').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+    Check ($fingerItem.Current.ToggleState -eq 'On') 'fingering is shown by default'
+    $fingerItem.Toggle()
+    $off = Wait-Until { $j = Get-Content $displayJson -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json; if ($j.fingering -eq $false) { $true } } 15 'fingering off to be saved'
+    [void][PcWin]::SetForegroundWindow([IntPtr]$script:Window.Current.NativeWindowHandle); [PcWin]::Tap([char]27, 30)
+    Shot 'fingering-off' 1500
+    $switch = (Find 'FingeringSwitch').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+    Check ($off -and $switch.Current.ToggleState -eq 'Off') 'the ⋯ menu hides fingering, saves it and Settings › Display shows it off'
+    $switch.Toggle()
+    $on = Wait-Until { $j = Get-Content $displayJson -Raw | ConvertFrom-Json; if ($j.fingering -eq $true) { $true } } 15 'fingering on to be saved'
+    Go-Page 'PracticeMenu'
+    $back = (Find-Once 'FingeringItem').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState
+    [void][PcWin]::SetForegroundWindow([IntPtr]$script:Window.Current.NativeWindowHandle); [PcWin]::Tap([char]27, 30)
+    Check ($on -and $back -eq 'On') 'Settings › Display shows fingering again, saves it and the ⋯ menu follows'
+    Shot 'fingering-on' 1500
     [void][PcWin]::SetWindowPos($hw, [IntPtr]::Zero, 0, 0, $was.R - $was.L, $was.B - $was.T, 0x0016)
     Start-Sleep -Milliseconds 800
     # Pause the whole-piece practice started above: step 4's piano plays the scale on connecting, which would otherwise

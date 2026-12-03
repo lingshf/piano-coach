@@ -513,6 +513,7 @@ public sealed partial class MainWindow : Window
         }
 
         ScoreBox.Items.Remove(entry);
+        ForgetFingering(entry.Piece.Id);
         foreach (var p in _profileList)
         {
             _ = ChangeHistoryAsync(Store(p), list => PracticeHistory.RemoveScore(list, ScoreIdOf(entry)), $"Could not remove the history of \"{entry.Title}\"");
@@ -553,7 +554,7 @@ public sealed partial class MainWindow : Window
             {
                 var xml = await Task.Run(() => entry.Piece.Source == "private"
                     ? ScoreImport.MusicXml(File.ReadAllBytes(entry.Path)) : File.ReadAllText(entry.Path));
-                var doc = await loader.LoadAsync(xml, Score.WantedPageWidth);
+                var doc = await LoadWithFingeringAsync(loader, entry, xml);
                 return doc.Timeline.ExpectedEvents(Hands.Both).Any() ? doc : throw new FormatException("The score has no notes to practise.");
             });
             SetLoading(_selection.Loading);
@@ -579,6 +580,7 @@ public sealed partial class MainWindow : Window
     {
         var loader = _loader!;
         _score = score;
+        UseFingeringOf(score);
         Score.SetPages(_score.Pages, width => loader.RenderAsync(score.MusicXml, width));
         RefreshPreview();
         var attribution = (_selection.CurrentKey as ScoreEntry)?.Attribution;

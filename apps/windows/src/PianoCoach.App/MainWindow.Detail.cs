@@ -103,7 +103,8 @@ public sealed partial class MainWindow
     private void RefreshPreview()
     {
         var loaded = _score is { } score && _loader is { } loader && ScoreBox.SelectedItem is not null && Equals(_selection.CurrentKey, ScoreBox.SelectedItem)
-            ? (Func<int, Task<IReadOnlyList<SvgForDirect2D.Page>>>)(width => loader.RenderAsync(score.MusicXml, width)) : null;
+            && (_scoreXml ?? score.MusicXml) is { } xml
+            ? (Func<int, Task<IReadOnlyList<SvgForDirect2D.Page>>>)(width => loader.RenderAsync(xml, width)) : null;
         if (!ReferenceEquals(_previewOf, loaded is null ? null : _score))
         {
             _previewOf = loaded is null ? null : _score;

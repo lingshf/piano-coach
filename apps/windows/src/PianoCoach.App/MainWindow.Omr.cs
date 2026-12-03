@@ -1072,7 +1072,7 @@ public sealed partial class MainWindow
         try
         {
             var text = await Task.Run(() => ScoreImport.MusicXml(content));
-            doc = await loader.LoadAsync(text, Score.WantedPageWidth);
+            doc = await LoadWithFingeringAsync(loader, entry, text);
             if (!doc.Timeline.ExpectedEvents(Hands.Both).Any())
             {
                 throw new FormatException("The score has no notes to practise.");
