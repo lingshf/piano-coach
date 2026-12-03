@@ -386,6 +386,14 @@ public sealed partial class ScoreView : UserControl
             state = "No current measure; ";
         }
         state += FormattableString.Invariant($"{whole} systems in view; zoom {_zoom}%");
+        // Where the first note head is (DIPs from the view's top left), so UI tests can click a note like a user.
+        if (_pages.Count > 0 && _pages[0].Heads is [var head, ..])
+        {
+            var at = _canvas.TransformToVisual(_scroller)
+                .TransformPoint(new Windows.Foundation.Point(_left + (head.X * _pages[0].Width * _draw), head.Y * PageHeight(0)));
+            state += FormattableString.Invariant($"; first note at {Math.Round(at.X)},{Math.Round(at.Y)}");
+        }
+
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(_scroller, state);
     }
 
