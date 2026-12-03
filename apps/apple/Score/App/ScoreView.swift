@@ -444,7 +444,7 @@ private struct FingerElements: View, Equatable {
     let scale: Double
     let open: (String) -> Void
 
-    static func == (a: FingerElements, b: FingerElements) -> Bool {
+    nonisolated static func == (a: FingerElements, b: FingerElements) -> Bool {
         a.spots == b.spots && a.scale == b.scale
     }
 

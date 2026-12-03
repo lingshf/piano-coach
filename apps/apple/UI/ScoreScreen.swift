@@ -349,7 +349,7 @@ struct ScoreScreen: View {
                         following: $following,
                         onPinch: { setZoom(ScoreZoom.clamp(Double(zoom) * $0)) },
                         followRequest: followRequest,
-                        onNoteTap: fingering.show && score.fingering != nil ? chooseFinger : nil
+                        onNoteTap: noteTap
                     )
                     .padding(.horizontal, 8)
                 } else if let loadError {
@@ -389,6 +389,12 @@ struct ScoreScreen: View {
     }
 
     // MARK: - Finger numbers (A25)
+
+    /// Taps on notes choose fingers while the finger numbers are shown.
+    private var noteTap: ((String) -> Void)? {
+        guard fingering.show, score?.fingering != nil else { return nil }
+        return { noteID in chooseFinger(noteID: noteID) }
+    }
 
     /// A tap on a note (or its finger number) opens its fingers.
     private func chooseFinger(noteID: String) {
@@ -744,8 +750,8 @@ struct ScoreScreen: View {
                 Spacer(minLength: 16)
                 zoomControls
             }
-            @Bindable var fingering = fingering
-            Toggle("Finger numbers", isOn: $fingering.show)
+            @Bindable var fingeringModel = fingering
+            Toggle("Finger numbers", isOn: $fingeringModel.show)
                 .accessibilityIdentifier("fingeringToggle")
             if mode == .demo {
                 demoSpeed
