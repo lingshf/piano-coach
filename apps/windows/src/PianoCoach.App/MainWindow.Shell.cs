@@ -48,6 +48,14 @@ public sealed partial class MainWindow
 
             RefreshHome();
         };
+        // On the detail page its own navigation item is selected; clicking it again goes back to that page.
+        Nav.ItemInvoked += (_, a) =>
+        {
+            if (_screen == Screen.Detail && ReferenceEquals(a.InvokedItemContainer, Nav.SelectedItem))
+            {
+                ShowScreen(a.IsSettingsInvoked ? Screen.Settings : ReferenceEquals(Nav.SelectedItem, NavHome) ? Screen.Home : Screen.Library);
+            }
+        };
         UpdateDevicePill();
     }
 
@@ -102,10 +110,11 @@ public sealed partial class MainWindow
             Screen.Practice or Screen.Detail => PracticeTitle(),
             _ => "首页",
         };
-        if (screen is not (Screen.Practice or Screen.Detail))
+        if (screen != Screen.Practice)
         {
+            // The detail page belongs to the page it was opened from (Home or Library).
             _syncingNav = true;
-            Nav.SelectedItem = screen switch
+            Nav.SelectedItem = (screen == Screen.Detail ? (_detailReturn == Screen.Home ? Screen.Home : Screen.Library) : screen) switch
             {
                 Screen.Library => NavLibrary,
                 Screen.Records => NavRecords,
