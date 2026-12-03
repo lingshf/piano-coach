@@ -54,6 +54,10 @@ public sealed class OmrImportTests : IDisposable
         Assert.Equal(@"C:\o\a.omr", r.Book);
         Assert.Equal(["Page 3: no staff lines"], r.Errors);
         Assert.Equal(3, r.Sheets);
+        Assert.Null(r.Interline);
+
+        var low = Assert.IsType<OmrResult>(OmrJson.Parse("""{"event": "result", "ok": false, "code": "low-resolution", "message": "m", "interline": 4}"""));
+        Assert.Equal((OmrResult.LowResolution, 4), (low.Code, low.Interline));
 
         foreach (var line in new[] { "", "  ", "Traceback (most recent call last):", "{not json", """{"event":"locate"}""", "[1]", """{"fraction":1}""" })
         {
@@ -145,6 +149,28 @@ public sealed class OmrImportTests : IDisposable
     }
 
     [Fact]
+    public async Task AStepTimeoutIsReportedAndALongerLimitIsPassedToAudiveris()
+    {
+        var python = await FindPythonAsync();
+        if (python is null)
+        {
+            return;
+        }
+
+        var source = Path.Combine(_dir, "page.png");
+        await File.WriteAllBytesAsync(source, [0x89, 0x50, 0x4E, 0x47]);
+        var env = FakeAudiveris(python, new { step_timeout = 200 });
+        var script = Path.Combine(ToolsDir, "omr.py");
+
+        var late = await OmrRunner.RunAsync(script, source, Path.Combine(_dir, "a"), pythons: [python], environment: env, stepTimeout: 180);
+        Assert.Equal((false, OmrResult.StepTimeout, new OmrStepTimeout(180, "BEAMS")), (late.Ok, late.Code, late.TimedOut));
+
+        var longer = await OmrRunner.RunAsync(script, source, Path.Combine(_dir, "b"), pythons: [python], environment: env, stepTimeout: 360);
+        Assert.NotEqual(OmrResult.StepTimeout, longer.Code);
+        Assert.Contains("org.audiveris.omr.Main.sheetStepTimeOut=360", await File.ReadAllTextAsync(Path.Combine(_dir, "b", "argv.json")), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task MissingAudiverisComesBackAsAnInstallHint()
     {
         var python = await FindPythonAsync();
@@ -176,7 +202,7 @@ public sealed class OmrImportTests : IDisposable
         using var cancel = new CancellationTokenSource();
         var started = new TaskCompletionSource();
         var timer = Stopwatch.StartNew();
-        var run = OmrRunner.RunAsync(Path.Combine(ToolsDir, "omr.py"), source, Path.Combine(_dir, "out"), new SyncProgress(_ => started.TrySetResult()), [python], env, cancel.Token);
+        var run = OmrRunner.RunAsync(Path.Combine(ToolsDir, "omr.py"), source, Path.Combine(_dir, "out"), new SyncProgress(_ => started.TrySetResult()), [python], env, cancel: cancel.Token);
         await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
         await cancel.CancelAsync();
         var r = await run.WaitAsync(TimeSpan.FromSeconds(30));

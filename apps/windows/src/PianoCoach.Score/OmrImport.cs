@@ -21,11 +21,23 @@ public sealed record OmrResult
     public const string PythonMissing = "python-missing";
     public const string Cancelled = "cancelled";
     public const string WrapperFailed = "wrapper-failed";
+    public const string LowResolution = "low-resolution";
+    public const string StepTimeout = "step-timeout";
+
+    /// <summary>Set by the app, not the wrapper: the recognised score does not cover the page (<see cref="OmrCompleteness"/>).</summary>
+    public const string Incomplete = "incomplete";
 
     public bool Ok { get; init; }
 
-    /// <summary>ok, bad-input, audiveris-missing, failed, no-output, timeout; or python-missing, cancelled, wrapper-failed from <see cref="OmrRunner"/>.</summary>
+    /// <summary>ok, bad-input, audiveris-missing, failed, low-resolution, step-timeout, no-output, timeout; or python-missing, cancelled, wrapper-failed from <see cref="OmrRunner"/>.</summary>
     public string Code { get; init; } = "";
+
+    /// <summary>For low-resolution: the staff interline in pixels that Audiveris measured (too small to read).</summary>
+    public int? Interline { get; init; }
+
+    /// <summary>For step-timeout: the Audiveris step that ran out of time and its limit.</summary>
+    [JsonPropertyName("stepTimeout")]
+    public OmrStepTimeout? TimedOut { get; init; }
 
     public string Message { get; init; } = "";
 
@@ -51,6 +63,9 @@ public sealed record OmrResult
 
     public static OmrResult Failure(string code, string message) => new() { Code = code, Message = message };
 }
+
+/// <summary>Audiveris stopped a page because <paramref name="Step"/> ran past <paramref name="Seconds"/>.</summary>
+public sealed record OmrStepTimeout(int Seconds, string Step);
 
 /// <summary>The JSON Lines contract of tools/omr/omr.py --json: progress events, then exactly one result.</summary>
 public static class OmrJson
@@ -132,6 +147,7 @@ public static class OmrRunner
         IProgress<OmrProgress>? progress = null,
         IReadOnlyList<PythonCommand>? pythons = null,
         IReadOnlyDictionary<string, string?>? environment = null,
+        int? stepTimeout = null,
         CancellationToken cancel = default)
     {
         ArgumentNullException.ThrowIfNull(script);
@@ -144,7 +160,7 @@ public static class OmrRunner
 
         foreach (var python in pythons ?? PythonCommand.Candidates)
         {
-            var attempt = await TryRunAsync(python, script, source, outputDir, progress, environment, cancel).ConfigureAwait(false);
+            var attempt = await TryRunAsync(python, script, source, outputDir, stepTimeout, progress, environment, cancel).ConfigureAwait(false);
             if (attempt is not null)
             {
                 return attempt;
@@ -160,6 +176,7 @@ public static class OmrRunner
         string script,
         string source,
         string outputDir,
+        int? stepTimeout,
         IProgress<OmrProgress>? progress,
         IReadOnlyDictionary<string, string?>? environment,
         CancellationToken cancel)
@@ -179,10 +196,19 @@ public static class OmrRunner
             start.ArgumentList.Add(a);
         }
 
-        foreach (var a in new[] { "-X", "utf8", script, "--json", "--output", outputDir, "--", source })
+        foreach (var a in new[] { "-X", "utf8", script, "--json", "--output", outputDir })
         {
             start.ArgumentList.Add(a);
         }
+
+        if (stepTimeout is { } limit)
+        {
+            start.ArgumentList.Add("--step-timeout");
+            start.ArgumentList.Add(limit.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        start.ArgumentList.Add("--");
+        start.ArgumentList.Add(source);
 
         start.Environment["PYTHONIOENCODING"] = "utf-8";
         foreach (var (name, value) in environment ?? new Dictionary<string, string?>())

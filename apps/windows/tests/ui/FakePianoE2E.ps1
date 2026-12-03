@@ -47,6 +47,14 @@ public static class PcWin {
     System.Threading.Thread.Sleep(holdMs);
     keybd_event((byte)key, 0, 2 /* KEYEVENTF_KEYUP */, UIntPtr.Zero);
   }
+  [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] static extern void mouse_event(uint flags, int x, int y, uint data, UIntPtr extra);
+  // A real left click at a screen point (physical pixels), like a user with a mouse.
+  public static void ClickAt(int x, int y) {
+    SetCursorPos(x, y); System.Threading.Thread.Sleep(100);
+    mouse_event(2 /* LEFTDOWN */, 0, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(60);
+    mouse_event(4 /* LEFTUP */, 0, 0, 0, UIntPtr.Zero);
+  }
   [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int cx, uint flags);
   delegate bool EnumProc(IntPtr h, IntPtr l);
   [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc p, IntPtr l);
@@ -117,14 +125,15 @@ $PageOf = @{}
 foreach ($id in 'RefreshButton', 'DeviceBox', 'ConnectButton', 'DisconnectButton', 'DeviceStatus', 'MidiActivity', 'ManageProfilesButton', 'AboutButton') { $PageOf[$id] = 'Settings' }
 foreach ($id in 'HistoryList', 'DeleteHistoryButton', 'ClearHistoryButton', 'HistoryStatus', 'RecordsSummary') { $PageOf[$id] = 'Records' }
 foreach ($id in 'TodayText', 'HomeContinue') { $PageOf[$id] = 'Home' }
-foreach ($id in 'LibrarySearch', 'LibraryList', 'LibraryCount', 'LibraryOpen', 'LibraryLevel', 'LibrarySort') { $PageOf[$id] = 'Library' }
+foreach ($id in 'LibrarySearch', 'LibraryList', 'LibraryCount', 'LibraryOpen', 'LibraryLevel', 'LibrarySort', 'LibraryAdd') { $PageOf[$id] = 'Library' }
+foreach ($id in 'SettingsImport', 'SettingsOmrImport', 'ThemeBox', 'ZoomDefaultBox', 'FingeringSwitch') { $PageOf[$id] = 'Settings' }
 foreach ($id in 'NavHome', 'NavLibrary', 'NavRecords', 'NavSettings', 'ProfileButton', 'DevicePill') { $PageOf[$id] = 'Shell' }
 foreach ($id in 'RestartButton', 'DemoButton', 'ProgressText', 'ReportText', 'LastResultText', 'KeyMapText', 'FollowButton', 'ScoreScroller',
     'TempoInfo', 'StartButton', 'PauseButton', 'ScoreAttribution', 'VerovioNotices', 'PracticeChip', 'PracticeMore', 'KeyboardToggle', 'ViewMore') { $PageOf[$id] = 'Practice' }
 # docs/ux.md practice screen: the settings are in the summary chip's flyout, the score tools in the ⋯ menu, zoom in the view flyout.
 foreach ($id in 'ScoreBox', 'HandsBox', 'GoalBox', 'SpeedBox', 'ModeBox', 'TempoBox', 'MetronomeCheck', 'SectionCheck', 'FromBox', 'FromPassBox', 'ToBox',
     'SettingsDone', 'PendingNote') { $PageOf[$id] = 'PracticeSettings' }
-foreach ($id in 'ImportItem', 'OmrImportItem', 'QuickFixItem', 'DeleteScoreItem') { $PageOf[$id] = 'PracticeMenu' }
+foreach ($id in 'ImportItem', 'OmrImportItem', 'QuickFixItem', 'DeleteScoreItem', 'FingeringItem') { $PageOf[$id] = 'PracticeMenu' }
 foreach ($id in 'ZoomResetButton', 'ZoomInButton', 'ZoomOutButton') { $PageOf[$id] = 'PracticeView' }
 function Page-Of([string]$Id) { if ($Id -like 'Tag-*' -or $Id -like 'Length-*') { 'Library' } else { $PageOf[$Id] } }
 function Invoke-Element($e) {
@@ -372,6 +381,8 @@ $env:FAKE_AUDIVERIS = @{
     sleep  = 4
     copies = @{ '{stem}.musicxml' = (Join-Path (Split-Path $App) 'Scores\twinkle.musicxml') }
     files  = @{ '{stem}.omr' = 'book' }
+    # Like the real Audiveris, a small image (staff lines about 5 pixels apart) is refused: the app enlarges it first.
+    min_width = 1500
 } | ConvertTo-Json -Compress
 $proc = Start-Process -FilePath $App -PassThru
 try {
@@ -444,8 +455,57 @@ try {
         Where-Object { $e = Find-Once $_; $e -and -not $e.Current.IsOffscreen }
     Check ($persistent.Count -le 8) "at most 8 persistent practice controls: $($persistent -join ', ')"
     Shot 'w24-practice' 800
-    [void][PcWin]::SetWindowPos($hw, [IntPtr]::Zero, 0, 0, $was.R - $was.L, $was.B - $was.T, 0x0016)
-    Start-Sleep -Milliseconds 800
+    # docs/fingering.md: finger numbers are shown by default; the ⋯ menu and Settings › Display turn them off and on,
+    # the two stay in step and the choice is saved with the display settings.
+    $displayJson = Join-Path $historyDir 'display.json'
+    Go-Page 'PracticeMenu'
+    $fingerItem = (Find-Once 'FingeringItem').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+    Check ($fingerItem.Current.ToggleState -eq 'On') 'fingering is shown by default'
+    $fingerItem.Toggle()
+    $off = Wait-Until { $j = Get-Content $displayJson -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json; if ($j.fingering -eq $false) { $true } } 15 'fingering off to be saved'
+    [void][PcWin]::SetForegroundWindow([IntPtr]$script:Window.Current.NativeWindowHandle); [PcWin]::Tap([char]27, 30)
+    Shot 'fingering-off' 1500
+    $switch = (Find 'FingeringSwitch').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+    Check ($off -and $switch.Current.ToggleState -eq 'Off') 'the ⋯ menu hides fingering, saves it and Settings › Display shows it off'
+    $switch.Toggle()
+    $on = Wait-Until { $j = Get-Content $displayJson -Raw | ConvertFrom-Json; if ($j.fingering -eq $true) { $true } } 15 'fingering on to be saved'
+    Go-Page 'PracticeMenu'
+    $back = (Find-Once 'FingeringItem').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState
+    [void][PcWin]::SetForegroundWindow([IntPtr]$script:Window.Current.NativeWindowHandle); [PcWin]::Tap([char]27, 30)
+    Check ($on -and $back -eq 'On') 'Settings › Display shows fingering again, saves it and the ⋯ menu follows'
+    Shot 'fingering-on' 1500
+    # docs/fingering.md: clicking a note with the mouse offers its finger; the choice is drawn and saved for the piece,
+    # and "Use the score's or suggested finger" removes it again.
+    # A menu item of this app by AutomationId or name; the flyout's popup may be outside the window's UIA subtree.
+    function Find-Flyout([string]$Id, [string]$Name) {
+        $c = if ($Id) { New-Object $PC ($AE::AutomationIdProperty, $Id) } else { New-Object $PC ($AE::NameProperty, $Name) }
+        $e = $script:Window.FindFirst('Descendants', $c)
+        if ($e) { return $e }
+        $AE::RootElement.FindFirst('Descendants', (New-Object System.Windows.Automation.AndCondition($c, (New-Object $PC ($AE::ProcessIdProperty, $proc.Id)))))
+    }
+    function Mouse-Click($e) {
+        $r = $e.Current.BoundingRectangle
+        [PcWin]::ClickAt([int]($r.X + ($r.Width / 2)), [int]($r.Y + ($r.Height / 2)))
+    }
+    function Click-FirstNote {
+        if (-not (Find-Once 'PracticeChip')) { Go-Page 'Practice' }
+        $at = Wait-Until { if ((Find 'ScoreScroller').Current.HelpText -match 'first note at (-?\d+),(-?\d+)') { , @([int]$Matches[1], [int]$Matches[2]) } } 15 'the first note''s position'
+        $view = (Find 'ScoreScroller').Current.BoundingRectangle
+        [void][PcWin]::SetForegroundWindow([IntPtr]$script:Window.Current.NativeWindowHandle); Start-Sleep -Milliseconds 300
+        [PcWin]::ClickAt([int]($view.X + ($at[0] * $dpi)), [int]($view.Y + ($at[1] * $dpi)))
+        Wait-Until { Find-Flyout 'Finger3' '' } 10 'the finger menu after a mouse click on the first note' | Out-Null
+    }
+    $fingerFile = Join-Path $historyDir 'fingering.json'
+    Click-FirstNote
+    Mouse-Click (Find-Flyout 'Finger3' '')
+    $saved = Wait-Until { $j = Get-Content $fingerFile -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json; $m = @($j.pieces.'bundled:c-major-scale.musicxml'.PSObject.Properties)[0]; if ($m -and $m.Value.finger -eq 3) { "note $($m.Name) $($m.Value.pitch)" } } 15 'finger 3 to be saved'
+    Shot 'fingering-marked' 1500
+    Check ([bool]$saved) "a mouse click on the first note offers its fingers; finger 3 is drawn and saved for the piece ($saved)"
+    Click-FirstNote
+    $three = (Find-Flyout 'Finger3' '').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState
+    Mouse-Click (Wait-Until { $r = Find-Flyout '' "Use the score's or suggested finger"; if ($r -and $r.Current.IsEnabled) { $r } } 10 'the reset item enabled')
+    $cleared = Wait-Until { $j = Get-Content $fingerFile -Raw | ConvertFrom-Json; if (@($j.pieces.PSObject.Properties).Count -eq 0) { $true } } 15 'the mark to be removed'
+    Check ($three -eq 'On' -and [bool]$cleared) "the menu shows the note's finger 3 ($three); Use the score's or suggested finger removes the saved mark"    Start-Sleep -Milliseconds 800
     # Pause the whole-piece practice started above: step 4's piano plays the scale on connecting, which would otherwise
     # complete it and add a fourth history entry.
     (Find 'PauseButton').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
@@ -693,6 +753,18 @@ try {
         if ((Text 'DemoButton') -notmatch 'Stop|Cancel') { $true }
         else { Click 'DemoButton'; Start-Sleep -Seconds 2 }
     } 30 'the follow demo to stop' | Out-Null
+    # docs/ux.md Settings › Display: the theme applies at once and is kept for the app; the score zoom is the profile's.
+    Select-Item 'ZoomDefaultBox' '125%'
+    $zoomed = Wait-Until { $t = (Find 'ScoreScroller').Current.HelpText; if ($t -match 'zoom 125%') { $t } } 30 'Display zoom 125% on the score'
+    Check ([bool]$zoomed) 'Settings › Display sets the score zoom'
+    Select-Item 'ZoomDefaultBox' '100%'
+    Wait-Until { if ((Find 'ScoreScroller').Current.HelpText -match 'zoom 100%') { $true } } 30 'Display zoom back to 100%' | Out-Null
+    Select-Item 'ThemeBox' '深色 · Dark'
+    $theme = Wait-Until { $j = Get-Content (Join-Path $historyDir 'display.json') -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json; if ($j.theme -eq 'dark') { $j.theme } } 15 'the dark theme to be saved'
+    Check ($theme -eq 'dark') 'Settings › Display switches to the dark theme and saves it'
+    Shot 'w24-display-dark' 1000
+    Select-Item 'ThemeBox' '跟随系统 · System'
+    Wait-Until { (Get-Content (Join-Path $historyDir 'display.json') -Raw | ConvertFrom-Json).theme -eq 'system' } 15 'the system theme to be saved' | Out-Null
     Click 'DeleteScoreItem'
     Click 'PrimaryButton'
     Wait-Until { (Score-Items) -notcontains "e2e-follow-$tag (imported)" } 15 'the long score to be removed' | Out-Null
@@ -722,13 +794,15 @@ try {
 
     # 6c. From image/PDF… (OMR): progress, then the proof-read review with library details; Add stores the score and
     # its catalog sidecar. Outside edits reload it at the same place, and a new export from Audiveris re-imports it.
-    Import-File (Join-Path $repo 'fixtures\omr\twinkle.png') 'From image/PDF…'
-    Wait-Until { Find-Name 'Reading "twinkle.png"' } 60 'the recognition progress dialog' | Out-Null
+    # twinkle-low.png is fixtures/omr/twinkle.png at a quarter of its size (620 × 877): it is enlarged before reading.
+    Import-File (Join-Path $PSScriptRoot 'twinkle-low.png') 'From image/PDF…'
+    Wait-Until { Find-Name 'Reading "twinkle-low.png"' } 60 'the recognition progress dialog' | Out-Null
     Wait-Until { (@($script:Window.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }) -like 'Recognising:*') } 30 'recognition progress' | Out-Null
     Check $true 'From image/PDF… shows the recognition progress'
     Shot '6c-omr-progress'
     Wait-Until { Find-Name 'Recognised score' } 90 'the review dialog' | Out-Null
-    Check ([bool](Find-Name 'Check the score against the original')) 'the review dialog asks to proof-read the score against the original'
+    Wait-Until { Find-Name 'Check the score against the original' } 15 'the proof-read notice in the review dialog' | Out-Null
+    Check $true 'the review dialog asks to proof-read the score against the original'
     $omrTitle = "Twinkle OMR $tag"
     Set-Text 'OmrTitleZh' '小星星'
     Set-Text 'OmrTitleEn' $omrTitle
@@ -742,6 +816,11 @@ try {
     $omrStored = Join-Path $scores "$omrTitle.musicxml"
     $meta = Get-Content (Join-Path $scores "$omrTitle.meta.json") -Raw | ConvertFrom-Json
     Check ($listed -and (Test-Path $omrStored) -and $meta.title.zh -eq '小星星' -and $meta.level -eq 1 -and ($meta.tags -join ',') -eq 'folk,kids' -and $meta.source -eq 'imported' -and $meta.origin -eq 'omr') "the recognised score is added with its title, level and tags: $($meta | ConvertTo-Json -Compress)"
+    $argv = Get-Content (Join-Path (Split-Path $meta.book) 'argv.json') -Raw | ConvertFrom-Json
+    Add-Type -AssemblyName System.Drawing
+    $read = [System.Drawing.Image]::FromFile($argv[-1])
+    $w = $read.Width; $h = $read.Height; $read.Dispose()
+    Check ($argv[-1] -ne (Join-Path $PSScriptRoot 'twinkle-low.png') -and $meta.original -eq (Join-Path $PSScriptRoot 'twinkle-low.png') -and $w -ge 2000 -and $w -le 2600 -and [long]$w * $h -le 20000000) "the low-resolution image (620 x 877) was enlarged to $w x $h before recognition, and the original is kept as the source ($($argv[-1]))"
     Shot '6e-omr-added' 500
     # M0 #69 R2: the library row names an imported piece's Chinese title once.
     Go-Page 'Library'
@@ -819,6 +898,11 @@ try {
     Check (-not $missing) "About shows the shipped notices of every component compiled into Verovio (missing: $missing)"
     Shot '7-about'
     Click 'CloseButton'
+    Check ([bool](Find 'SettingsImport') -and [bool](Find-Once 'SettingsOmrImport')) 'Settings has the score import entries'
+    Shot 'w24-settings-page' 800
+    Go-Page 'Home'
+    Wait-Until { Find-Once 'TodayText' } 15 'the home page' | Out-Null
+    Shot 'w24-home' 800
 
     # The song library (D12): both titles, pinyin search and tag filters; opening a piece loads it with its attribution.
     $current = (Find 'ScoreBox').GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection()[0].Current.Name
@@ -836,14 +920,31 @@ try {
     (Wait-Until { Find 'Tag-japan' } 10 'the Japan tag').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
     $japan = Wait-Until { $t = Text 'LibraryCount'; if ($t -match '^(\d+) of') { if ([int]$Matches[1] -lt $all -and [int]$Matches[1] -gt 0) { $t } } } 10 'the Japan tag to narrow the list'
     Check ([bool]$japan) "a tag filter narrows the library: $japan"
+    Check ([bool](Find-Once 'LibraryAdd')) 'the library has the + import menu'
     Shot '7b-library' 800
     (Find 'Tag-japan').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
     Set-Text 'LibrarySearch' 'satie'
     $row = Wait-Until { $r = @(Library-Rows); if ($r.Count -eq 1) { $r[0] } } 10 "'satie' to leave one piece"
     $row.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
     Click 'LibraryOpen'
+    # docs/ux.md Navigation: Library -> piece detail (titles, attribution, settings card, Start) -> practice; Back returns to the detail.
+    $credit = Wait-Until { $t = (Find-Once 'DetailAttribution').Current.Name; if ($t) { $t } } 60 'the Gymnopédie detail page'
+    Check ($credit -eq 'Satie, Gymnopédie No. 1 (1888) · from PDMX / MuseScore.com · CC0 1.0') "Open shows the piece detail with its attribution: $credit"
+    $titles = "$((Find-Once 'DetailTitle').Current.Name) / $((Find-Once 'DetailSubtitle').Current.Name)"
+    Check ($titles -eq '吉诺佩蒂 第1号 / Gymnopédie No. 1') "the detail page shows both titles: $titles"
+    Check ([bool](Find-Once 'HandsBox') -and -not (Find-Once 'ScoreBox')) 'the detail page has the practice settings card (no score picker)'
+    Check ([bool](Find-Once 'DetailListen') -and [bool](Find-Once 'DetailMore')) 'the detail page offers Listen and the score tools'
+    $preview = Wait-Until { $e = Find-Once 'DetailPreview'; if ($e -and $e.Current.Name -like 'Score preview: the first*') { $e.Current.Name } } 30 'the score preview'
+    Check ([bool]$preview) "the detail page previews the score: $preview"
+    Shot 'w24-detail' 1000
+    Click 'DetailStart'
     $credit = Wait-Until { $t = Text 'ScoreAttribution'; if ($t) { $t } } 60 'the Gymnopédie attribution'
-    Check ($credit -eq 'Satie, Gymnopédie No. 1 (1888) · from PDMX / MuseScore.com · CC0 1.0') "a library piece opens and shows its attribution: $credit"
+    Check ($credit -eq 'Satie, Gymnopédie No. 1 (1888) · from PDMX / MuseScore.com · CC0 1.0') "Start opens the piece for practice with its attribution: $credit"
+    Click 'PracticeBack'
+    Wait-Until { Find-Once 'DetailStart' } 15 'Back from practice to the detail page' | Out-Null
+    Check $true 'Back from practice returns to the piece detail'
+    Click 'DetailStart'
+    Wait-Until { Find-Once 'ScoreAttribution' } 30 'practice again from the detail page' | Out-Null
     Shot '7c-library-piece' 1000
     Select-Item 'ScoreBox' $current
     Wait-Until { -not (Text 'ScoreAttribution') } 60 'the attribution to go with the piece' | Out-Null
@@ -885,8 +986,24 @@ try {
     Check (@(Saved-History | Where-Object mode -eq 'Tempo').Count -eq 0 -and (Saved-History).Count -eq 2) 'deleting a session removes it from the list and the file'
     Stop-Process -Id $proc.Id
     $proc.WaitForExit()
+    # A display.json of the wrong shape must not stop the app: it starts in the system theme and says so.
+    # Only a missing file is a first run: a folder in its place is reported too.
+    $displayFile = Join-Path $historyDir 'display.json'
+    Remove-Item $displayFile -ErrorAction SilentlyContinue
+    New-Item -ItemType Directory $displayFile | Out-Null
     $proc = Start-Process -FilePath $App -PassThru
     $script:Window = Wait-Until { App-Window } 60 'the restarted app window'
+    Wait-Until { Find-Name 'Display settings could not be read' } 30 'the display settings warning for a folder' | Out-Null
+    Check (-not $proc.HasExited) 'a folder named display.json starts the app with a warning'
+    Stop-Process -Id $proc.Id
+    $proc.WaitForExit()
+    Remove-Item $displayFile
+    Set-Content $displayFile '[]'
+    $proc = Start-Process -FilePath $App -PassThru
+    $script:Window = Wait-Until { App-Window } 60 'the restarted app window'
+    Wait-Until { Find-Name 'Display settings could not be read' } 30 'the display settings warning' | Out-Null
+    Check (-not $proc.HasExited) 'an unusable display.json still starts the app, with a warning'
+    Remove-Item $displayFile
     Wait-Until { (History-Items).Count } 30 'the history after a restart' | Out-Null
     $kept = History-Items
     Check ($kept.Count -eq 2 -and @($kept | Where-Object { $_ -like '* · Wait · *' }).Count -eq 2) "after a restart the history still holds the two wait sessions: $kept"
@@ -927,8 +1044,20 @@ try {
     $today = Wait-Until { $t = Text 'TodayText'; if ($t -like 'Today * of 20 min*1-day streak') { $t } } 15 "Mia's day and streak"
     Check $true "the profile's day and streak are shown: $today"
     Shot '13-profile-result'
+    # The piece detail shows the profile's best stars, and another profile's after a switch (#133 review).
+    Go-Page 'Practice'
+    Click 'PracticeBack'
+    $best = Wait-Until { $e = Find-Once 'DetailBest'; if ($e -and $e.Current.Name -like 'Best: * stars') { $e.Current.Name } } 15 "Mia's best on the detail page"
+    # Start after a finished practice begins a new attempt, not the old report (#133 review).
+    Click 'DetailStart'
+    $fresh = Wait-Until { $t = Text 'ProgressText'; if ($t -like 'Pass 1*' -and -not (Find-Once 'ReportTitle')) { $t } } 15 'a new attempt from Start'
+    Check ([bool]$fresh) "Start on a finished practice begins a new attempt: $fresh"
+    Click 'PracticeBack'
+    Wait-Until { Find-Once 'DetailBest' } 15 'the detail page again' | Out-Null
     Click 'ProfileButton'
     (Wait-Until { Find-Pick 'Me' } 15 'Me in the picker').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    $meBest = Wait-Until { $e = Find-Once 'DetailBest'; if ($e -and $e.Current.Name -eq 'Not practised yet') { $e.Current.Name } } 15 "Me's best on the detail page"
+    Check ([bool]$meBest) "the detail page's best follows the profile: Mia '$best', then Me '$meBest'"
     Wait-Until { (Text 'ProfileButton') -eq 'Profile: Me' -and (Text 'HistoryStatus') -like 'No finished sessions*' } 15 "Me's history" | Out-Null
     Check ((History-Items).Count -eq 0) "switching back to Me shows none of Mia's sessions"
 
@@ -1027,6 +1156,20 @@ try {
     $pick.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     Wait-Until { (Text 'ProfileButton') -eq 'Profile: Mia' -and (History-Items).Count -eq 1 } 15 "Mia's history after a restart" | Out-Null
     Shot '17-dark-practice' 1500
+    # docs/ux.md screenshots in the dark theme: home, library, piece detail, settings.
+    Go-Page 'Home'
+    Wait-Until { Find-Once 'TodayText' } 15 'the dark home page' | Out-Null
+    Shot '18-dark-home' 1000
+    Go-Page 'Library'
+    $row = Wait-Until { $r = @(Library-Rows); if ($r.Count -gt 0) { $r[0] } } 15 'the dark library rows'
+    Shot '19-dark-library' 1000
+    $row.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    Click 'LibraryOpen'
+    Wait-Until { Find-Once 'DetailStart' } 15 'the dark detail page' | Out-Null
+    Shot '20-dark-detail' 1000
+    Go-Page 'Settings'
+    Wait-Until { Find-Once 'SettingsImport' } 15 'the dark settings page' | Out-Null
+    Shot '21-dark-settings' 1000
     Write-Host 'Fake piano end-to-end: all checks passed.'
 }
 catch {

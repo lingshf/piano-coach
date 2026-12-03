@@ -60,6 +60,9 @@ public sealed partial class ScoreView : UserControl
     /// <summary>Raised with the id of the drawn note or rest nearest a click while <see cref="PickNotes"/> is on.</summary>
     public event EventHandler<string>? NoteClicked;
 
+    /// <summary>Where the last picked note was clicked, in this view's coordinates.</summary>
+    public Windows.Foundation.Point PickedAt { get; private set; }
+
     /// <summary>When on, clicking the score picks the nearest note or rest (<see cref="NoteClicked"/>).</summary>
     public bool PickNotes { get; set; }
 
@@ -155,6 +158,20 @@ public sealed partial class ScoreView : UserControl
     {
         _scroller.MinZoomFactor = (float)ScoreZoom.Min / _zoom;
         _scroller.MaxZoomFactor = (float)ScoreZoom.Max / _zoom;
+    }
+
+    /// <summary>
+    /// Draws the same score again with <paramref name="render"/> (the same notes and ids, for example with fingering
+    /// shown or hidden); the place, following and note colours stay. Until it is done the current drawing stays.
+    /// </summary>
+    public void Rerender(Func<int, Task<IReadOnlyList<SvgForDirect2D.Page>>> render)
+    {
+        _renderTimer?.Stop();
+        _renderer = render;
+        if (_pages.Count > 0)
+        {
+            _ = RenderAsync();
+        }
     }
 
     // Lays the score out again (debounced) when the view's width or the zoom asks for another page width.
@@ -369,6 +386,14 @@ public sealed partial class ScoreView : UserControl
             state = "No current measure; ";
         }
         state += FormattableString.Invariant($"{whole} systems in view; zoom {_zoom}%");
+        // Where the first note head is (DIPs from the view's top left), so UI tests can click a note like a user.
+        if (_pages.Count > 0 && _pages[0].Heads is [var head, ..])
+        {
+            var at = _canvas.TransformToVisual(_scroller)
+                .TransformPoint(new Windows.Foundation.Point(_left + (head.X * _pages[0].Width * _draw), head.Y * PageHeight(0)));
+            state += FormattableString.Invariant($"; first note at {Math.Round(at.X)},{Math.Round(at.Y)}");
+        }
+
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(_scroller, state);
     }
 
@@ -463,6 +488,7 @@ public sealed partial class ScoreView : UserControl
                     .FirstOrDefault();
                 if (nearest.Id is { } id)
                 {
+                    PickedAt = e.GetCurrentPoint(this).Position;
                     NoteClicked?.Invoke(this, id);
                     e.Handled = true;
                 }

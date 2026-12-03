@@ -39,9 +39,27 @@ An explicit path that doesn't exist is reported as missing. The script doesn't s
 2. On the toolbar, open the arrow of **Import…** and choose **From image/PDF…**. Pick a PNG, JPG, TIFF or PDF.
 3. Wait while Audiveris reads it. This takes about 40 seconds per page, and a progress bar shows the page and step.
    **Cancel** stops Audiveris.
+   - **Small images** (a screenshot, a web image): Audiveris needs staff lines about 20 pixels apart. Before reading,
+     the app estimates the line spacing; if it is under 14 pixels it enlarges a copy with high-quality interpolation
+     to about 20 pixels (at most 20 megapixels). If Audiveris still says the interline is too low, it enlarges by that
+     value and tries again. If an enlarged image still fails, it tries once more with its faint lines darkened
+     (cream paper made white, grey lines pulled towards black). Enlarging is only a help: it cannot restore staff
+     lines a small screenshot has already lost, so such an image is usually turned down by the check below.
+   - **PDFs** are rendered page by page at 400 dpi by Windows' own PDF renderer, and Audiveris reads those images.
+     Read directly, the PDF lost notes that are printed on the page (*Canon in D*: 92 of 95, its last measure missing);
+     the 400 dpi pages give 94 of 95 and every measure. At 300 dpi the rendered pages read no better than the PDF.
+   - **Time limit:** each Audiveris step may take longer on a larger page (about 4.5 minutes per step for an A4 page
+     at 300 dpi). A step that runs out of time is retried once, allowing up to twice as long.
+   - **Completeness check:** Audiveris can "succeed" on a poor image with a fragment of the piece. The app counts the
+     staves on the page itself and reads how many systems Audiveris found. The score is not added if it has fewer
+     measures than systems, no time signature, or any movement with no notes on most of its staves (each movement is
+     judged on its own).
 4. The **Recognised score** dialog opens.
    - At the top is a reminder to proof-read the score against the original, because OMR makes mistakes.
    - Under it are any pages that failed and any Audiveris warnings.
+   - **Changed after reading** lists repairs to Audiveris's output. A 1st/2nd-ending bracket without any repeat sign
+     cannot be played (R8.3 rejects it), so it is usually a misread barline: the bracket is left out and those measures
+     play once.
    - Fill in the Chinese and English title, a level (Unrated, or 1–6) and tags (e.g. `folk, kids`).
    - **Save MusicXML as…** keeps a copy wherever you like.
    - **Open in Audiveris…** lets you fix the recognition before adding (see below).
@@ -51,7 +69,15 @@ An explicit path that doesn't exist is reported as missing. The script doesn't s
 If recognition fails, nothing is added and the dialog says why:
 - **Audiveris or Python is missing:** an install hint.
 - **No staff lines found** (e.g. a photo that isn't sheet music): Audiveris's error and its log file.
+- **The image resolution is too low**, even after enlarging: its size, the size it was enlarged to, and a hint to scan
+  or export at 300 dpi.
 - **The run produced no score with notes.**
+- **Only part of the score was recognised** (the completeness check above), with what was missing, e.g. *The page
+  has 12 staves, but only 1 measure(s) were recognised.* For an enlarged image the title is **The image resolution
+  is too low**: use a clearer image, a scan or PDF at 300 dpi.
+
+The logs of the last 10 failed imports are copied to `%LOCALAPPDATA%\PianoCoach\Omr\failed`, so the log path the
+dialog shows stays valid. A cancelled import leaves no folder behind.
 
 The stored score is a normal MusicXML file in `%LOCALAPPDATA%\PianoCoach\Scores`. Next to it is
 `<name>.meta.json`, which holds the title, level and tags. Its fields follow the song-library catalog
@@ -145,7 +171,10 @@ Audiveris is good at clean, printed, engraved music. It isn't magic, so **always
 - **Speed:** about 40 seconds per page on a normal PC, plus Java start-up.
 - **In our tests:**
   - A 300 dpi PNG of *Twinkle* rendered by Verovio came back note for note.
-  - The same pieces from a PDF lost 4 of 86 notes (*Twinkle*) and 3 of 95 (*Canon in D*).
+  - The same pieces from a PDF, rendered at 400 dpi, lost 4 of 86 notes (*Twinkle*, whole notes in the bass) and 1 of
+    95 (*Canon in D*). Read directly, the PDF lost 4 and 3, and Canon's last measure.
+  - A 549 × 680 phone screenshot (staff lines 4 pixels apart, some lost) is turned down even when enlarged: Audiveris
+    finds 1 to 6 of its 12 staves.
   - Real scans of older editions do worse.
 - **Often wrong:**
   - Tuplets and complex rhythms
@@ -199,6 +228,7 @@ The last line is the result:
 - `ok`
 - `failed`
 - `no-output`
+- `low-resolution`: Audiveris said the staff lines are too close together; `interline` holds its estimate in pixels
 - `bad-input`
 - `audiveris-missing`
 - `timeout`

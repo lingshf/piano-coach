@@ -28,7 +28,8 @@ public static partial class SvgForDirect2D
     /// </summary>
     public sealed record SystemBox(int Index, double Top, double Bottom, double StaffTop, double StaffBottom);
 
-    public static Page Normalize(string verovioSvg)
+    /// <param name="fingering">Draws Verovio's finger numbers (text Direct2D cannot draw) with these digit glyphs.</param>
+    public static Page Normalize(string verovioSvg, FingerGlyphs? fingering = null)
     {
         var doc = XDocument.Parse(verovioSvg);
         var root = doc.Root ?? throw new FormatException("Empty SVG.");
@@ -41,6 +42,7 @@ public static partial class SvgForDirect2D
             height = double.Parse(vh, CultureInfo.InvariantCulture);
         }
 
+        var fingerDefs = fingering is null ? null : DrawFingers(root, fingering);
         foreach (var e in root.Descendants().Where(e => e.Name == Svg + "style" || e.Name == Svg + "desc" || e.Name == Svg + "title" || e.Name == Svg + "text").ToList())
         {
             e.Remove();
@@ -69,6 +71,11 @@ public static partial class SvgForDirect2D
         foreach (var d in defs)
         {
             d.Remove();
+        }
+
+        if (fingerDefs is not null)
+        {
+            defs.Add(fingerDefs);
         }
 
         // Relative size: the page scales to whatever viewport it is drawn into (Width/Height keep its aspect).

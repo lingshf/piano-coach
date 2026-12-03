@@ -155,13 +155,12 @@ public sealed partial class MainWindow : Window
             StopWatching();
             DisposeProfiles();
         };
-        if (MidiInputService.FakePianoEnabled && Environment.GetEnvironmentVariable("PIANOCOACH_THEME") == "Dark")
-        {
-            Root.RequestedTheme = ElementTheme.Dark;
-        }
+        InitDisplay();
+        SyncZoomDefaultBox();
 
         LoadScoreList();
         _ = StartProfilesAsync();
+        _ = Task.Run(DeletePendingOmrFolders); // recognition folders a cancel could not remove last time
     }
 
     private long Now => _clock.ElapsedMilliseconds;
@@ -475,11 +474,14 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private async void OnDeleteScore(object sender, RoutedEventArgs e)
+    private async void OnDeleteScore(object sender, RoutedEventArgs e) => await DeleteScoreAsync();
+
+    /// <summary>Deletes the selected imported score after asking; true when it was deleted.</summary>
+    private async Task<bool> DeleteScoreAsync()
     {
         if (ScoreBox.SelectedItem is not ScoreEntry { Imported: true } entry)
         {
-            return;
+            return false;
         }
 
         var confirm = new ContentDialog
@@ -494,7 +496,7 @@ public sealed partial class MainWindow : Window
         };
         if (await confirm.ShowAsync() != ContentDialogResult.Primary)
         {
-            return;
+            return false;
         }
 
         try
@@ -508,10 +510,11 @@ public sealed partial class MainWindow : Window
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             Show(InfoBarSeverity.Error, $"Could not delete \"{entry.Title}\"", ex.Message);
-            return;
+            return false;
         }
 
         ScoreBox.Items.Remove(entry);
+        ForgetFingering(entry.Piece.Id);
         foreach (var p in _profileList)
         {
             _ = ChangeHistoryAsync(Store(p), list => PracticeHistory.RemoveScore(list, ScoreIdOf(entry)), $"Could not remove the history of \"{entry.Title}\"");
@@ -521,6 +524,8 @@ public sealed partial class MainWindow : Window
         {
             ScoreBox.SelectedIndex = 0;
         }
+
+        return true;
     }
 
     private async void OnScoreChanged(object sender, SelectionChangedEventArgs e)
@@ -550,7 +555,7 @@ public sealed partial class MainWindow : Window
             {
                 var xml = await Task.Run(() => entry.Piece.Source == "private"
                     ? ScoreImport.MusicXml(File.ReadAllBytes(entry.Path)) : File.ReadAllText(entry.Path));
-                var doc = await loader.LoadAsync(xml, Score.WantedPageWidth);
+                var doc = await LoadWithFingeringAsync(loader, entry, xml);
                 return doc.Timeline.ExpectedEvents(Hands.Both).Any() ? doc : throw new FormatException("The score has no notes to practise.");
             });
             SetLoading(_selection.Loading);
@@ -576,7 +581,9 @@ public sealed partial class MainWindow : Window
     {
         var loader = _loader!;
         _score = score;
+        UseFingeringOf(score);
         Score.SetPages(_score.Pages, width => loader.RenderAsync(score.MusicXml, width));
+        RefreshPreview();
         var attribution = (_selection.CurrentKey as ScoreEntry)?.Attribution;
         ScoreAttribution.Text = attribution ?? "";
         ScoreAttribution.Visibility = attribution is null ? Visibility.Collapsed : Visibility.Visible;

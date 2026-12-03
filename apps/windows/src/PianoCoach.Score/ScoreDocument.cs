@@ -37,7 +37,7 @@ public sealed class ScoreDocument
     {
         SetLayout(toolkit, pageWidth, scale);
         var timeline = toolkit.LoadTimeline(musicXml);
-        var pages = RenderPages(toolkit);
+        var pages = RenderPages(toolkit, musicXml);
         var map = new Dictionary<string, int>();
         foreach (var id in timeline.PlaybackNotes().SelectMany(n => n.NoteIds).Distinct())
         {
@@ -55,11 +55,31 @@ public sealed class ScoreDocument
     {
         SetLayout(toolkit, pageWidth, scale);
         toolkit.LoadData(VerovioToolkit.StaffCountsUpFront(musicXml));
-        return RenderPages(toolkit);
+        return RenderPages(toolkit, musicXml);
     }
 
-    private static List<SvgForDirect2D.Page> RenderPages(VerovioToolkit toolkit) =>
-        [.. Enumerable.Range(1, toolkit.PageCount).Select(p => SvgForDirect2D.Normalize(toolkit.RenderToSvg(p)))];
+    private static List<SvgForDirect2D.Page> RenderPages(VerovioToolkit toolkit, string musicXml)
+    {
+        var fingers = musicXml.Contains("<fingering", StringComparison.Ordinal)
+            ? FingerGlyphs.Load(toolkit.ResourcePath)?.WithColors(FingerColors(musicXml))
+            : null;
+        return [.. Enumerable.Range(1, toolkit.PageCount).Select(p => SvgForDirect2D.Normalize(toolkit.RenderToSvg(p), fingers))];
+    }
+
+    // The colour of each note's fingering that has one (see Fingering.Decorate), by note id.
+    private static Dictionary<string, string> FingerColors(string musicXml)
+    {
+        var colors = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var f in Fingering.Parse(musicXml).Descendants("fingering"))
+        {
+            if ((string?)f.Attribute("color") is { } color && f.Ancestors("note").FirstOrDefault()?.Attribute("id")?.Value is { } id)
+            {
+                colors[id] = color;
+            }
+        }
+
+        return colors;
+    }
 
     private static void SetLayout(VerovioToolkit toolkit, int pageWidth, int scale) =>
         toolkit.SetOptions(new JsonObject
@@ -71,5 +91,6 @@ public sealed class ScoreDocument
             ["minLastJustification"] = 0,
             ["footer"] = "none",
             ["header"] = "none",
+            ["svgAdditionalAttribute"] = new JsonArray("fing@startid"),
         });
 }
