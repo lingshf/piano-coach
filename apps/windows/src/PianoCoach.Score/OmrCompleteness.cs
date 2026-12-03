@@ -7,12 +7,13 @@ namespace PianoCoach.Score;
 /// Whether a recognised score plausibly covers the page it was read from. Audiveris can read a poor image (a small
 /// screenshot whose staff lines have partly vanished) into a score of one measure and still succeed; that must not be
 /// added as the piece. The staves are counted in the image independently of Audiveris, and its own count of systems
-/// from its log is used as well; the recognised score must have at least two measures per system, a time signature,
-/// and notes on most of its staves.
+/// from its log is used as well; the recognised score must have at least two measures per system (the last system may
+/// hold one, so a one-measure piece on one system is complete), a time signature, and notes on most of its staves.
+/// Limitation: a real multi-system page with one measure on most systems is taken as incomplete.
 /// </summary>
 public static partial class OmrCompleteness
 {
-    /// <summary>A recognised score with fewer measures than this per system is incomplete.</summary>
+    /// <summary>A recognised score with fewer measures than this per system (one fewer on the last) is incomplete.</summary>
     public const int MinMeasuresPerSystem = 2;
 
     /// <summary>
@@ -93,7 +94,9 @@ public static partial class OmrCompleteness
     /// </summary>
     public static string? Incomplete(int imageStaves, int audiverisSystems, IEnumerable<string> musicXml)
     {
-        int measures = 0, staves = 0, empty = 0;
+        // Staves per system: those of the score with the most. All staves and the empty ones are counted over every
+        // score, so the share of empty staves compares like with like.
+        int measures = 0, perSystem = 0, staves = 0, empty = 0;
         var time = false;
         foreach (var xml in musicXml)
         {
@@ -118,16 +121,17 @@ public static partial class OmrCompleteness
                 perScore += count;
             }
 
-            staves = Math.Max(staves, perScore);
+            perSystem = Math.Max(perSystem, perScore);
+            staves += perScore;
         }
 
-        if (staves == 0 || measures == 0)
+        if (perSystem == 0 || measures == 0)
         {
             return "Audiveris recognised no measures.";
         }
 
-        var systems = Math.Max(audiverisSystems, imageStaves / staves);
-        if (measures < MinMeasuresPerSystem * systems)
+        var systems = Math.Max(audiverisSystems, imageStaves / perSystem);
+        if (measures < (MinMeasuresPerSystem * systems) - 1)
         {
             var seen = systems > audiverisSystems ? $"The page has {imageStaves} staves" : $"Audiveris found {systems} systems on the page";
             return $"{seen}, but only {measures} measure(s) were recognised.";

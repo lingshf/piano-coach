@@ -88,6 +88,35 @@ public class OmrCompletenessTests
     }
 
     [Fact]
+    public void AShortPieceOnOneSystemIsComplete()
+    {
+        // One measure on one grand-staff system: the last (here only) system may hold a single measure.
+        Assert.Null(OmrCompleteness.Incomplete(2, 1, [GrandStaff(measures: 1)]));
+        // Six systems still need eleven measures.
+        Assert.Contains("only 10 measure", OmrCompleteness.Incomplete(12, 6, [GrandStaff(measures: 10)]), StringComparison.Ordinal);
+        Assert.Null(OmrCompleteness.Incomplete(12, 6, [GrandStaff(measures: 11)]));
+    }
+
+    [Fact]
+    public void EmptyStavesAreCountedOverEveryMovement()
+    {
+        // Two movements, each a grand staff whose bass only rests: 2 of 4 staves are empty, which is not "most".
+        Assert.Null(OmrCompleteness.Incomplete(4, 2, [GrandStaff(measures: 2), GrandStaff(measures: 2)]));
+        Assert.Equal("4 of 4 staves have no notes.", OmrCompleteness.Incomplete(4, 2, [GrandStaff(2, trebleRests: true), GrandStaff(2, trebleRests: true)]));
+    }
+
+    // A 4/4 grand staff: a C5 whole note per measure in the treble (or a rest), a whole rest in the bass.
+    private static string GrandStaff(int measures, bool trebleRests = false)
+    {
+        var treble = trebleRests ? "<rest/>" : "<pitch><step>C</step><octave>5</octave></pitch>";
+        var body = string.Concat(Enumerable.Range(1, measures).Select(m =>
+            $"<measure number=\"{m}\">{(m == 1 ? "<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time><staves>2</staves></attributes>" : "")}" +
+            $"<note>{treble}<duration>4</duration><staff>1</staff></note><backup><duration>4</duration></backup>" +
+            "<note><rest/><duration>4</duration><staff>2</staff></note></measure>"));
+        return $"<score-partwise version=\"4.0\"><part-list><score-part id=\"P1\"><part-name>P</part-name></score-part></part-list><part id=\"P1\">{body}</part></score-partwise>";
+    }
+
+    [Fact]
     public void OnlyImagesThatCanBeEnlargedAreDecoded()
     {
         Assert.True(OmrResolution.CanEnlarge(549, 680));
