@@ -14,6 +14,9 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import pianocoach.score.ExpectedEvent
 import pianocoach.score.ExpectedEventBuilder
+import pianocoach.score.FingerMark
+import pianocoach.score.FingeredNote
+import pianocoach.score.Fingering
 import pianocoach.score.HandSelection
 import pianocoach.score.ImportDetails
 import pianocoach.score.LibraryCatalog
@@ -231,6 +234,16 @@ data class PrivateFolderState(
     val error: String? = null,
 )
 
+/** The fingering drawn on a score (docs/fingering.md): whether it is shown and the user's [marks] by note index. */
+data class FingeringView(
+    val show: Boolean,
+    val marks: Map<Int, FingerMark> = emptyMap(),
+) {
+    companion object {
+        val OFF = FingeringView(false)
+    }
+}
+
 /** What the app needs from the Score context; [ScoreEngine] is the Verovio implementation. */
 interface ScoreBackend {
     suspend fun listScores(): List<ScoreInfo>
@@ -239,6 +252,19 @@ interface ScoreBackend {
     suspend fun catalog(): LibraryCatalog? = null
 
     suspend fun load(info: ScoreInfo): LoadedScore
+
+    /** Loads [info] drawn with [fingering]; note and measure ids do not depend on it. */
+    suspend fun load(
+        info: ScoreInfo,
+        fingering: FingeringView,
+    ): LoadedScore = load(info)
+
+    /** The pitched note with [noteId] in [score] as drawn with [fingering], or null when it has none. */
+    suspend fun noteAt(
+        score: LoadedScore,
+        noteId: String,
+        fingering: FingeringView,
+    ): FingeredNote? = null
 
     /**
      * Checks and copies a user's MusicXML or MXL file into app storage (AN9); [displayName] gives
@@ -282,6 +308,15 @@ interface ScoreBackend {
         heightDp: Int,
         scale: Int,
     ): List<ScorePage>
+
+    /** Lays out [score] drawn with [fingering]. */
+    suspend fun render(
+        score: LoadedScore,
+        widthDp: Int,
+        heightDp: Int,
+        scale: Int,
+        fingering: FingeringView,
+    ): List<ScorePage> = render(score, widthDp, heightDp, scale)
 }
 
 /**
@@ -488,9 +523,35 @@ class ScoreEngine(
         return file
     }
 
-    override suspend fun load(info: ScoreInfo): LoadedScore =
+    /** The MusicXML the toolkit holds now; only touched on [thread]. */
+    private var heldXml: String? = null
+
+    /** The last score read and the last fingering drawn on it; only touched on [thread]. */
+    private var rawCache: Pair<ScoreInfo, String>? = null
+    private var drawnCache: Triple<String, FingeringView, String>? = null
+
+    private fun raw(info: ScoreInfo): String = rawCache?.takeIf { it.first == info }?.second ?: read(info).also { rawCache = info to it }
+
+    /** [xml] with ids on every note and measure and [fingering] drawn; the score as it is if that fails. */
+    private fun drawn(
+        xml: String,
+        fingering: FingeringView,
+    ): String {
+        drawnCache?.let { (x, f, d) -> if (x === xml && f == fingering) return d }
+        val d = runCatching { Fingering.decorate(xml, fingering.marks, fingering.show) }.getOrDefault(xml)
+        drawnCache = Triple(xml, fingering, d)
+        return d
+    }
+
+    override suspend fun load(info: ScoreInfo): LoadedScore = load(info, FingeringView.OFF)
+
+    override suspend fun load(
+        info: ScoreInfo,
+        fingering: FingeringView,
+    ): LoadedScore =
         withContext(thread) {
-            val xml = read(info)
+            rawCache = null
+            val xml = drawn(raw(info), fingering)
             // R8: performance order, tempo map and piano part; a score it cannot expand is not loaded.
             val performance =
                 try {
@@ -526,9 +587,11 @@ class ScoreEngine(
     ): VerovioToolkit {
         val tk = toolkit()
         current = null
+        heldXml = null
         tk.setOptions("""{"xmlIdSeed": 1}""")
         // The engraver gets consistent staff counts (R8 reads the original).
         check(tk.loadData(RendererXml.prepare(xml))) { "Verovio could not load ${info.asset}" }
+        heldXml = xml
         return tk
     }
 
@@ -537,19 +600,36 @@ class ScoreEngine(
         widthDp: Int,
         heightDp: Int,
         scale: Int,
+    ): List<ScorePage> = render(score, widthDp, heightDp, scale, FingeringView.OFF)
+
+    override suspend fun render(
+        score: LoadedScore,
+        widthDp: Int,
+        heightDp: Int,
+        scale: Int,
+        fingering: FingeringView,
     ): List<ScorePage> =
         withContext(thread) {
-            // A newer load may have replaced the toolkit's score; the seeded ids stay the same on reload.
-            val tk = if (current === score) toolkit() else loadInto(score.info).also { current = score }
+            val xml = drawn(raw(score.info), fingering)
+            // A newer load or another fingering may have replaced the toolkit's score; ids stay the same on reload.
+            val tk = if (current === score && heldXml == xml) toolkit() else loadInto(score.info, xml).also { current = score }
             val options =
                 """{"scale": $scale, "pageWidth": ${widthDp * 100 / scale}, "pageHeight": ${heightDp * 100 / scale},
             |"adjustPageHeight": true, "breaks": "auto", "header": "none", "footer": "none", "svgViewBox": true,
-            |"pageMarginLeft": 20, "pageMarginRight": 20, "pageMarginTop": 20, "pageMarginBottom": 20}
+            |"pageMarginLeft": 20, "pageMarginRight": 20, "pageMarginTop": 20, "pageMarginBottom": 20,
+            |"svgAdditionalAttribute": ["fing@startid"]}
                 """.trimMargin()
             tk.setOptions(options)
             tk.redoLayout("{}")
-            ScorePage.of((1..tk.pageCount).map { tk.renderToSvg(it) })
+            val colors = if (fingering.show) Fingering.colors(xml) else emptyMap()
+            ScorePage.of((1..tk.pageCount).map { Fingering.colorSvg(tk.renderToSvg(it), colors) })
         }
+
+    override suspend fun noteAt(
+        score: LoadedScore,
+        noteId: String,
+        fingering: FingeringView,
+    ): FingeredNote? = withContext(thread) { Fingering.noteOf(drawn(raw(score.info), fingering), noteId) }
 
     private fun toolkit(): VerovioToolkit = toolkit ?: VerovioToolkit(unpackResources().absolutePath).also { toolkit = it }
 

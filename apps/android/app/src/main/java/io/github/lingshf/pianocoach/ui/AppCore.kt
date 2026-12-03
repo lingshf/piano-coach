@@ -12,11 +12,15 @@ import io.github.lingshf.pianocoach.playback.PianoOutput
 import io.github.lingshf.pianocoach.playback.Synth
 import io.github.lingshf.pianocoach.practice.PracticeController
 import io.github.lingshf.pianocoach.practice.TempoController
+import io.github.lingshf.pianocoach.score.FingeringStore
+import io.github.lingshf.pianocoach.score.FingeringView
 import io.github.lingshf.pianocoach.score.LoadedScore
+import io.github.lingshf.pianocoach.score.MemoryFingeringStore
 import io.github.lingshf.pianocoach.score.PrivateFolderState
 import io.github.lingshf.pianocoach.score.ScoreBackend
 import io.github.lingshf.pianocoach.score.ScoreInfo
 import io.github.lingshf.pianocoach.score.ScorePage
+import io.github.lingshf.pianocoach.score.UnreadableFingeringException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -52,6 +56,8 @@ import pianocoach.profile.ProfileList
 import pianocoach.profile.Profiles
 import pianocoach.profile.ScoreZoom
 import pianocoach.score.ExpectedEvent
+import pianocoach.score.FingerMarks
+import pianocoach.score.FingeredNote
 import pianocoach.score.HandSelection
 import pianocoach.score.ImportDetails
 import pianocoach.score.LibraryCatalog
@@ -168,6 +174,19 @@ data class AppUiState(
     val tempoReport: TempoReport? = null,
     /** The profile's best stars on this score before the session in [report] was saved (R9.4), to say when it beats them. */
     val bestBefore: Int? = null,
+    /** Fingering is drawn on the score (docs/fingering.md); the user's own, else the score's, else suggested. */
+    val showFingering: Boolean = true,
+    /** The note the user tapped to set its finger, while the finger picker is open. */
+    val fingerPick: FingerPick? = null,
+    /** The user's fingering could not be read or saved. */
+    val fingeringError: String? = null,
+)
+
+/** A tapped note for the finger picker; [marked] when the user set its finger before. */
+data class FingerPick(
+    val noteId: String,
+    val note: FingeredNote,
+    val marked: Boolean,
 )
 
 /** The profiles (D11): [list] is null until read. */
@@ -214,6 +233,7 @@ class AppCore(
     /** The profiles and each one's history (D11); by default one profile whose history is [historyStore]. */
     private val profileStore: ProfileStore = MemoryProfileStore(historyStore),
     private val newProfileId: () -> String = { UUID.randomUUID().toString() },
+    private val fingeringStore: FingeringStore = MemoryFingeringStore(),
 ) {
     companion object {
         private const val CLOSE_SAVE_MS = 3_000L
@@ -365,8 +385,17 @@ class AppCore(
     /** The profiles, the active one and whether the profiles dialog is open. */
     val profiles: StateFlow<ProfilesState> = _profiles.asStateFlow()
 
+    /** The user's fingers on every piece; [marksWritable] is false while unreadable marks are still in their file. */
+    private var marks = FingerMarks.empty()
+    private var marksWritable = true
+    private val fingeringWrites = Mutex()
+
+    /** Fingering as drawn on [info] now. */
+    private fun fingeringView(info: ScoreInfo): FingeringView = FingeringView(_ui.value.showFingering, marks.of(historyId(info)))
+
     init {
         _ui.update { it.copy(audioError = synth.start()) }
+        scope.launch { readFingering() }
         scope.launch {
             var previous: PianoOutput.Ready? = null
             pianoOut.collectLatest { out ->
@@ -492,13 +521,14 @@ class AppCore(
                 following = true,
                 report = null,
                 tempoReport = null,
+                fingerPick = null,
             )
         }
         loadJob =
             scope.launch {
                 val score =
                     try {
-                        backend.load(info)
+                        backend.load(info, fingeringView(info))
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -628,6 +658,7 @@ class AppCore(
                     list.firstOrNull()?.let(::selectScore)
                 }
                 clearHistory(historyId(info))
+                if (marksWritable && marks.forget(historyId(info))) saveMarks()
                 val failed = clearInOtherProfiles(historyId(info))
                 if (failed != null) {
                     _ui.update {
@@ -653,6 +684,92 @@ class AppCore(
                 "The saved details of ${bad.joinToString { it.title }} could not be read. They are kept in the app's storage; " +
                     "the file's own title is shown until you save the details again."
             }
+
+    private suspend fun readFingering() {
+        val before = loaded?.let { fingeringView(it.info) }
+        val show = runCatching { fingeringStore.readShow() }.getOrDefault(true)
+        val error =
+            try {
+                marks = fingeringStore.readMarks()
+                null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Marks still in their file are not overwritten by an empty set.
+                marksWritable = e is UnreadableFingeringException && e.setAside
+                "${e.message ?: "Your fingering could not be read"}. The score's own and suggested fingers are shown."
+            }
+        _ui.update { it.copy(showFingering = show, fingeringError = error ?: it.fingeringError) }
+        if (loaded?.let { fingeringView(it.info) } != before) viewport?.let(::render)
+    }
+
+    /** Shows or hides fingering on the score; practice and its place stay as they are. */
+    fun setShowFingering(show: Boolean) {
+        if (show == _ui.value.showFingering) return
+        _ui.update { it.copy(showFingering = show, fingerPick = null) }
+        viewport?.let(::render)
+        scope.launch {
+            try {
+                fingeringWrites.withLock { fingeringStore.writeShow(show) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _ui.update { it.copy(fingeringError = "Could not save the fingering setting: ${e.message ?: "unknown error"}") }
+            }
+        }
+    }
+
+    /** A tap on note [noteId] of the practice score opens the finger picker for it while fingering is shown. */
+    fun onNoteTapped(noteId: String) {
+        val ui = _ui.value
+        val score = loaded ?: return
+        if (ui.screen != Screen.PRACTICE || !ui.showFingering || ui.demoPlaying) return
+        val sel = selection
+        val view = fingeringView(score.info)
+        scope.launch {
+            val note =
+                try {
+                    backend.noteAt(score, noteId, view)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    null
+                } ?: return@launch
+            if (sel != selection || loaded !== score) return@launch
+            _ui.update { it.copy(fingerPick = FingerPick(noteId, note, note.index in marks.of(historyId(score.info)))) }
+        }
+    }
+
+    /** Sets the picked note's finger (0 for none), or with null goes back to the score's or the suggested one. */
+    fun setFinger(finger: Int?) {
+        val pick = _ui.value.fingerPick ?: return
+        val score = loaded ?: return
+        _ui.update { it.copy(fingerPick = null) }
+        if (!marksWritable) {
+            _ui.update { it.copy(fingeringError = "Your fingering could not be read, so a new finger is not saved over it.") }
+            return
+        }
+        marks.set(historyId(score.info), pick.note.index, pick.note.pitch, finger)
+        viewport?.let(::render)
+        saveMarks()
+    }
+
+    fun dismissFingerPick() = _ui.update { it.copy(fingerPick = null) }
+
+    fun dismissFingeringError() = _ui.update { it.copy(fingeringError = null) }
+
+    private fun saveMarks() {
+        val copy = FingerMarks.decode(marks.encode())
+        scope.launch {
+            try {
+                fingeringWrites.withLock { fingeringStore.writeMarks(copy) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _ui.update { it.copy(fingeringError = "Could not save your fingering: ${e.message ?: "unknown error"}") }
+            }
+        }
+    }
 
     fun dismissImportError() {
         _ui.update { it.copy(importError = null) }
@@ -731,7 +848,7 @@ class AppCore(
             scope.launch {
                 val pages =
                     try {
-                        backend.render(score, v.first, v.second, v.third)
+                        backend.render(score, v.first, v.second, v.third, fingeringView(score.info))
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
