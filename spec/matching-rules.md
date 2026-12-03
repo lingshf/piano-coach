@@ -326,8 +326,8 @@ into a section. They are read from wrong-note counts only and never change gradi
    current-measure highlight. The tint clears when practice starts.
 7. **Practise these measures.** The hands are the reported session's hands (from the report) or the piece's current
    hands setting (from History). If any hotspot measure has no expected event for those hands (possible in History,
-   whose counts come from all hands), the hands become both hands instead, so the section always contains every
-   hotspot measure. *M* is the list of distinct written measure numbers among the expected events of those hands,
+   whose counts come from all hands), the hands become both hands instead, so the hands always play every hotspot
+   measure the section is built from (all hotspots, or only the worst under the long-range fallback below). *M* is the list of distinct written measure numbers among the expected events of those hands,
    ascending. For a range of written measures *lo*–*hi*:
    - `from` is the largest measure in *M* below *lo*, or the smallest measure in *M* when there is none;
    - `to` is the smallest measure in *M* above *hi*, or the largest measure in *M* when there is none;
