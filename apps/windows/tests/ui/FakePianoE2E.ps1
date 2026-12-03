@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   End-to-end check of the published app with the fake piano (no MIDI hardware, no sound), driven by UI Automation.
 .DESCRIPTION
@@ -852,7 +852,8 @@ try {
     # docs/ux.md Navigation: Library -> piece detail (titles, attribution, settings card, Start) -> practice; Back returns to the detail.
     $credit = Wait-Until { $t = (Find-Once 'DetailAttribution').Current.Name; if ($t) { $t } } 60 'the Gymnopédie detail page'
     Check ($credit -eq 'Satie, Gymnopédie No. 1 (1888) · from PDMX / MuseScore.com · CC0 1.0') "Open shows the piece detail with its attribution: $credit"
-    Check ((Find-Once 'DetailTitle').Current.Name -like '*Gymnop*') "the detail page shows the title: $((Find-Once 'DetailTitle').Current.Name)"
+    $titles = "$((Find-Once 'DetailTitle').Current.Name) / $((Find-Once 'DetailSubtitle').Current.Name)"
+    Check ($titles -eq '吉诺佩蒂 第1号 / Gymnopédie No. 1') "the detail page shows both titles: $titles"
     Check ([bool](Find-Once 'HandsBox') -and -not (Find-Once 'ScoreBox')) 'the detail page has the practice settings card (no score picker)'
     Check ([bool](Find-Once 'DetailListen') -and [bool](Find-Once 'DetailMore')) 'the detail page offers Listen and the score tools'
     Shot 'w24-detail' 1000
