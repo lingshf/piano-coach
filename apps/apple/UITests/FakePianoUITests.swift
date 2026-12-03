@@ -492,6 +492,8 @@ final class FakePianoUITests: XCTestCase {
     }
 
     private func assertReportRow(_ title: String, _ value: String, line: UInt = #line) {
+        // A row far down a report's list may not exist until the list scrolls to it.
+        app.reveal(app.staticTexts[title])
         let cell = app.cells.containing(NSPredicate(format: "label == %@", title)).firstMatch
         let scope: XCUIElement = cell.exists ? cell : app
         let match = scope.descendants(matching: .any).matching(

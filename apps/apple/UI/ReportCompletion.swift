@@ -25,6 +25,7 @@ struct MostMistakesSection: View {
                 ForEach(focus.mostMistakes, id: \.measure) { item in
                     Text("Measure \(item.measure) · \(item.errors)")
                         .accessibilityLabel("Measure \(item.measure): \(item.errors) wrong")
+                        .accessibilityIdentifier("reportMostMistakes")
                 }
                 if let range = focus.range, let title = focus.rangeTitle {
                     Button {
@@ -35,7 +36,6 @@ struct MostMistakesSection: View {
                     .accessibilityIdentifier("reportPractiseMeasures")
                 }
             }
-            .accessibilityIdentifier("reportMostMistakes")
         }
     }
 }
