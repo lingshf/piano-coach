@@ -137,6 +137,8 @@ struct FingeringTests {
         #expect(page.fingerTarget(at: Point(22, 22), slop: 5, accepts: any) == "n1", "the note itself")
         #expect(page.fingerTarget(at: Point(500, 400), slop: 5, accepts: any) == nil)
         #expect(page.fingerTarget(at: Point(15, 15), slop: 5, accepts: { $0 != "n1" }) == nil)
+        #expect(page.fingerings(in: Rect(x: 0, y: 0, width: 500, height: 500)).count == page.fingerings.count)
+        #expect(page.fingerings(in: Rect(x: 0, y: 0, width: 50, height: 50)).isEmpty)
     }
 
     @Test func marksRoundTripAndSkipBadEntries() throws {

@@ -510,4 +510,13 @@ extension ScorePage {
         }
         return best?.id
     }
+
+    /// The finger numbers whose middle lies within `area` (page units), e.g. the current system's extent.
+    public func fingerings(in area: Rect) -> [FingerSpot] {
+        fingerings.filter { spot in
+            let x = spot.box.minX + spot.box.width / 2
+            let y = spot.box.minY + spot.box.height / 2
+            return x >= area.minX && x <= area.maxX && y >= area.minY && y <= area.maxY
+        }
+    }
 }

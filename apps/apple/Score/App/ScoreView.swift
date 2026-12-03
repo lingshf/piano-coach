@@ -339,7 +339,7 @@ private struct PageCanvas: View {
         }
         .frame(width: width, height: height)
         .accessibilityHidden(true)
-        .modifier(NoteTaps(page: page, scale: scale, onNoteTap: onNoteTap))
+        .modifier(NoteTaps(page: page, scale: scale, system: follow?.system, onNoteTap: onNoteTap))
         .background(alignment: .topLeading) {
             // The current system's whole extent (everything above and below its staves), for UI tests.
             if let follow {
@@ -411,10 +411,13 @@ private struct PageCanvas: View {
     }
 }
 
-/// Taps on a page's notes and finger numbers (A25), and an accessibility element on each finger number.
+/// Taps on a page's notes and finger numbers (A25), and an accessibility element on each finger number of the
+/// current system: the fingers for what is played now, without thousands of elements on a long score.
 private struct NoteTaps: ViewModifier {
     let page: ScorePage
     let scale: Double
+    /// The current system's extent when it is on this page.
+    let system: Rect?
     let onNoteTap: (accepts: (String) -> Bool, tap: (String) -> Void)?
 
     func body(content: Content) -> some View {
@@ -428,8 +431,10 @@ private struct NoteTaps: ViewModifier {
                     }
                 }
                 .overlay(alignment: .topLeading) {
-                    FingerElements(spots: page.fingerings, scale: scale) { id in onNoteTap.tap(id) }
-                        .equatable()
+                    FingerElements(spots: system.map { page.fingerings(in: $0) } ?? [], scale: scale) { id in
+                        onNoteTap.tap(id)
+                    }
+                    .equatable()
                 }
         } else {
             content
