@@ -920,8 +920,14 @@ try {
     Check (@(Saved-History | Where-Object mode -eq 'Tempo').Count -eq 0 -and (Saved-History).Count -eq 2) 'deleting a session removes it from the list and the file'
     Stop-Process -Id $proc.Id
     $proc.WaitForExit()
+    # A display.json of the wrong shape must not stop the app: it starts in the system theme and says so.
+    $displayFile = Join-Path $historyDir 'display.json'
+    Set-Content $displayFile '[]'
     $proc = Start-Process -FilePath $App -PassThru
     $script:Window = Wait-Until { App-Window } 60 'the restarted app window'
+    Wait-Until { Find-Name 'Display settings could not be read' } 30 'the display settings warning' | Out-Null
+    Check (-not $proc.HasExited) 'an unusable display.json still starts the app, with a warning'
+    Remove-Item $displayFile
     Wait-Until { (History-Items).Count } 30 'the history after a restart' | Out-Null
     $kept = History-Items
     Check ($kept.Count -eq 2 -and @($kept | Where-Object { $_ -like '* · Wait · *' }).Count -eq 2) "after a restart the history still holds the two wait sessions: $kept"
