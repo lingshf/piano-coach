@@ -921,7 +921,16 @@ try {
     Stop-Process -Id $proc.Id
     $proc.WaitForExit()
     # A display.json of the wrong shape must not stop the app: it starts in the system theme and says so.
+    # Only a missing file is a first run: a folder in its place is reported too.
     $displayFile = Join-Path $historyDir 'display.json'
+    New-Item -ItemType Directory $displayFile | Out-Null
+    $proc = Start-Process -FilePath $App -PassThru
+    $script:Window = Wait-Until { App-Window } 60 'the restarted app window'
+    Wait-Until { Find-Name 'Display settings could not be read' } 30 'the display settings warning for a folder' | Out-Null
+    Check (-not $proc.HasExited) 'a folder named display.json starts the app with a warning'
+    Stop-Process -Id $proc.Id
+    $proc.WaitForExit()
+    Remove-Item $displayFile
     Set-Content $displayFile '[]'
     $proc = Start-Process -FilePath $App -PassThru
     $script:Window = Wait-Until { App-Window } 60 'the restarted app window'

@@ -43,13 +43,9 @@ public sealed partial class MainWindow
     /// <summary>The saved theme; the system theme when none was saved yet, or with the problem when the file is unusable.</summary>
     internal static (ElementTheme Theme, string? Problem) LoadTheme(string file)
     {
-        if (!File.Exists(file))
-        {
-            return (ElementTheme.Default, null);
-        }
-
         try
         {
+            // Only a missing file is a first run; anything else in its place (a folder, a locked file) is reported.
             using var doc = JsonDocument.Parse(File.ReadAllText(file));
             if (doc.RootElement.ValueKind != JsonValueKind.Object
                 || !doc.RootElement.TryGetProperty("theme", out var t) || t.ValueKind != JsonValueKind.String)
@@ -59,6 +55,10 @@ public sealed partial class MainWindow
 
             var i = Array.IndexOf(ThemeNames, t.GetString());
             return i >= 0 ? (Themes[i], null) : (ElementTheme.Default, $"unknown theme \"{t.GetString()}\"");
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return (ElementTheme.Default, null);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
