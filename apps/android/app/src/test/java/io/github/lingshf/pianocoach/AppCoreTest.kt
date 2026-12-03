@@ -1,11 +1,14 @@
 package io.github.lingshf.pianocoach
 
 import io.github.lingshf.pianocoach.playback.Synth
+import io.github.lingshf.pianocoach.score.FingeringView
 import io.github.lingshf.pianocoach.score.LoadedScore
+import io.github.lingshf.pianocoach.score.MemoryFingeringStore
 import io.github.lingshf.pianocoach.score.ScoreBackend
 import io.github.lingshf.pianocoach.score.ScoreInfo
 import io.github.lingshf.pianocoach.score.ScorePage
 import io.github.lingshf.pianocoach.ui.AppCore
+import io.github.lingshf.pianocoach.ui.FingerPick
 import io.github.lingshf.pianocoach.ui.PracticeMode
 import io.github.lingshf.pianocoach.ui.PracticeShortcut
 import io.github.lingshf.pianocoach.ui.Screen
@@ -28,6 +31,9 @@ import pianocoach.input.KeyEvent
 import pianocoach.practice.Section
 import pianocoach.score.Bilingual
 import pianocoach.score.ExpectedEventBuilder
+import pianocoach.score.FingerMark
+import pianocoach.score.FingerMarks
+import pianocoach.score.FingeredNote
 import pianocoach.score.HandSelection
 import pianocoach.score.ImportDetails
 import pianocoach.score.LibraryCatalog
@@ -111,6 +117,29 @@ class AppCoreTest {
         /** Engraved pages to return at once, through the engine's own page reading. */
         var svgs: List<String>? = null
 
+        /** The fingering each render was asked to draw, in order. */
+        val fingerings = mutableListOf<FingeringView>()
+
+        /** The notes [noteAt] knows, by id. */
+        var fingered = mapOf<String, FingeredNote>()
+
+        override suspend fun render(
+            score: LoadedScore,
+            widthDp: Int,
+            heightDp: Int,
+            scale: Int,
+            fingering: FingeringView,
+        ): List<ScorePage> {
+            fingerings += fingering
+            return render(score, widthDp, heightDp, scale)
+        }
+
+        override suspend fun noteAt(
+            score: LoadedScore,
+            noteId: String,
+            fingering: FingeringView,
+        ) = fingered[noteId]
+
         fun pending(asset: String) = loads.last { it.first == asset }.second
 
         fun finishLoad(score: LoadedScore) = pending(score.info.asset).complete(score)
@@ -165,9 +194,10 @@ class AppCoreTest {
         val synth: FakeSynth = FakeSynth(),
         clock: () -> Long = { 1000 },
         demoContext: CoroutineContext = EmptyCoroutineContext,
+        val fingering: MemoryFingeringStore = MemoryFingeringStore(),
     ) {
         val keys = MutableSharedFlow<KeyEvent>(extraBufferCapacity = 64)
-        val core = AppCore(scope.backgroundScope, backend, synth, keys, clockMs = clock, demoContext = demoContext)
+        val core = AppCore(scope.backgroundScope, backend, synth, keys, clockMs = clock, demoContext = demoContext, fingeringStore = fingering)
 
         fun expected() =
             core.practice.view.value!!
@@ -180,8 +210,9 @@ class AppCoreTest {
         vararg scores: LoadedScore,
         synth: FakeSynth = FakeSynth(),
         clock: () -> Long = { 1000 },
+        fingering: MemoryFingeringStore = MemoryFingeringStore(),
     ): Harness {
-        val h = Harness(this, FakeBackend(scores.toList()), synth, clock)
+        val h = Harness(this, FakeBackend(scores.toList()), synth, clock, fingering = fingering)
         runCurrent()
         return h
     }
@@ -750,6 +781,110 @@ class AppCoreTest {
             assertTrue("count-in and metronome clicks", clicks.size > v.countInBeats + report.totalEvents - 1)
             assertTrue("every click is released", synth.off.count { it == AppCore.CLICK || it == AppCore.CLICK_ACCENT } >= clicks.size)
             assertTrue("clicks are not graded or practised notes", synth.on.none { it in v.nextEvent!!.pitches })
+        }
+
+    @Test
+    fun fingeringIsToggledAndSavedWithoutRestartingPractice() =
+        runTest(UnconfinedTestDispatcher()) {
+            val h = harness(cMajor)
+            h.backend.svgs = emptyList()
+            h.backend.finishLoad(cMajor)
+            runCurrent()
+            h.core.setViewport(800, 600, 42)
+            runCurrent()
+            assertEquals(FingeringView(true), h.backend.fingerings.last())
+            h.expected().forEach { h.play(it) }
+            val cursor =
+                h.core.practice.view.value!!
+                    .cursor
+            assertEquals(1, cursor)
+
+            h.core.setShowFingering(false)
+            runCurrent()
+            assertFalse(h.core.ui.value.showFingering)
+            assertEquals("drawn again without fingering", FingeringView(false), h.backend.fingerings.last())
+            assertFalse("the setting is kept", h.fingering.show)
+            assertEquals(
+                "practice keeps its place",
+                cursor,
+                h.core.practice.view.value!!
+                    .cursor,
+            )
+        }
+
+    @Test
+    fun aTappedNoteGetsTheUsersFingerUntilReset() =
+        runTest(UnconfinedTestDispatcher()) {
+            val h = harness(cMajor)
+            h.backend.svgs = emptyList()
+            h.backend.fingered = mapOf("e4" to FingeredNote(2, "E4", 3))
+            h.backend.finishLoad(cMajor)
+            runCurrent()
+            h.core.setViewport(800, 600, 42)
+            h.core.onNoteTapped("e4")
+            runCurrent()
+            assertNull("only on the practice screen", h.core.ui.value.fingerPick)
+
+            h.core.navigate(Screen.PRACTICE)
+            h.core.onNoteTapped("e4")
+            runCurrent()
+            assertEquals(FingerPick("e4", FingeredNote(2, "E4", 3), marked = false), h.core.ui.value.fingerPick)
+            h.core.setFinger(2)
+            runCurrent()
+            assertNull(h.core.ui.value.fingerPick)
+            val piece = AppCore.historyId(cMajor.info)
+            assertEquals(
+                mapOf(2 to FingerMark("E4", 2)),
+                h.backend.fingerings
+                    .last()
+                    .marks,
+            )
+            assertEquals(mapOf(2 to FingerMark("E4", 2)), FingerMarks.decode(h.fingering.marks!!).of(piece))
+
+            h.core.onNoteTapped("e4")
+            runCurrent()
+            assertTrue(
+                "the picker knows the finger is the user's",
+                h.core.ui.value.fingerPick!!
+                    .marked,
+            )
+            h.core.setFinger(null)
+            runCurrent()
+            assertEquals(
+                emptyMap<Int, FingerMark>(),
+                h.backend.fingerings
+                    .last()
+                    .marks,
+            )
+            assertEquals(emptyMap<Int, FingerMark>(), FingerMarks.decode(h.fingering.marks!!).of(piece))
+
+            h.core.setShowFingering(false)
+            h.core.onNoteTapped("e4")
+            runCurrent()
+            assertNull("no picker while fingering is hidden", h.core.ui.value.fingerPick)
+        }
+
+    @Test
+    fun unreadableFingeringIsReportedAndNeverOverwritten() =
+        runTest(UnconfinedTestDispatcher()) {
+            val h = harness(cMajor, fingering = MemoryFingeringStore(marks = "not json"))
+            h.backend.fingered = mapOf("e4" to FingeredNote(2, "E4", null))
+            h.backend.finishLoad(cMajor)
+            runCurrent()
+            assertTrue(
+                h.core.ui.value.fingeringError!!
+                    .startsWith("Your fingering could not be read"),
+            )
+            h.core.navigate(Screen.PRACTICE)
+            h.core.onNoteTapped("e4")
+            runCurrent()
+            h.core.setFinger(1)
+            runCurrent()
+            assertEquals("not json", h.fingering.marks)
+            assertTrue(
+                h.core.ui.value.fingeringError!!
+                    .contains("not saved"),
+            )
         }
 
     @Test
