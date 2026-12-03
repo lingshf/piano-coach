@@ -18,7 +18,7 @@ public sealed class FingerMarks
     /// <summary>The marks in <paramref name="file"/>; none when it does not exist. Unusable entries are left out.</summary>
     /// <exception cref="IOException">The file exists but cannot be read.</exception>
     /// <exception cref="UnauthorizedAccessException">The file exists but cannot be read.</exception>
-    /// <exception cref="JsonException">The file is not JSON.</exception>
+    /// <exception cref="JsonException">The file is not JSON or not a JSON object.</exception>
     public static FingerMarks Load(string file)
     {
         string text;
@@ -32,7 +32,12 @@ public sealed class FingerMarks
         }
 
         var pieces = new Dictionary<string, Dictionary<int, FingerMark>>(StringComparer.Ordinal);
-        if (JsonNode.Parse(text)?["pieces"] is JsonObject all)
+        if (JsonNode.Parse(text) is not JsonObject root)
+        {
+            throw new JsonException("The fingering file is not a JSON object");
+        }
+
+        if (root["pieces"] is JsonObject all)
         {
             foreach (var (piece, notes) in all)
             {
@@ -45,8 +50,8 @@ public sealed class FingerMarks
                 foreach (var (key, mark) in marks)
                 {
                     if (int.TryParse(key, out var index) && index >= 0
-                        && mark?["pitch"] is JsonValue p && p.TryGetValue<string>(out var pitch)
-                        && mark["finger"] is JsonValue f && f.TryGetValue<int>(out var finger) && finger is >= 0 and <= 5)
+                        && mark is JsonObject m && m["pitch"] is JsonValue p && p.TryGetValue<string>(out var pitch)
+                        && m["finger"] is JsonValue f && f.TryGetValue<int>(out var finger) && finger is >= 0 and <= 5)
                     {
                         map[index] = new FingerMark(pitch, finger);
                     }

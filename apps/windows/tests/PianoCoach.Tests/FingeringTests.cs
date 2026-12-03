@@ -110,9 +110,27 @@ public sealed class FingeringTests
         var file = Path.GetTempFileName();
         try
         {
-            File.WriteAllText(file, """{"pieces": {"p": {"0": {"pitch": "C4", "finger": 9}, "x": {"pitch": "C4", "finger": 1}, "2": {"pitch": "E4", "finger": 3}}, "q": []}}""");
+            File.WriteAllText(file, """{"pieces": {"p": {"0": {"pitch": "C4", "finger": 9}, "x": {"pitch": "C4", "finger": 1}, "2": {"pitch": "E4", "finger": 3}, "3": [], "4": "C4", "5": null}, "q": []}}""");
             Assert.Equal(new Dictionary<int, FingerMark> { [2] = new("E4", 3) }, FingerMarks.Load(file).Of("p"));
             Assert.Empty(FingerMarks.Load(file).Of("q"));
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("\"marks\"")]
+    [InlineData("null")]
+    public void AFileThatIsNotAnObjectIsReportedAsUnreadable(string json)
+    {
+        var file = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(file, json);
+            Assert.ThrowsAny<System.Text.Json.JsonException>(() => FingerMarks.Load(file));
         }
         finally
         {

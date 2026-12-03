@@ -47,6 +47,14 @@ public static class PcWin {
     System.Threading.Thread.Sleep(holdMs);
     keybd_event((byte)key, 0, 2 /* KEYEVENTF_KEYUP */, UIntPtr.Zero);
   }
+  [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] static extern void mouse_event(uint flags, int x, int y, uint data, UIntPtr extra);
+  // A real left click at a screen point (physical pixels), like a user with a mouse.
+  public static void ClickAt(int x, int y) {
+    SetCursorPos(x, y); System.Threading.Thread.Sleep(100);
+    mouse_event(2 /* LEFTDOWN */, 0, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(60);
+    mouse_event(4 /* LEFTUP */, 0, 0, 0, UIntPtr.Zero);
+  }
   [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int cx, uint flags);
   delegate bool EnumProc(IntPtr h, IntPtr l);
   [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc p, IntPtr l);
@@ -466,8 +474,38 @@ try {
     [void][PcWin]::SetForegroundWindow([IntPtr]$script:Window.Current.NativeWindowHandle); [PcWin]::Tap([char]27, 30)
     Check ($on -and $back -eq 'On') 'Settings › Display shows fingering again, saves it and the ⋯ menu follows'
     Shot 'fingering-on' 1500
-    [void][PcWin]::SetWindowPos($hw, [IntPtr]::Zero, 0, 0, $was.R - $was.L, $was.B - $was.T, 0x0016)
-    Start-Sleep -Milliseconds 800
+    # docs/fingering.md: clicking a note with the mouse offers its finger; the choice is drawn and saved for the piece,
+    # and "Use the score's or suggested finger" removes it again.
+    # A menu item of this app by AutomationId or name; the flyout's popup may be outside the window's UIA subtree.
+    function Find-Flyout([string]$Id, [string]$Name) {
+        $c = if ($Id) { New-Object $PC ($AE::AutomationIdProperty, $Id) } else { New-Object $PC ($AE::NameProperty, $Name) }
+        $e = $script:Window.FindFirst('Descendants', $c)
+        if ($e) { return $e }
+        $AE::RootElement.FindFirst('Descendants', (New-Object System.Windows.Automation.AndCondition($c, (New-Object $PC ($AE::ProcessIdProperty, $proc.Id)))))
+    }
+    function Mouse-Click($e) {
+        $r = $e.Current.BoundingRectangle
+        [PcWin]::ClickAt([int]($r.X + ($r.Width / 2)), [int]($r.Y + ($r.Height / 2)))
+    }
+    function Click-FirstNote {
+        if (-not (Find-Once 'PracticeChip')) { Go-Page 'Practice' }
+        $at = Wait-Until { if ((Find 'ScoreScroller').Current.HelpText -match 'first note at (-?\d+),(-?\d+)') { , @([int]$Matches[1], [int]$Matches[2]) } } 15 'the first note''s position'
+        $view = (Find 'ScoreScroller').Current.BoundingRectangle
+        [void][PcWin]::SetForegroundWindow([IntPtr]$script:Window.Current.NativeWindowHandle); Start-Sleep -Milliseconds 300
+        [PcWin]::ClickAt([int]($view.X + ($at[0] * $dpi)), [int]($view.Y + ($at[1] * $dpi)))
+        Wait-Until { Find-Flyout 'Finger3' '' } 10 'the finger menu after a mouse click on the first note' | Out-Null
+    }
+    $fingerFile = Join-Path $historyDir 'fingering.json'
+    Click-FirstNote
+    Mouse-Click (Find-Flyout 'Finger3' '')
+    $saved = Wait-Until { $j = Get-Content $fingerFile -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json; $m = @($j.pieces.'bundled:c-major-scale.musicxml'.PSObject.Properties)[0]; if ($m -and $m.Value.finger -eq 3) { "note $($m.Name) $($m.Value.pitch)" } } 15 'finger 3 to be saved'
+    Shot 'fingering-marked' 1500
+    Check ([bool]$saved) "a mouse click on the first note offers its fingers; finger 3 is drawn and saved for the piece ($saved)"
+    Click-FirstNote
+    $three = (Find-Flyout 'Finger3' '').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState
+    Mouse-Click (Wait-Until { $r = Find-Flyout '' "Use the score's or suggested finger"; if ($r -and $r.Current.IsEnabled) { $r } } 10 'the reset item enabled')
+    $cleared = Wait-Until { $j = Get-Content $fingerFile -Raw | ConvertFrom-Json; if (@($j.pieces.PSObject.Properties).Count -eq 0) { $true } } 15 'the mark to be removed'
+    Check ($three -eq 'On' -and [bool]$cleared) "the menu shows the note's finger 3 ($three); Use the score's or suggested finger removes the saved mark"    Start-Sleep -Milliseconds 800
     # Pause the whole-piece practice started above: step 4's piano plays the scale on connecting, which would otherwise
     # complete it and add a fourth history entry.
     (Find 'PauseButton').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()

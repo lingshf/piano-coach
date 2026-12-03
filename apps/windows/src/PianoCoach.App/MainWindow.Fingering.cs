@@ -74,12 +74,12 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>The score as it is drawn for <paramref name="piece"/>: with fingering (or none) and note ids; as it is if it cannot be read.</summary>
-    private string WithFingering(string piece, string musicXml)
+    /// <summary>The score as it is drawn: with fingering (or none) and note ids; as it is if it cannot be read. Safe off the UI thread.</summary>
+    private static string WithFingering(string musicXml, IReadOnlyDictionary<int, FingerMark> marks, bool show)
     {
         try
         {
-            return Fingering.Decorate(musicXml, Marks.Of(piece), _showFingering);
+            return Fingering.Decorate(musicXml, marks, show);
         }
         catch (Exception ex) when (ex is XmlException or FormatException)
         {
@@ -90,8 +90,9 @@ public sealed partial class MainWindow
     /// <summary>Loads a practice score drawn with its fingering; <see cref="CommitScore"/> keeps the plain score for changes.</summary>
     private async Task<ScoreDocument> LoadWithFingeringAsync(ScoreLoader loader, ScoreEntry entry, string musicXml)
     {
-        var piece = entry.Piece.Id;
-        var shown = await Task.Run(() => WithFingering(piece, musicXml));
+        var marks = Marks.Of(entry.Piece.Id); // read here: a warning about the file is shown on the UI thread
+        var show = _showFingering;
+        var shown = await Task.Run(() => WithFingering(musicXml, marks, show));
         var doc = await loader.LoadAsync(shown, Score.WantedPageWidth);
         _plainXmlOf.AddOrUpdate(doc, musicXml);
         return doc;
@@ -126,7 +127,9 @@ public sealed partial class MainWindow
             return;
         }
 
-        var xml = await Task.Run(() => WithFingering(piece, plain));
+        var marks = Marks.Of(piece);
+        var show = _showFingering;
+        var xml = await Task.Run(() => WithFingering(plain, marks, show));
         if (!ReferenceEquals(score, _score) || _quickFix is not null)
         {
             return; // another score, or quick fix draws its own; the next load uses the new fingering
