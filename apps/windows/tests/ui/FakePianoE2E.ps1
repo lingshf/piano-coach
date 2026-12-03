@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   End-to-end check of the published app with the fake piano (no MIDI hardware, no sound), driven by UI Automation.
 .DESCRIPTION
@@ -117,7 +117,8 @@ $PageOf = @{}
 foreach ($id in 'RefreshButton', 'DeviceBox', 'ConnectButton', 'DisconnectButton', 'DeviceStatus', 'MidiActivity', 'ManageProfilesButton', 'AboutButton') { $PageOf[$id] = 'Settings' }
 foreach ($id in 'HistoryList', 'DeleteHistoryButton', 'ClearHistoryButton', 'HistoryStatus', 'RecordsSummary') { $PageOf[$id] = 'Records' }
 foreach ($id in 'TodayText', 'HomeContinue') { $PageOf[$id] = 'Home' }
-foreach ($id in 'LibrarySearch', 'LibraryList', 'LibraryCount', 'LibraryOpen', 'LibraryLevel', 'LibrarySort') { $PageOf[$id] = 'Library' }
+foreach ($id in 'LibrarySearch', 'LibraryList', 'LibraryCount', 'LibraryOpen', 'LibraryLevel', 'LibrarySort', 'LibraryAdd') { $PageOf[$id] = 'Library' }
+foreach ($id in 'SettingsImport', 'SettingsOmrImport') { $PageOf[$id] = 'Settings' }
 foreach ($id in 'NavHome', 'NavLibrary', 'NavRecords', 'NavSettings', 'ProfileButton', 'DevicePill') { $PageOf[$id] = 'Shell' }
 foreach ($id in 'RestartButton', 'DemoButton', 'ProgressText', 'ReportText', 'LastResultText', 'KeyMapText', 'FollowButton', 'ScoreScroller',
     'TempoInfo', 'StartButton', 'PauseButton', 'ScoreAttribution', 'VerovioNotices', 'PracticeChip', 'PracticeMore', 'KeyboardToggle', 'ViewMore') { $PageOf[$id] = 'Practice' }
@@ -819,6 +820,11 @@ try {
     Check (-not $missing) "About shows the shipped notices of every component compiled into Verovio (missing: $missing)"
     Shot '7-about'
     Click 'CloseButton'
+    Check ([bool](Find 'SettingsImport') -and [bool](Find-Once 'SettingsOmrImport')) 'Settings has the score import entries'
+    Shot 'w24-settings-page' 800
+    Go-Page 'Home'
+    Wait-Until { Find-Once 'TodayText' } 15 'the home page' | Out-Null
+    Shot 'w24-home' 800
 
     # The song library (D12): both titles, pinyin search and tag filters; opening a piece loads it with its attribution.
     $current = (Find 'ScoreBox').GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection()[0].Current.Name
@@ -836,14 +842,29 @@ try {
     (Wait-Until { Find 'Tag-japan' } 10 'the Japan tag').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
     $japan = Wait-Until { $t = Text 'LibraryCount'; if ($t -match '^(\d+) of') { if ([int]$Matches[1] -lt $all -and [int]$Matches[1] -gt 0) { $t } } } 10 'the Japan tag to narrow the list'
     Check ([bool]$japan) "a tag filter narrows the library: $japan"
+    Check ([bool](Find-Once 'LibraryAdd')) 'the library has the + import menu'
     Shot '7b-library' 800
     (Find 'Tag-japan').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
     Set-Text 'LibrarySearch' 'satie'
     $row = Wait-Until { $r = @(Library-Rows); if ($r.Count -eq 1) { $r[0] } } 10 "'satie' to leave one piece"
     $row.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
     Click 'LibraryOpen'
+    # docs/ux.md Navigation: Library -> piece detail (titles, attribution, settings card, Start) -> practice; Back returns to the detail.
+    $credit = Wait-Until { $t = (Find-Once 'DetailAttribution').Current.Name; if ($t) { $t } } 60 'the Gymnopédie detail page'
+    Check ($credit -eq 'Satie, Gymnopédie No. 1 (1888) · from PDMX / MuseScore.com · CC0 1.0') "Open shows the piece detail with its attribution: $credit"
+    $titles = "$((Find-Once 'DetailTitle').Current.Name) / $((Find-Once 'DetailSubtitle').Current.Name)"
+    Check ($titles -eq '吉诺佩蒂 第1号 / Gymnopédie No. 1') "the detail page shows both titles: $titles"
+    Check ([bool](Find-Once 'HandsBox') -and -not (Find-Once 'ScoreBox')) 'the detail page has the practice settings card (no score picker)'
+    Check ([bool](Find-Once 'DetailListen') -and [bool](Find-Once 'DetailMore')) 'the detail page offers Listen and the score tools'
+    Shot 'w24-detail' 1000
+    Click 'DetailStart'
     $credit = Wait-Until { $t = Text 'ScoreAttribution'; if ($t) { $t } } 60 'the Gymnopédie attribution'
-    Check ($credit -eq 'Satie, Gymnopédie No. 1 (1888) · from PDMX / MuseScore.com · CC0 1.0') "a library piece opens and shows its attribution: $credit"
+    Check ($credit -eq 'Satie, Gymnopédie No. 1 (1888) · from PDMX / MuseScore.com · CC0 1.0') "Start opens the piece for practice with its attribution: $credit"
+    Click 'PracticeBack'
+    Wait-Until { Find-Once 'DetailStart' } 15 'Back from practice to the detail page' | Out-Null
+    Check $true 'Back from practice returns to the piece detail'
+    Click 'DetailStart'
+    Wait-Until { Find-Once 'ScoreAttribution' } 30 'practice again from the detail page' | Out-Null
     Shot '7c-library-piece' 1000
     Select-Item 'ScoreBox' $current
     Wait-Until { -not (Text 'ScoreAttribution') } 60 'the attribution to go with the piece' | Out-Null
@@ -1027,6 +1048,20 @@ try {
     $pick.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     Wait-Until { (Text 'ProfileButton') -eq 'Profile: Mia' -and (History-Items).Count -eq 1 } 15 "Mia's history after a restart" | Out-Null
     Shot '17-dark-practice' 1500
+    # docs/ux.md screenshots in the dark theme: home, library, piece detail, settings.
+    Go-Page 'Home'
+    Wait-Until { Find-Once 'TodayText' } 15 'the dark home page' | Out-Null
+    Shot '18-dark-home' 1000
+    Go-Page 'Library'
+    $row = Wait-Until { $r = @(Library-Rows); if ($r.Count -gt 0) { $r[0] } } 15 'the dark library rows'
+    Shot '19-dark-library' 1000
+    $row.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    Click 'LibraryOpen'
+    Wait-Until { Find-Once 'DetailStart' } 15 'the dark detail page' | Out-Null
+    Shot '20-dark-detail' 1000
+    Go-Page 'Settings'
+    Wait-Until { Find-Once 'SettingsImport' } 15 'the dark settings page' | Out-Null
+    Shot '21-dark-settings' 1000
     Write-Host 'Fake piano end-to-end: all checks passed.'
 }
 catch {

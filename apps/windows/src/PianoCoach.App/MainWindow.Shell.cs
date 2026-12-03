@@ -13,10 +13,9 @@ namespace PianoCoach.App;
 /// </summary>
 public sealed partial class MainWindow
 {
-    private enum Screen { Home, Library, Records, Settings, Practice }
+    private enum Screen { Home, Library, Records, Settings, Detail, Practice }
 
     private Screen _screen = Screen.Home;
-    private Screen _returnScreen = Screen.Home;
     private bool _practiceOpened;
     private bool _syncingNav;
 
@@ -42,7 +41,20 @@ public sealed partial class MainWindow
                 PageTitle.Text = PracticeTitle();
             }
 
+            if (_screen == Screen.Detail)
+            {
+                RefreshDetail();
+            }
+
             RefreshHome();
+        };
+        // On the detail page its own navigation item is selected; clicking it again goes back to that page.
+        Nav.ItemInvoked += (_, a) =>
+        {
+            if (_screen == Screen.Detail && ReferenceEquals(a.InvokedItemContainer, Nav.SelectedItem))
+            {
+                ShowScreen(a.IsSettingsInvoked ? Screen.Settings : ReferenceEquals(Nav.SelectedItem, NavHome) ? Screen.Home : Screen.Library);
+            }
         };
         UpdateDevicePill();
     }
@@ -64,9 +76,10 @@ public sealed partial class MainWindow
 
     private void ShowScreen(Screen screen)
     {
-        if (screen == Screen.Practice && _screen != Screen.Practice)
+        // Back from practice goes to the piece's detail page; Back from there to the page it was opened from.
+        if (screen is Screen.Practice or Screen.Detail && _screen is not (Screen.Practice or Screen.Detail))
         {
-            _returnScreen = _screen;
+            _detailReturn = _screen;
         }
 
         _screen = screen;
@@ -75,8 +88,10 @@ public sealed partial class MainWindow
         RecordsPage.Visibility = Shown(screen == Screen.Records);
         SettingsPage.Visibility = Shown(screen == Screen.Settings);
         PracticePage.Visibility = Shown(screen == Screen.Practice);
+        DetailPage.Visibility = Shown(screen == Screen.Detail);
         Nav.IsPaneVisible = screen != Screen.Practice;
-        PracticeBack.Visibility = PracticeChip.Visibility = PracticeDot.Visibility = PracticeMore.Visibility = Shown(screen == Screen.Practice);
+        PracticeBack.Visibility = Shown(screen is Screen.Practice or Screen.Detail);
+        PracticeChip.Visibility = PracticeDot.Visibility = PracticeMore.Visibility = Shown(screen == Screen.Practice);
         DevicePill.Visibility = ProfileButton.Visibility = Shown(screen != Screen.Practice);
         Grid.SetRow(Notice, screen == Screen.Practice ? 2 : 1);
         if (screen != Screen.Practice)
@@ -92,13 +107,14 @@ public sealed partial class MainWindow
             Screen.Library => "曲库",
             Screen.Records => "记录",
             Screen.Settings => "设置",
-            Screen.Practice => PracticeTitle(),
+            Screen.Practice or Screen.Detail => PracticeTitle(),
             _ => "首页",
         };
         if (screen != Screen.Practice)
         {
+            // The detail page belongs to the page it was opened from (Home or Library).
             _syncingNav = true;
-            Nav.SelectedItem = screen switch
+            Nav.SelectedItem = (screen == Screen.Detail ? (_detailReturn == Screen.Home ? Screen.Home : Screen.Library) : screen) switch
             {
                 Screen.Library => NavLibrary,
                 Screen.Records => NavRecords,
@@ -115,6 +131,12 @@ public sealed partial class MainWindow
                 break;
             case Screen.Library:
                 ShowLibrary();
+                break;
+            case Screen.Detail:
+                EnterDetail();
+                break;
+            case Screen.Settings:
+                SettingsImport.IsEnabled = SettingsOmrImport.IsEnabled = ImportItem.IsEnabled;
                 break;
         }
     }
@@ -143,9 +165,10 @@ public sealed partial class MainWindow
 
     private void OnResumePractice(object sender, RoutedEventArgs e) => OpenPractice();
 
-    private void OnPracticeBack(object sender, RoutedEventArgs e) => ShowScreen(_returnScreen);
+    private void OnPracticeBack(object sender, RoutedEventArgs e) => GoBack();
 
-    private void OnDevicePill(object sender, RoutedEventArgs e) => ShowScreen(Screen.Settings);
+    /// <summary>Practice and its report go back to the piece's detail page (docs/ux.md flow); the detail page to where it was opened from.</summary>
+    private void GoBack() => ShowScreen(_screen == Screen.Practice ? Screen.Detail : _detailReturn);
 
     /// <summary>The piano status in the top bar: a green dot and the device, or "not connected".</summary>
     private void UpdateDevicePill()
@@ -209,7 +232,7 @@ public sealed partial class MainWindow
         heading.Visibility = host.Visibility = Shown(host.Children.Count > 0);
     }
 
-    /// <summary>A row that opens a piece for practice: title, composer and level, and its best stars.</summary>
+    /// <summary>A row that opens a piece's detail page: title, composer and level, and its best stars.</summary>
     private Button PieceButton(ScoreEntry entry)
     {
         var secondary = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
@@ -245,7 +268,7 @@ public sealed partial class MainWindow
         };
         AutomationProperties.SetAutomationId(button, "HomePiece");
         AutomationProperties.SetName(button, entry.Both);
-        button.Click += (_, _) => OpenPractice(entry);
+        button.Click += (_, _) => OpenDetail(entry);
         return button;
     }
 
