@@ -21,6 +21,7 @@ Every platform's unit tests read these files directly.
 | `library/scores/*.musicxml` | Library pieces: CC0 engravings of public-domain melodies and PDMX CC0/PDM files; sources and licences in `library/SOURCES.md` | `tools/gen_library.py` / downloaded |
 | `hotspots/hotspots.json` | Mistake hotspots and **Practise these measures** (rule R10): saved per-measure counts, the ranked hotspots and the section with its first and last event, including ties, the 8-measure limit, first and last measures, a clean session, History sums, repeats and a pickup | `tools/gen_hotspots.py`, hand-written cases checked against a reference implementation |
 | `ladder/ladder.json` | Tempo ladder (rule R11): per finished pass the step, tempo percent, whether it was clean and the move after it, and the saved ladder record, including rounding, the lowest and highest target, dropping back, the first step, missed events and the pass limit | `tools/gen_ladder.py`, hand-written cases checked against a reference implementation |
+| `chunks/chunks.json` | Practise in chunks (rule R12): played measures, chunks, steps and per finished pass the step and the move after it, with the saved record, including an odd section, a short section, resets, goal 1, repeats and jumps, a measure repeated in a row and the pass limit | `tools/gen_chunks.py`, hand-written cases checked against a reference implementation |
 | `fingering/*.json`, `fingering/scores/*.musicxml` | Suggested fingering ([fingering.md](../docs/fingering.md)) for each built-in score and a hand-written CC0 score with chords, leaps and scales: per note `index`, `pitch`, `hand` and `finger` 1–5 | `tools/gen_fingering.py`, from the MusicXML |
 
 ## Score provenance
@@ -81,9 +82,10 @@ Regenerate the complex-score fixtures after changing a score in `complex/scores/
 python fixtures/tools/gen_complex.py
 ```
 
-Regenerate the hotspot and ladder fixtures after changing a case in `gen_hotspots.py` or `gen_ladder.py`, or a score they use:
+Regenerate the hotspot, ladder and chunk fixtures after changing a case in `gen_hotspots.py`, `gen_ladder.py` or `gen_chunks.py`, or a score they use:
 
 ```powershell
 python fixtures/tools/gen_hotspots.py
 python fixtures/tools/gen_ladder.py
+python fixtures/tools/gen_chunks.py
 ```

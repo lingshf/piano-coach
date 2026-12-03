@@ -20,6 +20,7 @@ This document defines what the app's words mean and which rules every platform m
 | Tempo mode | The score advances on its own at a chosen tempo after a count-in, and each expected event is graded by timing. | "play-along" for this mode |
 | Tempo percent | The chosen tempo as a whole percentage of the score's marked tempo, 50–120. | |
 | Tempo ladder | An optional tempo-mode practice that starts at 60 % of the chosen tempo and moves up one 10 % step after 2 clean passes, or down one after 2 passes with mistakes, until 2 clean passes at the chosen tempo (R11). | |
+| Chunk | Two played measures of a section (three for the last when the count is odd). Practising in chunks plays chunk 1, then each next chunk alone and joined to all before it, until the whole section reaches the goal (R12). | |
 | Count-in | Metronome clicks before the first expected event in tempo mode. | |
 | Metronome | Clicks on every quarter note at the chosen tempo. It is Playback and never grades. | |
 | Timing grade | How a tempo-mode event was played: `onTime`, `early`, `late` or `missed`. | "score" |
