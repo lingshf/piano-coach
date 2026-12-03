@@ -155,10 +155,8 @@ public sealed partial class MainWindow : Window
             StopWatching();
             DisposeProfiles();
         };
-        if (MidiInputService.FakePianoEnabled && Environment.GetEnvironmentVariable("PIANOCOACH_THEME") == "Dark")
-        {
-            Root.RequestedTheme = ElementTheme.Dark;
-        }
+        InitDisplay();
+        SyncZoomDefaultBox();
 
         LoadScoreList();
         _ = StartProfilesAsync();

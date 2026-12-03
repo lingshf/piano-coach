@@ -118,7 +118,7 @@ foreach ($id in 'RefreshButton', 'DeviceBox', 'ConnectButton', 'DisconnectButton
 foreach ($id in 'HistoryList', 'DeleteHistoryButton', 'ClearHistoryButton', 'HistoryStatus', 'RecordsSummary') { $PageOf[$id] = 'Records' }
 foreach ($id in 'TodayText', 'HomeContinue') { $PageOf[$id] = 'Home' }
 foreach ($id in 'LibrarySearch', 'LibraryList', 'LibraryCount', 'LibraryOpen', 'LibraryLevel', 'LibrarySort', 'LibraryAdd') { $PageOf[$id] = 'Library' }
-foreach ($id in 'SettingsImport', 'SettingsOmrImport') { $PageOf[$id] = 'Settings' }
+foreach ($id in 'SettingsImport', 'SettingsOmrImport', 'ThemeBox', 'ZoomDefaultBox') { $PageOf[$id] = 'Settings' }
 foreach ($id in 'NavHome', 'NavLibrary', 'NavRecords', 'NavSettings', 'ProfileButton', 'DevicePill') { $PageOf[$id] = 'Shell' }
 foreach ($id in 'RestartButton', 'DemoButton', 'ProgressText', 'ReportText', 'LastResultText', 'KeyMapText', 'FollowButton', 'ScoreScroller',
     'TempoInfo', 'StartButton', 'PauseButton', 'ScoreAttribution', 'VerovioNotices', 'PracticeChip', 'PracticeMore', 'KeyboardToggle', 'ViewMore') { $PageOf[$id] = 'Practice' }
@@ -694,6 +694,18 @@ try {
         if ((Text 'DemoButton') -notmatch 'Stop|Cancel') { $true }
         else { Click 'DemoButton'; Start-Sleep -Seconds 2 }
     } 30 'the follow demo to stop' | Out-Null
+    # docs/ux.md Settings › Display: the theme applies at once and is kept for the app; the score zoom is the profile's.
+    Select-Item 'ZoomDefaultBox' '125%'
+    $zoomed = Wait-Until { $t = (Find 'ScoreScroller').Current.HelpText; if ($t -match 'zoom 125%') { $t } } 30 'Display zoom 125% on the score'
+    Check ([bool]$zoomed) 'Settings › Display sets the score zoom'
+    Select-Item 'ZoomDefaultBox' '100%'
+    Wait-Until { if ((Find 'ScoreScroller').Current.HelpText -match 'zoom 100%') { $true } } 30 'Display zoom back to 100%' | Out-Null
+    Select-Item 'ThemeBox' '深色 · Dark'
+    $theme = Wait-Until { $j = Get-Content (Join-Path $historyDir 'display.json') -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json; if ($j.theme -eq 'dark') { $j.theme } } 15 'the dark theme to be saved'
+    Check ($theme -eq 'dark') 'Settings › Display switches to the dark theme and saves it'
+    Shot 'w24-display-dark' 1000
+    Select-Item 'ThemeBox' '跟随系统 · System'
+    Wait-Until { (Get-Content (Join-Path $historyDir 'display.json') -Raw | ConvertFrom-Json).theme -eq 'system' } 15 'the system theme to be saved' | Out-Null
     Click 'DeleteScoreItem'
     Click 'PrimaryButton'
     Wait-Until { (Score-Items) -notcontains "e2e-follow-$tag (imported)" } 15 'the long score to be removed' | Out-Null

@@ -60,6 +60,7 @@ public sealed partial class MainWindow
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(ZoomResetButton, $"Zoom {zoom}%, reset to 100%");
         ZoomOutButton.IsEnabled = zoom > ScoreZoom.Min;
         ZoomInButton.IsEnabled = zoom < ScoreZoom.Max;
+        SyncZoomDefaultBox();
     }
 
     private void OnZoomOut(object sender, RoutedEventArgs e) => Score.SetZoom(ScoreZoom.Out(Score.ZoomPercent));
