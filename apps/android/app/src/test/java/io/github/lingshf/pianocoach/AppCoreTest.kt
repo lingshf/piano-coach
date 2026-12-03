@@ -901,6 +901,50 @@ class AppCoreTest {
         }
 
     @Test
+    fun metronomeAccentsTheFirstBeatOfEachBarWhateverTheCountIn() =
+        runTest(UnconfinedTestDispatcher()) {
+            for (bars in 0..AppCore.MAX_COUNT_IN_BARS) {
+                val synth = FakeSynth()
+                val h = tempoHarness(synth)
+                h.core.setCountIn(bars)
+                val beats = h.tempoView().countInBeats
+                assertEquals(4 * bars, beats)
+                h.core.startTempo()
+                advanceTimeBy(60_000)
+                runCurrent()
+                assertTrue(h.tempoView().finished)
+                val clicks = synth.on.filter { it == AppCore.CLICK || it == AppCore.CLICK_ACCENT }
+                assertTrue("count-in and metronome clicks", clicks.size > beats + 4)
+                assertEquals(
+                    "count-in of $bars bars: accents only on bar starts",
+                    clicks.indices.filter { it % 4 == 0 },
+                    clicks.indices.filter { clicks[it] == AppCore.CLICK_ACCENT },
+                )
+            }
+        }
+
+    @Test
+    fun aNewCountInWaitsForTheNextRunAndKeepsAPausedOne() =
+        runTest(UnconfinedTestDispatcher()) {
+            val h = tempoHarness(FakeSynth())
+            h.core.startTempo()
+            advanceTimeBy(5_000)
+            runCurrent()
+            h.core.togglePause()
+            val before = h.tempoView()
+            assertTrue(before.started && before.paused)
+            h.core.setCountIn(2)
+            assertEquals(2, h.core.ui.value.countInBars)
+            val after = h.tempoView()
+            assertTrue("the paused run is kept", after.started && after.paused)
+            assertEquals(before.countInBeats, after.countInBeats)
+            assertEquals(before.next, after.next)
+            assertEquals(before.songMs, after.songMs, 0.0)
+            h.core.restartPractice()
+            assertEquals("the next run counts in two bars", 8, h.tempoView().countInBeats)
+        }
+
+    @Test
     fun tempoPauseFreezesTheClockAndTheDemoResetsTheRun() =
         runTest(UnconfinedTestDispatcher()) {
             val h = tempoHarness()

@@ -309,6 +309,9 @@ class AppCore(
     private var selection = 0
     private var viewport: Triple<Int, Int, Int>? = null
 
+    /** Beats in a bar of the prepared tempo run, for the metronome's accents. */
+    private var tempoBarBeats = 4
+
     // The view's size and its Verovio scale at 100%; [viewport] is that at the current zoom.
     private var baseViewport: Triple<Int, Int, Int>? = null
     private var loadJob: Job? = null
@@ -1006,7 +1009,8 @@ class AppCore(
     /** Count-in bars for tempo mode (0..[MAX_COUNT_IN_BARS]); applies to the next run. */
     fun setCountIn(bars: Int) {
         _ui.update { it.copy(countInBars = bars.coerceIn(0, MAX_COUNT_IN_BARS)) }
-        if (_ui.value.mode == PracticeMode.TEMPO) restartPractice()
+        // A run already under way (even paused) keeps its count-in; the next run gets the new one.
+        if (_ui.value.mode == PracticeMode.TEMPO && tempo.view.value?.started != true) restartPractice()
     }
 
     /** A practice-screen shortcut; false when it does nothing now (so the key is not consumed). */
@@ -1084,13 +1088,12 @@ class AppCore(
         _ui.update { it.copy(error = null) }
         if (s.mode == PracticeMode.TEMPO) {
             practice.stop()
-            val countIn =
-                if (s.countInBars == 0) {
-                    0
-                } else {
-                    score.measureQuartersAt(inSection.first())?.let(TempoSession::countInFromQuarters)?.times(s.countInBars)
-                }
-            tempo.prepare(events, s.section, score.tempoMap.first().bpm, s.tempoPercent, countIn, score.tempoMap)
+            // Clicks per bar of the section's first measure: the count-in is whole bars of them and they set the accents.
+            val bar =
+                score.measureQuartersAt(inSection.first())?.let(TempoSession::countInFromQuarters)
+                    ?: TempoSession.defaultCountIn(score.events(HandSelection.BOTH), inSection.first().measure)
+            tempoBarBeats = bar
+            tempo.prepare(events, s.section, score.tempoMap.first().bpm, s.tempoPercent, bar * s.countInBars, score.tempoMap)
         } else {
             practice.start(events, s.section, s.goal)
             waitRun = s.selected?.let { info -> slot?.let { WaitRun(info, s.hands, s.section, s.goal, it) } }
@@ -1123,6 +1126,7 @@ class AppCore(
         if (s.mode != PracticeMode.TEMPO || s.demoPlaying) return
         val v = tempo.view.value ?: return
         if (v.started) return
+        val bar = tempoBarBeats.coerceAtLeast(1)
         _ui.update { it.copy(audioError = synth.start(), tempoReport = null) }
         tempo.begin()
         tempoJob =
@@ -1137,7 +1141,8 @@ class AppCore(
                         while (click * v.beatMs <= song) {
                             // A click more than a moment late (the app was busy) is skipped, not played late.
                             if ((click < v.countInBeats || _ui.value.metronome) && song - click * v.beatMs < 60) {
-                                click(accent = click % v.countInBeats.coerceAtLeast(1) == 0)
+                                // The first beat of each bar, counted from the count-in's first click.
+                                click(accent = (click - v.countInBeats).mod(bar) == 0)
                             }
                             click++
                         }

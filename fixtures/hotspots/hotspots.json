@@ -22,6 +22,7 @@
           }
         ],
         "section": {
+          "hands": "right",
           "from": 4,
           "fromOccurrence": 1,
           "to": 6,
@@ -71,6 +72,7 @@
           }
         ],
         "section": {
+          "hands": "right",
           "from": 2,
           "fromOccurrence": 1,
           "to": 7,
@@ -120,6 +122,7 @@
           }
         ],
         "section": {
+          "hands": "right",
           "from": 1,
           "fromOccurrence": 1,
           "to": 8,
@@ -157,6 +160,7 @@
           }
         ],
         "section": {
+          "hands": "right",
           "from": 1,
           "fromOccurrence": 1,
           "to": 3,
@@ -194,6 +198,7 @@
           }
         ],
         "section": {
+          "hands": "right",
           "from": 1,
           "fromOccurrence": 1,
           "to": 2,
@@ -223,6 +228,7 @@
           }
         ],
         "section": {
+          "hands": "right",
           "from": 1,
           "fromOccurrence": 1,
           "to": 2,
@@ -252,6 +258,7 @@
           }
         ],
         "section": {
+          "hands": "right",
           "from": 11,
           "fromOccurrence": 1,
           "to": 12,
@@ -322,6 +329,7 @@
           }
         ],
         "section": {
+          "hands": "right",
           "from": 6,
           "fromOccurrence": 1,
           "to": 8,
@@ -366,6 +374,7 @@
           }
         ],
         "section": {
+          "hands": "both",
           "from": 3,
           "fromOccurrence": 1,
           "to": 7,
@@ -399,6 +408,7 @@
           }
         ],
         "section": {
+          "hands": "right",
           "from": 3,
           "fromOccurrence": 1,
           "to": 5,
@@ -428,6 +438,7 @@
           }
         ],
         "section": {
+          "hands": "right",
           "from": 2,
           "fromOccurrence": 1,
           "to": 4,
@@ -457,6 +468,7 @@
           }
         ],
         "section": {
+          "hands": "both",
           "from": 5,
           "fromOccurrence": 1,
           "to": 6,
@@ -486,11 +498,52 @@
           }
         ],
         "section": {
+          "hands": "left",
           "from": 2,
           "fromOccurrence": 1,
           "to": 3,
           "firstEvent": 0,
           "lastEvent": 1
+        }
+      }
+    },
+    {
+      "id": "hotspot-without-selected-hand",
+      "description": "From History with the left hand selected, hotspot measure 1 has no left-hand note: the section switches to both hands and runs 1-3.",
+      "score": "complex/expected/synthetic-nested-repeats.expected-events.json",
+      "hands": "left",
+      "sessions": [
+        [
+          {
+            "measure": 1,
+            "count": 2
+          }
+        ],
+        [
+          {
+            "measure": 2,
+            "count": 1
+          }
+        ]
+      ],
+      "expected": {
+        "hotspots": [
+          {
+            "measure": 1,
+            "count": 2
+          },
+          {
+            "measure": 2,
+            "count": 1
+          }
+        ],
+        "section": {
+          "hands": "both",
+          "from": 1,
+          "fromOccurrence": 1,
+          "to": 3,
+          "firstEvent": 0,
+          "lastEvent": 3
         }
       }
     },
@@ -515,6 +568,7 @@
           }
         ],
         "section": {
+          "hands": "right",
           "from": 0,
           "fromOccurrence": 1,
           "to": 2,
@@ -550,6 +604,7 @@
           }
         ],
         "section": {
+          "hands": "right",
           "from": 2,
           "fromOccurrence": 1,
           "to": 4,

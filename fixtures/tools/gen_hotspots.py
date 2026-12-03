@@ -31,6 +31,7 @@ class Event(TypedDict, total=False):
 Section = TypedDict(
     "Section",
     {
+        "hands": HandName,
         "from": int,
         "fromOccurrence": int,
         "to": int,
@@ -53,6 +54,7 @@ class Case(TypedDict):
     sessions: list[list[Count]]
     hotspots: list[tuple[int, int]]
     range: tuple[int, int] | None
+    sectionHands: HandName
 
 
 class OutCase(TypedDict):
@@ -82,6 +84,7 @@ def case(
     sessions: list[dict[int, int]],
     hotspots: list[tuple[int, int]],
     range_: tuple[int, int] | None,
+    section_hands: HandName | None = None,
 ) -> Case:
     return {
         "id": id_,
@@ -91,6 +94,7 @@ def case(
         "sessions": [counts(s) for s in sessions],
         "hotspots": hotspots,
         "range": range_,
+        "sectionHands": section_hands or hands,
     }
 
 
@@ -222,6 +226,17 @@ CASES: list[Case] = [
         (2, 3),
     ),
     case(
+        "hotspot-without-selected-hand",
+        "From History with the left hand selected, hotspot measure 1 has no left-hand note: "
+        "the section switches to both hands and runs 1-3.",
+        NESTED,
+        "left",
+        [{1: 2}, {2: 1}],
+        [(1, 2), (2, 1)],
+        (1, 3),
+        "both",
+    ),
+    case(
         "pickup",
         "A pickup measure 0 is the context before measure 1.",
         SINGLE,
@@ -296,11 +311,13 @@ def select(events: list[Event], first: int, last: int) -> tuple[int, int] | None
 def section(score: str, hands: HandName, spots: list[Count]) -> Section | None:
     if not spots:
         return None
+    numbers = [c["measure"] for c in spots]
     events = load_events(score, hands)
     measures = sorted({e["measure"] for e in events})
-    if not measures:
-        return None
-    numbers = [c["measure"] for c in spots]
+    if not set(numbers) <= set(measures):
+        hands = "both"
+        events = load_events(score, hands)
+        measures = sorted({e["measure"] for e in events})
     first, last, length = span(measures, min(numbers), max(numbers))
     if length > MAX_LENGTH:
         first, last, _ = span(measures, numbers[0], numbers[0])
@@ -308,6 +325,7 @@ def section(score: str, hands: HandName, spots: list[Count]) -> Section | None:
     if selected is None:
         return None
     result: Section = {
+        "hands": hands,
         "from": first,
         "fromOccurrence": 1,
         "to": last,
@@ -326,6 +344,8 @@ def build(c: Case) -> OutCase:
     got_range = None if sec is None else (sec["from"], sec["to"])
     if got_range != c["range"]:
         raise SystemExit(f"{c['id']}: section {got_range} != {c['range']}")
+    if sec is not None and sec["hands"] != c["sectionHands"]:
+        raise SystemExit(f"{c['id']}: hands {sec['hands']} != {c['sectionHands']}")
     return {
         "id": c["id"],
         "description": c["description"],
