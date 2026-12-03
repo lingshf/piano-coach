@@ -744,7 +744,8 @@ try {
     Check $true 'From image/PDF… shows the recognition progress'
     Shot '6c-omr-progress'
     Wait-Until { Find-Name 'Recognised score' } 90 'the review dialog' | Out-Null
-    Check ([bool](Find-Name 'Check the score against the original')) 'the review dialog asks to proof-read the score against the original'
+    Wait-Until { Find-Name 'Check the score against the original' } 15 'the proof-read notice in the review dialog' | Out-Null
+    Check $true 'the review dialog asks to proof-read the score against the original'
     $omrTitle = "Twinkle OMR $tag"
     Set-Text 'OmrTitleZh' '小星星'
     Set-Text 'OmrTitleEn' $omrTitle
