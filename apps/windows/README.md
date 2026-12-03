@@ -36,7 +36,8 @@ the app and uploads it as the `PianoCoach-win-x64` artifact: unzip and run `Pian
 
 The window (W24, [docs/ux.md](../../docs/ux.md)) is a NavigationView with **首页** (continue the current piece in
 one click, today's minutes against the daily goal, recent and suggested pieces), **曲库** (the song library), **记录**
-(this profile's totals, best stars per piece and sessions) and **设置** (piano, profiles, score import, about). The top
+(this profile's totals, best stars per piece and sessions) and **设置** (piano, profiles, score import, display: theme System/Light/Dark kept for the app and the profile's score
+zoom, about). The top
 bar shows the piano status pill (click: a popover with the status, **Connect** for the last chosen piano and **Choose
 device…**) and the profile (click: switch). Opening a piece from 首页 or 曲库 shows its **detail page**: both titles,
 composer, level, key, metre and length, best stars, attribution, a preview of the score's first two systems (laid out

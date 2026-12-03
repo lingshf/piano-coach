@@ -301,7 +301,7 @@
         <ListView x:Name="HistoryList" Grid.Row="2" SelectionMode="Single" SelectionChanged="OnHistorySelectionChanged" />
     </Grid>
 
-    <!-- 设置: piano, profiles, about. -->
+    <!-- 设置: piano, profiles, scores, display, about. -->
     <ScrollViewer x:Name="SettingsPage" AutomationProperties.AutomationId="SettingsPage" Visibility="Collapsed">
         <StackPanel Padding="24,4,24,24" Spacing="16" MaxWidth="900" HorizontalAlignment="Left">
             <Border Style="{StaticResource PcCard}">
@@ -336,6 +336,15 @@
                         <Button x:Name="SettingsImport" AutomationProperties.AutomationId="SettingsImport" Content="Import MusicXML…" Click="OnImport" />
                         <Button x:Name="SettingsOmrImport" AutomationProperties.AutomationId="SettingsOmrImport" Content="From image/PDF…" Click="OnOmrImport" />
                     </StackPanel>
+                </StackPanel>
+            </Border>
+            <Border Style="{StaticResource PcCard}">
+                <StackPanel Spacing="8">
+                    <TextBlock Style="{ThemeResource BodyStrongTextBlockStyle}" Text="显示 · Display" />
+                    <ComboBox x:Name="ThemeBox" AutomationProperties.AutomationId="ThemeBox" Header="主题 · Theme" MinWidth="240" />
+                    <ComboBox x:Name="ZoomDefaultBox" AutomationProperties.AutomationId="ZoomDefaultBox" Header="乐谱缩放 · Score zoom" MinWidth="240" />
+                    <TextBlock TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               Text="The zoom is kept for this profile; Ctrl + / − and Ctrl + wheel on the score change it too." />
                 </StackPanel>
             </Border>
             <Border Style="{StaticResource PcCard}">
