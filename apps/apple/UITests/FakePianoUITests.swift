@@ -492,8 +492,12 @@ final class FakePianoUITests: XCTestCase {
     }
 
     private func assertReportRow(_ title: String, _ value: String, line: UInt = #line) {
-        // A row far down a report's list may not exist until the list scrolls to it.
-        app.reveal(app.staticTexts[title])
+        // A row far down a report's list may not exist until the sheet's list scrolls to it.
+        let row = app.staticTexts[title]
+        for _ in 0..<4 where !row.exists || row.frame.maxY > app.frame.maxY - 40 {
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -200)))
+        }
         let cell = app.cells.containing(NSPredicate(format: "label == %@", title)).firstMatch
         let scope: XCUIElement = cell.exists ? cell : app
         let match = scope.descendants(matching: .any).matching(
@@ -538,11 +542,11 @@ final class FakePianoUITests: XCTestCase {
         assertReportRow("Wrong notes", "1")
         assertReportRow("Late", "0")
         assertReportRow("Missed", "0")
-        assertReportRow("Measure 1", "1")
         // E6: the tempo report offers the measure with the wrong note too.
         let practise = app.buttons["reportPractiseMeasures"]
         XCTAssertTrue(practise.waitForExistence(timeout: 5), "the tempo report offers no range")
         XCTAssertTrue(practise.label.contains("m. 1"), practise.label)
+        assertReportRow("Measure 1", "1")
     }
 
     /// The report's way out (docs/report-completion.md E1, E4, E5): it has no Close and can't be swiped away, a
