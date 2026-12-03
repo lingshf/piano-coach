@@ -101,6 +101,16 @@ public sealed class OmrResolutionTests
     }
 
     [Fact]
+    public void StepTimeoutGrowsWithThePageAndDoublesOnceForTheRetry()
+    {
+        Assert.Equal(180, OmrResolution.StepTimeout(549 * 680)); // never below Audiveris's 120 s, with room for a cold start
+        Assert.Equal(270, OmrResolution.StepTimeout(2480L * 3508)); // A4 at 300 dpi: the page whose BEAMS step ran past 120 s
+        Assert.Equal(600, OmrResolution.StepTimeout(OmrResolution.MaxPixels));
+        Assert.Equal(540, OmrResolution.LongerStepTimeout(270));
+        Assert.Equal(OmrResolution.MaxStepTimeout, OmrResolution.LongerStepTimeout(600));
+    }
+
+    [Fact]
     public void ToneCurveWhitensCreamPaperAndPullsFaintLinesBelowTheAudiverisThreshold()
     {
         var page = Enumerable.Repeat((byte)249, 100 * 100).ToArray(); // a cream screenshot

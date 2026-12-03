@@ -69,6 +69,7 @@ EXIT_CODES = {
     "failed": EXIT_FAILED,
     "no-output": EXIT_FAILED,
     "low-resolution": EXIT_FAILED,
+    "step-timeout": EXIT_FAILED,
     "bad-input": EXIT_BAD_INPUT,
     "audiveris-missing": EXIT_MISSING,
     "timeout": EXIT_TIMEOUT,
@@ -85,6 +86,9 @@ MOVEMENT = re.compile(r"\.mvt(\d+)\.[^.]+$", re.IGNORECASE)
 LOW_INTERLINE = re.compile(
     r"too low interline value of (?P<px>\d+) pixels", re.IGNORECASE
 )
+# Audiveris gives up on a page when one step runs past this constant (120 seconds by default).
+STEP_TIMEOUT_CONSTANT = "org.audiveris.omr.Main.sheetStepTimeOut"
+STEP_TIMEOUT = re.compile(r"^Timeout (?P<s>\d+) seconds for step (?P<step>\w+)")
 OCR_NOISE = ("no installed ocr languages", "collection of supported languages is empty")
 # Follow-up lines Audiveris logs after the real cause; shown only when nothing more specific was logged.
 GENERIC = (
@@ -183,6 +187,7 @@ class LogParser:
         self._generic: list[str] = []
         self._last: tuple[list[str], str] | None = None
         self.interline: int | None = None
+        self.step_timeout: dict | None = None
 
     @property
     def errors(self) -> list[str]:
@@ -206,6 +211,14 @@ class LogParser:
         if (m := EXPORTED.match(msg)) is not None:
             self.exported.append(m.group("path").strip())
             return self._progress(1.0, "EXPORT")
+        if (m := STEP_TIMEOUT.match(msg)) is not None and self.step_timeout is None:
+            seconds, step = int(m.group("s")), m.group("step")
+            self.step_timeout = {"seconds": seconds, "step": step}
+            page = f"Page {sheet}: " if sheet is not None and self.sheets != 1 else ""
+            self._errors.insert(
+                0, f"{page}Audiveris stopped at step {step} after {seconds} seconds"
+            )
+            return None
         if level in ("WARN", "ERROR", "SEVERE"):
             self._problem(level, msg, sheet)
         if source == "StepMonitoring" and msg in STEPS:
@@ -373,6 +386,7 @@ def convert(
     on_event: Callable[[dict], None] | None = None,
     env: Mapping[str, str] | None = None,
     popen: Callable[..., subprocess.Popen] = subprocess.Popen,
+    step_timeout: int | None = None,
 ) -> dict:
     """Runs Audiveris in batch mode on one image or PDF and returns the result dictionary (never raises for
     expected failures). Fatal (ok false) when there is no MusicXML: bad input, no Audiveris, a failed run
@@ -393,15 +407,10 @@ def convert(
     out = Path(output_dir) if output_dir else default_output_dir(source)
     out.mkdir(parents=True, exist_ok=True)
     started = time.time()
-    command = [
-        exe,
-        "-batch",
-        "-export",
-        "-output",
-        str(out),
-        "--",
-        str(source.resolve()),
-    ]
+    command = [exe, "-batch", "-export", "-output", str(out)]
+    if step_timeout is not None:
+        command += ["-constant", f"{STEP_TIMEOUT_CONSTANT}={step_timeout}"]
+    command += ["--", str(source.resolve())]
     emit(
         {"event": "progress", "fraction": 0.0, "sheet": 0, "sheets": 0, "step": "START"}
     )
@@ -467,6 +476,7 @@ def convert(
         "book": str(book) if book else None,
         "outputDir": str(out.resolve()),
         "interline": parser.interline,
+        "stepTimeout": parser.step_timeout,
     }
     if timed_out:
         message = (
@@ -487,6 +497,10 @@ def convert(
     if parser.interline is not None:
         return result(
             "low-resolution", f"Audiveris could not read the score: {detail}", **common
+        )
+    if parser.step_timeout is not None:
+        return result(
+            "step-timeout", f"Audiveris could not read the score: {detail}", **common
         )
     if process.returncode != 0:
         return result(
@@ -510,6 +524,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--timeout", type=float, help="stop Audiveris after this many seconds"
+    )
+    parser.add_argument(
+        "--step-timeout",
+        type=int,
+        help="seconds Audiveris may spend on one step of a page (its default is 120)",
     )
     parser.add_argument("--json", action="store_true", help="JSON Lines on stdout")
     parser.add_argument(
@@ -546,7 +565,14 @@ def main(argv: list[str] | None = None) -> int:
         line = f"\r{event['fraction']:4.0%}{pages} {event['step']:<12}"
         print(line, end="", file=sys.stderr, flush=True)
 
-    outcome = convert(args.source, args.output, args.audiveris, args.timeout, show)
+    outcome = convert(
+        args.source,
+        args.output,
+        args.audiveris,
+        args.timeout,
+        show,
+        step_timeout=args.step_timeout,
+    )
     if args.json:
         say(outcome)
         return EXIT_CODES[outcome["code"]]

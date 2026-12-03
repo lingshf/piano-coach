@@ -6,9 +6,12 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using PianoCoach.Practice;
 using PianoCoach.Score;
+using Windows.Data.Pdf;
+using Windows.Foundation;
 using Windows.Graphics.Imaging;
 using Windows.Storage;
 using Windows.Storage.Pickers;
+using Windows.Storage.Streams;
 
 namespace PianoCoach.App;
 
@@ -70,6 +73,11 @@ public sealed partial class MainWindow
 
             if (!result.Ok)
             {
+                if (KeepFailureLog(work, result.Log) is { } kept)
+                {
+                    result = result with { Log = kept };
+                }
+
                 await ShowOmrFailureAsync(file.Name, result, enlarged);
                 return;
             }
@@ -78,17 +86,73 @@ public sealed partial class MainWindow
             {
                 work = null; // kept: the Audiveris project is needed to fix the recognition later
                 ScoreBox.SelectedItem = added;
+                ShowProofReadNotice();
             }
         }
         finally
         {
             if (work is not null)
             {
-                TryDeleteDirectory(work);
+                await DeleteDirectoryAsync(work);
             }
 
             SetImportEnabled(true);
         }
+    }
+
+    /// <summary>A copy of the Audiveris log of a failed recognition that outlives its work folder; null if there is none.</summary>
+    private static string? KeepFailureLog(string work, string? log)
+    {
+        try
+        {
+            return OmrLogs.KeepFailure(work, Path.Combine(OmrWorkDir, "failed"), log);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Removes a recognition folder. Just after a cancel, Audiveris may still hold its log for a moment while it exits,
+    /// so this tries again for a few seconds rather than leave the folder behind.
+    /// </summary>
+    private static async Task DeleteDirectoryAsync(string dir)
+    {
+        for (var attempt = 0; attempt < 10; attempt++)
+        {
+            try
+            {
+                if (Directory.Exists(dir))
+                {
+                    Directory.Delete(dir, true);
+                }
+
+                return;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                await Task.Delay(300);
+            }
+        }
+    }
+
+    /// <summary>After a recognised score is added: compare it with the original, with the ways to fix it at hand.</summary>
+    private void ShowProofReadNotice()
+    {
+        Show(InfoBarSeverity.Warning, ProofReadTitle,
+            "Recognition from an image can miss or misread notes. Compare the score with the original before practising.");
+        var fix = new MenuFlyout();
+        var edit = new MenuFlyoutItem { Text = "Edit in MuseScore" };
+        edit.Click += OnEditInMuseScore;
+        var audiveris = new MenuFlyoutItem { Text = "Fix recognition in Audiveris" };
+        audiveris.Click += OnFixInAudiveris;
+        var again = new MenuFlyoutItem { Text = "Import again from image/PDF…" };
+        again.Click += OnOmrImport;
+        fix.Items.Add(edit);
+        fix.Items.Add(audiveris);
+        fix.Items.Add(again);
+        Notice.ActionButton = new DropDownButton { Content = "Fix", Flyout = fix };
     }
 
     /// <summary>
@@ -143,14 +207,25 @@ public sealed partial class MainWindow
 
         async Task<Recognition> RunAsync()
         {
-            var enlarged = await EnlargeAsync(source, work, null, darken: false, s => status.Text = s, cancel.Token);
+            var inputs = InputDir(work);
+            Enlarged? enlarged = null;
+            Rendered? rendered = null;
+            if (IsPdf(source))
+            {
+                rendered = await RenderPdfAsync(source, inputs, s => status.Text = s, cancel.Token);
+            }
+            else
+            {
+                enlarged = await EnlargeAsync(source, inputs, null, darken: false, s => status.Text = s, cancel.Token);
+            }
+
             if (cancel.IsCancellationRequested)
             {
                 return new Recognition(null, null, [], [], []);
             }
 
-            var attempt = await ReadAsync(enlarged?.Path ?? source, enlarged);
-            if (enlarged is null && attempt.Result is { Code: OmrResult.LowResolution, Interline: { } px })
+            var attempt = await ReadAsync(rendered?.Path ?? enlarged?.Path ?? source, enlarged, rendered?.MaxPixels);
+            if (enlarged is null && rendered is null && attempt.Result is { Code: OmrResult.LowResolution, Interline: { } px })
             {
                 attempt = await RetryAsync(attempt, px, darken: false);
             }
@@ -164,18 +239,38 @@ public sealed partial class MainWindow
             return attempt;
         }
 
-        async Task<Recognition> ReadAsync(string image, Enlarged? enlarged)
+        async Task<Recognition> ReadAsync(string image, Enlarged? enlarged, long? pagePixels)
         {
-            var result = await OmrRunner.RunAsync(OmrScript, image, work, progress, cancel: cancel.Token);
+            var limit = OmrResolution.StepTimeout(pagePixels ?? await PagePixelsAsync(image));
+            var result = await OmrRunner.RunAsync(OmrScript, image, work, progress, cancel: cancel.Token, stepTimeout: limit);
+            if (result is { Code: OmrResult.StepTimeout } && !cancel.IsCancellationRequested)
+            {
+                // A step that ran out of time often finishes on a second run (a warm Java, a less busy computer); give it longer, once.
+                limit = OmrResolution.LongerStepTimeout(limit);
+                bar.IsIndeterminate = true;
+                status.Text = $"Audiveris ran out of time at step {result.TimedOut?.Step ?? "?"}: reading again, allowing {limit / 60.0:0.#} minutes per step…";
+                ClearOutputs(work);
+                result = await OmrRunner.RunAsync(OmrScript, image, work, progress, cancel: cancel.Token, stepTimeout: limit);
+            }
+
             if (!result.Ok)
             {
                 return new Recognition(result, enlarged, [], [], []);
             }
 
             var (scores, problems, repairs) = await ReadOutputsAsync(loader, result);
-            return scores.Count > 0
-                ? new Recognition(result, enlarged, scores, problems, repairs)
-                : new Recognition(result with { Ok = false, Code = "no-output", Message = "Audiveris produced no score with notes to practise.", Errors = [.. result.Errors, .. problems] }, enlarged, [], [], []);
+            if (scores.Count == 0)
+            {
+                return new Recognition(result with { Ok = false, Code = "no-output", Message = "Audiveris produced no score with notes to practise.", Errors = [.. result.Errors, .. problems] }, enlarged, [], [], []);
+            }
+
+            // A poor image can be read "successfully" into a fragment of the piece; that is not added as the piece.
+            status.Text = "Checking the recognised score against the page…";
+            var staves = await CountStavesAsync(image, cancel.Token);
+            var systems = OmrCompleteness.AudiverisSystems(ReadLog(result.Log));
+            return OmrCompleteness.Incomplete(staves, systems, scores.Select(s => s.Text)) is { } why
+                ? new Recognition(result with { Ok = false, Code = OmrResult.Incomplete, Message = IncompleteMessage(enlarged), Errors = [why, .. result.Errors] }, enlarged, [], [], [])
+                : new Recognition(result, enlarged, scores, problems, repairs);
         }
 
         async Task<Recognition> RetryAsync(Recognition failed, double interline, bool darken)
@@ -187,9 +282,232 @@ public sealed partial class MainWindow
 
             bar.IsIndeterminate = true;
             TryDeleteDirectory(work); // a fresh Audiveris book for the new image
-            return await EnlargeAsync(source, work, interline, darken, s => status.Text = s, cancel.Token) is { } retry && !cancel.IsCancellationRequested
-                ? await ReadAsync(retry.Path, retry)
+            return await EnlargeAsync(source, InputDir(work), interline, darken, s => status.Text = s, cancel.Token) is { } retry && !cancel.IsCancellationRequested
+                ? await ReadAsync(retry.Path, retry, (long)retry.ToWidth * retry.ToHeight)
                 : failed;
+        }
+    }
+
+    private static bool IsPdf(string path) => string.Equals(Path.GetExtension(path), ".pdf", StringComparison.OrdinalIgnoreCase);
+
+    private static string IncompleteMessage(Enlarged? enlarged) => enlarged is not null
+        ? "This image's resolution is too low to recognise reliably, so it was not added. Please use a clearer image (a scan or PDF at 300 dpi)."
+        : "Audiveris recognised only part of the score, so it was not added. Please use a clearer image (a scan or PDF at 300 dpi).";
+
+    private static string ReadLog(string? log)
+    {
+        try
+        {
+            return log is not null && File.Exists(log) ? File.ReadAllText(log) : "";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return "";
+        }
+    }
+
+    /// <summary>
+    /// The staves on the pages of the image Audiveris read (<see cref="OmrCompleteness.CountStaves"/>), 0 for a PDF or
+    /// an unreadable file. Each page is decoded at most 4 megapixels, whatever the size of the file.
+    /// </summary>
+    private static async Task<int> CountStavesAsync(string path, CancellationToken cancel)
+    {
+        const double MaxPixels = 4_000_000;
+        if (IsPdf(path))
+        {
+            return 0;
+        }
+
+        try
+        {
+            using var input = File.OpenRead(path);
+            var decoder = await BitmapDecoder.CreateAsync(input.AsRandomAccessStream());
+            var staves = 0;
+            for (uint i = 0; i < decoder.FrameCount && !cancel.IsCancellationRequested; i++)
+            {
+                var frame = await decoder.GetFrameAsync(i);
+                var factor = Math.Min(1, Math.Sqrt(MaxPixels / ((double)frame.PixelWidth * frame.PixelHeight)));
+                var (width, height) = (Math.Max(1, (int)(frame.PixelWidth * factor)), Math.Max(1, (int)(frame.PixelHeight * factor)));
+                var bgra = (await frame.GetPixelDataAsync(
+                    BitmapPixelFormat.Bgra8, // WIC rejects Gray8 with scaling
+                    BitmapAlphaMode.Premultiplied,
+                    new BitmapTransform { ScaledWidth = (uint)width, ScaledHeight = (uint)height, InterpolationMode = BitmapInterpolationMode.Fant },
+                    ExifOrientationMode.IgnoreExifOrientation,
+                    ColorManagementMode.DoNotColorManage)).DetachPixelData();
+                staves += await Task.Run(() => OmrCompleteness.CountStaves(Gray(bgra), width, height), cancel);
+            }
+
+            return staves;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or COMException or ArgumentException or OperationCanceledException)
+        {
+            return 0;
+        }
+    }
+
+    /// <summary>Luma of premultiplied BGRA pixels, transparent pixels white (as Audiveris sees them).</summary>
+    private static byte[] Gray(byte[] bgra)
+    {
+        var gray = new byte[bgra.Length / 4];
+        for (var p = 0; p < gray.Length; p++)
+        {
+            var o = p * 4;
+            var luma = ((bgra[o] * 114) + (bgra[o + 1] * 587) + (bgra[o + 2] * 299)) / 1000;
+            gray[p] = (byte)Math.Min(255, luma + 255 - bgra[o + 3]);
+        }
+
+        return gray;
+    }
+    /// <summary>The images Audiveris reads (enlarged or rendered from a PDF) are kept here, apart from its outputs.</summary>
+    private static string InputDir(string work) => Path.Combine(work, "input");
+
+    /// <summary>Removes what Audiveris wrote into a work folder (its book, exports and logs), keeping the input images.</summary>
+    private static void ClearOutputs(string work)
+    {
+        if (!Directory.Exists(work))
+        {
+            return;
+        }
+
+        foreach (var entry in new DirectoryInfo(work).EnumerateFileSystemInfos())
+        {
+            try
+            {
+                if (entry is DirectoryInfo dir)
+                {
+                    if (!string.Equals(dir.FullName, Path.GetFullPath(InputDir(work)), StringComparison.OrdinalIgnoreCase))
+                    {
+                        dir.Delete(true);
+                    }
+                }
+                else
+                {
+                    entry.Delete();
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Audiveris overwrites what is left.
+            }
+        }
+    }
+
+    /// <summary>The pixels of the largest page of an image file; an A4 page at 300 dpi when they cannot be read (a PDF, an odd file).</summary>
+    private static async Task<long> PagePixelsAsync(string path)
+    {
+        const long A4At300Dpi = 2480L * 3508;
+        if (IsPdf(path))
+        {
+            return A4At300Dpi;
+        }
+
+        try
+        {
+            using var input = File.OpenRead(path);
+            var decoder = await BitmapDecoder.CreateAsync(input.AsRandomAccessStream());
+            long largest = 0;
+            for (uint i = 0; i < decoder.FrameCount; i++)
+            {
+                var frame = await decoder.GetFrameAsync(i);
+                largest = Math.Max(largest, (long)frame.PixelWidth * frame.PixelHeight);
+            }
+
+            return largest;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or COMException or ArgumentException)
+        {
+            return A4At300Dpi;
+        }
+    }
+
+    /// <summary>A PDF rendered page by page at 400 dpi into one multi-page grayscale TIFF at Path; MaxPixels is its largest page.</summary>
+    private sealed record Rendered(string Path, int Pages, long MaxPixels);
+
+    /// <summary>
+    /// Renders a PDF at 400 dpi with Windows' own PDF renderer, for Audiveris to read as images: reading the PDF itself,
+    /// Audiveris dropped notes that are printed on the page (Canon in D: 92 of 95 notes, its last measure missing); at
+    /// 400 dpi it reads 94 of 95 and every measure. At 300 dpi the rendered page reads no better than the PDF itself. A page larger than
+    /// Audiveris accepts is rendered smaller. Null if the PDF cannot be rendered (protected, damaged): Audiveris reads it.
+    /// </summary>
+    private static async Task<Rendered?> RenderPdfAsync(string source, string dir, Action<string> report, CancellationToken cancel)
+    {
+        const double Dpi = 400;
+        var path = Path.Combine(dir, Path.GetFileNameWithoutExtension(source) + ".tif");
+        try
+        {
+            report("Preparing the PDF pages…");
+            var pdf = await PdfDocument.LoadFromFileAsync(await StorageFile.GetFileFromPathAsync(source));
+            if (pdf.PageCount == 0)
+            {
+                return null;
+            }
+
+            Directory.CreateDirectory(dir);
+            long largest = 0;
+            using (var output = File.Create(path))
+            {
+                var options = new BitmapPropertySet { { "TiffCompressionMethod", new BitmapTypedValue((byte)4, PropertyType.UInt8) } }; // WICTiffCompressionLZW; 3 would be CCITT G4 (1-bit)
+                var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.TiffEncoderId, output.AsRandomAccessStream(), options);
+                for (uint i = 0; i < pdf.PageCount; i++)
+                {
+                    cancel.ThrowIfCancellationRequested();
+                    report(pdf.PageCount > 1 ? $"Preparing page {i + 1} of {pdf.PageCount}…" : "Preparing the page…");
+                    using var page = pdf.GetPage(i);
+
+                    // Size is in device-independent pixels, 96 per inch.
+                    var factor = Math.Min(Dpi / 96, Math.Sqrt(OmrResolution.MaxPixels / (page.Size.Width * page.Size.Height)));
+                    var (width, height) = ((uint)Math.Floor(page.Size.Width * factor), (uint)Math.Floor(page.Size.Height * factor));
+                    using var png = new InMemoryRandomAccessStream();
+                    await page.RenderToStreamAsync(png, new PdfPageRenderOptions { DestinationWidth = width, DestinationHeight = height, BackgroundColor = Microsoft.UI.Colors.White });
+                    var decoder = await BitmapDecoder.CreateAsync(png);
+                    (width, height) = (decoder.PixelWidth, decoder.PixelHeight);
+                    var bgra = (await decoder.GetPixelDataAsync(
+                        BitmapPixelFormat.Bgra8,
+                        BitmapAlphaMode.Premultiplied,
+                        new BitmapTransform(),
+                        ExifOrientationMode.IgnoreExifOrientation,
+                        ColorManagementMode.DoNotColorManage)).DetachPixelData();
+                    var gray = await Task.Run(() => ToGrayBgra(bgra), cancel);
+                    if (i > 0)
+                    {
+                        await encoder.GoToNextFrameAsync();
+                    }
+
+                    encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore, width, height, Dpi, Dpi, gray);
+                    largest = Math.Max(largest, (long)width * height);
+                }
+
+                await encoder.FlushAsync();
+            }
+
+            return new Rendered(path, (int)pdf.PageCount, largest);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or COMException or ArgumentException or OperationCanceledException)
+        {
+            try
+            {
+                File.Delete(path);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // Removed with the work folder.
+            }
+
+            return null;
+        }
+
+        // Gray, opaque, on white paper: what Audiveris binarizes.
+        static byte[] ToGrayBgra(byte[] bgra)
+        {
+            for (var o = 0; o < bgra.Length; o += 4)
+            {
+                var white = 255 - bgra[o + 3];
+                var luma = ((bgra[o] * 114) + (bgra[o + 1] * 587) + (bgra[o + 2] * 299)) / 1000;
+                bgra[o] = bgra[o + 1] = bgra[o + 2] = (byte)Math.Min(255, luma + white);
+                bgra[o + 3] = 255;
+            }
+
+            return bgra;
         }
     }
 
@@ -200,14 +518,14 @@ public sealed partial class MainWindow
     private sealed record Enlarged(string Path, int Width, int Height, int ToWidth, int ToHeight, double Interline, bool Darkened);
 
     /// <summary>
-    /// A copy of an image (not a PDF: Audiveris renders those at 300 dpi itself) enlarged with cubic interpolation when its
+    /// A copy of an image (not a PDF: <see cref="RenderPdfAsync"/> renders those at 400 dpi) enlarged with cubic interpolation when its
     /// staff interline (estimated, or as Audiveris reported) is too small to read, its faint ink darkened when asked
     /// (<see cref="OmrResolution.ToneCurve"/>); null when it is not needed or not possible. Transparent pixels are made
     /// white, as Audiveris sees them.
     /// </summary>
     private static async Task<Enlarged?> EnlargeAsync(string source, string work, double? reported, bool darken, Action<string> report, CancellationToken cancel)
     {
-        if (string.Equals(Path.GetExtension(source), ".pdf", StringComparison.OrdinalIgnoreCase))
+        if (IsPdf(source))
         {
             return null;
         }
@@ -222,6 +540,11 @@ public sealed partial class MainWindow
             }
 
             int width = (int)decoder.PixelWidth, height = (int)decoder.PixelHeight;
+            if (!OmrResolution.CanEnlarge(width, height))
+            {
+                return null; // already as large as Audiveris takes: not decoded here
+            }
+
             double? interline = reported;
             if (interline is null)
             {
@@ -275,18 +598,6 @@ public sealed partial class MainWindow
                 ExifOrientationMode.IgnoreExifOrientation, // as Audiveris reads the file
                 ColorManagementMode.DoNotColorManage)).DetachPixelData();
 
-        static byte[] Gray(byte[] bgra)
-        {
-            var gray = new byte[bgra.Length / 4];
-            for (var p = 0; p < gray.Length; p++)
-            {
-                var o = p * 4;
-                var luma = ((bgra[o] * 114) + (bgra[o + 1] * 587) + (bgra[o + 2] * 299)) / 1000;
-                gray[p] = (byte)Math.Min(255, luma + 255 - bgra[o + 3]);
-            }
-
-            return gray;
-        }
 
         // Transparent pixels become white, as Audiveris sees them; faint ink is darkened when asked (OmrResolution.ToneCurve).
         static bool Flatten(byte[] bgra, int width, int height, bool darken)
@@ -398,10 +709,21 @@ public sealed partial class MainWindow
             "audiveris-missing" => "Install Audiveris to read images",
             OmrResult.PythonMissing => "Install Python to read images",
             OmrResult.LowResolution => "The image resolution is too low",
+            OmrResult.Incomplete when enlarged is not null => "The image resolution is too low",
+            OmrResult.Incomplete => "Only part of the score was recognised",
+            OmrResult.StepTimeout => "Audiveris ran out of time",
             _ => $"Could not read \"{name}\"",
         };
         var panel = new StackPanel { Spacing = 8, MaxWidth = 520 };
         panel.Children.Add(new TextBlock { Text = result.Message, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
+        if (result is { Code: OmrResult.StepTimeout, TimedOut: { } late })
+        {
+            panel.Children.Add(new TextBlock
+            {
+                Text = $"It was read twice, the second time allowing {late.Seconds / 60.0:0.#} minutes per step. Try again when the computer is less busy, or import fewer pages at a time.",
+                TextWrapping = TextWrapping.Wrap,
+            });
+        }
         if (enlarged is not null)
         {
             var still = result.Code == OmrResult.LowResolution ? " Even so, the staff lines are too close together." : "";
@@ -417,7 +739,7 @@ public sealed partial class MainWindow
             panel.Children.Add(new TextBlock { Text = "• " + error, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
         }
 
-        if (result.Code is "failed" or "no-output" or OmrResult.LowResolution)
+        if (result.Code is "failed" or "no-output" or OmrResult.LowResolution or OmrResult.Incomplete)
         {
             panel.Children.Add(new TextBlock
             {
@@ -429,7 +751,7 @@ public sealed partial class MainWindow
 
         if (result.Log is { } log)
         {
-            panel.Children.Add(new TextBlock { Text = $"Audiveris log: {log}", TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true, Opacity = 0.7 });
+            panel.Children.Add(new TextBlock { Text = $"Audiveris log (kept with the last {OmrLogs.Keep} failed recognitions): {log}", TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true, Opacity = 0.7 });
         }
 
         await new ContentDialog
@@ -550,11 +872,6 @@ public sealed partial class MainWindow
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             Show(InfoBarSeverity.Error, "Could not add the score", ex.Message);
-        }
-
-        if (first is not null)
-        {
-            Show(InfoBarSeverity.Warning, ProofReadTitle, ProofReadText);
         }
 
         return first;
