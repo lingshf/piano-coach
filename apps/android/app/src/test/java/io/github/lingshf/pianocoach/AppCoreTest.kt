@@ -7,6 +7,7 @@ import io.github.lingshf.pianocoach.score.ScoreInfo
 import io.github.lingshf.pianocoach.score.ScorePage
 import io.github.lingshf.pianocoach.ui.AppCore
 import io.github.lingshf.pianocoach.ui.PracticeMode
+import io.github.lingshf.pianocoach.ui.PracticeShortcut
 import io.github.lingshf.pianocoach.ui.Screen
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -858,5 +859,135 @@ class AppCoreTest {
             h.core.setMode(PracticeMode.TEMPO)
             assertTrue(h.core.ui.value.following)
             assertEquals("a tempo run starts at the section start", measure(9), h.core.ui.value.followMeasure)
+        }
+
+    @Test
+    fun shortcutsActOnThePracticeScreenOnly() =
+        runTest(UnconfinedTestDispatcher()) {
+            val h = harness(twinkle)
+            h.backend.finishLoad(twinkle)
+            runCurrent()
+            assertFalse("not on the practice screen", h.core.shortcut(PracticeShortcut.HANDS))
+            h.core.navigate(Screen.PRACTICE)
+
+            assertTrue(h.core.shortcut(PracticeShortcut.HANDS))
+            assertEquals(HandSelection.RIGHT, h.core.ui.value.hands)
+            h.core.shortcut(PracticeShortcut.HANDS)
+            h.core.shortcut(PracticeShortcut.HANDS)
+            assertEquals("H cycles back to both hands", HandSelection.BOTH, h.core.ui.value.hands)
+
+            assertFalse("the whole piece has no neighbour", h.core.shortcut(PracticeShortcut.NEXT_SECTION))
+            h.core.setSection(Section(1, 4))
+            assertTrue(h.core.shortcut(PracticeShortcut.NEXT_SECTION))
+            assertEquals(Section(5, 8), h.core.ui.value.section)
+            h.core.shortcut(PracticeShortcut.PREVIOUS_SECTION)
+            assertEquals(Section(1, 4), h.core.ui.value.section)
+            assertFalse("already at the start", h.core.shortcut(PracticeShortcut.PREVIOUS_SECTION))
+
+            assertTrue(h.core.shortcut(PracticeShortcut.PLAY_PAUSE))
+            assertTrue(
+                h.core.practice.view.value!!
+                    .paused,
+            )
+            h.core.shortcut(PracticeShortcut.PLAY_PAUSE)
+            assertFalse(
+                h.core.practice.view.value!!
+                    .paused,
+            )
+            val zoom = h.core.ui.value.zoom
+            h.core.shortcut(PracticeShortcut.ZOOM_IN)
+            assertTrue(h.core.ui.value.zoom > zoom)
+            h.core.shortcut(PracticeShortcut.DEMO)
+            assertTrue(h.core.ui.value.demoPlaying)
+            h.core.shortcut(PracticeShortcut.DEMO)
+            assertFalse(h.core.ui.value.demoPlaying)
+
+            h.core.showReport()
+            assertFalse("an open report takes no shortcuts", h.core.shortcut(PracticeShortcut.RESTART))
+            h.core.dismissReport()
+            assertTrue(h.core.shortcut(PracticeShortcut.BACK))
+            assertEquals(Screen.HOME, h.core.ui.value.screen)
+        }
+
+    @Test
+    fun tempoShortcutStartsTheRunAndCountInIsAChoiceOfBars() =
+        runTest(UnconfinedTestDispatcher()) {
+            val h = harness(twinkle)
+            h.backend.finishLoad(twinkle)
+            runCurrent()
+            h.core.navigate(Screen.PRACTICE)
+            h.core.setMode(PracticeMode.TEMPO)
+            val oneBar =
+                h.core.tempo.view.value!!
+                    .countInBeats
+            assertEquals("one 4/4 bar by default", 4, oneBar)
+            h.core.setCountIn(2)
+            assertEquals(
+                2 * oneBar,
+                h.core.tempo.view.value!!
+                    .countInBeats,
+            )
+            h.core.setCountIn(0)
+            assertEquals(
+                0,
+                h.core.tempo.view.value!!
+                    .countInBeats,
+            )
+            h.core.setCountIn(9)
+            assertEquals(AppCore.MAX_COUNT_IN_BARS, h.core.ui.value.countInBars)
+
+            assertTrue(h.core.shortcut(PracticeShortcut.PLAY_PAUSE))
+            assertTrue(
+                h.core.tempo.view.value!!
+                    .started,
+            )
+            h.core.shortcut(PracticeShortcut.PLAY_PAUSE)
+            assertTrue(
+                h.core.tempo.view.value!!
+                    .paused,
+            )
+            h.core.restartPractice()
+        }
+
+    @Test
+    fun theReportPractisesItsWorstMeasuresOrGoesBack() =
+        runTest(UnconfinedTestDispatcher()) {
+            val h = harness(twinkle)
+            h.backend.finishLoad(twinkle)
+            runCurrent()
+            h.core.openPiece(twinkle.info)
+            h.core.navigate(Screen.PRACTICE)
+            h.core.setSection(Section(1, 4))
+            // A wrong note in measure 1 and two in measure 3.
+            val wrongIn = mutableSetOf<Int>()
+            while (h.core.practice.view.value!!
+                    .current.measure < 4
+            ) {
+                val m =
+                    h.core.practice.view.value!!
+                        .current.measure
+                if (wrongIn.add(m)) {
+                    if (m == 1) h.play(30)
+                    if (m == 3) {
+                        h.play(30)
+                        h.play(31)
+                    }
+                }
+                h.expected().forEach { h.play(it) }
+            }
+            h.core.showReport()
+            val errors =
+                h.core.ui.value.report!!
+                    .measureErrors
+            assertEquals(listOf(1, 3), errors.filter { it.errors > 0 }.map { it.measure })
+            h.core.practiseWorstMeasures()
+            assertNull(h.core.ui.value.report)
+            assertEquals(Section(1, 3), h.core.ui.value.section)
+            assertEquals(Screen.PRACTICE, h.core.ui.value.screen)
+
+            h.core.showReport()
+            h.core.reportBack()
+            assertNull(h.core.ui.value.report)
+            assertEquals("back to the detail it was opened from", Screen.DETAIL, h.core.ui.value.screen)
         }
 }

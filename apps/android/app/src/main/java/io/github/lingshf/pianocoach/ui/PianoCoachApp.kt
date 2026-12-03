@@ -247,10 +247,10 @@ fun PianoCoachScreen(
                 )
             }
             state.report?.let { r ->
-                ReportDialog(r, onRestart = core::restartPractice, onDismiss = core::dismissReport, bestBefore = state.bestBefore)
+                ReportScreen(r, state.bestBefore, core::restartPractice, core::practiseWorstMeasures, core::reportBack, core::dismissReport)
             }
             state.tempoReport?.let { r ->
-                TempoReportDialog(r, onRestart = core::restartPractice, onDismiss = core::dismissReport, bestBefore = state.bestBefore)
+                TempoReportScreen(r, state.bestBefore, core::restartPractice, core::practiseWorstMeasures, core::reportBack, core::dismissReport)
             }
         }
     }

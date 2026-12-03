@@ -216,9 +216,12 @@ private fun ColumnScope.ScoreColumn(
         val viewportPx = constraints.maxHeight
         val spans = remember(pages, measure, widthPx) { measure?.let { ScoreFollow.spans(pages.map { it.layout }, it, widthPx) } }
         val margin = with(LocalDensity.current) { FOLLOW_MARGIN.toPx() }
+        // With reduce motion the score jumps to the next system rather than scrolling there.
+        val still = reduceMotion()
         LaunchedEffect(spans, following, viewportPx) {
             val (current, next) = spans ?: return@LaunchedEffect
-            if (following) ScoreFollow.target(scroll.value, viewportPx, current, next, margin)?.let { scroll.animateScrollTo(it) }
+            if (!following) return@LaunchedEffect
+            ScoreFollow.target(scroll.value, viewportPx, current, next, margin)?.let { if (still) scroll.scrollTo(it) else scroll.animateScrollTo(it) }
         }
         Column(
             Modifier
