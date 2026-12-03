@@ -198,6 +198,16 @@ public sealed class HistoryTests : IDisposable
         Assert.Equal([tempo, Entry("w", 0)], back);
     }
 
+    [Fact]
+    public void MistakesPerMeasureRoundTripAndOldEntriesStayValid()
+    {
+        var w = Entry("w", 0) with { MeasureMistakes = [new(2, 1), new(7, 3)] };
+        var back = Assert.Single(PracticeHistory.Decode(PracticeHistory.Encode([w])));
+        Assert.Equal(w.MeasureMistakes, back.MeasureMistakes);
+        Assert.Contains("\"measureMistakes\":[{\"measure\":2,\"count\":1}", PracticeHistory.Encode([w]), StringComparison.Ordinal);
+        Assert.Null(Assert.Single(PracticeHistory.Decode(PracticeHistory.Encode([Entry("old", 0)]))).MeasureMistakes);
+    }
+
     [Theory]
     [InlineData("not json")]
     [InlineData("{\"version\":2,\"entries\":[]}")]
@@ -211,7 +221,7 @@ public sealed class HistoryTests : IDisposable
     {
         "durationMs too long", "negative duration", "accuracy above 1", "unknown hands", "empty title",
         "more clean passes than passes", "negative wrong notes", "section occurrence 0", "wait without goal",
-        "tempo without timing", "tempo percent out of range", "finished at year 1",
+        "tempo without timing", "tempo percent out of range", "finished at year 1", "mistake count 0", "mistake measure twice", "mistake measures out of order",
     };
 
     private static HistoryEntry Unsafe(string what)
@@ -231,6 +241,9 @@ public sealed class HistoryTests : IDisposable
             "wait without goal" => w with { Goal = null },
             "tempo without timing" => tempo with { Timing = null },
             "tempo percent out of range" => tempo with { TempoPercent = 500 },
+            "mistake count 0" => w with { MeasureMistakes = [new(3, 0)] },
+            "mistake measure twice" => w with { MeasureMistakes = [new(3, 1), new(3, 2)] },
+            "mistake measures out of order" => w with { MeasureMistakes = [new(5, 1), new(3, 2)] },
             _ => w with { FinishedAt = DateTimeOffset.MinValue },
         };
     }
