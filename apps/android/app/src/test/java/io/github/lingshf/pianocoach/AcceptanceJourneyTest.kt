@@ -104,7 +104,7 @@ class AcceptanceJourneyTest {
         rig.settle()
         assertNull(rig.core.ui.value.report)
         val worst = rig.core.ui.value.section!!
-        assertEquals("one measure had the mistake", worst.from, worst.to)
+        assertTrue("the hotspot with one measure of context each side (R10.7)", worst.to - worst.from in 1..2)
 
         rig.playThrough(mistake = false)
         compose.onNodeWithTag("reportAgain").performClick()

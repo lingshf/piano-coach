@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -27,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import pianocoach.practice.HistoryEntry
+import pianocoach.practice.MeasureErrors
 import pianocoach.practice.PracticeHistory
 import pianocoach.practice.Section
 import pianocoach.score.HandSelection
@@ -46,6 +48,9 @@ fun HistoryScreen(
     scoreId: String,
     entries: List<HistoryEntry>,
     error: String?,
+    hotspots: List<MeasureErrors>,
+    canPractiseHotspots: Boolean,
+    onPractiseHotspots: () -> Unit,
     onDelete: (String) -> Unit,
     onClearAll: () -> Unit,
     onDismissError: () -> Unit,
@@ -82,6 +87,20 @@ fun HistoryScreen(
                     return@Column
                 }
                 LazyColumn(Modifier.fillMaxWidth().testTag("historyList"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (hotspots.isNotEmpty()) {
+                        item {
+                            Text("Most mistakes", style = MaterialTheme.typography.titleMedium)
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text(hotspotsLabel(hotspots), Modifier.weight(1f).testTag("historyHotspots"))
+                                if (canPractiseHotspots) {
+                                    OutlinedButton(onClick = onPractiseHotspots, modifier = Modifier.testTag("historyPractiseHotspots")) {
+                                        Text("Practise these measures")
+                                    }
+                                }
+                            }
+                            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                        }
+                    }
                     item { Text("Best by section", style = MaterialTheme.typography.titleMedium) }
                     items(best, key = { "best:${it.section}:${it.hands}" }) { b ->
                         Row(Modifier.fillMaxWidth().testTag("best:${sectionLabel(b.section)}:${b.hands}")) {

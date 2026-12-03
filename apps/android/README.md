@@ -119,6 +119,17 @@ and the view keeps it and the next system on screen, turning a whole system at a
 page breaks. Changing the section or restarting jumps back to the section start. Scroll the
 score by hand to look elsewhere: following pauses until you tap **跟随 Follow**.
 
+## Mistake hotspots
+
+Every saved session keeps its wrong notes per written measure (`measureMistakes`, R10). The report
+lists the session's **Most mistakes** ("m. 7 · 3", up to three, most first), and History lists the
+same for the piece summed over the active profile's saved sessions. **Practise these measures**
+sets the section to the hotspots with one measure of context (the worst measure only when that
+would pass eight measures) and the hands to the report's hands, or the piece's current hands from
+History, switching to both hands when a hotspot has no notes for them. Mode, tempo and the other
+settings stay; a new session starts at the section start. The report and History cover the whole
+screen on Android, so the score is never tinted beside the list.
+
 ## Fingering
 
 Finger numbers 1–5 are engraved on the score by Verovio, right hand above the notes and left
