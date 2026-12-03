@@ -1,9 +1,11 @@
 # Report completion (A24, Apple): design
 
 Design baseline for Backlog item A24's report refinement: the practice report offers **Again**, **Back** and
-**Practise these measures**. Status: proposed, awaiting independent design review. No code, Domain, spec, UX or
-fixture file changes with this document; the proposed deltas below are applied only after review, in the order D6
-requires (Domain and spec, then fixtures, then the app).
+**Practise these measures**. The report actions and Apple flow below are the design. The range rule is decided in
+[matching rules R10](../spec/matching-rules.md) (fixture `fixtures/hotspots/hotspots.json`), which replaces
+sections 3.2, 6.1 and the proposed deltas PD-A24-1 and PD-A24-2: the hotspots are ranked by count with ties to the
+lower measure number, the section spans them with one measure of context on each side, and a span longer than
+8 measures falls back to the worst measure with its context. Where this document differs from R10, R10 applies.
 
 Rules cited: [domain.md](domain.md) D1–D12, [matching rules](../spec/matching-rules.md) R1–R9,
 [ux.md](ux.md) Navigation ("Report") and Principle. Baseline: `main` at `c64d44f`.

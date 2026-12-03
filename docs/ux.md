@@ -27,8 +27,8 @@ top right, a piano status pill (tap: reconnect popover), the profile avatar (tap
 | Library | Search, level and filter chips, piece list or cards (see Library); "+" menu for import (MusicXML, PDF via OMR) |
 | Piece detail | Titles, composer, level, length, best stars; score preview; practice settings card; **Start** and **Listen**; ⋯ menu for quick fix, open in MuseScore/Audiveris, save as, delete |
 | Practice | Focused practice screen (below) |
-| Report | Stars, best-ever note, time, accuracy, the measures with most mistakes; **Again**, **Practise these measures**, **Back** |
-| History | Per-profile sessions, practice days, progress per piece |
+| Report | Stars, best-ever note, time, accuracy, **Most mistakes** (up to three measures, "m. 7 · 3", lightly tinted on the score); **Again**, **Practise these measures** (only when there are mistakes), **Back** |
+| History | Per-profile sessions, practice days, progress per piece; per piece, **Most mistakes** over all its saved sessions with **Practise these measures** |
 | Settings | Piano (input, output, demo output), profiles, score tools, display (theme, zoom default), about and attributions |
 
 Flow: Home or Library → Piece detail → Practice → Report → Detail or Home. Continuing the last piece takes at most

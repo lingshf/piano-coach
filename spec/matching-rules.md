@@ -294,3 +294,58 @@ never earns them.
 
 Fixture: `fixtures/stars/stars.json`. Each case gives `mode`, the report counts (`totalEvents`, `completedEvents`,
 `firstTryEvents`), `passes` (wait) or `finished` (tempo), and the expected `stars`.
+
+## R10. Mistake hotspots (Practice)
+
+Mistake hotspots are the measures where most wrong notes fall. The report shows them for the session just played,
+History shows them across all of a profile's saved sessions on a piece, and **Practise these measures** turns them
+into a section. They are read from wrong-note counts only and never change grading, stars or a saved report
+(D1, D11, R9).
+
+1. **Counts.** A session's counts are its `measureErrors` (R5 in wait mode, R6.8 in tempo mode): one
+   `{measure, count}` per written measure with at least one wrong note, where `count` includes wrong notes beyond the
+   record cap. Missed, early and late events are not mistakes here. Every occurrence of a measure (R8) adds to the
+   same written measure.
+2. **Saved counts.** A saved session (R4.4) stores all of its counts, as `measureMistakes: [{measure, count}]` in
+   ascending measure order, never only the top three. A session with no wrong note stores an empty list. A session
+   saved without this field contributes nothing.
+3. **Views.**
+   - *Latest:* the report uses the counts of the session it describes.
+   - *Cumulative:* History sums, per written measure, the counts of every saved session of the active profile on
+     that piece, with any hands, section or mode. Deleting a saved session removes its counts; clearing History
+     leaves none. Another profile's sessions are never included (D11).
+4. **Measures of the piece.** The piece's measures are the distinct written measure numbers of its expected events
+   with both hands (R1, R8.4), in ascending order. Counts for any other measure number (for example after the score
+   was edited) are ignored.
+5. **Hotspots.** Rank the measures with a count of at least 1 by count, highest first; equal counts go to the
+   lower measure number first. The hotspots are the first three, or fewer when fewer measures have mistakes. The
+   *worst* measure is the first hotspot. No mistakes means no hotspots: the list is not shown and neither is
+   **Practise these measures**.
+6. **Display.** The list reads in rank order, each line a measure and its count ("m. 7 · 3"). Where the score is
+   visible with the list, every occurrence of each hotspot measure gets a light tint, distinct from the
+   current-measure highlight. The tint clears when practice starts.
+7. **Practise these measures.** The hands are the reported session's hands (from the report) or the piece's current
+   hands setting (from History). *M* is the list of distinct written measure numbers among the expected events of
+   those hands, ascending. For a range of written measures *lo*–*hi*:
+   - `from` is the largest measure in *M* below *lo*, or the smallest measure in *M* when there is none;
+   - `to` is the smallest measure in *M* above *hi*, or the largest measure in *M* when there is none;
+   - its *length* is the number of measures in *M* from `from` to `to` inclusive.
+
+   First take *lo* and *hi* as the smallest and largest hotspot. If the length is more than **8**, take *lo* = *hi* =
+   the worst measure instead. The section is `Section(from, to, fromOccurrence: 1)` and its events are selected by
+   R8.10 from the whole score's events for those hands. If *M* is empty or R8.10 selects no event, the button is not
+   shown.
+   - One measure of context is added on each side, clamped to the first and last measure of the piece, not of the
+     section that was practised: the context may lie outside it.
+   - The length counts written measures. With repeats or jumps the section can contain more played measures, since
+     R8.10 runs from `from`'s first occurrence through the first run of `to` in performance order.
+8. **Starting.** **Practise these measures** stores the section and the hands of step 7 in the piece's settings for
+   the active profile and starts a new session at the section's first event (pass 1, streak 0; D10 jumps there).
+   Mode, tempo, goal, metronome and count-in are the current settings; the action never lowers the tempo by itself.
+   A setting changed during the run applies to this new session, as for any next start. The new session is graded
+   as usual and saved under R4.4.
+
+Fixture: `fixtures/hotspots/hotspots.json`. Each case names a `score` (a path under `fixtures/`) and `hands`, and
+gives `sessions` (one list of `{measure, count}` per saved session; one list is the latest view). `expected` holds
+the `hotspots` (`{measure, count}` in rank order) and the `section` (`from`, `fromOccurrence`, `to`, and the
+whole-score event indices `firstEvent` and `lastEvent` for those hands) or `null`.

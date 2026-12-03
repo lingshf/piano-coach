@@ -1,0 +1,562 @@
+{
+  "rule": "R10",
+  "cases": [
+    {
+      "id": "single-measure",
+      "description": "One measure with mistakes: it and one measure on each side.",
+      "score": "expected/twinkle.expected-events.json",
+      "hands": "right",
+      "sessions": [
+        [
+          {
+            "measure": 5,
+            "count": 2
+          }
+        ]
+      ],
+      "expected": {
+        "hotspots": [
+          {
+            "measure": 5,
+            "count": 2
+          }
+        ],
+        "section": {
+          "from": 4,
+          "fromOccurrence": 1,
+          "to": 6,
+          "firstEvent": 11,
+          "lastEvent": 20
+        }
+      }
+    },
+    {
+      "id": "top-three-tie-by-number",
+      "description": "Four measures with mistakes; equal counts rank the lower measure first, so 9 is not a hotspot.",
+      "score": "expected/twinkle.expected-events.json",
+      "hands": "right",
+      "sessions": [
+        [
+          {
+            "measure": 3,
+            "count": 1
+          },
+          {
+            "measure": 5,
+            "count": 2
+          },
+          {
+            "measure": 6,
+            "count": 1
+          },
+          {
+            "measure": 9,
+            "count": 1
+          }
+        ]
+      ],
+      "expected": {
+        "hotspots": [
+          {
+            "measure": 5,
+            "count": 2
+          },
+          {
+            "measure": 3,
+            "count": 1
+          },
+          {
+            "measure": 6,
+            "count": 1
+          }
+        ],
+        "section": {
+          "from": 2,
+          "fromOccurrence": 1,
+          "to": 7,
+          "firstEvent": 4,
+          "lastEvent": 24
+        }
+      }
+    },
+    {
+      "id": "all-tied-length-eight",
+      "description": "All counts equal: the three lowest measures; the span with context is exactly 8 measures.",
+      "score": "expected/twinkle.expected-events.json",
+      "hands": "right",
+      "sessions": [
+        [
+          {
+            "measure": 2,
+            "count": 2
+          },
+          {
+            "measure": 4,
+            "count": 2
+          },
+          {
+            "measure": 7,
+            "count": 2
+          },
+          {
+            "measure": 10,
+            "count": 2
+          }
+        ]
+      ],
+      "expected": {
+        "hotspots": [
+          {
+            "measure": 2,
+            "count": 2
+          },
+          {
+            "measure": 4,
+            "count": 2
+          },
+          {
+            "measure": 7,
+            "count": 2
+          }
+        ],
+        "section": {
+          "from": 1,
+          "fromOccurrence": 1,
+          "to": 8,
+          "firstEvent": 0,
+          "lastEvent": 27
+        }
+      }
+    },
+    {
+      "id": "length-nine-falls-back",
+      "description": "Span with context is 9 measures, over the limit: the worst measure (tie, lower number) with context.",
+      "score": "expected/twinkle.expected-events.json",
+      "hands": "right",
+      "sessions": [
+        [
+          {
+            "measure": 2,
+            "count": 1
+          },
+          {
+            "measure": 8,
+            "count": 1
+          }
+        ]
+      ],
+      "expected": {
+        "hotspots": [
+          {
+            "measure": 2,
+            "count": 1
+          },
+          {
+            "measure": 8,
+            "count": 1
+          }
+        ],
+        "section": {
+          "from": 1,
+          "fromOccurrence": 1,
+          "to": 3,
+          "firstEvent": 0,
+          "lastEvent": 10
+        }
+      }
+    },
+    {
+      "id": "long-span-first-edge",
+      "description": "Span 1-11 is over the limit; the worst measure is the first, so context is on one side only.",
+      "score": "expected/twinkle.expected-events.json",
+      "hands": "right",
+      "sessions": [
+        [
+          {
+            "measure": 1,
+            "count": 3
+          },
+          {
+            "measure": 10,
+            "count": 1
+          }
+        ]
+      ],
+      "expected": {
+        "hotspots": [
+          {
+            "measure": 1,
+            "count": 3
+          },
+          {
+            "measure": 10,
+            "count": 1
+          }
+        ],
+        "section": {
+          "from": 1,
+          "fromOccurrence": 1,
+          "to": 2,
+          "firstEvent": 0,
+          "lastEvent": 6
+        }
+      }
+    },
+    {
+      "id": "first-measure",
+      "description": "The first measure: no measure before it.",
+      "score": "expected/twinkle.expected-events.json",
+      "hands": "right",
+      "sessions": [
+        [
+          {
+            "measure": 1,
+            "count": 1
+          }
+        ]
+      ],
+      "expected": {
+        "hotspots": [
+          {
+            "measure": 1,
+            "count": 1
+          }
+        ],
+        "section": {
+          "from": 1,
+          "fromOccurrence": 1,
+          "to": 2,
+          "firstEvent": 0,
+          "lastEvent": 6
+        }
+      }
+    },
+    {
+      "id": "last-measure",
+      "description": "The last measure: no measure after it.",
+      "score": "expected/twinkle.expected-events.json",
+      "hands": "right",
+      "sessions": [
+        [
+          {
+            "measure": 12,
+            "count": 4
+          }
+        ]
+      ],
+      "expected": {
+        "hotspots": [
+          {
+            "measure": 12,
+            "count": 4
+          }
+        ],
+        "section": {
+          "from": 11,
+          "fromOccurrence": 1,
+          "to": 12,
+          "firstEvent": 35,
+          "lastEvent": 41
+        }
+      }
+    },
+    {
+      "id": "no-mistakes",
+      "description": "A clean session: no hotspots, no list and no button.",
+      "score": "expected/twinkle.expected-events.json",
+      "hands": "right",
+      "sessions": [
+        []
+      ],
+      "expected": {
+        "hotspots": [],
+        "section": null
+      }
+    },
+    {
+      "id": "cumulative",
+      "description": "History sums three sessions per measure (7: 3, 3: 2, 11: 1); the span is too long, so the worst one.",
+      "score": "expected/twinkle.expected-events.json",
+      "hands": "right",
+      "sessions": [
+        [
+          {
+            "measure": 3,
+            "count": 1
+          },
+          {
+            "measure": 7,
+            "count": 1
+          }
+        ],
+        [
+          {
+            "measure": 7,
+            "count": 2
+          }
+        ],
+        [
+          {
+            "measure": 3,
+            "count": 1
+          },
+          {
+            "measure": 11,
+            "count": 1
+          }
+        ]
+      ],
+      "expected": {
+        "hotspots": [
+          {
+            "measure": 7,
+            "count": 3
+          },
+          {
+            "measure": 3,
+            "count": 2
+          },
+          {
+            "measure": 11,
+            "count": 1
+          }
+        ],
+        "section": {
+          "from": 6,
+          "fromOccurrence": 1,
+          "to": 8,
+          "firstEvent": 18,
+          "lastEvent": 27
+        }
+      }
+    },
+    {
+      "id": "cumulative-with-clean-session",
+      "description": "A clean saved session adds nothing to the sum.",
+      "score": "expected/twinkle.expected-events.json",
+      "hands": "both",
+      "sessions": [
+        [
+          {
+            "measure": 4,
+            "count": 1
+          }
+        ],
+        [],
+        [
+          {
+            "measure": 4,
+            "count": 1
+          },
+          {
+            "measure": 6,
+            "count": 1
+          }
+        ]
+      ],
+      "expected": {
+        "hotspots": [
+          {
+            "measure": 4,
+            "count": 2
+          },
+          {
+            "measure": 6,
+            "count": 1
+          }
+        ],
+        "section": {
+          "from": 3,
+          "fromOccurrence": 1,
+          "to": 7,
+          "firstEvent": 7,
+          "lastEvent": 24
+        }
+      }
+    },
+    {
+      "id": "measure-not-in-score",
+      "description": "Counts for a measure the score does not have are ignored.",
+      "score": "expected/twinkle.expected-events.json",
+      "hands": "right",
+      "sessions": [
+        [
+          {
+            "measure": 4,
+            "count": 1
+          },
+          {
+            "measure": 14,
+            "count": 5
+          }
+        ]
+      ],
+      "expected": {
+        "hotspots": [
+          {
+            "measure": 4,
+            "count": 1
+          }
+        ],
+        "section": {
+          "from": 3,
+          "fromOccurrence": 1,
+          "to": 5,
+          "firstEvent": 7,
+          "lastEvent": 17
+        }
+      }
+    },
+    {
+      "id": "volta",
+      "description": "Measure 3 is the second ending: the section 2-4 passes through the repeat back to measure 1.",
+      "score": "complex/expected/synthetic-ds-coda.expected-events.json",
+      "hands": "right",
+      "sessions": [
+        [
+          {
+            "measure": 3,
+            "count": 2
+          }
+        ]
+      ],
+      "expected": {
+        "hotspots": [
+          {
+            "measure": 3,
+            "count": 2
+          }
+        ],
+        "section": {
+          "from": 2,
+          "fromOccurrence": 1,
+          "to": 4,
+          "firstEvent": 2,
+          "lastEvent": 7
+        }
+      }
+    },
+    {
+      "id": "ds-to-coda",
+      "description": "The last measure (coda) with both hands: the section 5-6 runs through the D.S. to the coda.",
+      "score": "complex/expected/synthetic-ds-coda.expected-events.json",
+      "hands": "both",
+      "sessions": [
+        [
+          {
+            "measure": 6,
+            "count": 1
+          }
+        ]
+      ],
+      "expected": {
+        "hotspots": [
+          {
+            "measure": 6,
+            "count": 1
+          }
+        ],
+        "section": {
+          "from": 5,
+          "fromOccurrence": 1,
+          "to": 6,
+          "firstEvent": 10,
+          "lastEvent": 17
+        }
+      }
+    },
+    {
+      "id": "left-hand-without-first-measure",
+      "description": "The left hand has no notes in measure 1, so measure 2 is its first measure: no context before it.",
+      "score": "complex/expected/synthetic-nested-repeats.expected-events.json",
+      "hands": "left",
+      "sessions": [
+        [
+          {
+            "measure": 2,
+            "count": 1
+          }
+        ]
+      ],
+      "expected": {
+        "hotspots": [
+          {
+            "measure": 2,
+            "count": 1
+          }
+        ],
+        "section": {
+          "from": 2,
+          "fromOccurrence": 1,
+          "to": 3,
+          "firstEvent": 0,
+          "lastEvent": 1
+        }
+      }
+    },
+    {
+      "id": "pickup",
+      "description": "A pickup measure 0 is the context before measure 1.",
+      "score": "complex/expected/synthetic-single-staff.expected-events.json",
+      "hands": "right",
+      "sessions": [
+        [
+          {
+            "measure": 1,
+            "count": 1
+          }
+        ]
+      ],
+      "expected": {
+        "hotspots": [
+          {
+            "measure": 1,
+            "count": 1
+          }
+        ],
+        "section": {
+          "from": 0,
+          "fromOccurrence": 1,
+          "to": 2,
+          "firstEvent": 0,
+          "lastEvent": 4
+        }
+      }
+    },
+    {
+      "id": "repeated-measure",
+      "description": "Measure 3 is played three times; its occurrences add up, and the section 2-4 plays all three.",
+      "score": "complex/expected/synthetic-single-staff.expected-events.json",
+      "hands": "right",
+      "sessions": [
+        [
+          {
+            "measure": 3,
+            "count": 1
+          }
+        ],
+        [
+          {
+            "measure": 3,
+            "count": 2
+          }
+        ]
+      ],
+      "expected": {
+        "hotspots": [
+          {
+            "measure": 3,
+            "count": 3
+          }
+        ],
+        "section": {
+          "from": 2,
+          "fromOccurrence": 1,
+          "to": 4,
+          "firstEvent": 4,
+          "lastEvent": 14
+        }
+      }
+    }
+  ]
+}
