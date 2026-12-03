@@ -351,3 +351,47 @@ Fixture: `fixtures/hotspots/hotspots.json`. Each case names a `score` (a path un
 gives `sessions` (one list of `{measure, count}` per saved session; one list is the latest view). `expected` holds
 the `hotspots` (`{measure, count}` in rank order) and the `section` (the `hands` it uses, `from`, `fromOccurrence`,
 `to`, and the whole-score event indices `firstEvent` and `lastEvent` for those hands) or `null`.
+
+## R11. Tempo ladder (Practice)
+
+The tempo ladder builds a section up to the chosen tempo in steps. It is one setting, **Tempo ladder** (on or off,
+default off), under **More** in the practice settings. It applies in tempo mode only; in wait mode it has no effect
+and nothing about it is shown.
+
+1. **Steps.** The *target* is the tempo percent the player chose (R6.1, 50–120). The ladder has five steps at 60, 70,
+   80, 90 and 100 % of the target. Step *k*'s tempo percent is `(target × p + 50) div 100` for its *p*, a whole
+   number rounded half up (target 75 gives 45, 53, 60, 68, 75). It may be below 50; R6.1's lower clamp does not
+   apply to ladder steps. All other R6 and R8.9 rules use the step's tempo percent unchanged.
+2. **Passes.** A ladder session is a series of tempo-mode runs (R6) over the same section, each called a pass. When
+   a run finishes (R6.7), the next one starts at once with its own count-in, at the current step's tempo. A pass is
+   *clean* when it had no wrong note and no `missed` event; early and late grades do not count against it.
+3. **Moving.** The session keeps two counts, consecutive clean passes and consecutive passes that were not clean;
+   a clean pass resets the second, any other pass resets the first. After each pass, in this order:
+   - 2 consecutive clean passes on the last step: the ladder is *complete* and the session finishes.
+   - 2 consecutive clean passes on another step: go **up** one step.
+   - 2 consecutive passes that were not clean, above the first step: go **down** one step.
+   - Otherwise stay.
+
+   Moving resets both counts. On the first step, unclean passes never move down; the counts keep running.
+4. **Limits.** The session also finishes after 100 passes. When the player stops it, a run in progress is
+   discarded; the passes already finished are kept.
+5. **Start.** A new ladder session starts on the first step. One exception: **Practise these measures** (R10) from
+   the report of a ladder session starts on the step that session ended on. Tempo, target, section, hands and the
+   ladder setting itself, when changed during a session, apply to the next start as every setting does.
+6. **Display.** The progress text shows the current step quietly, for example "Pass 4 · 68 % · step 4 of 5". Moving
+   between steps shows no banner or sound; the count-in of the next pass is at the new tempo.
+7. **Report and History.** A ladder session is saved (R4.4) when at least one pass finished, with
+   `ladder: {target, steps, reached, complete}`:
+   - `steps`: one entry per visit to a step, in order, `{step, percent, passes, cleanPasses}` (`step` from 1);
+   - `reached`: the tempo percent of the highest step on which 2 consecutive clean passes were played, or `null`;
+   - `complete`: whether the ladder was completed (then `reached` is the target).
+
+   The report shows "Reached 68 % of 75 %" (or "Not yet reached the first step" when `reached` is `null`).
+   Stars follow R9 tempo mode over the finished passes together: `f` and `n` are the sums of `firstTryEvents` and
+   `totalEvents`. Mistake hotspots (R10) use the session's `measureErrors` summed over its passes.
+8. **Profiles.** Ladder sessions belong to the active profile like any other (D11); nothing carries over to
+   another profile.
+
+Fixture: `fixtures/ladder/ladder.json`. Each case gives the `target` and one `{wrongNotes, missed}` per finished
+pass, and expects, per pass, `step`, `percent`, `clean` and the `move` after it (`stay`, `up`, `down`, `complete`),
+then the saved `ladder` record and whether the session `finished`.

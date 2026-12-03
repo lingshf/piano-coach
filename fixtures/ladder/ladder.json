@@ -1,0 +1,2168 @@
+{
+  "rule": "R11",
+  "steps": [
+    60,
+    70,
+    80,
+    90,
+    100
+  ],
+  "cases": [
+    {
+      "id": "straight-up",
+      "description": "Ten clean passes at target 100 %: up every two passes, complete on the last step.",
+      "target": 100,
+      "passes": [
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        }
+      ],
+      "expected": {
+        "passes": [
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": true,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": true,
+            "move": "up"
+          },
+          {
+            "step": 2,
+            "percent": 70,
+            "clean": true,
+            "move": "stay"
+          },
+          {
+            "step": 2,
+            "percent": 70,
+            "clean": true,
+            "move": "up"
+          },
+          {
+            "step": 3,
+            "percent": 80,
+            "clean": true,
+            "move": "stay"
+          },
+          {
+            "step": 3,
+            "percent": 80,
+            "clean": true,
+            "move": "up"
+          },
+          {
+            "step": 4,
+            "percent": 90,
+            "clean": true,
+            "move": "stay"
+          },
+          {
+            "step": 4,
+            "percent": 90,
+            "clean": true,
+            "move": "up"
+          },
+          {
+            "step": 5,
+            "percent": 100,
+            "clean": true,
+            "move": "stay"
+          },
+          {
+            "step": 5,
+            "percent": 100,
+            "clean": true,
+            "move": "complete"
+          }
+        ],
+        "finished": true,
+        "ladder": {
+          "target": 100,
+          "steps": [
+            {
+              "step": 1,
+              "percent": 60,
+              "passes": 2,
+              "cleanPasses": 2
+            },
+            {
+              "step": 2,
+              "percent": 70,
+              "passes": 2,
+              "cleanPasses": 2
+            },
+            {
+              "step": 3,
+              "percent": 80,
+              "passes": 2,
+              "cleanPasses": 2
+            },
+            {
+              "step": 4,
+              "percent": 90,
+              "passes": 2,
+              "cleanPasses": 2
+            },
+            {
+              "step": 5,
+              "percent": 100,
+              "passes": 2,
+              "cleanPasses": 2
+            }
+          ],
+          "reached": 100,
+          "complete": true
+        }
+      }
+    },
+    {
+      "id": "rounding",
+      "description": "Target 75 %: steps 45, 53, 60, 68 and 75 % (half up). Stopped on step 4 after one clean pass.",
+      "target": 75,
+      "passes": [
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        }
+      ],
+      "expected": {
+        "passes": [
+          {
+            "step": 1,
+            "percent": 45,
+            "clean": true,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 45,
+            "clean": true,
+            "move": "up"
+          },
+          {
+            "step": 2,
+            "percent": 53,
+            "clean": true,
+            "move": "stay"
+          },
+          {
+            "step": 2,
+            "percent": 53,
+            "clean": true,
+            "move": "up"
+          },
+          {
+            "step": 3,
+            "percent": 60,
+            "clean": true,
+            "move": "stay"
+          },
+          {
+            "step": 3,
+            "percent": 60,
+            "clean": true,
+            "move": "up"
+          },
+          {
+            "step": 4,
+            "percent": 68,
+            "clean": true,
+            "move": "stay"
+          }
+        ],
+        "finished": false,
+        "ladder": {
+          "target": 75,
+          "steps": [
+            {
+              "step": 1,
+              "percent": 45,
+              "passes": 2,
+              "cleanPasses": 2
+            },
+            {
+              "step": 2,
+              "percent": 53,
+              "passes": 2,
+              "cleanPasses": 2
+            },
+            {
+              "step": 3,
+              "percent": 60,
+              "passes": 2,
+              "cleanPasses": 2
+            },
+            {
+              "step": 4,
+              "percent": 68,
+              "passes": 1,
+              "cleanPasses": 1
+            }
+          ],
+          "reached": 60,
+          "complete": false
+        }
+      }
+    },
+    {
+      "id": "lowest-target",
+      "description": "Target 50 %: steps 30, 35, 40, 45 and 50 %, below the 50 % setting minimum.",
+      "target": 50,
+      "passes": [
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        }
+      ],
+      "expected": {
+        "passes": [
+          {
+            "step": 1,
+            "percent": 30,
+            "clean": true,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 30,
+            "clean": true,
+            "move": "up"
+          },
+          {
+            "step": 2,
+            "percent": 35,
+            "clean": true,
+            "move": "stay"
+          },
+          {
+            "step": 2,
+            "percent": 35,
+            "clean": true,
+            "move": "up"
+          },
+          {
+            "step": 3,
+            "percent": 40,
+            "clean": true,
+            "move": "stay"
+          },
+          {
+            "step": 3,
+            "percent": 40,
+            "clean": true,
+            "move": "up"
+          },
+          {
+            "step": 4,
+            "percent": 45,
+            "clean": true,
+            "move": "stay"
+          },
+          {
+            "step": 4,
+            "percent": 45,
+            "clean": true,
+            "move": "up"
+          },
+          {
+            "step": 5,
+            "percent": 50,
+            "clean": true,
+            "move": "stay"
+          },
+          {
+            "step": 5,
+            "percent": 50,
+            "clean": true,
+            "move": "complete"
+          }
+        ],
+        "finished": true,
+        "ladder": {
+          "target": 50,
+          "steps": [
+            {
+              "step": 1,
+              "percent": 30,
+              "passes": 2,
+              "cleanPasses": 2
+            },
+            {
+              "step": 2,
+              "percent": 35,
+              "passes": 2,
+              "cleanPasses": 2
+            },
+            {
+              "step": 3,
+              "percent": 40,
+              "passes": 2,
+              "cleanPasses": 2
+            },
+            {
+              "step": 4,
+              "percent": 45,
+              "passes": 2,
+              "cleanPasses": 2
+            },
+            {
+              "step": 5,
+              "percent": 50,
+              "passes": 2,
+              "cleanPasses": 2
+            }
+          ],
+          "reached": 50,
+          "complete": true
+        }
+      }
+    },
+    {
+      "id": "highest-target",
+      "description": "Target 120 %: steps 72, 84, 96, 108 and 120 %.",
+      "target": 120,
+      "passes": [
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        }
+      ],
+      "expected": {
+        "passes": [
+          {
+            "step": 1,
+            "percent": 72,
+            "clean": true,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 72,
+            "clean": true,
+            "move": "up"
+          },
+          {
+            "step": 2,
+            "percent": 84,
+            "clean": true,
+            "move": "stay"
+          },
+          {
+            "step": 2,
+            "percent": 84,
+            "clean": true,
+            "move": "up"
+          },
+          {
+            "step": 3,
+            "percent": 96,
+            "clean": true,
+            "move": "stay"
+          },
+          {
+            "step": 3,
+            "percent": 96,
+            "clean": true,
+            "move": "up"
+          },
+          {
+            "step": 4,
+            "percent": 108,
+            "clean": true,
+            "move": "stay"
+          },
+          {
+            "step": 4,
+            "percent": 108,
+            "clean": true,
+            "move": "up"
+          },
+          {
+            "step": 5,
+            "percent": 120,
+            "clean": true,
+            "move": "stay"
+          },
+          {
+            "step": 5,
+            "percent": 120,
+            "clean": true,
+            "move": "complete"
+          }
+        ],
+        "finished": true,
+        "ladder": {
+          "target": 120,
+          "steps": [
+            {
+              "step": 1,
+              "percent": 72,
+              "passes": 2,
+              "cleanPasses": 2
+            },
+            {
+              "step": 2,
+              "percent": 84,
+              "passes": 2,
+              "cleanPasses": 2
+            },
+            {
+              "step": 3,
+              "percent": 96,
+              "passes": 2,
+              "cleanPasses": 2
+            },
+            {
+              "step": 4,
+              "percent": 108,
+              "passes": 2,
+              "cleanPasses": 2
+            },
+            {
+              "step": 5,
+              "percent": 120,
+              "passes": 2,
+              "cleanPasses": 2
+            }
+          ],
+          "reached": 120,
+          "complete": true
+        }
+      }
+    },
+    {
+      "id": "drop-back",
+      "description": "Up to step 2, two passes with mistakes drop back to step 1, then up again twice.",
+      "target": 100,
+      "passes": [
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        }
+      ],
+      "expected": {
+        "passes": [
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": true,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": true,
+            "move": "up"
+          },
+          {
+            "step": 2,
+            "percent": 70,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 2,
+            "percent": 70,
+            "clean": false,
+            "move": "down"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": true,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": true,
+            "move": "up"
+          },
+          {
+            "step": 2,
+            "percent": 70,
+            "clean": true,
+            "move": "stay"
+          },
+          {
+            "step": 2,
+            "percent": 70,
+            "clean": true,
+            "move": "up"
+          }
+        ],
+        "finished": false,
+        "ladder": {
+          "target": 100,
+          "steps": [
+            {
+              "step": 1,
+              "percent": 60,
+              "passes": 2,
+              "cleanPasses": 2
+            },
+            {
+              "step": 2,
+              "percent": 70,
+              "passes": 2,
+              "cleanPasses": 0
+            },
+            {
+              "step": 1,
+              "percent": 60,
+              "passes": 2,
+              "cleanPasses": 2
+            },
+            {
+              "step": 2,
+              "percent": 70,
+              "passes": 2,
+              "cleanPasses": 2
+            }
+          ],
+          "reached": 70,
+          "complete": false
+        }
+      }
+    },
+    {
+      "id": "alternating-stays",
+      "description": "Clean and unclean passes alternate: neither count reaches 2, so the step stays.",
+      "target": 100,
+      "passes": [
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        }
+      ],
+      "expected": {
+        "passes": [
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": true,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": true,
+            "move": "up"
+          },
+          {
+            "step": 2,
+            "percent": 70,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 2,
+            "percent": 70,
+            "clean": true,
+            "move": "stay"
+          },
+          {
+            "step": 2,
+            "percent": 70,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 2,
+            "percent": 70,
+            "clean": true,
+            "move": "stay"
+          },
+          {
+            "step": 2,
+            "percent": 70,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 2,
+            "percent": 70,
+            "clean": true,
+            "move": "stay"
+          }
+        ],
+        "finished": false,
+        "ladder": {
+          "target": 100,
+          "steps": [
+            {
+              "step": 1,
+              "percent": 60,
+              "passes": 2,
+              "cleanPasses": 2
+            },
+            {
+              "step": 2,
+              "percent": 70,
+              "passes": 6,
+              "cleanPasses": 3
+            }
+          ],
+          "reached": 60,
+          "complete": false
+        }
+      }
+    },
+    {
+      "id": "first-step-holds",
+      "description": "Unclean passes on the first step never move down; reached stays null.",
+      "target": 80,
+      "passes": [
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        }
+      ],
+      "expected": {
+        "passes": [
+          {
+            "step": 1,
+            "percent": 48,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 48,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 48,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 48,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 48,
+            "clean": false,
+            "move": "stay"
+          }
+        ],
+        "finished": false,
+        "ladder": {
+          "target": 80,
+          "steps": [
+            {
+              "step": 1,
+              "percent": 48,
+              "passes": 5,
+              "cleanPasses": 0
+            }
+          ],
+          "reached": null,
+          "complete": false
+        }
+      }
+    },
+    {
+      "id": "missed-is-not-clean",
+      "description": "A missed event makes a pass unclean like a wrong note does.",
+      "target": 100,
+      "passes": [
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 0,
+          "missed": 1
+        },
+        {
+          "wrongNotes": 0,
+          "missed": 1
+        },
+        {
+          "wrongNotes": 0,
+          "missed": 1
+        }
+      ],
+      "expected": {
+        "passes": [
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": true,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": true,
+            "move": "up"
+          },
+          {
+            "step": 2,
+            "percent": 70,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 2,
+            "percent": 70,
+            "clean": false,
+            "move": "down"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          }
+        ],
+        "finished": false,
+        "ladder": {
+          "target": 100,
+          "steps": [
+            {
+              "step": 1,
+              "percent": 60,
+              "passes": 2,
+              "cleanPasses": 2
+            },
+            {
+              "step": 2,
+              "percent": 70,
+              "passes": 2,
+              "cleanPasses": 0
+            },
+            {
+              "step": 1,
+              "percent": 60,
+              "passes": 1,
+              "cleanPasses": 0
+            }
+          ],
+          "reached": 60,
+          "complete": false
+        }
+      }
+    },
+    {
+      "id": "down-from-top",
+      "description": "On the last step two unclean passes drop to step 4; two clean passes there go back up.",
+      "target": 100,
+      "passes": [
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 0,
+          "missed": 0
+        }
+      ],
+      "expected": {
+        "passes": [
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": true,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": true,
+            "move": "up"
+          },
+          {
+            "step": 2,
+            "percent": 70,
+            "clean": true,
+            "move": "stay"
+          },
+          {
+            "step": 2,
+            "percent": 70,
+            "clean": true,
+            "move": "up"
+          },
+          {
+            "step": 3,
+            "percent": 80,
+            "clean": true,
+            "move": "stay"
+          },
+          {
+            "step": 3,
+            "percent": 80,
+            "clean": true,
+            "move": "up"
+          },
+          {
+            "step": 4,
+            "percent": 90,
+            "clean": true,
+            "move": "stay"
+          },
+          {
+            "step": 4,
+            "percent": 90,
+            "clean": true,
+            "move": "up"
+          },
+          {
+            "step": 5,
+            "percent": 100,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 5,
+            "percent": 100,
+            "clean": false,
+            "move": "down"
+          },
+          {
+            "step": 4,
+            "percent": 90,
+            "clean": true,
+            "move": "stay"
+          },
+          {
+            "step": 4,
+            "percent": 90,
+            "clean": true,
+            "move": "up"
+          }
+        ],
+        "finished": false,
+        "ladder": {
+          "target": 100,
+          "steps": [
+            {
+              "step": 1,
+              "percent": 60,
+              "passes": 2,
+              "cleanPasses": 2
+            },
+            {
+              "step": 2,
+              "percent": 70,
+              "passes": 2,
+              "cleanPasses": 2
+            },
+            {
+              "step": 3,
+              "percent": 80,
+              "passes": 2,
+              "cleanPasses": 2
+            },
+            {
+              "step": 4,
+              "percent": 90,
+              "passes": 2,
+              "cleanPasses": 2
+            },
+            {
+              "step": 5,
+              "percent": 100,
+              "passes": 2,
+              "cleanPasses": 0
+            },
+            {
+              "step": 4,
+              "percent": 90,
+              "passes": 2,
+              "cleanPasses": 2
+            }
+          ],
+          "reached": 90,
+          "complete": false
+        }
+      }
+    },
+    {
+      "id": "pass-limit",
+      "description": "100 unclean passes on the first step: the session finishes at the pass limit.",
+      "target": 100,
+      "passes": [
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        },
+        {
+          "wrongNotes": 1,
+          "missed": 0
+        }
+      ],
+      "expected": {
+        "passes": [
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "step": 1,
+            "percent": 60,
+            "clean": false,
+            "move": "stay"
+          }
+        ],
+        "finished": true,
+        "ladder": {
+          "target": 100,
+          "steps": [
+            {
+              "step": 1,
+              "percent": 60,
+              "passes": 100,
+              "cleanPasses": 0
+            }
+          ],
+          "reached": null,
+          "complete": false
+        }
+      }
+    }
+  ]
+}
