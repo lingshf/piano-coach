@@ -582,6 +582,7 @@ public sealed partial class MainWindow : Window
         var loader = _loader!;
         _score = score;
         Score.SetPages(_score.Pages, width => loader.RenderAsync(score.MusicXml, width));
+        RefreshPreview();
         var attribution = (_selection.CurrentKey as ScoreEntry)?.Attribution;
         ScoreAttribution.Text = attribution ?? "";
         ScoreAttribution.Visibility = attribution is null ? Visibility.Collapsed : Visibility.Visible;

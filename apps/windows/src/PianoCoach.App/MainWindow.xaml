@@ -212,7 +212,12 @@
 
     <!-- Piece detail (docs/ux.md): titles and details, the practice settings card, Start and Listen, and the score tools (MainWindow.Detail.cs). -->
     <ScrollViewer x:Name="DetailPage" AutomationProperties.AutomationId="DetailPage" Visibility="Collapsed">
-        <StackPanel Padding="24,4,24,24" Spacing="16" MaxWidth="900" HorizontalAlignment="Left">
+        <Grid Padding="24,4,24,24">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" MaxWidth="900" />
+            <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <StackPanel Spacing="16">
             <Border Style="{StaticResource PcCard}">
                 <Grid ColumnSpacing="16" RowSpacing="12">
                     <Grid.ColumnDefinitions>
@@ -250,6 +255,13 @@
                     </StackPanel>
                 </Grid>
             </Border>
+            <!-- Score preview: the first systems of the loaded score (ScorePreview.cs). -->
+            <Border Style="{StaticResource PcCard}" Padding="12">
+                <Grid>
+                    <local:ScorePreview x:Name="DetailPreview" AutomationProperties.AutomationId="DetailPreview" PageChanged="OnPreviewChanged" />
+                    <ProgressRing x:Name="DetailPreviewLoading" IsActive="False" Visibility="Collapsed" Margin="24" HorizontalAlignment="Center" />
+                </Grid>
+            </Border>
             <Border Style="{StaticResource PcCard}">
                 <StackPanel Spacing="12">
                     <TextBlock Style="{ThemeResource BodyStrongTextBlockStyle}" Text="练习设置 · Practice settings" />
@@ -257,6 +269,7 @@
                 </StackPanel>
             </Border>
         </StackPanel>
+        </Grid>
     </ScrollViewer>
 
     <!-- 曲库: built in MainWindow.Library.cs. -->

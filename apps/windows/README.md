@@ -39,7 +39,8 @@ one click, today's minutes against the daily goal, recent and suggested pieces),
 (this profile's totals, best stars per piece and sessions) and **设置** (piano, profiles, score import, about). The top
 bar shows the piano status pill (click: a popover with the status, **Connect** for the last chosen piano and **Choose
 device…**) and the profile (click: switch). Opening a piece from 首页 or 曲库 shows its **detail page**: both titles,
-composer, level, key, metre and length, best stars, attribution, the practice settings card (the same settings as
+composer, level, key, metre and length, best stars, attribution, a preview of the score's first two systems (laid out
+for the page width), the practice settings card (the same settings as
 the practice chip), **开始练习 · Start**, **听示范 · Listen** (practice with the demo playing) and **⋯** (quick fix,
 MuseScore, Audiveris, save as, delete). Back from practice or its report returns to the detail page. 曲库's **+**
 imports a MusicXML score or one from an image/PDF. Practice takes the whole window with a
