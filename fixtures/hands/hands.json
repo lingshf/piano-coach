@@ -1,0 +1,1438 @@
+{
+  "rule": "R13",
+  "cases": [
+    {
+      "id": "whole-piece",
+      "description": "Right hand, left hand, then both, every pass clean, goal 3.",
+      "score": "complex/expected/synthetic-ds-coda.expected-events.json",
+      "section": null,
+      "goal": 3,
+      "passes": [
+        {
+          "wrongNotes": 0
+        },
+        {
+          "wrongNotes": 0
+        },
+        {
+          "wrongNotes": 0
+        },
+        {
+          "wrongNotes": 0
+        },
+        {
+          "wrongNotes": 0
+        },
+        {
+          "wrongNotes": 0
+        },
+        {
+          "wrongNotes": 0
+        }
+      ],
+      "expected": {
+        "stages": [
+          {
+            "stage": 1,
+            "hands": "right",
+            "firstEvent": 0,
+            "lastEvent": 13,
+            "events": 14,
+            "needed": 2
+          },
+          {
+            "stage": 2,
+            "hands": "left",
+            "firstEvent": 0,
+            "lastEvent": 13,
+            "events": 14,
+            "needed": 2
+          },
+          {
+            "stage": 3,
+            "hands": "both",
+            "firstEvent": 0,
+            "lastEvent": 17,
+            "events": 18,
+            "needed": 3
+          }
+        ],
+        "passes": [
+          {
+            "stage": 1,
+            "clean": true,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": true,
+            "move": "next"
+          },
+          {
+            "stage": 2,
+            "clean": true,
+            "move": "stay"
+          },
+          {
+            "stage": 2,
+            "clean": true,
+            "move": "next"
+          },
+          {
+            "stage": 3,
+            "clean": true,
+            "move": "stay"
+          },
+          {
+            "stage": 3,
+            "clean": true,
+            "move": "stay"
+          },
+          {
+            "stage": 3,
+            "clean": true,
+            "move": "goalReached"
+          }
+        ],
+        "result": "goalReached",
+        "record": {
+          "stages": [
+            {
+              "stage": 1,
+              "hands": "right",
+              "passes": 2,
+              "cleanPasses": 2
+            },
+            {
+              "stage": 2,
+              "hands": "left",
+              "passes": 2,
+              "cleanPasses": 2
+            },
+            {
+              "stage": 3,
+              "hands": "both",
+              "passes": 3,
+              "cleanPasses": 3
+            }
+          ],
+          "completed": true
+        }
+      }
+    },
+    {
+      "id": "section",
+      "description": "Measures 4–6 run through the D.S. to the coda; each hand covers the same span of the performance.",
+      "score": "complex/expected/synthetic-ds-coda.expected-events.json",
+      "section": {
+        "from": 4,
+        "to": 6
+      },
+      "goal": 2,
+      "passes": [
+        {
+          "wrongNotes": 0
+        },
+        {
+          "wrongNotes": 0
+        },
+        {
+          "wrongNotes": 0
+        },
+        {
+          "wrongNotes": 0
+        },
+        {
+          "wrongNotes": 0
+        },
+        {
+          "wrongNotes": 0
+        }
+      ],
+      "expected": {
+        "stages": [
+          {
+            "stage": 1,
+            "hands": "right",
+            "firstEvent": 7,
+            "lastEvent": 13,
+            "events": 7,
+            "needed": 2
+          },
+          {
+            "stage": 2,
+            "hands": "left",
+            "firstEvent": 5,
+            "lastEvent": 13,
+            "events": 9,
+            "needed": 2
+          },
+          {
+            "stage": 3,
+            "hands": "both",
+            "firstEvent": 8,
+            "lastEvent": 17,
+            "events": 10,
+            "needed": 2
+          }
+        ],
+        "passes": [
+          {
+            "stage": 1,
+            "clean": true,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": true,
+            "move": "next"
+          },
+          {
+            "stage": 2,
+            "clean": true,
+            "move": "stay"
+          },
+          {
+            "stage": 2,
+            "clean": true,
+            "move": "next"
+          },
+          {
+            "stage": 3,
+            "clean": true,
+            "move": "stay"
+          },
+          {
+            "stage": 3,
+            "clean": true,
+            "move": "goalReached"
+          }
+        ],
+        "result": "goalReached",
+        "record": {
+          "stages": [
+            {
+              "stage": 1,
+              "hands": "right",
+              "passes": 2,
+              "cleanPasses": 2
+            },
+            {
+              "stage": 2,
+              "hands": "left",
+              "passes": 2,
+              "cleanPasses": 2
+            },
+            {
+              "stage": 3,
+              "hands": "both",
+              "passes": 2,
+              "cleanPasses": 2
+            }
+          ],
+          "completed": true
+        }
+      }
+    },
+    {
+      "id": "mistakes-reset",
+      "description": "A pass with a wrong note resets the stage's count; stages never move back.",
+      "score": "expected/twinkle.expected-events.json",
+      "section": {
+        "from": 1,
+        "to": 4
+      },
+      "goal": 2,
+      "passes": [
+        {
+          "wrongNotes": 0
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 0
+        },
+        {
+          "wrongNotes": 0
+        },
+        {
+          "wrongNotes": 0
+        },
+        {
+          "wrongNotes": 0
+        },
+        {
+          "wrongNotes": 0
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 0
+        },
+        {
+          "wrongNotes": 0
+        }
+      ],
+      "expected": {
+        "stages": [
+          {
+            "stage": 1,
+            "hands": "right",
+            "firstEvent": 0,
+            "lastEvent": 13,
+            "events": 14,
+            "needed": 2
+          },
+          {
+            "stage": 2,
+            "hands": "left",
+            "firstEvent": 0,
+            "lastEvent": 6,
+            "events": 7,
+            "needed": 2
+          },
+          {
+            "stage": 3,
+            "hands": "both",
+            "firstEvent": 0,
+            "lastEvent": 13,
+            "events": 14,
+            "needed": 2
+          }
+        ],
+        "passes": [
+          {
+            "stage": 1,
+            "clean": true,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": true,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": true,
+            "move": "next"
+          },
+          {
+            "stage": 2,
+            "clean": true,
+            "move": "stay"
+          },
+          {
+            "stage": 2,
+            "clean": true,
+            "move": "next"
+          },
+          {
+            "stage": 3,
+            "clean": true,
+            "move": "stay"
+          },
+          {
+            "stage": 3,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 3,
+            "clean": true,
+            "move": "stay"
+          },
+          {
+            "stage": 3,
+            "clean": true,
+            "move": "goalReached"
+          }
+        ],
+        "result": "goalReached",
+        "record": {
+          "stages": [
+            {
+              "stage": 1,
+              "hands": "right",
+              "passes": 4,
+              "cleanPasses": 3
+            },
+            {
+              "stage": 2,
+              "hands": "left",
+              "passes": 2,
+              "cleanPasses": 2
+            },
+            {
+              "stage": 3,
+              "hands": "both",
+              "passes": 4,
+              "cleanPasses": 3
+            }
+          ],
+          "completed": true
+        }
+      }
+    },
+    {
+      "id": "goal-one",
+      "description": "Goal 1: each stage needs one clean pass.",
+      "score": "expected/twinkle.expected-events.json",
+      "section": null,
+      "goal": 1,
+      "passes": [
+        {
+          "wrongNotes": 0
+        },
+        {
+          "wrongNotes": 0
+        },
+        {
+          "wrongNotes": 0
+        }
+      ],
+      "expected": {
+        "stages": [
+          {
+            "stage": 1,
+            "hands": "right",
+            "firstEvent": 0,
+            "lastEvent": 41,
+            "events": 42,
+            "needed": 1
+          },
+          {
+            "stage": 2,
+            "hands": "left",
+            "firstEvent": 0,
+            "lastEvent": 21,
+            "events": 22,
+            "needed": 1
+          },
+          {
+            "stage": 3,
+            "hands": "both",
+            "firstEvent": 0,
+            "lastEvent": 41,
+            "events": 42,
+            "needed": 1
+          }
+        ],
+        "passes": [
+          {
+            "stage": 1,
+            "clean": true,
+            "move": "next"
+          },
+          {
+            "stage": 2,
+            "clean": true,
+            "move": "next"
+          },
+          {
+            "stage": 3,
+            "clean": true,
+            "move": "goalReached"
+          }
+        ],
+        "result": "goalReached",
+        "record": {
+          "stages": [
+            {
+              "stage": 1,
+              "hands": "right",
+              "passes": 1,
+              "cleanPasses": 1
+            },
+            {
+              "stage": 2,
+              "hands": "left",
+              "passes": 1,
+              "cleanPasses": 1
+            },
+            {
+              "stage": 3,
+              "hands": "both",
+              "passes": 1,
+              "cleanPasses": 1
+            }
+          ],
+          "completed": true
+        }
+      }
+    },
+    {
+      "id": "other-hand-silent",
+      "description": "Measure 1 has no left-hand note: no one-hand stage, plain practice with both hands.",
+      "score": "complex/expected/synthetic-nested-repeats.expected-events.json",
+      "section": {
+        "from": 1,
+        "to": 1
+      },
+      "goal": 2,
+      "passes": [
+        {
+          "wrongNotes": 0
+        },
+        {
+          "wrongNotes": 0
+        }
+      ],
+      "expected": {
+        "stages": [
+          {
+            "stage": 1,
+            "hands": "both",
+            "firstEvent": 0,
+            "lastEvent": 1,
+            "events": 2,
+            "needed": 2
+          }
+        ],
+        "passes": [
+          {
+            "stage": 1,
+            "clean": true,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": true,
+            "move": "goalReached"
+          }
+        ],
+        "result": "goalReached",
+        "record": {
+          "stages": [
+            {
+              "stage": 1,
+              "hands": "both",
+              "passes": 2,
+              "cleanPasses": 2
+            }
+          ],
+          "completed": true
+        }
+      }
+    },
+    {
+      "id": "one-staff",
+      "description": "A one-staff piano part has no left hand: only the both-hands stage.",
+      "score": "complex/expected/synthetic-single-staff.expected-events.json",
+      "section": null,
+      "goal": 3,
+      "passes": [
+        {
+          "wrongNotes": 0
+        },
+        {
+          "wrongNotes": 0
+        },
+        {
+          "wrongNotes": 0
+        }
+      ],
+      "expected": {
+        "stages": [
+          {
+            "stage": 1,
+            "hands": "both",
+            "firstEvent": 0,
+            "lastEvent": 19,
+            "events": 20,
+            "needed": 3
+          }
+        ],
+        "passes": [
+          {
+            "stage": 1,
+            "clean": true,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": true,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": true,
+            "move": "goalReached"
+          }
+        ],
+        "result": "goalReached",
+        "record": {
+          "stages": [
+            {
+              "stage": 1,
+              "hands": "both",
+              "passes": 3,
+              "cleanPasses": 3
+            }
+          ],
+          "completed": true
+        }
+      }
+    },
+    {
+      "id": "pass-limit",
+      "description": "100 passes with a wrong note in the right-hand stage: the session ends at the pass limit.",
+      "score": "expected/twinkle.expected-events.json",
+      "section": {
+        "from": 1,
+        "to": 4
+      },
+      "goal": 3,
+      "passes": [
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        },
+        {
+          "wrongNotes": 1
+        }
+      ],
+      "expected": {
+        "stages": [
+          {
+            "stage": 1,
+            "hands": "right",
+            "firstEvent": 0,
+            "lastEvent": 13,
+            "events": 14,
+            "needed": 2
+          },
+          {
+            "stage": 2,
+            "hands": "left",
+            "firstEvent": 0,
+            "lastEvent": 6,
+            "events": 7,
+            "needed": 2
+          },
+          {
+            "stage": 3,
+            "hands": "both",
+            "firstEvent": 0,
+            "lastEvent": 13,
+            "events": 14,
+            "needed": 3
+          }
+        ],
+        "passes": [
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "stay"
+          },
+          {
+            "stage": 1,
+            "clean": false,
+            "move": "passLimitReached"
+          }
+        ],
+        "result": "passLimitReached",
+        "record": {
+          "stages": [
+            {
+              "stage": 1,
+              "hands": "right",
+              "passes": 100,
+              "cleanPasses": 0
+            }
+          ],
+          "completed": false
+        }
+      }
+    }
+  ]
+}

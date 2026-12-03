@@ -407,7 +407,8 @@ step.
 
 Practising in chunks learns a section two measures at a time and joins the pieces as it goes. It is one setting,
 **Practise in chunks** (on or off, default off), under **More** in the practice settings. It applies in wait mode
-only; in tempo mode it has no effect and nothing about it is shown.
+only; in tempo mode it has no effect and nothing about it is shown. It and **Hands in turn** (R13) are never on
+together: turning one on turns the other off.
 
 1. **Played measures.** The section's events (R4.1, R8.10) are read in performance order. A *played measure* is a
    run of consecutive events with the same written measure and occurrence. A measure played twice in a row is two
@@ -440,3 +441,38 @@ Fixture: `fixtures/chunks/chunks.json`. Each case names a `score` (a path under 
 holds the number of `sectionEvents` and `playedMeasures`, the `chunks` and `steps` (event indices within the
 section; `needed` is the clean passes a step needs), per pass the `step`, `clean` and the `move` after it (`stay`,
 `next`, `goalReached`, `passLimitReached`), the session `result`, and the saved `record`.
+
+## R13. Hands in turn (Practice)
+
+Hands in turn learns a section with the right hand, then the left, then both. It is one setting, **Hands in turn**
+(on or off, default off), under **More** in the practice settings. It applies in wait mode only; in tempo mode it has
+no effect and nothing about it is shown. It and **Practise in chunks** (R12) are never on together: turning one on
+turns the other off.
+
+1. **Stages.** The section is selected with both hands (R4.1, R8.10); its first and last events give a span of
+   performance quarters. Each hand's stage is that hand's expected events (R8.4) whose quarter lies in the span. The
+   stages are right hand, left hand, then both hands. When either hand has no event in the span, there are no
+   one-hand stages and the session is plain practice with both hands.
+2. **Hands setting.** While the setting is on, the hands choice does not apply to the session and is shown as
+   "In turn". The choice is kept and applies again when the setting is turned off.
+3. **Moving on.** Each stage is played as a section of its own (R4), the cursor returning to its first event after
+   each pass; a pass is clean as in R4.2. A one-hand stage moves on after min(2, goal) consecutive clean passes; the
+   both-hands stage needs the goal and then the result is `goalReached`. Moving on resets the streak to 0. Stages
+   never move back. The hand that is not being practised is not played (no accompaniment).
+4. **Limits.** The 100-pass limit (R4.3) counts every pass in the session, across all stages. Restart returns to the
+   first stage. Stopping saves a partial report under R4.4.
+5. **Settings.** The section, goal and the setting itself apply to the next start, as every setting does.
+6. **Display.** The progress text names the stage quietly, for example "Right hand · 1 of 3 · Pass 2". Moving on shows
+   no banner and plays no sound; the cursor and score view go to the new stage's first event (R8.11).
+7. **Report and History.** The session is saved with both hands. The report (R5) covers every pass: `totalEvents` is
+   the both-hands section's, and the other counts and `measureErrors` are summed over all passes of all stages, so
+   stars (R9, wait mode) and mistake hotspots (R10) need nothing extra; Practise these measures from this report uses
+   both hands. A saved session adds `handsInTurn: {stages: [{stage, hands, passes, cleanPasses}], completed}`, one
+   entry per stage reached; `completed` is whether the goal was reached with both hands.
+8. **Profiles.** These sessions belong to the active profile like any other (D11).
+
+Fixture: `fixtures/hands/hands.json`. Each case names a `score` (a path under `fixtures/`), an optional `section`
+(`from`, `to`, occurrence 1) and the `goal`, and gives one `{wrongNotes}` per finished pass. `expected` holds the
+`stages` (`hands`, the whole-score event indices `firstEvent` and `lastEvent` in that hand's list, the number of
+`events`, and the clean passes `needed`), per pass the `stage`, `clean` and the `move` after it (`stay`, `next`,
+`goalReached`, `passLimitReached`), the session `result`, and the saved `record`.
