@@ -20,6 +20,15 @@ public struct DisplayItem: Sendable, Equatable {
     /// Nearest enclosing engraved note (`g.note`), used for highlighting.
     public var noteID: String?
     public var bounds: Rect?
+    /// The finger number (`g.fing` id) this is part of, if any.
+    public var fingeringID: String? = nil
+}
+
+/// A finger number engraved on a page (`g.fing`), with the box of its text estimated from the font size.
+public struct FingerSpot: Sendable, Equatable {
+    public var id: String
+    public var text: String
+    public var box: Rect
 }
 
 /// A Verovio SVG page reduced to a flat display list.
@@ -40,6 +49,8 @@ public struct ScorePage: Sendable {
     public var staves: [Rect] = []
     /// Index into `systems` of each measure.
     public var systemOfMeasure: [String: Int] = [:]
+    /// The finger numbers on this page, in document order.
+    public var fingerings: [FingerSpot] = []
 
     public init(svg: Data) throws {
         let parser = SVGParser()
@@ -217,6 +228,9 @@ final class SVGParser {
     private var systemOfMeasure: [String: Int] = [:]
     private var measure: String?
     private var system: Int?
+    /// The `g.fing` being visited.
+    private var fingering: String?
+    private var fingerings: [FingerSpot] = []
 
     func parse(_ data: Data) throws -> ScorePage {
         let builder = TreeBuilder()
@@ -254,6 +268,7 @@ final class SVGParser {
         page.systemOfMeasure = systemOfMeasure.compactMapValues { index[$0] }
         page.measureBounds = measureBounds
         page.measureOfNote = measureOfNote
+        page.fingerings = fingerings
         return page
     }
 
@@ -282,8 +297,11 @@ final class SVGParser {
             noteID = id
             if let measure { measureOfNote[id] = measure }
         }
-        let outer = (measure, system)
-        defer { (measure, system) = outer }
+        let outer = (measure, system, fingering)
+        defer { (measure, system, fingering) = outer }
+        if classes.contains("fing"), let id = node.attributes["id"] {
+            fingering = id
+        }
         if classes.contains("system") {
             system = systems.count
             systems.append(nil)
@@ -388,20 +406,24 @@ final class SVGParser {
             DisplayItem(
                 content: .text(content, position: position, fontSize: size, anchor: anchor, italic: italic, bold: bold),
                 noteID: noteID,
-                bounds: nil
+                bounds: nil,
+                fingeringID: fingering
             )
         )
         // Text (dynamics, tempo, fingering, lyrics) belongs to its system's extent; its box is estimated
         // from the font size, since glyph metrics are not known here.
+        let width = Double(content.count) * size * 0.6
+        let left =
+            switch anchor {
+            case .start: position.x
+            case .middle: position.x - width / 2
+            case .end: position.x - width
+            }
+        let box = Rect(x: left, y: position.y - size * 0.8, width: width, height: size)
+        if let fingering {
+            fingerings.append(FingerSpot(id: fingering, text: content, box: box))
+        }
         if let system {
-            let width = Double(content.count) * size * 0.6
-            let left =
-                switch anchor {
-                case .start: position.x
-                case .middle: position.x - width / 2
-                case .end: position.x - width
-                }
-            let box = Rect(x: left, y: position.y - size * 0.8, width: width, height: size)
             systems[system] = systems[system].map { $0.union(box) } ?? box
         }
     }
