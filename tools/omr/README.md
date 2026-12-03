@@ -51,10 +51,9 @@ An explicit path that doesn't exist is reported as missing. The script doesn't s
    - **Time limit:** each Audiveris step may take longer on a larger page (about 4.5 minutes per step for an A4 page
      at 300 dpi). A step that runs out of time is retried once, allowing up to twice as long.
    - **Completeness check:** Audiveris can "succeed" on a poor image with a fragment of the piece. The app counts the
-     staves on the page itself and reads how many systems Audiveris found. The score is not added if it has fewer than
-     two measures per system (the last system may hold one, so a one-measure piece passes), no time signature, or no
-     notes on most of its staves (counted over every movement). A real page with one measure on most of several
-     systems is turned down too.
+     staves on the page itself and reads how many systems Audiveris found. The score is not added if it has fewer
+     measures than systems, no time signature, or any movement with no notes on most of its staves (each movement is
+     judged on its own).
 4. The **Recognised score** dialog opens.
    - At the top is a reminder to proof-read the score against the original, because OMR makes mistakes.
    - Under it are any pages that failed and any Audiveris warnings.
