@@ -35,6 +35,7 @@ struct SettingsView: View {
                 .accessibilityIdentifier("manageProfiles")
             }
             privateScoresSection
+            FingeringSettingsSection()
             SwiftUI.Section {
                 NavigationLink {
                     AboutView(privatePieces: library.privatePieces)

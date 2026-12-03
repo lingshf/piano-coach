@@ -23,6 +23,8 @@ struct ScoreView: View {
     /// Bumped by the screen to bring the current measure back into view, e.g. after a popover that
     /// covered the score closes (a scroll requested while it was up may not have happened).
     var followRequest = 0
+    /// Called with the note a tap on the score means (A25: set its finger); `nil` leaves taps alone.
+    var onNoteTap: ((String) -> Void)? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var interacting = false
     @State private var pinch = 1.0
@@ -58,7 +60,10 @@ struct ScoreView: View {
                                     },
                                     pageNumber: index + 1,
                                     following: following,
-                                    highlightColor: highlightColor
+                                    highlightColor: highlightColor,
+                                    onNoteTap: onNoteTap.map { tap in
+                                        (accepts: { score.fingering?.note(id: $0) != nil }, tap: tap)
+                                    }
                                 )
                                 if let follow {
                                     FollowRegion(page: page, follow: follow, width: width, visibleHeight: height)
@@ -308,6 +313,8 @@ private struct PageCanvas: View {
     let pageNumber: Int
     let following: Bool
     let highlightColor: Color
+    /// Notes that take a tap, and what a tap on one does.
+    var onNoteTap: (accepts: (String) -> Bool, tap: (String) -> Void)? = nil
 
     private var scale: Double { page.viewBox.width > 0 ? width / page.viewBox.width : 1 }
 
@@ -321,6 +328,9 @@ private struct PageCanvas: View {
                     color = .green
                 } else if let id = item.noteID, highlighted.contains(id) {
                     color = highlightColor
+                } else if let id = item.fingeringID, FingeringMEI.isSuggestion(id) {
+                    // A suggested finger is drawn lighter than the score's own or the player's.
+                    color = .secondary
                 } else {
                     color = .primary
                 }
@@ -329,6 +339,7 @@ private struct PageCanvas: View {
         }
         .frame(width: width, height: height)
         .accessibilityHidden(true)
+        .modifier(NoteTaps(page: page, scale: scale, onNoteTap: onNoteTap))
         .background(alignment: .topLeading) {
             // The current system's whole extent (everything above and below its staves), for UI tests.
             if let follow {
@@ -397,6 +408,65 @@ private struct PageCanvas: View {
             context.draw(
                 Text(string).font(font).foregroundStyle(color), at: CGPoint(x: position.x, y: position.y), anchor: unit)
         }
+    }
+}
+
+/// Taps on a page's notes and finger numbers (A25), and an accessibility element on each finger number.
+private struct NoteTaps: ViewModifier {
+    let page: ScorePage
+    let scale: Double
+    let onNoteTap: (accepts: (String) -> Bool, tap: (String) -> Void)?
+
+    func body(content: Content) -> some View {
+        if let onNoteTap {
+            content
+                .contentShape(Rectangle())
+                .onTapGesture(coordinateSpace: .local) { location in
+                    let point = Point(location.x / scale, location.y / scale)
+                    if let id = page.fingerTarget(at: point, slop: 12 / scale, accepts: onNoteTap.accepts) {
+                        onNoteTap.tap(id)
+                    }
+                }
+                .overlay(alignment: .topLeading) {
+                    FingerElements(spots: page.fingerings, scale: scale) { id in onNoteTap.tap(id) }
+                        .equatable()
+                }
+        } else {
+            content
+        }
+    }
+}
+
+/// An invisible accessibility element over each finger number ("Finger 3"), which opens its note's fingers.
+/// Taps go through to the page.
+private struct FingerElements: View, Equatable {
+    let spots: [FingerSpot]
+    let scale: Double
+    let open: (String) -> Void
+
+    static func == (a: FingerElements, b: FingerElements) -> Bool {
+        a.spots == b.spots && a.scale == b.scale
+    }
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(Array(spots.enumerated()), id: \.offset) { _, spot in
+                if let note = FingeringMEI.noteID(ofFingering: spot.id) {
+                    // Nearly clear rather than clear, so the element is kept.
+                    Rectangle()
+                        .fill(Color.primary.opacity(0.001))
+                        .frame(width: max(spot.box.width * scale, 1), height: max(spot.box.height * scale, 1))
+                        .offset(x: spot.box.minX * scale, y: spot.box.minY * scale)
+                        .accessibilityElement()
+                        .accessibilityLabel("Finger \(spot.text)")
+                        .accessibilityValue(FingeringMEI.isSuggestion(spot.id) ? "Suggested" : "")
+                        .accessibilityIdentifier("finger")
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityAction { open(note) }
+                }
+            }
+        }
+        .allowsHitTesting(false)
     }
 }
 

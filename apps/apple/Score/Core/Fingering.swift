@@ -487,3 +487,27 @@ public enum FingeringMEI {
             .replacingOccurrences(of: "<", with: "&lt;")
     }
 }
+
+// MARK: - Tapping a note
+
+extension ScorePage {
+    /// The note a tap at `point` (page units) means: the nearest finger number or note within `slop`, if
+    /// `accepts` takes its note. A finger number counts as its note.
+    public func fingerTarget(at point: Point, slop: Double, accepts: (String) -> Bool) -> String? {
+        var best: (id: String, distance: Double)?
+        func consider(_ id: String, _ box: Rect) {
+            let dx = max(box.minX - point.x, 0, point.x - box.maxX)
+            let dy = max(box.minY - point.y, 0, point.y - box.maxY)
+            let distance = (dx * dx + dy * dy).squareRoot()
+            guard distance <= slop, distance < (best?.distance ?? .infinity), accepts(id) else { return }
+            best = (id, distance)
+        }
+        for spot in fingerings {
+            if let id = FingeringMEI.noteID(ofFingering: spot.id) { consider(id, spot.box) }
+        }
+        for (id, box) in noteBounds.sorted(by: { $0.key < $1.key }) {
+            consider(id, box)
+        }
+        return best?.id
+    }
+}

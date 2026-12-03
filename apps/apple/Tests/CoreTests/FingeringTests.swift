@@ -131,6 +131,12 @@ struct FingeringTests {
         #expect(page.fingerings.first?.box == Rect(x: 100, y: 168, width: 24, height: 40))
         #expect(page.items.last?.fingeringID == "pcfs-n1")
         #expect(page.items.first?.fingeringID == nil)
+
+        let any: (String) -> Bool = { _ in true }
+        #expect(page.fingerTarget(at: Point(110, 190), slop: 5, accepts: any) == "n1", "the finger number")
+        #expect(page.fingerTarget(at: Point(22, 22), slop: 5, accepts: any) == "n1", "the note itself")
+        #expect(page.fingerTarget(at: Point(500, 400), slop: 5, accepts: any) == nil)
+        #expect(page.fingerTarget(at: Point(15, 15), slop: 5, accepts: { $0 != "n1" }) == nil)
     }
 
     @Test func marksRoundTripAndSkipBadEntries() throws {

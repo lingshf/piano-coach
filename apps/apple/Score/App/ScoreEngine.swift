@@ -7,7 +7,7 @@ import Verovio
 struct LoadedScore: Sendable {
     let id: String
     let title: String
-    let pages: [ScorePage]
+    var pages: [ScorePage]
     let timemap: [TimemapEntry]
     let mei: MEIIndex
     let pitches: [String: UInt8]
@@ -15,6 +15,11 @@ struct LoadedScore: Sendable {
     /// R8 performance order (repeats, jumps, graces, ornaments, tempo map) read from the MusicXML.
     /// Compressed scores have none and keep R1's written order.
     var performance: PerformanceScore? = nil
+    /// Finger numbers (A25): the score's notes as fingering reads them, Verovio's MEI to engrave them into,
+    /// and what the pages show. `nil` for a compressed score, or when loaded without finger numbers.
+    var fingering: ScoreFingering? = nil
+    var baseMEI: String? = nil
+    var fingerDisplay: FingerDisplay? = nil
 
     func events(for hands: HandSelection) -> [ExpectedEvent] {
         guard let performance else {
@@ -86,7 +91,8 @@ actor ScoreEngine {
 
     /// - Parameter width: Verovio page width in layout units. Callers derive it from the view width
     ///   (see `ScoreZoom.layoutWidth`) so systems break to fit the screen.
-    func load(_ file: ScoreFile, width: Int) throws -> LoadedScore {
+    /// - Parameter fingers: finger numbers to engrave (A25); `nil` leaves them out, as Verovio reads the file.
+    func load(_ file: ScoreFile, width: Int, fingers: FingerDisplay? = nil) throws -> LoadedScore {
         let data = try Data(contentsOf: file.url)
         let tk = try handle()
         vrvToolkit_resetOptions(tk)
@@ -94,12 +100,20 @@ actor ScoreEngine {
         let loaded: Bool
         var title = file.title
         var performance: PerformanceScore?
+        var fingering: ScoreFingering?
+        var input = ""
         switch file.format {
         case .musicXML:
             let text = try ScoreImport.decodeMusicXML(data)
             performance = try Self.performance(of: text)
             // Verovio keeps a part's first <staves>; R8 reads every part with its largest count.
-            loaded = vrvToolkit_loadData(tk, PerformanceScore.staffCountsUpFront(text))
+            input = PerformanceScore.staffCountsUpFront(text)
+            // Each note gets an id, so a finger number (and a tap on the note) maps to its note index.
+            if fingers != nil, let read = ScoreFingering(musicXML: text), let withIDs = read.addingNoteIDs(to: input) {
+                input = withIDs
+                fingering = read
+            }
+            loaded = vrvToolkit_loadData(tk, input)
             title = ScoreImport.title(ofMusicXML: text) ?? title
         case .compressed:
             loaded = data.withUnsafeBytes { buffer in
@@ -116,7 +130,8 @@ actor ScoreEngine {
         guard timemap.contains(where: { !($0.on ?? []).isEmpty }) else {
             throw ScoreLoadError.noNotes
         }
-        let mei = try MEIIndex(mei: Data(String(cString: vrvToolkit_getMEI(tk, "{}")).utf8))
+        let meiText = String(cString: vrvToolkit_getMEI(tk, "{}"))
+        let mei = try MEIIndex(mei: Data(meiText.utf8))
 
         var pitches: [String: UInt8] = [:]
         for id in Set(timemap.flatMap { $0.on ?? [] }) {
@@ -128,6 +143,61 @@ actor ScoreEngine {
             }
         }
 
+        var score = LoadedScore(
+            id: file.id,
+            title: title,
+            pages: [],
+            timemap: timemap,
+            mei: mei,
+            pitches: pitches,
+            layoutWidth: width,
+            performance: performance
+        )
+        if let fingering, let fingers {
+            score.fingering = fingering
+            score.baseMEI = meiText
+            if fingers.show || meiText.contains("<fing") {
+                score.pages = try engrave(score, fingers: fingers, toolkit: tk)
+                if !score.pages.isEmpty {
+                    score.fingerDisplay = fingers
+                    return score
+                }
+                // Verovio could not read its own MEI back: show the score as it was read (same note ids).
+                guard vrvToolkit_loadData(tk, input) else {
+                    throw ScoreLoadError.loadFailed(String(cString: vrvToolkit_getLog(tk)))
+                }
+                score.fingering = nil
+                score.baseMEI = nil
+            } else {
+                score.fingerDisplay = fingers
+            }
+        }
+        score.pages = try renderPages(tk)
+        return score
+    }
+
+    /// The pages of `score` with `fingers` engraved; `nil` if it has no finger numbers or Verovio fails, so
+    /// the pages on screen stay as they are.
+    func redraw(_ score: LoadedScore, fingers: FingerDisplay) -> [ScorePage]? {
+        guard score.fingering != nil, score.baseMEI != nil, let tk = try? handle() else { return nil }
+        vrvToolkit_resetOptions(tk)
+        _ = vrvToolkit_setOptions(tk, Self.layoutOptions(width: score.layoutWidth))
+        guard let pages = try? engrave(score, fingers: fingers, toolkit: tk), !pages.isEmpty else { return nil }
+        return pages
+    }
+
+    /// Loads Verovio's MEI of `score` with `fingers` written in as `<fing>` and renders it; no pages if
+    /// Verovio cannot read it.
+    private func engrave(_ score: LoadedScore, fingers: FingerDisplay, toolkit tk: UnsafeMutableRawPointer) throws
+        -> [ScorePage]
+    {
+        guard let fingering = score.fingering, let base = score.baseMEI else { return [] }
+        let mei = FingeringMEI.decorated(base, fingers: fingering.shown(fingers), index: score.mei)
+        guard vrvToolkit_loadData(tk, mei) else { return [] }
+        return try renderPages(tk)
+    }
+
+    private func renderPages(_ tk: UnsafeMutableRawPointer) throws -> [ScorePage] {
         var pages: [ScorePage] = []
         let count = vrvToolkit_getPageCount(tk)
         if count > 0 {
@@ -136,16 +206,7 @@ actor ScoreEngine {
                     try ScorePage(svg: Data(String(cString: vrvToolkit_renderToSVG(tk, Int32(page), false)).utf8)))
             }
         }
-        return LoadedScore(
-            id: file.id,
-            title: title,
-            pages: pages,
-            timemap: timemap,
-            mei: mei,
-            pitches: pitches,
-            layoutWidth: width,
-            performance: performance
-        )
+        return pages
     }
 
     /// R8 reading of a MusicXML score; an ambiguous repeat structure is rejected (R8.8).
