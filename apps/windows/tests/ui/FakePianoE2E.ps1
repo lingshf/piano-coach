@@ -856,6 +856,8 @@ try {
     Check ($titles -eq '吉诺佩蒂 第1号 / Gymnopédie No. 1') "the detail page shows both titles: $titles"
     Check ([bool](Find-Once 'HandsBox') -and -not (Find-Once 'ScoreBox')) 'the detail page has the practice settings card (no score picker)'
     Check ([bool](Find-Once 'DetailListen') -and [bool](Find-Once 'DetailMore')) 'the detail page offers Listen and the score tools'
+    $preview = Wait-Until { $e = Find-Once 'DetailPreview'; if ($e -and $e.Current.Name -like 'Score preview: the first*') { $e.Current.Name } } 30 'the score preview'
+    Check ([bool]$preview) "the detail page previews the score: $preview"
     Shot 'w24-detail' 1000
     Click 'DetailStart'
     $credit = Wait-Until { $t = Text 'ScoreAttribution'; if ($t) { $t } } 60 'the Gymnopédie attribution'

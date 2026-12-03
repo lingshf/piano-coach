@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using PianoCoach.Practice;
+using PianoCoach.Score;
 
 namespace PianoCoach.App;
 
@@ -59,6 +60,7 @@ public sealed partial class MainWindow
             DetailTitle.Text = "曲库还没有曲子";
             DetailSubtitle.Text = DetailComposer.Text = DetailMeta.Text = DetailBest.Text = DetailAttribution.Text = "";
             DetailStart.IsEnabled = DetailListen.IsEnabled = false;
+            RefreshPreview();
             return;
         }
 
@@ -93,6 +95,32 @@ public sealed partial class MainWindow
         {
             PageTitle.Text = entry.Both;
         }
+
+        RefreshPreview();
+    }
+
+    /// <summary>The preview shows the selected piece once it has loaded (the practice score); a spinner until then.</summary>
+    private void RefreshPreview()
+    {
+        var loaded = _score is { } score && _loader is { } loader && ScoreBox.SelectedItem is not null && Equals(_selection.CurrentKey, ScoreBox.SelectedItem)
+            ? (Func<int, Task<IReadOnlyList<SvgForDirect2D.Page>>>)(width => loader.RenderAsync(score.MusicXml, width)) : null;
+        if (!ReferenceEquals(_previewOf, loaded is null ? null : _score))
+        {
+            _previewOf = loaded is null ? null : _score;
+            DetailPreview.SetScore(loaded);
+        }
+
+        ShowPreviewLoading();
+    }
+
+    private ScoreDocument? _previewOf;
+
+    private void OnPreviewChanged(object? sender, EventArgs e) => ShowPreviewLoading();
+
+    private void ShowPreviewLoading()
+    {
+        DetailPreviewLoading.IsActive = DetailPreview.IsLoading && ScoreBox.SelectedItem is not null;
+        DetailPreviewLoading.Visibility = Shown(DetailPreviewLoading.IsActive);
     }
 
     /// <summary>Start: a finished practice starts a new attempt with the current settings; an unfinished one resumes.</summary>

@@ -1,0 +1,148 @@
+using System.Numerics;
+using Microsoft.Graphics.Canvas.Svg;
+using Microsoft.Graphics.Canvas.UI.Xaml;
+using Microsoft.UI;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Controls;
+using PianoCoach.Score;
+using Windows.Foundation;
+
+namespace PianoCoach.App;
+
+/// <summary>
+/// The piece detail page's score preview (docs/ux.md Navigation): the first systems of the loaded score, laid out by
+/// Verovio for the control's width (slightly smaller than the practice score), on white paper like the practice score.
+/// </summary>
+public sealed partial class ScorePreview : UserControl
+{
+    private readonly CanvasControl _canvas = new() { ClearColor = Colors.White };
+    private SvgForDirect2D.Page? _page;
+    private CanvasSvgDocument? _document;
+    private double _top;
+    private double _bottom = 1;
+    private Func<int, Task<IReadOnlyList<SvgForDirect2D.Page>>>? _render;
+    private int _generation;
+    private int _laidOutWidth;
+    private bool _failed;
+
+    // The preview's glyphs are this fraction of the practice score's at 100 %.
+    private const double Zoom = 0.8;
+
+    /// <summary>How many systems are shown.</summary>
+    public int Systems { get; set; } = 2;
+
+    public ScorePreview()
+    {
+        Content = _canvas;
+        _canvas.Draw += OnDraw;
+        _canvas.CreateResources += (_, _) => _document = null;
+        SizeChanged += (_, _) => { UpdateHeight(); _ = LayOutAsync(); };
+        SetPage(null);
+    }
+
+    /// <summary>
+    /// Previews a loaded score: <paramref name="render"/> lays it out at a Verovio page width; null shows nothing (the
+    /// piece is still loading).
+    /// </summary>
+    public void SetScore(Func<int, Task<IReadOnlyList<SvgForDirect2D.Page>>>? render)
+    {
+        _render = render;
+        _laidOutWidth = 0;
+        _failed = false;
+        _generation++;
+        SetPage(null);
+        _ = LayOutAsync();
+    }
+
+    private async Task LayOutAsync()
+    {
+        if (_render is not { } render || ActualWidth <= 1)
+        {
+            return;
+        }
+
+        var width = ScoreDocument.PageWidthFor(ActualWidth / Zoom);
+        if (Math.Abs(width - _laidOutWidth) < 40)
+        {
+            return;
+        }
+
+        _laidOutWidth = width;
+        var generation = ++_generation;
+        try
+        {
+            var pages = await render(width);
+            if (generation == _generation)
+            {
+                SetPage(pages.Count > 0 ? pages[0] : null);
+            }
+        }
+        catch (Exception ex) when (ex is FormatException or InvalidOperationException or ObjectDisposedException)
+        {
+            // The preview is optional: a score that cannot be laid out again shows nothing.
+            if (generation == _generation)
+            {
+                _failed = true;
+                SetPage(null);
+            }
+        }
+    }
+
+    /// <summary>True while a score is set but its preview has not been drawn yet.</summary>
+    public bool IsLoading => _render is not null && _page is null && !_failed;
+
+    /// <summary>Shows the start of <paramref name="page"/>, or nothing.</summary>
+    private void SetPage(SvgForDirect2D.Page? page)
+    {
+        _page = page;
+        _document = null;
+        _top = 0;
+        _bottom = 1;
+        var shown = 0;
+        if (page?.Systems is { Count: > 0 } systems)
+        {
+            var first = systems.OrderBy(s => s.Top).Take(Math.Max(1, Systems)).ToList();
+            _top = Math.Max(0, first[0].Top - 0.01);
+            _bottom = Math.Min(1, first[^1].Bottom + 0.01);
+            shown = first.Count;
+        }
+
+        AutomationProperties.SetName(this, page is null ? "Score preview: loading" : $"Score preview: the first {(shown > 0 ? shown : 1)} systems");
+        _canvas.Visibility = page is null ? Microsoft.UI.Xaml.Visibility.Collapsed : Microsoft.UI.Xaml.Visibility.Visible;
+        UpdateHeight();
+        _canvas.Invalidate();
+        PageChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Raised when the preview is drawn or cleared.</summary>
+    public event EventHandler? PageChanged;
+
+    private void UpdateHeight()
+    {
+        if (_page is not { Width: > 0 } page || ActualWidth <= 1)
+        {
+            _canvas.Height = 0;
+            return;
+        }
+
+        _canvas.Height = Math.Ceiling(ActualWidth / page.Width * page.Height * (_bottom - _top));
+    }
+
+    private void OnDraw(CanvasControl sender, CanvasDrawEventArgs args)
+    {
+        if (_page is not { Width: > 0 } page)
+        {
+            return;
+        }
+
+        _document ??= CanvasSvgDocument.LoadFromXml(sender, page.Svg);
+        var scale = (float)(sender.ActualWidth / page.Width);
+        var ds = args.DrawingSession;
+        ds.Transform = Matrix3x2.CreateTranslation(0, (float)(-_top * page.Height)) * Matrix3x2.CreateScale(scale);
+        ds.DrawSvg(_document, new Size(page.Width, page.Height));
+        ds.Transform = Matrix3x2.Identity;
+    }
+
+    protected override AutomationPeer OnCreateAutomationPeer() => new FrameworkElementAutomationPeer(this);
+}
