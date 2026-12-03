@@ -320,6 +320,40 @@ class ConvertTests(unittest.TestCase):
         self.assertEqual(len(outcome["errors"]), 1)
         self.assertIn("no staff lines", outcome["message"])
 
+    def test_too_low_interline_is_reported_as_low_resolution(self):
+        # The jialebi.png log (549 x 680 pixels): the explanation follows the warning header on plain lines.
+        run = FakeRun(self)
+        scenario = {
+            "lines": [
+                *steps("{stem}")[:3],
+                log("{stem}", "SheetStub", "{stem}", "WARN"),
+                "",
+                " With a too low interline value of 4 pixels,",
+                " either this sheet contains no multi-line staves,",
+                " or the picture resolution is too low (try 300 DPI).",
+                "",
+                " This interline value is NOT RELIABLE!",
+                log(
+                    "{stem}",
+                    "Book",
+                    "Error processing stub org.audiveris.omr.step.StepException: Sheet ignored",
+                    "WARN",
+                ),
+                "java.util.concurrent.ExecutionException: org.audiveris.omr.step.StepException: Sheet ignored",
+            ],
+            "files": {"{stem}.omr": "book"},
+            "exit": 1,
+        }
+        outcome = run.convert(scenario)
+        self.assertEqual(outcome["code"], "low-resolution")
+        self.assertEqual(omr.EXIT_CODES[outcome["code"]], omr.EXIT_FAILED)
+        self.assertEqual(outcome["interline"], 4)
+        self.assertIn("resolution is too low", outcome["message"])
+        self.assertIn("only 4 pixels apart", outcome["errors"][0])
+        self.assertNotIn(
+            "score", outcome["warnings"]
+        )  # the header line is only the sheet name
+
     def test_some_pages_failed_is_not_fatal(self):
         run = FakeRun(self, "book.pdf")
         scenario = {

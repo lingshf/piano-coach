@@ -570,7 +570,10 @@ public sealed class PerformanceScore
         {
             if (!byGroup.ContainsKey(g.First))
             {
-                throw new UnsupportedScoreException($"Measure {ms[g.First].Number}: a volta group without a backward repeat.");
+                throw new UnsupportedScoreException($"Measure {ms[g.First].Number}: a volta group without a backward repeat.")
+                {
+                    OrphanVolta = (g.First, g.Last),
+                };
             }
         }
 
@@ -726,6 +729,9 @@ public sealed class UnsupportedScoreException : FormatException
         : base(message, innerException)
     {
     }
+
+    /// <summary>For a volta group without a backward repeat: the 0-based positions of its first and last measure.</summary>
+    public (int First, int Last)? OrphanVolta { get; init; }
 }
 
 /// <summary>An exact rational number of quarter notes, so onsets in different voices compare equal.</summary>

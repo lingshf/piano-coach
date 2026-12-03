@@ -1,10 +1,12 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using PianoCoach.Practice;
 using PianoCoach.Score;
+using Windows.Graphics.Imaging;
 using Windows.Storage;
 using Windows.Storage.Pickers;
 
@@ -60,7 +62,7 @@ public sealed partial class MainWindow
         {
             var stem = Path.GetFileNameWithoutExtension(file.Name);
             work = Path.Combine(OmrWorkDir, $"{ScoreImport.StoredName(stem, [])[..^(ScoreImport.Extension.Length + 1)]}-{DateTime.Now:yyyyMMdd-HHmmss}");
-            var result = await RecogniseAsync(file.Path, work);
+            var (result, enlarged, scores, problems, repairs) = await RecogniseAsync(loader, file.Path, file.Name, work);
             if (result is null)
             {
                 return; // cancelled
@@ -68,18 +70,11 @@ public sealed partial class MainWindow
 
             if (!result.Ok)
             {
-                await ShowOmrFailureAsync(file.Name, result);
+                await ShowOmrFailureAsync(file.Name, result, enlarged);
                 return;
             }
 
-            var (scores, problems) = await ReadOutputsAsync(loader, result);
-            if (scores.Count == 0)
-            {
-                await ShowOmrFailureAsync(file.Name, result with { Ok = false, Code = "no-output", Message = "Audiveris produced no score with notes to practise.", Errors = [.. result.Errors, .. problems] });
-                return;
-            }
-
-            if (await ReviewAsync(file, result, scores, [.. result.Errors, .. problems]) is { } added)
+            if (await ReviewAsync(file, result, scores, [.. result.Errors, .. problems], repairs) is { } added)
             {
                 work = null; // kept: the Audiveris project is needed to fix the recognition later
                 ScoreBox.SelectedItem = added;
@@ -96,8 +91,13 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>Runs the wrapper behind a progress dialog; null if the user cancelled.</summary>
-    private async Task<OmrResult?> RecogniseAsync(string source, string work)
+    /// <summary>
+    /// Runs the wrapper behind a progress dialog and reads its scores; a null result if the user cancelled, and a failed
+    /// one ("no-output") when no score can be practised. An image whose staff lines are too close together for Audiveris
+    /// is enlarged first, or once more after Audiveris reports a too low interline; an enlarged image that still fails is
+    /// tried once more with its faint lines darkened.
+    /// </summary>
+    private async Task<Recognition> RecogniseAsync(ScoreLoader loader, string source, string name, string work)
     {
         var status = new TextBlock { Text = "Starting Audiveris…", TextWrapping = TextWrapping.Wrap };
         var bar = new ProgressBar { Minimum = 0, Maximum = 1, IsIndeterminate = true };
@@ -105,7 +105,7 @@ public sealed partial class MainWindow
         {
             XamlRoot = Content.XamlRoot,
             RequestedTheme = Root.RequestedTheme,
-            Title = $"Reading \"{Path.GetFileName(source)}\"",
+            Title = $"Reading \"{name}\"",
             Content = new StackPanel
             {
                 Spacing = 12,
@@ -127,19 +127,198 @@ public sealed partial class MainWindow
             var page = p.Sheets > 1 ? $"page {p.Sheet} of {p.Sheets}, " : "";
             status.Text = $"Recognising: {page}{StepName(p.Step)} ({p.Fraction:P0})";
         });
-        var run = OmrRunner.RunAsync(OmrScript, source, work, progress, cancel: cancel.Token);
+        var run = RunAsync();
         var shown = dialog.ShowAsync().AsTask();
         var first = await Task.WhenAny(run, shown);
         if (first == shown)
         {
             await cancel.CancelAsync();
             await run;
-            return null;
+            return new Recognition(null, null, [], [], []);
         }
 
         dialog.Hide();
         await shown;
         return await run;
+
+        async Task<Recognition> RunAsync()
+        {
+            var enlarged = await EnlargeAsync(source, work, null, darken: false, s => status.Text = s, cancel.Token);
+            if (cancel.IsCancellationRequested)
+            {
+                return new Recognition(null, null, [], [], []);
+            }
+
+            var attempt = await ReadAsync(enlarged?.Path ?? source, enlarged);
+            if (enlarged is null && attempt.Result is { Code: OmrResult.LowResolution, Interline: { } px })
+            {
+                attempt = await RetryAsync(attempt, px, darken: false);
+            }
+
+            // Faint one-pixel lines of a small screenshot may fade into the paper once enlarged; darken them and try again.
+            if (attempt is { Enlarged: { Darkened: false } plain, Result.Ok: false })
+            {
+                attempt = await RetryAsync(attempt, plain.Interline, darken: true);
+            }
+
+            return attempt;
+        }
+
+        async Task<Recognition> ReadAsync(string image, Enlarged? enlarged)
+        {
+            var result = await OmrRunner.RunAsync(OmrScript, image, work, progress, cancel: cancel.Token);
+            if (!result.Ok)
+            {
+                return new Recognition(result, enlarged, [], [], []);
+            }
+
+            var (scores, problems, repairs) = await ReadOutputsAsync(loader, result);
+            return scores.Count > 0
+                ? new Recognition(result, enlarged, scores, problems, repairs)
+                : new Recognition(result with { Ok = false, Code = "no-output", Message = "Audiveris produced no score with notes to practise.", Errors = [.. result.Errors, .. problems] }, enlarged, [], [], []);
+        }
+
+        async Task<Recognition> RetryAsync(Recognition failed, double interline, bool darken)
+        {
+            if (cancel.IsCancellationRequested || failed.Result?.Code is OmrResult.Cancelled)
+            {
+                return failed;
+            }
+
+            bar.IsIndeterminate = true;
+            TryDeleteDirectory(work); // a fresh Audiveris book for the new image
+            return await EnlargeAsync(source, work, interline, darken, s => status.Text = s, cancel.Token) is { } retry && !cancel.IsCancellationRequested
+                ? await ReadAsync(retry.Path, retry)
+                : failed;
+        }
+    }
+
+    /// <summary>An attempt to read an image: the wrapper's result (null if cancelled), the image read, and its scores.</summary>
+    private sealed record Recognition(OmrResult? Result, Enlarged? Enlarged, List<(OmrOutput Output, string Text)> Scores, List<string> Problems, List<string> Repairs);
+
+    /// <summary>An image enlarged before recognition, from Width × Height to the size of the copy at Path, with darkened ink.</summary>
+    private sealed record Enlarged(string Path, int Width, int Height, int ToWidth, int ToHeight, double Interline, bool Darkened);
+
+    /// <summary>
+    /// A copy of an image (not a PDF: Audiveris renders those at 300 dpi itself) enlarged with cubic interpolation when its
+    /// staff interline (estimated, or as Audiveris reported) is too small to read, its faint ink darkened when asked
+    /// (<see cref="OmrResolution.ToneCurve"/>); null when it is not needed or not possible. Transparent pixels are made
+    /// white, as Audiveris sees them.
+    /// </summary>
+    private static async Task<Enlarged?> EnlargeAsync(string source, string work, double? reported, bool darken, Action<string> report, CancellationToken cancel)
+    {
+        if (string.Equals(Path.GetExtension(source), ".pdf", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        try
+        {
+            using var input = File.OpenRead(source);
+            var decoder = await BitmapDecoder.CreateAsync(input.AsRandomAccessStream());
+            if (decoder.FrameCount != 1)
+            {
+                return null;
+            }
+
+            int width = (int)decoder.PixelWidth, height = (int)decoder.PixelHeight;
+            double? interline = reported;
+            if (interline is null)
+            {
+                report("Checking the image resolution…");
+                var pixels = await Pixels(decoder, new BitmapTransform());
+                interline = await Task.Run(() => OmrResolution.EstimateInterline(Gray(pixels), width, height), cancel);
+            }
+
+            var factor = interline is { } i ? OmrResolution.UpscaleFactor(i, width, height) : 1;
+            if (factor <= 1 || cancel.IsCancellationRequested)
+            {
+                return null;
+            }
+
+            var (toWidth, toHeight) = OmrResolution.Scaled(width, height, factor);
+            report(darken
+                ? "Audiveris could not find the staves: darkening the faint staff lines and reading the image again…"
+                : $"The staff lines are about {interline:0} pixels apart: enlarging the image to {toWidth} × {toHeight} pixels so Audiveris can read it…");
+            var scaled = await Pixels(decoder, new BitmapTransform
+            {
+                ScaledWidth = (uint)toWidth,
+                ScaledHeight = (uint)toHeight,
+                InterpolationMode = BitmapInterpolationMode.Cubic,
+            });
+            if (!await Task.Run(() => Flatten(scaled, toWidth, toHeight, darken), cancel) && darken)
+            {
+                return null; // nothing to darken: the same image would fail the same way
+            }
+
+            Directory.CreateDirectory(work);
+            var path = Path.Combine(work, Path.GetFileNameWithoutExtension(source) + ".png");
+            using (var output = File.Create(path))
+            {
+                var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, output.AsRandomAccessStream());
+                encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore, (uint)toWidth, (uint)toHeight, 96, 96, scaled);
+                await encoder.FlushAsync();
+            }
+
+            return new Enlarged(path, width, height, toWidth, toHeight, interline!.Value, darken);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or COMException or ArgumentException or OperationCanceledException)
+        {
+            return null; // Audiveris reads the original and reports what it finds
+        }
+
+        static async Task<byte[]> Pixels(BitmapDecoder decoder, BitmapTransform transform) =>
+            (await decoder.GetPixelDataAsync(
+                BitmapPixelFormat.Bgra8,
+                BitmapAlphaMode.Premultiplied,
+                transform,
+                ExifOrientationMode.IgnoreExifOrientation, // as Audiveris reads the file
+                ColorManagementMode.DoNotColorManage)).DetachPixelData();
+
+        static byte[] Gray(byte[] bgra)
+        {
+            var gray = new byte[bgra.Length / 4];
+            for (var p = 0; p < gray.Length; p++)
+            {
+                var o = p * 4;
+                var luma = ((bgra[o] * 114) + (bgra[o + 1] * 587) + (bgra[o + 2] * 299)) / 1000;
+                gray[p] = (byte)Math.Min(255, luma + 255 - bgra[o + 3]);
+            }
+
+            return gray;
+        }
+
+        // Transparent pixels become white, as Audiveris sees them; faint ink is darkened when asked (OmrResolution.ToneCurve).
+        static bool Flatten(byte[] bgra, int width, int height, bool darken)
+        {
+            for (var o = 0; o < bgra.Length; o += 4)
+            {
+                var white = 255 - bgra[o + 3];
+                bgra[o] = (byte)Math.Min(255, bgra[o] + white);
+                bgra[o + 1] = (byte)Math.Min(255, bgra[o + 1] + white);
+                bgra[o + 2] = (byte)Math.Min(255, bgra[o + 2] + white);
+                bgra[o + 3] = 255;
+            }
+
+            if (!darken)
+            {
+                return false;
+            }
+
+            var gray = Gray(bgra);
+            if (OmrResolution.ToneCurve(gray, width, height) is not { } curve)
+            {
+                return false;
+            }
+
+            for (var p = 0; p < gray.Length; p++)
+            {
+                var o = p * 4;
+                bgra[o] = bgra[o + 1] = bgra[o + 2] = curve[gray[p]];
+            }
+
+            return true;
+        }
     }
 
     private static string StepName(string step) => step switch
@@ -156,21 +335,47 @@ public sealed partial class MainWindow
         _ => step.ToLowerInvariant(),
     };
 
-    /// <summary>Each movement Audiveris wrote, checked like any import (MusicXML that Verovio reads, with notes).</summary>
-    private static async Task<(List<(OmrOutput Output, string Text)> Scores, List<string> Problems)> ReadOutputsAsync(ScoreLoader loader, OmrResult result)
+    /// <summary>
+    /// Each movement Audiveris wrote, checked like any import (MusicXML that Verovio reads, with notes). A volta bracket
+    /// without a repeat sign, which Audiveris may see in a plain barline, is left out and listed in Repairs.
+    /// </summary>
+    private static async Task<(List<(OmrOutput Output, string Text)> Scores, List<string> Problems, List<string> Repairs)> ReadOutputsAsync(ScoreLoader loader, OmrResult result)
     {
         var scores = new List<(OmrOutput, string)>();
         var problems = new List<string>();
+        var repairs = new List<string>();
         foreach (var output in result.Outputs)
         {
             var label = output.Movement > 0 ? $"Movement {output.Movement}" : "The score";
             try
             {
                 var text = await Task.Run(() => ScoreImport.MusicXml(File.ReadAllBytes(output.Path)));
-                var doc = await loader.LoadAsync(text);
+                var left = new List<string>();
+                ScoreDocument doc;
+                while (true)
+                {
+                    try
+                    {
+                        doc = await loader.LoadAsync(text);
+                        break;
+                    }
+                    catch (UnsupportedScoreException ex) when (ex.OrphanVolta is { } v && left.Count < OmrRepair.MaxRepairs)
+                    {
+                        left.Add(ex.Message.Split(':')[0]);
+                        var (first, last) = v;
+                        var from = text;
+                        text = await Task.Run(() => OmrRepair.WithoutEndings(from, first, last));
+                    }
+                }
+
                 if (doc.Timeline.ExpectedEvents(Hands.Both).Any())
                 {
                     scores.Add((output, text));
+                    if (left.Count > 0)
+                    {
+                        var where = string.Join(", ", left).ToLowerInvariant();
+                        repairs.Add($"{label}: a 1st/2nd-ending bracket was read at {where} without a repeat sign; it was left out, so those measures play once.");
+                    }
                 }
                 else
                 {
@@ -183,25 +388,36 @@ public sealed partial class MainWindow
             }
         }
 
-        return (scores, problems);
+        return (scores, problems, repairs);
     }
 
-    private async Task ShowOmrFailureAsync(string name, OmrResult result)
+    private async Task ShowOmrFailureAsync(string name, OmrResult result, Enlarged? enlarged)
     {
         var title = result.Code switch
         {
             "audiveris-missing" => "Install Audiveris to read images",
             OmrResult.PythonMissing => "Install Python to read images",
+            OmrResult.LowResolution => "The image resolution is too low",
             _ => $"Could not read \"{name}\"",
         };
         var panel = new StackPanel { Spacing = 8, MaxWidth = 520 };
         panel.Children.Add(new TextBlock { Text = result.Message, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
+        if (enlarged is not null)
+        {
+            var still = result.Code == OmrResult.LowResolution ? " Even so, the staff lines are too close together." : "";
+            panel.Children.Add(new TextBlock
+            {
+                Text = $"\"{name}\" is {enlarged.Width} × {enlarged.Height} pixels; it was enlarged to {enlarged.ToWidth} × {enlarged.ToHeight}{(enlarged.Darkened ? ", with its faint lines darkened," : "")} before reading.{still}",
+                TextWrapping = TextWrapping.Wrap,
+            });
+        }
+
         foreach (var error in result.Errors.Where(er => !result.Message.Contains(er, StringComparison.Ordinal)).Take(8))
         {
             panel.Children.Add(new TextBlock { Text = "• " + error, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
         }
 
-        if (result.Code is "failed" or "no-output")
+        if (result.Code is "failed" or "no-output" or OmrResult.LowResolution)
         {
             panel.Children.Add(new TextBlock
             {
@@ -227,7 +443,7 @@ public sealed partial class MainWindow
     }
 
     /// <summary>Proof-read notice, problems, library details; "Add to my scores" stores every movement. Returns the first entry added, or null.</summary>
-    private async Task<ScoreEntry?> ReviewAsync(StorageFile original, OmrResult result, List<(OmrOutput Output, string Text)> scores, List<string> problems)
+    private async Task<ScoreEntry?> ReviewAsync(StorageFile original, OmrResult result, List<(OmrOutput Output, string Text)> scores, List<string> problems, List<string> repairs)
     {
         var stem = Path.GetFileNameWithoutExtension(original.Name);
         var panel = new StackPanel { Spacing = 10, Width = 520 };
@@ -244,6 +460,18 @@ public sealed partial class MainWindow
                 Severity = InfoBarSeverity.Error,
                 Title = "Some of it could not be read",
                 Message = string.Join("\n", problems.Take(6)),
+            });
+        }
+
+        if (repairs.Count > 0)
+        {
+            panel.Children.Add(new InfoBar
+            {
+                IsOpen = true,
+                IsClosable = false,
+                Severity = InfoBarSeverity.Warning,
+                Title = "Changed after reading",
+                Message = string.Join("\n", repairs.Take(6)),
             });
         }
 

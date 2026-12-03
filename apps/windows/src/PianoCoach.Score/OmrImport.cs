@@ -21,11 +21,15 @@ public sealed record OmrResult
     public const string PythonMissing = "python-missing";
     public const string Cancelled = "cancelled";
     public const string WrapperFailed = "wrapper-failed";
+    public const string LowResolution = "low-resolution";
 
     public bool Ok { get; init; }
 
-    /// <summary>ok, bad-input, audiveris-missing, failed, no-output, timeout; or python-missing, cancelled, wrapper-failed from <see cref="OmrRunner"/>.</summary>
+    /// <summary>ok, bad-input, audiveris-missing, failed, low-resolution, no-output, timeout; or python-missing, cancelled, wrapper-failed from <see cref="OmrRunner"/>.</summary>
     public string Code { get; init; } = "";
+
+    /// <summary>For low-resolution: the staff interline in pixels that Audiveris measured (too small to read).</summary>
+    public int? Interline { get; init; }
 
     public string Message { get; init; } = "";
 

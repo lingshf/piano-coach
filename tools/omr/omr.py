@@ -68,6 +68,7 @@ EXIT_CODES = {
     "ok": EXIT_OK,
     "failed": EXIT_FAILED,
     "no-output": EXIT_FAILED,
+    "low-resolution": EXIT_FAILED,
     "bad-input": EXIT_BAD_INPUT,
     "audiveris-missing": EXIT_MISSING,
     "timeout": EXIT_TIMEOUT,
@@ -80,6 +81,10 @@ LINE = re.compile(
 SHEETS = re.compile(r"^(\d+) sheets? in ")
 EXPORTED = re.compile(r"^Score \S.* exported to (?P<path>.+)$")
 MOVEMENT = re.compile(r"\.mvt(\d+)\.[^.]+$", re.IGNORECASE)
+# Audiveris explains a low resolution on the lines after its warning header (the sheet name).
+LOW_INTERLINE = re.compile(
+    r"too low interline value of (?P<px>\d+) pixels", re.IGNORECASE
+)
 OCR_NOISE = ("no installed ocr languages", "collection of supported languages is empty")
 # Follow-up lines Audiveris logs after the real cause; shown only when nothing more specific was logged.
 GENERIC = (
@@ -176,6 +181,8 @@ class LogParser:
         self.warnings: list[str] = []
         self._errors: list[str] = []
         self._generic: list[str] = []
+        self._last: tuple[list[str], str] | None = None
+        self.interline: int | None = None
 
     @property
     def errors(self) -> list[str]:
@@ -185,6 +192,10 @@ class LogParser:
         """Takes one line; returns a progress event when a step starts or a score is exported."""
         match = LINE.match(line.rstrip("\r\n"))
         if not match:
+            if (
+                low := LOW_INTERLINE.search(line)
+            ) is not None and self.interline is None:
+                self._low_resolution(int(low.group("px")))
             return None
         self.recognized += 1
         level, tag, source, msg = match.group("level", "tag", "source", "msg")
@@ -241,6 +252,19 @@ class LogParser:
         )
         if msg not in target:
             target.append(msg)
+            self._last = (target, msg)
+
+    def _low_resolution(self, px: int) -> None:
+        self.interline = px
+        if self._last is not None and self._last[1] in self._last[0]:
+            self._last[0].remove(
+                self._last[1]
+            )  # the header line holds only the sheet name
+        self._errors.insert(
+            0,
+            f"the image resolution is too low: the staff lines are only {px} pixels apart "
+            "(Audiveris needs about 20); scan or export at 300 dpi",
+        )
 
 
 def movement_of(path: str | Path) -> int:
@@ -442,6 +466,7 @@ def convert(
         "log": str(log) if log else None,
         "book": str(book) if book else None,
         "outputDir": str(out.resolve()),
+        "interline": parser.interline,
     }
     if timed_out:
         message = (
@@ -459,6 +484,10 @@ def convert(
     detail = (
         parser.errors[0] if parser.errors else (console[-1] if console else "no output")
     )
+    if parser.interline is not None:
+        return result(
+            "low-resolution", f"Audiveris could not read the score: {detail}", **common
+        )
     if process.returncode != 0:
         return result(
             "failed", f"Audiveris could not read the score: {detail}", **common
