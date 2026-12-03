@@ -54,7 +54,8 @@ practice and Done resumes it), the piano dot and **⋯** (import, from image/PDF
 transport has Start/Pause, Restart, the progress line, Demo, the keyboard toggle and **⋯** (zoom). The on-screen
 keyboard folds away when a piano connects and comes back when it disconnects; a lost piano pauses the practice and
 the notice offers **重新连接 · Reconnect**. At the end a report overlays the score (stars, errors by measure,
-**Practise these measures** sets the section to the worst measures). Shortcuts: Space start/pause, R restart,
+the 3 measures with most mistakes; **Practise these measures** practises them with one measure either side,
+or the worst one when that spans more than 8; History and Records list each piece's most-missed measures too). Shortcuts: Space start/pause, R restart,
 D demo, H hands, [ and ] section start/end at the current measure, Esc back (letters are left to the computer
 keyboard while it is the input). Settings changed mid-pass keep the pass: the goal changes in place, other settings
 start with the next pass (the flyout says so). A demo that ends while the settings are open keeps the practice paused

@@ -281,5 +281,6 @@ public sealed partial class MainWindow
             : $"共 {s.Sessions} 次 · {(int)total.TotalHours}:{total.Minutes:00} 小时 · 本周 {s.DaysThisWeek} 天 · 连续 {s.Streak} 天 · ★ {s.Stars}";
         RecordsSongs.Text = string.Join("\n", s.Scores.Select(x => $"{x.Title}    {Stars.Text(x.BestStars)}    {x.Sessions} 次 · 最近 {x.LastPlayed.ToLocalTime():yyyy-MM-dd}"));
         RecordsSongs.Visibility = Shown(s.Scores.Count > 0);
+        RefreshRecordsHotspots();
     }
 }
