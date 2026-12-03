@@ -15,6 +15,7 @@ Every platform's unit tests read these files directly.
 | `complex/rejected/*.musicxml`, `rejected.json` | Hand-written CC0 scores whose structure R8.3 step 4 rejects; `rejected.json` maps each to the reference reason (wording not compared) | Written by hand; `rejected.json` from `tools/gen_complex.py` |
 | `complex/practice/*.json` | Wait-mode cases on a complex score (`score`, `hands`, optional `section` with `fromOccurrence`), R8.8 and R8.10 | `tools/gen_complex.py`, hand-written cases checked against a reference grader |
 | `stars/stars.json` | Star cases for rule R9: report counts, passes or finished, and the expected 0–3 stars, including the 60/80/95 % edges | Written by hand, checked against a reference implementation of R9 |
+| `report/practise-measures.json` | "Practise these measures" cases ([report-completion.md](../docs/report-completion.md) 3.2): a score (or inline `events`), hands, optional section, `measureErrors` and kept wrong-note positions, and the expected section with its whole-score first and last event, or `null` | `tools/gen_report.py`, from hand-written cases checked against a reference implementation |
 | `complex/tempo/*.json` | Tempo-mode cases with `tempoMap`, arpeggios, graces and ornaments, R8.9 | `tools/gen_complex.py`, hand-written cases checked against a reference grader |
 | `omr/twinkle.png`, `omr/twinkle-canon.pdf` | Sheet-music images for the OMR import tests: Twinkle on one A4 page at 300 dpi, and a two-page PDF (Twinkle, Canon in D) that Audiveris reads as two movements. Rendered from this project's own arrangements in `scores/` | `../tools/omr/render_fixtures.py` (Verovio) |
 | `library/catalog.json`, `catalog.schema.json` | The song library (D12): 6 levels, the tag vocabulary and every piece with both titles, pinyin, level, tags, key, metre, tempo, measures, duration, source, file and licence | Written by hand; validated by `tools/validate_library.py` |
@@ -70,6 +71,12 @@ Regenerate the tempo fixtures after changing a case in `gen_tempo.py`:
 
 ```powershell
 python fixtures/tools/gen_tempo.py
+```
+
+Regenerate the "Practise these measures" fixture after changing a case in `gen_report.py`:
+
+```powershell
+python fixtures/tools/gen_report.py
 ```
 
 Regenerate the complex-score fixtures after changing a score in `complex/scores/` or a case in `gen_complex.py`:

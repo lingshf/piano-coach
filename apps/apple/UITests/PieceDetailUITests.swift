@@ -51,10 +51,10 @@ final class PieceDetailUITests: XCTestCase {
         tap(app.buttons["Pause"])
         playFromMenu("Play this piece in time (1 wrong note)")
         XCTAssertTrue(app.navigationBars["Tempo report"].waitForExistence(timeout: 60), "tempo practice did not finish")
-        tap(app.buttons["Close"])
+        // Back on the report leaves practice for the detail (docs/report-completion.md AC3).
+        tap(app.buttons["reportBack"])
 
         // Back on the detail the settings are unchanged for the next pass.
-        app.goBack()
         app.reveal(summary)
         XCTAssertEqual(summary.label, "Right · 75 %")
 

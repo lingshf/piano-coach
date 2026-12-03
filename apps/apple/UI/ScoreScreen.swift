@@ -84,6 +84,8 @@ struct ScoreScreen: View {
     @State private var started: (context: PracticeHistory.Context, goal: Int, tempoPercent: Int)?
     /// The settings the running session started with: changed ones apply from the next pass.
     @State private var startedSettings: PracticeSettings?
+    /// Back was tapped on the report: the practice screen closes once the report has gone.
+    @State private var leavingAfterReport = false
     /// The saved session beat this profile's best stars for the piece (R9), for its report.
     @State private var newBest = false
     /// The practice settings were read from the piece detail's card.
@@ -215,14 +217,30 @@ struct ScoreScreen: View {
             midi.onConnectionLost = nil
             fakePiano.onControl = nil
         }
-        .sheet(isPresented: $showReport, onDismiss: practice.clearEndedReport) {
+        .sheet(
+            isPresented: $showReport,
+            onDismiss: {
+                practice.clearEndedReport()
+                leaveAfterReport()
+            }
+        ) {
             if let report = practice.endedReport ?? practice.report {
-                ReportView(report: report, newBest: newBest, onRestart: practiseAgain)
+                ReportView(
+                    report: report, newBest: newBest,
+                    completion: reportCompletion { ReportFocus(report: report, scoreEvents: $0, section: $1) })
             }
         }
-        .sheet(isPresented: $showTempoReport, onDismiss: tempo.clearEndedReport) {
+        .sheet(
+            isPresented: $showTempoReport,
+            onDismiss: {
+                tempo.clearEndedReport()
+                leaveAfterReport()
+            }
+        ) {
             if let report = tempo.endedReport ?? tempo.liveReport {
-                TempoReportView(report: report, newBest: newBest, onRestart: practiseAgain)
+                TempoReportView(
+                    report: report, newBest: newBest,
+                    completion: reportCompletion { ReportFocus(report: report, scoreEvents: $0, section: $1) })
             }
         }
     }
@@ -1098,6 +1116,34 @@ struct ScoreScreen: View {
         } else {
             startPractice()
         }
+    }
+
+    /// The report's actions; R10 runs on the whole score's events for the hands the reported session played.
+    private func reportCompletion(
+        _ focus: (_ scoreEvents: [ExpectedEvent], _ section: Practice.Section?) -> ReportFocus
+    ) -> ReportCompletion {
+        let context = started?.context
+        let hands = context?.hands ?? practice.hands
+        return ReportCompletion(
+            focus: focus(score?.events(for: hands) ?? [], context?.section),
+            again: practiseAgain,
+            back: { leavingAfterReport = true },
+            practise: { section in practise(section, hands: hands) })
+    }
+
+    /// "Practise these measures": a new session on `section` for the reported hands; the rest of the current
+    /// settings stay (docs/report-completion.md 4).
+    private func practise(_ section: Practice.Section, hands: HandSelection) {
+        apply(currentSettings.practising(section, hands: hands))
+        startPractice()
+        followRequest += 1
+    }
+
+    /// Back on the report closes the practice screen once the report has gone.
+    private func leaveAfterReport() {
+        guard leavingAfterReport else { return }
+        leavingAfterReport = false
+        dismiss()
     }
 
     /// Ends a running session; one ended after at least one pass is saved (R9.1) and shows its report.

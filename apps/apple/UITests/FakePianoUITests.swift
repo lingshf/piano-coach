@@ -537,6 +537,86 @@ final class FakePianoUITests: XCTestCase {
         assertReportRow("Late", "0")
         assertReportRow("Missed", "0")
         assertReportRow("Measure 1", "1")
+        // E6: the tempo report offers the measure with the wrong note too.
+        let practise = app.buttons["reportPractiseMeasures"]
+        XCTAssertTrue(practise.waitForExistence(timeout: 5), "the tempo report offers no range")
+        XCTAssertTrue(practise.label.contains("m. 1"), practise.label)
+    }
+
+    /// The report's way out (docs/report-completion.md E1, E4, E5): it has no Close and can't be swiped away, a
+    /// clean pass offers no range, and Again starts pass 1 with the same settings without saving the session twice.
+    func testReportAgainStartsANewSessionAndSavesOnce() {
+        continueAfterFailure = false
+        app = XCUIApplication()
+        app.launchArguments = ["-fakePiano", "YES", "-uiTestFreshData", "YES"]
+        app.launch()
+
+        app.openPiece("C Major Scale")
+        connectOnDetail()
+        tapOnDetail(app.buttons["Right"])
+        setGoalToOne()
+        app.startFromDetail()
+        let chip = app.buttons["settingsChip"]
+        XCTAssertTrue(chip.waitForExistence(timeout: 10))
+        let settings = chip.label
+        playFromMenu("Play this piece")
+        let report = app.navigationBars["Practice report"]
+        XCTAssertTrue(report.waitForExistence(timeout: 30), "the goal was not reached")
+        XCTAssertTrue(app.buttons["reportBack"].exists && app.buttons["reportAgain"].exists, "Back or Again missing")
+        XCTAssertFalse(app.buttons["Close"].exists, "the report still offers Close")
+        XCTAssertFalse(app.buttons["reportPractiseMeasures"].exists, "a clean pass offers a range")
+        report.swipeDown()
+        sleep(1)
+        XCTAssertTrue(report.exists, "swiping down dismissed the report")
+        snapshot("48-report-actions")
+
+        tap(app.buttons["reportAgain"])
+        XCTAssertTrue(waitUntilGone(report), "Again did not close the report")
+        XCTAssertTrue(progress("Pass 1 · Clean 0/1").waitForExistence(timeout: 10), "Again did not start pass 1")
+        XCTAssertEqual(chip.label, settings, "Again changed the settings")
+
+        tap(app.buttons["practiceBack"])
+        let entries = app.descendants(matching: .any).matching(identifier: "historyEntry")
+        app.openSection("history")
+        XCTAssertTrue(app.navigationBars["History"].waitForExistence(timeout: 10))
+        XCTAssertTrue(waitForCount(entries, 1), "the session was not saved exactly once")
+    }
+
+    /// "Practise these measures" (docs/report-completion.md E3): the report lists the measure with the wrong
+    /// note, practises just that measure, and the detail keeps it as the section.
+    func testReportPractisesTheMeasuresWithMistakes() {
+        continueAfterFailure = false
+        app = XCUIApplication()
+        app.launchArguments = ["-fakePiano", "YES", "-uiTestFreshData", "YES"]
+        app.launch()
+
+        app.openPiece("C Major Scale")
+        connectOnDetail()
+        tapOnDetail(app.buttons["Right"])
+        app.startFromDetail()
+        XCTAssertTrue(progress("Pass 1 · Clean 0/3").waitForExistence(timeout: 10))
+        // The wrong note comes before the second event, in measure 1.
+        playFromMenu("Play this piece (1 wrong note)")
+        XCTAssertTrue(progress("Pass 2 · Clean 0/3").waitForExistence(timeout: 30))
+        endPractice()
+        XCTAssertTrue(app.navigationBars["Practice report"].waitForExistence(timeout: 10), "End showed no report")
+        XCTAssertTrue(textContaining("Measure 1: 1 wrong").waitForExistence(timeout: 5), "Most mistakes lacks m. 1")
+        let practise = app.buttons["reportPractiseMeasures"]
+        XCTAssertTrue(practise.waitForExistence(timeout: 5), "no Practise these measures")
+        XCTAssertTrue(practise.label.contains("m. 1"), practise.label)
+        snapshot("49-report-most-mistakes")
+
+        tap(practise)
+        XCTAssertTrue(waitUntilGone(app.navigationBars["Practice report"]), "the report stayed")
+        XCTAssertTrue(progress("Pass 1 · Clean 0/3").waitForExistence(timeout: 10), "no new session on the range")
+        let chip = app.buttons["settingsChip"]
+        XCTAssertTrue(chip.label.contains("m. 1"), chip.label)
+        snapshot("50-practising-the-range")
+
+        tap(app.buttons["practiceBack"])
+        let summary = app.staticTexts["detailSummary"]
+        app.reveal(summary)
+        XCTAssertEqual(summary.label, "Right · Wait · m. 1")
     }
 
     /// Practice history (R4.4): a finished wait-mode session is listed with its score, mode and results,
@@ -560,8 +640,9 @@ final class FakePianoUITests: XCTestCase {
         app.startFromDetail()
         playFromMenu("Play this piece")
         XCTAssertTrue(app.navigationBars["Practice report"].waitForExistence(timeout: 30), "the goal was not reached")
-        tap(app.buttons["Close"])
-        tap(app.buttons["practiceBack"])
+        // Back on the report returns to the piece detail (docs/report-completion.md E2).
+        tap(app.buttons["reportBack"])
+        XCTAssertTrue(app.buttons["detailStart"].waitForExistence(timeout: 10), "Back did not return to the detail")
 
         app.openSection("history")
         XCTAssertTrue(waitForCount(entries, before + 1), "the finished session was not saved")
