@@ -222,27 +222,28 @@ struct ScoreScreen: View {
             onDismiss: {
                 practice.clearEndedReport()
                 leaveAfterReport()
+            },
+            content: {
+                if let report = practice.endedReport ?? practice.report {
+                    ReportView(
+                        report: report, newBest: newBest,
+                        completion: reportCompletion { ReportFocus(report: report, scoreEvents: $0, section: $1) })
+                }
             }
-        ) {
-            if let report = practice.endedReport ?? practice.report {
-                ReportView(
-                    report: report, newBest: newBest,
-                    completion: reportCompletion { ReportFocus(report: report, scoreEvents: $0, section: $1) })
-            }
-        }
+        )
         .sheet(
             isPresented: $showTempoReport,
             onDismiss: {
                 tempo.clearEndedReport()
                 leaveAfterReport()
-            }
-        ) {
-            if let report = tempo.endedReport ?? tempo.liveReport {
-                TempoReportView(
-                    report: report, newBest: newBest,
-                    completion: reportCompletion { ReportFocus(report: report, scoreEvents: $0, section: $1) })
-            }
-        }
+            },
+            content: {
+                if let report = tempo.endedReport ?? tempo.liveReport {
+                    TempoReportView(
+                        report: report, newBest: newBest,
+                        completion: reportCompletion { ReportFocus(report: report, scoreEvents: $0, section: $1) })
+                }
+            })
     }
 
     // MARK: - Top bar
