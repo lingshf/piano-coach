@@ -17,6 +17,13 @@ namespace PianoCoach.App;
 public sealed partial class ScorePreview : UserControl
 {
     private readonly CanvasControl _canvas = new() { ClearColor = Colors.White };
+    private readonly TextBlock _unavailable = new()
+    {
+        Text = "无法预览乐谱 · Score preview unavailable",
+        Margin = new Microsoft.UI.Xaml.Thickness(0, 8, 0, 8),
+        TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap,
+        Visibility = Microsoft.UI.Xaml.Visibility.Collapsed,
+    };
     private SvgForDirect2D.Page? _page;
     private CanvasSvgDocument? _document;
     private double _top;
@@ -25,6 +32,7 @@ public sealed partial class ScorePreview : UserControl
     private int _generation;
     private int _laidOutWidth;
     private bool _failed;
+    private string? _failure;
 
     // The preview's glyphs are this fraction of the practice score's at 100 %.
     private const double Zoom = 0.8;
@@ -34,7 +42,10 @@ public sealed partial class ScorePreview : UserControl
 
     public ScorePreview()
     {
-        Content = _canvas;
+        var content = new Grid();
+        content.Children.Add(_canvas);
+        content.Children.Add(_unavailable);
+        Content = content;
         _canvas.Draw += OnDraw;
         _canvas.CreateResources += (_, _) => _document = null;
         SizeChanged += (_, _) => { UpdateHeight(); _ = LayOutAsync(); };
@@ -50,6 +61,7 @@ public sealed partial class ScorePreview : UserControl
         _render = render;
         _laidOutWidth = 0;
         _failed = false;
+        _failure = null;
         _generation++;
         SetPage(null);
         _ = LayOutAsync();
@@ -75,19 +87,39 @@ public sealed partial class ScorePreview : UserControl
             var pages = await render(width);
             if (generation == _generation)
             {
-                SetPage(pages.Count > 0 ? pages[0] : null);
+                if (pages.Count > 0)
+                {
+                    _failed = false;
+                    _failure = null;
+                    SetPage(pages[0]);
+                }
+                else
+                {
+                    Fail("the score has no pages");
+                }
             }
         }
         catch (Exception ex) when (ex is FormatException or InvalidOperationException or ObjectDisposedException)
         {
-            // The preview is optional: a score that cannot be laid out again shows nothing.
+            // The preview is optional: a score that cannot be laid out again says so instead of drawing.
             if (generation == _generation)
             {
-                _failed = true;
-                SetPage(null);
+                Fail(ex.Message);
             }
         }
     }
+
+    private void Fail(string reason)
+    {
+        _failed = true;
+        _failure = reason;
+        _unavailable.Text = $"无法预览乐谱 · Score preview unavailable: {reason}";
+        SetPage(null);
+        RenderFailed?.Invoke(this, reason);
+    }
+
+    /// <summary>Raised with the reason when the preview cannot be laid out; the preview then says it is unavailable.</summary>
+    public event EventHandler<string>? RenderFailed;
 
     /// <summary>True while a score is set but its preview has not been drawn yet.</summary>
     public bool IsLoading => _render is not null && _page is null && !_failed;
@@ -108,14 +140,16 @@ public sealed partial class ScorePreview : UserControl
             shown = first.Count;
         }
 
-        AutomationProperties.SetName(this, page is null ? "Score preview: loading" : $"Score preview: the first {(shown > 0 ? shown : 1)} systems");
+        AutomationProperties.SetName(this, page is not null ? $"Score preview: the first {(shown > 0 ? shown : 1)} systems"
+            : _failed ? $"Score preview: unavailable ({_failure})" : "Score preview: loading");
+        _unavailable.Visibility = page is null && _failed ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
         _canvas.Visibility = page is null ? Microsoft.UI.Xaml.Visibility.Collapsed : Microsoft.UI.Xaml.Visibility.Visible;
         UpdateHeight();
         _canvas.Invalidate();
         PageChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    /// <summary>Raised when the preview is drawn or cleared.</summary>
+    /// <summary>Raised when the preview is drawn, cleared or fails.</summary>
     public event EventHandler? PageChanged;
 
     private void UpdateHeight()
