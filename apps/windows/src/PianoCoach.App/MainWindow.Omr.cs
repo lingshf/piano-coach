@@ -60,6 +60,7 @@ public sealed partial class MainWindow
         }
 
         SetImportEnabled(false);
+        await Task.Run(DeletePendingOmrFolders);
         string? work = null;
         try
         {
@@ -114,8 +115,9 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// Removes a recognition folder. Just after a cancel, Audiveris may still hold its log for a moment while it exits,
-    /// so this tries again for a few seconds rather than leave the folder behind.
+    /// Removes a recognition folder. Just after a cancel, Audiveris may still hold its log while its Java process
+    /// exits, so this tries again for a few seconds; a folder still held is listed and removed later
+    /// (<see cref="DeletePendingOmrFolders"/>: shortly after, before the next recognition and at the next start).
     /// </summary>
     private static async Task DeleteDirectoryAsync(string dir)
     {
@@ -134,6 +136,36 @@ public sealed partial class MainWindow
             {
                 await Task.Delay(300);
             }
+        }
+
+        try
+        {
+            OmrLogs.MarkForDeletion(OmrWorkDir, dir);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return; // nothing more can be done now
+        }
+
+        _ = Task.Run(async () =>
+        {
+            for (var i = 0; i < 6 && DeletePendingOmrFolders() > 0; i++)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(10));
+            }
+        });
+    }
+
+    /// <summary>Removes the recognition folders that could not be removed before; returns how many are still held.</summary>
+    private static int DeletePendingOmrFolders()
+    {
+        try
+        {
+            return OmrLogs.DeletePending(OmrWorkDir);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return 1;
         }
     }
 
