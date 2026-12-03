@@ -76,8 +76,8 @@ public class OmrCompletenessTests
             <note><pitch><step>C</step><octave>3</octave></pitch><duration>1</duration></note></measure></part></score-partwise>
             """;
         Assert.Equal("The page has 12 staves, but only 1 measure(s) were recognised.", OmrCompleteness.Incomplete(12, 1, [fragment]));
-        Assert.Contains("only 12 measure", OmrCompleteness.Incomplete(28, 0, [Twinkle]), StringComparison.Ordinal);
-        Assert.Equal("Audiveris found 7 systems on the page, but only 12 measure(s) were recognised.", OmrCompleteness.Incomplete(0, 7, [Twinkle]));
+        Assert.Contains("only 12 measure", OmrCompleteness.Incomplete(26, 0, [Twinkle]), StringComparison.Ordinal);
+        Assert.Equal("Audiveris found 13 systems on the page, but only 12 measure(s) were recognised.", OmrCompleteness.Incomplete(0, 13, [Twinkle]));
         Assert.Equal("No time signature was recognised.", OmrCompleteness.Incomplete(0, 0, [fragment]));
 
         var silentBass = Twinkle.Replace("<staff>2</staff>", "<staff>2</staff><rest/>", StringComparison.Ordinal);
@@ -85,6 +85,35 @@ public class OmrCompletenessTests
         Assert.Null(OmrCompleteness.Incomplete(4, 2, [silentBass])); // one of two staves empty is not "most"
         var silent = silentBass.Replace("<staff>1</staff>", "<staff>1</staff><rest/>", StringComparison.Ordinal);
         Assert.Equal("2 of 2 staves have no notes.", OmrCompleteness.Incomplete(4, 2, [silent]));
+    }
+
+    [Fact]
+    public void AShortPieceOnOneSystemIsComplete()
+    {
+        // At least one measure per system: one measure on one grand-staff system is a whole piece.
+        Assert.Null(OmrCompleteness.Incomplete(2, 1, [GrandStaff(measures: 1)]));
+        Assert.Null(OmrCompleteness.Incomplete(12, 6, [GrandStaff(measures: 6)]));
+        Assert.Contains("only 5 measure", OmrCompleteness.Incomplete(12, 6, [GrandStaff(measures: 5)]), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void EmptyStavesAreJudgedPerMovement()
+    {
+        // Two movements, each a grand staff whose bass only rests: each has 1 of 2 staves empty, which is not "most".
+        Assert.Null(OmrCompleteness.Incomplete(4, 2, [GrandStaff(measures: 2), GrandStaff(measures: 2)]));
+        // One silent movement is incomplete even beside a full one.
+        Assert.Equal("2 of 2 staves have no notes.", OmrCompleteness.Incomplete(4, 2, [Twinkle, GrandStaff(2, trebleRests: true)]));
+    }
+
+    // A 4/4 grand staff: a C5 whole note per measure in the treble (or a rest), a whole rest in the bass.
+    private static string GrandStaff(int measures, bool trebleRests = false)
+    {
+        var treble = trebleRests ? "<rest/>" : "<pitch><step>C</step><octave>5</octave></pitch>";
+        var body = string.Concat(Enumerable.Range(1, measures).Select(m =>
+            $"<measure number=\"{m}\">{(m == 1 ? "<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time><staves>2</staves></attributes>" : "")}" +
+            $"<note>{treble}<duration>4</duration><staff>1</staff></note><backup><duration>4</duration></backup>" +
+            "<note><rest/><duration>4</duration><staff>2</staff></note></measure>"));
+        return $"<score-partwise version=\"4.0\"><part-list><score-part id=\"P1\"><part-name>P</part-name></score-part></part-list><part id=\"P1\">{body}</part></score-partwise>";
     }
 
     [Fact]

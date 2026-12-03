@@ -160,6 +160,7 @@ public sealed partial class MainWindow : Window
 
         LoadScoreList();
         _ = StartProfilesAsync();
+        _ = Task.Run(DeletePendingOmrFolders); // recognition folders a cancel could not remove last time
     }
 
     private long Now => _clock.ElapsedMilliseconds;

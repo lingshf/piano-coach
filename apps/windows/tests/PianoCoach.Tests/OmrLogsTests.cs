@@ -60,4 +60,34 @@ public sealed class OmrLogsTests : IDisposable
         Assert.Null(OmrLogs.KeepFailure(work, Path.Combine(_dir, "failed"), null));
         Assert.False(Directory.Exists(Path.Combine(_dir, "failed")));
     }
+
+    [Fact]
+    public void AFolderHeldAtCancelIsRemovedOnceReleased()
+    {
+        var work = Path.Combine(_dir, "song-20261203-033648");
+        Directory.CreateDirectory(work);
+        var log = Path.Combine(work, "song.log");
+        File.WriteAllText(log, "INFO cancelled");
+        var outside = Path.Combine(Path.GetTempPath(), "pc-omr-outside-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(outside);
+        try
+        {
+            OmrLogs.MarkForDeletion(_dir, work);
+            OmrLogs.MarkForDeletion(_dir, outside); // never removed: not an OMR folder
+            using (new FileStream(log, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                Assert.Equal(1, OmrLogs.DeletePending(_dir)); // still held, stays listed
+                Assert.True(Directory.Exists(work));
+            }
+
+            Assert.Equal(0, OmrLogs.DeletePending(_dir));
+            Assert.False(Directory.Exists(work));
+            Assert.True(Directory.Exists(outside));
+            Assert.False(File.Exists(Path.Combine(_dir, OmrLogs.PendingFile)));
+        }
+        finally
+        {
+            Directory.Delete(outside, true);
+        }
+    }
 }

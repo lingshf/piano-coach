@@ -50,6 +50,81 @@ public static class OmrLogs
         return kept;
     }
 
+    /// <summary>The list, in the OMR folder, of recognition folders that could not be removed yet.</summary>
+    public const string PendingFile = "pending-delete.txt";
+
+    private static readonly Lock PendingLock = new();
+
+    /// <summary>
+    /// Notes that <paramref name="dir"/> (a folder inside <paramref name="omrDir"/>) is to be removed by
+    /// <see cref="DeletePending"/>: just after a cancel, Audiveris may hold its log until its Java process has exited.
+    /// </summary>
+    public static void MarkForDeletion(string omrDir, string dir)
+    {
+        ArgumentNullException.ThrowIfNull(omrDir);
+        ArgumentNullException.ThrowIfNull(dir);
+        lock (PendingLock)
+        {
+            Directory.CreateDirectory(omrDir);
+            File.AppendAllLines(Path.Combine(omrDir, PendingFile), [Path.GetFullPath(dir)]);
+        }
+    }
+
+    /// <summary>
+    /// Removes the folders <see cref="MarkForDeletion"/> listed (only those inside <paramref name="omrDir"/>) and
+    /// keeps in the list those still held. Returns how many are left.
+    /// </summary>
+    public static int DeletePending(string omrDir)
+    {
+        ArgumentNullException.ThrowIfNull(omrDir);
+        lock (PendingLock)
+        {
+            return DeletePendingLocked(omrDir);
+        }
+    }
+
+    private static int DeletePendingLocked(string omrDir)
+    {
+        var list = Path.Combine(omrDir, PendingFile);
+        if (!File.Exists(list))
+        {
+            return 0;
+        }
+
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(omrDir)) + Path.DirectorySeparatorChar;
+        var left = new List<string>();
+        foreach (var dir in File.ReadAllLines(list).Select(l => l.Trim()).Where(l => l.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (!Path.GetFullPath(dir).StartsWith(root, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            try
+            {
+                if (Directory.Exists(dir))
+                {
+                    Directory.Delete(dir, true);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                left.Add(dir);
+            }
+        }
+
+        if (left.Count == 0)
+        {
+            File.Delete(list);
+        }
+        else
+        {
+            File.WriteAllLines(list, left);
+        }
+
+        return left.Count;
+    }
+
     private static void Prune(string failedDir, string keep)
     {
         var old = new DirectoryInfo(failedDir).EnumerateDirectories()
