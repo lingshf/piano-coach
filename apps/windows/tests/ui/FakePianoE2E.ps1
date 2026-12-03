@@ -923,6 +923,7 @@ try {
     # A display.json of the wrong shape must not stop the app: it starts in the system theme and says so.
     # Only a missing file is a first run: a folder in its place is reported too.
     $displayFile = Join-Path $historyDir 'display.json'
+    Remove-Item $displayFile -ErrorAction SilentlyContinue
     New-Item -ItemType Directory $displayFile | Out-Null
     $proc = Start-Process -FilePath $App -PassThru
     $script:Window = Wait-Until { App-Window } 60 'the restarted app window'
