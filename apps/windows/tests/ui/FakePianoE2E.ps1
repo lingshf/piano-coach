@@ -373,6 +373,8 @@ $env:FAKE_AUDIVERIS = @{
     sleep  = 4
     copies = @{ '{stem}.musicxml' = (Join-Path (Split-Path $App) 'Scores\twinkle.musicxml') }
     files  = @{ '{stem}.omr' = 'book' }
+    # Like the real Audiveris, a small image (staff lines about 5 pixels apart) is refused: the app enlarges it first.
+    min_width = 1500
 } | ConvertTo-Json -Compress
 $proc = Start-Process -FilePath $App -PassThru
 try {
@@ -735,8 +737,9 @@ try {
 
     # 6c. From image/PDF… (OMR): progress, then the proof-read review with library details; Add stores the score and
     # its catalog sidecar. Outside edits reload it at the same place, and a new export from Audiveris re-imports it.
-    Import-File (Join-Path $repo 'fixtures\omr\twinkle.png') 'From image/PDF…'
-    Wait-Until { Find-Name 'Reading "twinkle.png"' } 60 'the recognition progress dialog' | Out-Null
+    # twinkle-low.png is fixtures/omr/twinkle.png at a quarter of its size (620 × 877): it is enlarged before reading.
+    Import-File (Join-Path $PSScriptRoot 'twinkle-low.png') 'From image/PDF…'
+    Wait-Until { Find-Name 'Reading "twinkle-low.png"' } 60 'the recognition progress dialog' | Out-Null
     Wait-Until { (@($script:Window.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }) -like 'Recognising:*') } 30 'recognition progress' | Out-Null
     Check $true 'From image/PDF… shows the recognition progress'
     Shot '6c-omr-progress'
@@ -755,6 +758,11 @@ try {
     $omrStored = Join-Path $scores "$omrTitle.musicxml"
     $meta = Get-Content (Join-Path $scores "$omrTitle.meta.json") -Raw | ConvertFrom-Json
     Check ($listed -and (Test-Path $omrStored) -and $meta.title.zh -eq '小星星' -and $meta.level -eq 1 -and ($meta.tags -join ',') -eq 'folk,kids' -and $meta.source -eq 'imported' -and $meta.origin -eq 'omr') "the recognised score is added with its title, level and tags: $($meta | ConvertTo-Json -Compress)"
+    $argv = Get-Content (Join-Path (Split-Path $meta.book) 'argv.json') -Raw | ConvertFrom-Json
+    Add-Type -AssemblyName System.Drawing
+    $read = [System.Drawing.Image]::FromFile($argv[-1])
+    $w = $read.Width; $h = $read.Height; $read.Dispose()
+    Check ($argv[-1] -ne (Join-Path $PSScriptRoot 'twinkle-low.png') -and $meta.original -eq (Join-Path $PSScriptRoot 'twinkle-low.png') -and $w -ge 2000 -and $w -le 2600 -and [long]$w * $h -le 20000000) "the low-resolution image (620 x 877) was enlarged to $w x $h before recognition, and the original is kept as the source ($($argv[-1]))"
     Shot '6e-omr-added' 500
     # M0 #69 R2: the library row names an imported piece's Chinese title once.
     Go-Page 'Library'

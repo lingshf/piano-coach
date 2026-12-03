@@ -54,6 +54,10 @@ public sealed class OmrImportTests : IDisposable
         Assert.Equal(@"C:\o\a.omr", r.Book);
         Assert.Equal(["Page 3: no staff lines"], r.Errors);
         Assert.Equal(3, r.Sheets);
+        Assert.Null(r.Interline);
+
+        var low = Assert.IsType<OmrResult>(OmrJson.Parse("""{"event": "result", "ok": false, "code": "low-resolution", "message": "m", "interline": 4}"""));
+        Assert.Equal((OmrResult.LowResolution, 4), (low.Code, low.Interline));
 
         foreach (var line in new[] { "", "  ", "Traceback (most recent call last):", "{not json", """{"event":"locate"}""", "[1]", """{"fraction":1}""" })
         {

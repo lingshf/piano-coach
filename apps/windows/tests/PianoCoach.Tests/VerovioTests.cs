@@ -21,6 +21,20 @@ public class VerovioTests
         return true;
     });
 
+    [Fact]
+    public void RealVerovioLoadsAScoreWhoseOrphanVoltaWasLeftOut()
+    {
+        if (!Init.Value)
+        {
+            return;
+        }
+
+        using var tk = new VerovioToolkit(Path.Combine(Dir!, "data"));
+        var xml = File.ReadAllText(Path.Combine(FixtureTests.FixturesDir, "complex", "rejected", "volta-without-repeat.musicxml"));
+        var live = tk.LoadTimeline(OmrRepair.WithoutEndings(xml, 1, 2));
+        Assert.Equal([1, 2, 3, 4], live.ExpectedEvents(Hands.Both).Select(e => e.Measure));
+    }
+
     [Theory]
     [MemberData(nameof(ComplexFixtureTests.Scores), MemberType = typeof(ComplexFixtureTests))]
     public void RealVerovioLoadsComplexScoresInPerformanceOrder(string name)

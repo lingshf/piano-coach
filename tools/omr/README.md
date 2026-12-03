@@ -39,9 +39,17 @@ An explicit path that doesn't exist is reported as missing. The script doesn't s
 2. On the toolbar, open the arrow of **Import…** and choose **From image/PDF…**. Pick a PNG, JPG, TIFF or PDF.
 3. Wait while Audiveris reads it. This takes about 40 seconds per page, and a progress bar shows the page and step.
    **Cancel** stops Audiveris.
+   - **Small images** (a screenshot, a web image): Audiveris needs staff lines about 20 pixels apart. Before reading,
+     the app estimates the line spacing; if it is under 14 pixels it enlarges a copy with high-quality interpolation
+     to about 20 pixels (at most 20 megapixels). If Audiveris still says the interline is too low, it enlarges by that
+     value and tries again. If an enlarged image still fails, it tries once more with its faint lines darkened
+     (cream paper made white, grey lines pulled towards black). Only then does it report that the resolution is too low.
 4. The **Recognised score** dialog opens.
    - At the top is a reminder to proof-read the score against the original, because OMR makes mistakes.
    - Under it are any pages that failed and any Audiveris warnings.
+   - **Changed after reading** lists repairs to Audiveris's output. A 1st/2nd-ending bracket without any repeat sign
+     cannot be played (R8.3 rejects it), so it is usually a misread barline: the bracket is left out and those measures
+     play once.
    - Fill in the Chinese and English title, a level (Unrated, or 1–6) and tags (e.g. `folk, kids`).
    - **Save MusicXML as…** keeps a copy wherever you like.
    - **Open in Audiveris…** lets you fix the recognition before adding (see below).
@@ -51,6 +59,8 @@ An explicit path that doesn't exist is reported as missing. The script doesn't s
 If recognition fails, nothing is added and the dialog says why:
 - **Audiveris or Python is missing:** an install hint.
 - **No staff lines found** (e.g. a photo that isn't sheet music): Audiveris's error and its log file.
+- **The image resolution is too low**, even after enlarging: its size, the size it was enlarged to, and a hint to scan
+  or export at 300 dpi.
 - **The run produced no score with notes.**
 
 The stored score is a normal MusicXML file in `%LOCALAPPDATA%\PianoCoach\Scores`. Next to it is
@@ -199,6 +209,7 @@ The last line is the result:
 - `ok`
 - `failed`
 - `no-output`
+- `low-resolution`: Audiveris said the staff lines are too close together; `interline` holds its estimate in pixels
 - `bad-input`
 - `audiveris-missing`
 - `timeout`
