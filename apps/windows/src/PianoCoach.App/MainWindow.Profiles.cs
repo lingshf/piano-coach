@@ -153,6 +153,7 @@ public sealed partial class MainWindow
             (s.Streak > 0 ? $" · {s.Streak}-day streak" : ""));
         RefreshRecords(s);
         RefreshHome();
+        RefreshDetail(); // best stars are this profile's
     }
 
     // ---- Stars ----
