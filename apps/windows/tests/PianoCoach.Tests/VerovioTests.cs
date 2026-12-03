@@ -35,6 +35,32 @@ public class VerovioTests
         Assert.Equal([1, 2, 3, 4], live.ExpectedEvents(Hands.Both).Select(e => e.Measure));
     }
 
+    [Fact]
+    public void RealVerovioDrawsFingerNumbersAsGlyphsWithSuggestionsLighter()
+    {
+        if (!Init.Value)
+        {
+            return;
+        }
+
+        using var tk = new VerovioToolkit(Path.Combine(Dir!, "data"));
+        var xml = File.ReadAllText(Path.Combine(FixtureTests.FixturesDir, "scores", "c-major-scale.musicxml"));
+        var marks = new Dictionary<int, FingerMark> { [0] = new("C4", 2) };
+        var doc = ScoreDocument.Load(tk, Fingering.Decorate(xml, marks, show: true));
+        var svg = XDocument.Parse(doc.Pages[0].Svg);
+        XNamespace s = "http://www.w3.org/2000/svg";
+        Assert.Empty(svg.Descendants(s + "text"));
+        var fings = svg.Descendants(s + "g").Where(g => ((string?)g.Attribute("class"))?.Split(' ').Contains("fing") == true).ToList();
+        Assert.Equal(Fingering.Suggest(xml).Count, fings.Count);
+        Assert.All(fings, f => Assert.NotEmpty(f.Descendants(s + "use")));
+        var colored = fings.Count(f => f.Descendants(s + "g").Any(g => (string?)g.Attribute("fill") == Fingering.SuggestionColor));
+        Assert.Equal(fings.Count - 1, colored);
+        Assert.Contains(svg.Descendants(s + "g"), g => (string?)g.Attribute("id") == "pc-finger-2");
+
+        var off = ScoreDocument.Load(tk, Fingering.Decorate(xml, marks, show: false));
+        Assert.DoesNotContain(XDocument.Parse(off.Pages[0].Svg).Descendants(s + "g"), g => ((string?)g.Attribute("class"))?.Contains("fing") == true);
+    }
+
     [Theory]
     [MemberData(nameof(ComplexFixtureTests.Scores), MemberType = typeof(ComplexFixtureTests))]
     public void RealVerovioLoadsComplexScoresInPerformanceOrder(string name)
