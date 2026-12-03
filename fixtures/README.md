@@ -19,6 +19,7 @@ Every platform's unit tests read these files directly.
 | `omr/twinkle.png`, `omr/twinkle-canon.pdf` | Sheet-music images for the OMR import tests: Twinkle on one A4 page at 300 dpi, and a two-page PDF (Twinkle, Canon in D) that Audiveris reads as two movements. Rendered from this project's own arrangements in `scores/` | `../tools/omr/render_fixtures.py` (Verovio) |
 | `library/catalog.json`, `catalog.schema.json` | The song library (D12): 6 levels, the tag vocabulary and every piece with both titles, pinyin, level, tags, key, metre, tempo, measures, duration, source, file and licence | Written by hand; validated by `tools/validate_library.py` |
 | `library/scores/*.musicxml` | Library pieces: CC0 engravings of public-domain melodies and PDMX CC0/PDM files; sources and licences in `library/SOURCES.md` | `tools/gen_library.py` / downloaded |
+| `hotspots/hotspots.json` | Mistake hotspots and **Practise these measures** (rule R10): saved per-measure counts, the ranked hotspots and the section with its first and last event, including ties, the 8-measure limit, first and last measures, a clean session, History sums, repeats and a pickup | `tools/gen_hotspots.py`, hand-written cases checked against a reference implementation |
 | `fingering/*.json`, `fingering/scores/*.musicxml` | Suggested fingering ([fingering.md](../docs/fingering.md)) for each built-in score and a hand-written CC0 score with chords, leaps and scales: per note `index`, `pitch`, `hand` and `finger` 1–5 | `tools/gen_fingering.py`, from the MusicXML |
 
 ## Score provenance
@@ -77,4 +78,10 @@ Regenerate the complex-score fixtures after changing a score in `complex/scores/
 
 ```powershell
 python fixtures/tools/gen_complex.py
+```
+
+Regenerate the hotspot fixtures after changing a case in `gen_hotspots.py` or a score they use:
+
+```powershell
+python fixtures/tools/gen_hotspots.py
 ```
