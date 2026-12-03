@@ -258,7 +258,7 @@
             <!-- Score preview: the first systems of the loaded score (ScorePreview.cs). -->
             <Border Style="{StaticResource PcCard}" Padding="12">
                 <Grid>
-                    <local:ScorePreview x:Name="DetailPreview" AutomationProperties.AutomationId="DetailPreview" PageChanged="OnPreviewChanged" />
+                    <local:ScorePreview x:Name="DetailPreview" AutomationProperties.AutomationId="DetailPreview" PageChanged="OnPreviewChanged" RenderFailed="OnPreviewFailed" />
                     <ProgressRing x:Name="DetailPreviewLoading" IsActive="False" Visibility="Collapsed" Margin="24" HorizontalAlignment="Center" />
                 </Grid>
             </Border>

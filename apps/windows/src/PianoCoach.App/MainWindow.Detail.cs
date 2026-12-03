@@ -117,6 +117,9 @@ public sealed partial class MainWindow
 
     private void OnPreviewChanged(object? sender, EventArgs e) => ShowPreviewLoading();
 
+    private void OnPreviewFailed(object? sender, string reason) =>
+        Show(InfoBarSeverity.Warning, "Score preview unavailable", $"The piece can still be practised: {reason}");
+
     private void ShowPreviewLoading()
     {
         DetailPreviewLoading.IsActive = DetailPreview.IsLoading && ScoreBox.SelectedItem is not null;
