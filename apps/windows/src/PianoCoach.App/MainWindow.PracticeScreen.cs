@@ -26,7 +26,7 @@ public sealed partial class MainWindow
 
     private void InitPracticeScreen() => Root.PreviewKeyDown += OnShortcut;
 
-    private void SetImportEnabled(bool on) => ImportItem.IsEnabled = OmrImportItem.IsEnabled = on;
+    private void SetImportEnabled(bool on) => ImportItem.IsEnabled = OmrImportItem.IsEnabled = SettingsImport.IsEnabled = SettingsOmrImport.IsEnabled = on;
 
     private void SetDemoLabel(string text, bool stop)
     {
@@ -250,7 +250,7 @@ public sealed partial class MainWindow
             VirtualKey.H => Run(HandsBox, () => HandsBox.SelectedIndex = (HandsBox.SelectedIndex + 1) % 3),
             (VirtualKey)219 => SectionEdge(start: true),
             (VirtualKey)221 => SectionEdge(start: false),
-            VirtualKey.Escape => Run(PracticeBack, () => ShowScreen(_returnScreen)),
+            VirtualKey.Escape => Run(PracticeBack, GoBack),
             _ => false,
         };
 

@@ -129,22 +129,37 @@ public sealed partial class MainWindow
         search.TextChanged += (_, _) => Refresh();
         level.SelectionChanged += (_, _) => Refresh();
         sort.SelectionChanged += (_, _) => Refresh();
-        var open = new Button { Content = "练习", Style = (Style)Application.Current.Resources["AccentButtonStyle"], IsEnabled = false, VerticalAlignment = VerticalAlignment.Bottom };
+        var open = new Button { Content = "打开 · Open", Style = (Style)Application.Current.Resources["AccentButtonStyle"], IsEnabled = false };
         AutomationProperties.SetAutomationId(open, "LibraryOpen");
-        AutomationProperties.SetName(open, "Practise selected piece");
+        AutomationProperties.SetName(open, "Open selected piece");
+        // docs/ux.md Library: a "+" menu for import (MusicXML, image/PDF through OMR).
+        var importMenu = new MenuFlyout { Placement = FlyoutPlacementMode.BottomEdgeAlignedRight };
+        var importXml = new MenuFlyoutItem { Text = ImportItem.Text, Icon = new FontIcon { Glyph = "\uE8E5" } };
+        AutomationProperties.SetAutomationId(importXml, "LibraryImport");
+        importXml.Click += OnImport;
+        var importOmr = new MenuFlyoutItem { Text = OmrImportItem.Text };
+        AutomationProperties.SetAutomationId(importOmr, "LibraryOmrImport");
+        importOmr.Click += OnOmrImport;
+        importMenu.Items.Add(importXml);
+        importMenu.Items.Add(importOmr);
+        importMenu.Opening += (_, _) => importXml.IsEnabled = importOmr.IsEnabled = ImportItem.IsEnabled;
+        var add = new Button { Content = new FontIcon { Glyph = "\uE710", FontSize = 14 }, Flyout = importMenu, Padding = new Thickness(10, 7, 10, 7) };
+        AutomationProperties.SetAutomationId(add, "LibraryAdd");
+        AutomationProperties.SetName(add, "Add a score");
+        ToolTipService.SetToolTip(add, "添加曲谱 · Add a score");
         list.SelectionChanged += (_, _) => open.IsEnabled = list.SelectedItem is not null;
         list.ItemClick += (_, a) =>
         {
             if ((a.ClickedItem as FrameworkElement)?.Tag is ScoreEntry chosen)
             {
-                OpenPractice(chosen);
+                OpenDetail(chosen);
             }
         };
         open.Click += (_, _) =>
         {
             if ((list.SelectedItem as FrameworkElement)?.Tag is ScoreEntry chosen)
             {
-                OpenPractice(chosen);
+                OpenDetail(chosen);
             }
         };
 
@@ -152,8 +167,9 @@ public sealed partial class MainWindow
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         header.Children.Add(new WrapPanel { HorizontalSpacing = 12, VerticalSpacing = 8, Children = { search, level, sort } });
-        Grid.SetColumn(open, 1);
-        header.Children.Add(open);
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Bottom, Children = { add, open } };
+        Grid.SetColumn(actions, 1);
+        header.Children.Add(actions);
         var page = new Grid { RowSpacing = 12, Padding = new Thickness(24, 8, 24, 16) };
         foreach (var height in new[] { GridLength.Auto, GridLength.Auto, GridLength.Auto, new GridLength(1, GridUnitType.Star) })
         {

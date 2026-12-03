@@ -475,11 +475,14 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private async void OnDeleteScore(object sender, RoutedEventArgs e)
+    private async void OnDeleteScore(object sender, RoutedEventArgs e) => await DeleteScoreAsync();
+
+    /// <summary>Deletes the selected imported score after asking; true when it was deleted.</summary>
+    private async Task<bool> DeleteScoreAsync()
     {
         if (ScoreBox.SelectedItem is not ScoreEntry { Imported: true } entry)
         {
-            return;
+            return false;
         }
 
         var confirm = new ContentDialog
@@ -494,7 +497,7 @@ public sealed partial class MainWindow : Window
         };
         if (await confirm.ShowAsync() != ContentDialogResult.Primary)
         {
-            return;
+            return false;
         }
 
         try
@@ -508,7 +511,7 @@ public sealed partial class MainWindow : Window
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             Show(InfoBarSeverity.Error, $"Could not delete \"{entry.Title}\"", ex.Message);
-            return;
+            return false;
         }
 
         ScoreBox.Items.Remove(entry);
@@ -521,6 +524,8 @@ public sealed partial class MainWindow : Window
         {
             ScoreBox.SelectedIndex = 0;
         }
+
+        return true;
     }
 
     private async void OnScoreChanged(object sender, SelectionChangedEventArgs e)

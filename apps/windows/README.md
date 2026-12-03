@@ -36,8 +36,13 @@ the app and uploads it as the `PianoCoach-win-x64` artifact: unzip and run `Pian
 
 The window (W24, [docs/ux.md](../../docs/ux.md)) is a NavigationView with **首页** (continue the current piece in
 one click, today's minutes against the daily goal, recent and suggested pieces), **曲库** (the song library), **记录**
-(this profile's totals, best stars per piece and sessions) and **设置** (piano, profiles, about). The top bar shows the
-piano status pill (click: Settings › Piano) and the profile (click: switch). Practice takes the whole window with a
+(this profile's totals, best stars per piece and sessions) and **设置** (piano, profiles, score import, about). The top
+bar shows the piano status pill (click: a popover with the status, **Connect** for the last chosen piano and **Choose
+device…**) and the profile (click: switch). Opening a piece from 首页 or 曲库 shows its **detail page**: both titles,
+composer, level, key, metre and length, best stars, attribution, the practice settings card (the same settings as
+the practice chip), **开始练习 · Start**, **听示范 · Listen** (practice with the demo playing) and **⋯** (quick fix,
+MuseScore, Audiveris, save as, delete). Back from practice or its report returns to the detail page. 曲库's **+**
+imports a MusicXML score or one from an image/PDF. Practice takes the whole window with a
 back arrow; a practice left running stays as **回到练习** in the top bar. Fluent styling with Mica, no emoji in labels.
 The computer keyboard plays notes only on the practice screen.
 
@@ -208,7 +213,8 @@ pressed note by note; the metronome only counts its clicks.
   with a second click;
   5b: the right hand of the scale played with real key presses on the computer keyboard only,
   restart on the picker in the dark theme; W24: each control is reached through its page — 首页, 曲库, 记录, 设置 or
-  practice — the way a user navigates) and saves screenshots (12–17 are the profile
+  practice — the way a user navigates; 曲库 → detail (attribution, settings card) → Start → Back to the detail; home,
+  library, detail and settings in both themes) and saves screenshots (12–17 are the profile
   screens, each taken after its scene is drawn); CI runs it after publishing and uploads `ui-screenshots`. The picker is hosted by
   `PickerHost.exe`, which UI Automation cannot drive across processes, so the script types into it with window messages;
   it only touches a dialog owned by the app's window (in-process or from a PickerHost started after the click). In test
