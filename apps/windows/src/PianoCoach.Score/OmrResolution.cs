@@ -186,6 +186,13 @@ public static class OmrResolution
         return factor < MinFactor ? 1 : factor;
     }
 
+    /// <summary>
+    /// Whether an image of this size could be enlarged at all within <see cref="MaxPixels"/>. Checked from the file's
+    /// header before its pixels are decoded, so a huge image is never decoded whole: Audiveris reads (or refuses) it.
+    /// </summary>
+    public static bool CanEnlarge(int width, int height) =>
+        width > 0 && height > 0 && (double)width * height * MinFactor * MinFactor <= MaxPixels;
+
     /// <summary>The enlarged size, rounded down so it stays within <see cref="MaxPixels"/>.</summary>
     public static (int Width, int Height) Scaled(int width, int height, double factor) =>
         ((int)Math.Floor(width * factor), (int)Math.Floor(height * factor));

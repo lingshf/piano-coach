@@ -24,6 +24,9 @@ public sealed record OmrResult
     public const string LowResolution = "low-resolution";
     public const string StepTimeout = "step-timeout";
 
+    /// <summary>Set by the app, not the wrapper: the recognised score does not cover the page (<see cref="OmrCompleteness"/>).</summary>
+    public const string Incomplete = "incomplete";
+
     public bool Ok { get; init; }
 
     /// <summary>ok, bad-input, audiveris-missing, failed, low-resolution, step-timeout, no-output, timeout; or python-missing, cancelled, wrapper-failed from <see cref="OmrRunner"/>.</summary>
