@@ -17,6 +17,9 @@ final class ProfileModel {
     var choosing = false
     /// The profiles sheet (add, rename, delete) is showing.
     var showProfiles = false
+    /// The profile being added or changed from Settings. It is shown above the navigation, so it stays while
+    /// deleting the current profile switches to another one.
+    var editing: ProfileEditTarget?
     /// Shown once, e.g. when the profiles list could not be read.
     var error: String?
 

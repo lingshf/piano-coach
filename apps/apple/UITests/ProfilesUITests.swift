@@ -19,7 +19,7 @@ final class ProfilesUITests: XCTestCase {
 
         // Adding a user needs no gate; profiles are managed in Settings.
         app.openSettings()
-        tap(app.buttons["manageProfiles"])
+        XCTAssertTrue(app.buttons["editProfile-Me"].waitForExistence(timeout: 10), "Settings lists no profiles")
         tap(app.buttons["addProfile"])
         XCTAssertFalse(app.segmentedControls["profileMode"].exists, "the kid/adult choice is back")
         let nickname = app.textFields["profileNickname"]
@@ -27,7 +27,6 @@ final class ProfilesUITests: XCTestCase {
         nickname.typeText("Mia")
         tap(app.buttons["saveProfile"])
         XCTAssertTrue(app.buttons["editProfile-Mia"].waitForExistence(timeout: 10), "Mia was not added")
-        tap(app.buttons["profilesDone"])
 
         tap(app.buttons["switchProfile"])
         XCTAssertTrue(app.navigationBars["Who is playing?"].waitForExistence(timeout: 10))
@@ -67,6 +66,8 @@ final class ProfilesUITests: XCTestCase {
         app.openSection("history")
         XCTAssertTrue(app.navigationBars["History"].waitForExistence(timeout: 10))
         XCTAssertTrue(waitForCount(entries, 1), "the session was not saved for Mia")
+        let owner = app.descendants(matching: .any)["historyProfile"].firstMatch
+        XCTAssertTrue(owner.waitForExistence(timeout: 5) && owner.label.contains("Mia"), "History does not name Mia")
 
         // Mia's session is not in the first user's history.
         tap(app.buttons["switchProfile"])
@@ -74,6 +75,18 @@ final class ProfilesUITests: XCTestCase {
         app.openSection("history")
         XCTAssertTrue(app.navigationBars["History"].waitForExistence(timeout: 10))
         XCTAssertEqual(entries.count, 0, "another user's session shows in this history")
+
+        // Deleting asks again and names the profile and its history.
+        app.openSettings()
+        tap(app.buttons["editProfile-Mia"])
+        tap(app.buttons["deleteProfile"])
+        // A confirmation dialog's buttons keep their labels but not always identifiers.
+        let confirm = app.buttons["Delete Mia and their history"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10), "deleting did not ask again and name Mia's history")
+        snapshot("18-delete-profile")
+        tap(confirm)
+        XCTAssertTrue(app.buttons["editProfile-Me"].waitForExistence(timeout: 10))
+        XCTAssertTrue(waitForCount(app.buttons.matching(identifier: "editProfile-Mia"), 0), "Mia was not deleted")
     }
 
     private func waitForCount(_ query: XCUIElementQuery, _ count: Int, timeout: TimeInterval = 10) -> Bool {
