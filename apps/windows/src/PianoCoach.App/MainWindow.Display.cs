@@ -21,7 +21,14 @@ public sealed partial class MainWindow
         _syncingDisplay = true;
         ThemeBox.ItemsSource = new[] { "跟随系统 · System", "浅色 · Light", "深色 · Dark" };
         ZoomDefaultBox.ItemsSource = ScoreZoom.Steps.Select(s => $"{s}%").ToList();
-        var theme = TestTheme() ?? LoadTheme();
+        var (saved, problem) = LoadTheme(DisplayFile);
+        if (problem is not null)
+        {
+            Show(InfoBarSeverity.Warning, "Display settings could not be read",
+                $"The system theme is used ({problem}). Choosing a theme in Settings saves it again.");
+        }
+
+        var theme = TestTheme() ?? saved;
         ThemeBox.SelectedIndex = Array.IndexOf(Themes, theme);
         _syncingDisplay = false;
         ApplyTheme(theme);
@@ -33,18 +40,29 @@ public sealed partial class MainWindow
     private static ElementTheme? TestTheme() =>
         MidiInputService.FakePianoEnabled && Environment.GetEnvironmentVariable("PIANOCOACH_THEME") == "Dark" ? ElementTheme.Dark : null;
 
-    private static ElementTheme LoadTheme()
+    /// <summary>The saved theme; the system theme when none was saved yet, or with the problem when the file is unusable.</summary>
+    internal static (ElementTheme Theme, string? Problem) LoadTheme(string file)
     {
+        if (!File.Exists(file))
+        {
+            return (ElementTheme.Default, null);
+        }
+
         try
         {
-            using var doc = JsonDocument.Parse(File.ReadAllText(DisplayFile));
-            var name = doc.RootElement.TryGetProperty("theme", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() : null;
-            var i = Array.IndexOf(ThemeNames, name);
-            return i >= 0 ? Themes[i] : ElementTheme.Default;
+            using var doc = JsonDocument.Parse(File.ReadAllText(file));
+            if (doc.RootElement.ValueKind != JsonValueKind.Object
+                || !doc.RootElement.TryGetProperty("theme", out var t) || t.ValueKind != JsonValueKind.String)
+            {
+                return (ElementTheme.Default, "it has no theme");
+            }
+
+            var i = Array.IndexOf(ThemeNames, t.GetString());
+            return i >= 0 ? (Themes[i], null) : (ElementTheme.Default, $"unknown theme \"{t.GetString()}\"");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
-            return ElementTheme.Default; // no file yet, or one that cannot be read: the system theme
+            return (ElementTheme.Default, ex.Message);
         }
     }
 
