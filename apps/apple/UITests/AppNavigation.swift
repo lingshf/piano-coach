@@ -39,6 +39,16 @@ extension XCUIApplication {
             navigationBars["Settings"].waitForExistence(timeout: 10), "Settings did not open", file: file, line: line)
     }
 
+    /// The Settings row `identifier`, scrolled into view: Settings is longer than an iPhone screen.
+    func settingsRow(_ identifier: String) -> XCUIElement {
+        let row = descendants(matching: .any)[identifier].firstMatch
+        let form = collectionViews.firstMatch
+        for _ in 0..<6 where !(row.exists && row.isHittable) && form.exists {
+            form.swipeUp()
+        }
+        return row
+    }
+
     /// Goes back one screen with the navigation bar's back button (on iPad the sidebar's bar comes first), or the
     /// practice screen's own.
     func goBack() {

@@ -22,6 +22,7 @@ struct HistoryView: View {
                 // Only the current profile's sessions are ever listed (D11).
                 if let profile = profiles.current, !history.entries.isEmpty {
                     Text("\(profile.nickname)'s sessions")
+                        .textCase(nil)
                         .accessibilityIdentifier("historyProfile")
                 }
             } footer: {

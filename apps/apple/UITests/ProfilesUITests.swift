@@ -66,8 +66,8 @@ final class ProfilesUITests: XCTestCase {
         app.openSection("history")
         XCTAssertTrue(app.navigationBars["History"].waitForExistence(timeout: 10))
         XCTAssertTrue(waitForCount(entries, 1), "the session was not saved for Mia")
-        let owner = app.descendants(matching: .any)["historyProfile"].firstMatch
-        XCTAssertTrue(owner.waitForExistence(timeout: 5) && owner.label.contains("Mia"), "History does not name Mia")
+        let owner = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "Mia's sessions")).firstMatch
+        XCTAssertTrue(owner.waitForExistence(timeout: 5), "History does not name Mia")
 
         // Mia's session is not in the first user's history.
         tap(app.buttons["switchProfile"])
