@@ -23,6 +23,23 @@ public static class OmrResolution
     private const int MaxThickness = 8;
     private const double ToneGamma = 3;
 
+    /// <summary>The longest time Audiveris is given for one step of a page, on the second attempt.</summary>
+    public const int MaxStepTimeout = 1200;
+
+    /// <summary>
+    /// Seconds Audiveris may spend on one step of a page with this many pixels. Its own limit, 120 seconds, is too
+    /// short for a full page on a slow or cold start (BEAMS on an A4 page at 300 dpi, 8.7 megapixels, can take longer):
+    /// 30 seconds per megapixel, at least 180 and at most 600, in whole tens.
+    /// </summary>
+    public static int StepTimeout(long pixels)
+    {
+        var seconds = Math.Ceiling(Math.Max(0, pixels) / 1e6 * 30 / 10) * 10;
+        return (int)Math.Clamp(seconds, 180, 600);
+    }
+
+    /// <summary>The limit for the one automatic retry after a step ran out of time: twice as long.</summary>
+    public static int LongerStepTimeout(int seconds) => Math.Clamp(seconds * 2, 240, MaxStepTimeout);
+
     /// <summary>
     /// The staff interline of a grayscale image (one byte per pixel, row by row, 0 black), or null when no regular
     /// staff lines are seen. Like Audiveris it uses vertical runs: the most common distance between the starts of two
