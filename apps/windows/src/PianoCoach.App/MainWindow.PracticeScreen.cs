@@ -74,11 +74,11 @@ public sealed partial class MainWindow
 
     // ---- Mistake hotspots (R10) ----
 
-    private (object Report, IReadOnlyList<MeasureMistakes> Hotspots, Section? Section)? _reportHotspots;
+    private (object Report, IReadOnlyList<MeasureMistakes> Hotspots, (Hands Hands, Section Section)? Section)? _reportHotspots;
     private List<string> _tinted = [];
 
     /// <summary>The finished session's hotspots and the section of Practise these measures for its hands, worked out once per report.</summary>
-    private (IReadOnlyList<MeasureMistakes> Hotspots, Section? Section) ReportHotspotsAndSection()
+    private (IReadOnlyList<MeasureMistakes> Hotspots, (Hands Hands, Section Section)? Section) ReportHotspotsAndSection()
     {
         object owner = (object?)_session ?? _tempo!;
         if (_reportHotspots is not { } r || !ReferenceEquals(r.Report, owner))
@@ -95,10 +95,24 @@ public sealed partial class MainWindow
     private IReadOnlyList<MeasureMistakes> HotspotsOf(IEnumerable<MeasureMistakes> counts) =>
         _score is null ? [] : MistakeHotspots.Hotspots(counts, _score.Timeline.ExpectedEvents(Hands.Both).Select(e => e.Measure));
 
-    /// <summary>R10.7 for the current hands.</summary>
-    private Section? HotspotSection(IReadOnlyList<MeasureMistakes> hotspots) =>
-        _score is null || hotspots.Count == 0 ? null
-            : MistakeHotspots.Section(hotspots, [.. _score.Timeline.ExpectedEvents(SelectedHands).Select(ToPractice)]);
+    /// <summary>R10.7: the hands (the current ones, or both when a hotspot has none of their notes) and section.</summary>
+    private (Hands Hands, Section Section)? HotspotSection(IReadOnlyList<MeasureMistakes> hotspots)
+    {
+        if (_score is null || hotspots.Count == 0)
+        {
+            return null;
+        }
+
+        var hands = SelectedHands;
+        List<PracticeEvent> events = [.. _score.Timeline.ExpectedEvents(hands).Select(ToPractice)];
+        if (hands != Hands.Both && MistakeHotspots.NeedsBothHands(hotspots, events))
+        {
+            hands = Hands.Both;
+            events = [.. _score.Timeline.ExpectedEvents(hands).Select(ToPractice)];
+        }
+
+        return MistakeHotspots.Section(hotspots, events) is { } s ? (hands, s) : null;
+    }
 
     /// <summary>R10.6: "m. 7 · 3", one line per hotspot in rank order.</summary>
     internal static string HotspotText(IEnumerable<MeasureMistakes> hotspots) =>
@@ -125,7 +139,7 @@ public sealed partial class MainWindow
             return false;
         }
 
-        SetSection(s.From, s.To);
+        SetSection(s.Section.From, s.Section.To, s.Hands);
         return true;
     }
 
@@ -204,11 +218,16 @@ public sealed partial class MainWindow
         PractiseHotspots(ReportHotspotsAndSection().Hotspots);
     }
 
-    private void SetSection(int from, int to)
+    private void SetSection(int from, int to, Hands? hands = null)
     {
         _batchSettings = true;
         try
         {
+            if (hands is { } h)
+            {
+                HandsBox.SelectedIndex = h switch { Hands.Right => 1, Hands.Left => 2, _ => 0 };
+            }
+
             SectionCheck.IsChecked = true;
             FromPassBox.Value = 1;
             FromBox.Value = from;

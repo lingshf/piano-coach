@@ -40,6 +40,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import pianocoach.input.KeyEvent
 import pianocoach.practice.HistoryEntry
+import pianocoach.practice.MeasureErrors
 import pianocoach.practice.PracticeHistory
 import pianocoach.practice.PracticeReport
 import pianocoach.practice.PracticeSession
@@ -69,6 +70,41 @@ enum class PracticeMode { WAIT, TEMPO }
  * the practice screen, which is full screen; both go back to where they were opened from.
  */
 enum class Screen { HOME, LIBRARY, HISTORY, SETTINGS, DETAIL, PRACTICE }
+
+/** The practice screen's hardware-keyboard shortcuts (docs/ux.md "Practice screen"). */
+enum class PracticeShortcut { PLAY_PAUSE, RESTART, DEMO, HANDS, PREVIOUS_SECTION, NEXT_SECTION, BACK, ZOOM_IN, ZOOM_OUT }
+
+/** The section moved by its own length within [measures] (the [ and ] shortcuts), keeping its length at the edges. */
+fun Section.shifted(
+    direction: Int,
+    measures: IntRange,
+): Section {
+    val length = maxOf(0, to - from)
+    val span = minOf(length, measures.last - measures.first)
+    val start = minOf(measures.last - span, maxOf(measures.first, from + Integer.signum(direction) * (length + 1)))
+    return Section(start, start + span)
+}
+
+/** Both → right → left → both (the H shortcut). */
+fun HandSelection.next(): HandSelection =
+    when (this) {
+        HandSelection.BOTH -> HandSelection.RIGHT
+        HandSelection.RIGHT -> HandSelection.LEFT
+        HandSelection.LEFT -> HandSelection.BOTH
+    }
+
+/** The measures with the most mistakes, most first (up to [count]). */
+fun worstMeasures(
+    errors: List<MeasureErrors>,
+    count: Int = 3,
+): List<MeasureErrors> = errors.filter { it.errors > 0 }.sortedWith(compareByDescending<MeasureErrors> { it.errors }.thenBy { it.measure }).take(count)
+
+/** [worstMeasures] as one section, for the report's "Practise these measures"; null with none. */
+fun worstMeasuresSection(errors: List<MeasureErrors>): Section? {
+    val worst = worstMeasures(errors)
+    if (worst.isEmpty()) return null
+    return Section(worst.minOf { it.measure }, worst.maxOf { it.measure })
+}
 
 data class AppUiState(
     val screen: Screen = Screen.HOME,
@@ -127,6 +163,8 @@ data class AppUiState(
     /** Tempo mode: percent of the marked tempo (R6.1) and whether the metronome keeps clicking after the count-in. */
     val tempoPercent: Int = 100,
     val metronome: Boolean = true,
+    /** Tempo mode: bars of count-in clicks before the first note, 0 for none (docs/ux.md "Practice settings"). */
+    val countInBars: Int = 1,
     val tempoReport: TempoReport? = null,
     /** The profile's best stars on this score before the session in [report] was saved (R9.4), to say when it beats them. */
     val bestBefore: Int? = null,
@@ -188,6 +226,8 @@ class AppCore(
         /** Metronome clicks: high, short notes on the synth (accented first beat). */
         const val CLICK_ACCENT = 96
         const val CLICK = 89
+
+        const val MAX_COUNT_IN_BARS = 2
 
         /** The score a history entry belongs to: bundled, imported and private pieces never share an id. */
         fun historyId(info: ScoreInfo) =
@@ -846,6 +886,56 @@ class AppCore(
         restartPractice()
     }
 
+    /** Count-in bars for tempo mode (0..[MAX_COUNT_IN_BARS]); applies to the next run. */
+    fun setCountIn(bars: Int) {
+        _ui.update { it.copy(countInBars = bars.coerceIn(0, MAX_COUNT_IN_BARS)) }
+        if (_ui.value.mode == PracticeMode.TEMPO) restartPractice()
+    }
+
+    /** A practice-screen shortcut; false when it does nothing now (so the key is not consumed). */
+    fun shortcut(s: PracticeShortcut): Boolean {
+        val ui = _ui.value
+        if (ui.screen != Screen.PRACTICE || ui.report != null || ui.tempoReport != null) return false
+        when (s) {
+            PracticeShortcut.PLAY_PAUSE ->
+                if (ui.mode == PracticeMode.TEMPO && tempo.view.value?.started != true) {
+                    if (tempo.view.value == null || ui.demoPlaying) return false
+                    startTempo()
+                } else {
+                    if (ui.demoPlaying) return false
+                    togglePause()
+                }
+            PracticeShortcut.RESTART -> restartPractice()
+            PracticeShortcut.DEMO -> toggleDemo()
+            PracticeShortcut.HANDS -> setHands(ui.hands.next())
+            PracticeShortcut.PREVIOUS_SECTION, PracticeShortcut.NEXT_SECTION -> {
+                val section = ui.section ?: return false
+                val measures = ui.measures ?: return false
+                val moved = section.shifted(if (s == PracticeShortcut.NEXT_SECTION) 1 else -1, measures)
+                if (moved == section) return false
+                setSection(moved)
+            }
+            PracticeShortcut.BACK -> back()
+            PracticeShortcut.ZOOM_IN -> setZoom(ScoreZoom.zoomIn(ui.zoom))
+            PracticeShortcut.ZOOM_OUT -> setZoom(ScoreZoom.zoomOut(ui.zoom))
+        }
+        return true
+    }
+
+    /** The report's "Practise these measures": a new run of the measures with the most mistakes. */
+    fun practiseWorstMeasures() {
+        val errors = (_ui.value.report?.measureErrors ?: _ui.value.tempoReport?.measureErrors).orEmpty()
+        val section = worstMeasuresSection(errors) ?: return
+        dismissReport()
+        setSection(section)
+    }
+
+    /** The report's Back: leaves practice for where it was opened (docs/ux.md flow Report → Detail or Home). */
+    fun reportBack() {
+        dismissReport()
+        if (_ui.value.screen == Screen.PRACTICE) back()
+    }
+
     fun setGoal(goal: Int) {
         _ui.update { it.copy(goal = goal.coerceIn(1, 20)) }
         restartPractice()
@@ -877,7 +967,12 @@ class AppCore(
         _ui.update { it.copy(error = null) }
         if (s.mode == PracticeMode.TEMPO) {
             practice.stop()
-            val countIn = score.measureQuartersAt(inSection.first())?.let(TempoSession::countInFromQuarters)
+            val countIn =
+                if (s.countInBars == 0) {
+                    0
+                } else {
+                    score.measureQuartersAt(inSection.first())?.let(TempoSession::countInFromQuarters)?.times(s.countInBars)
+                }
             tempo.prepare(events, s.section, score.tempoMap.first().bpm, s.tempoPercent, countIn, score.tempoMap)
         } else {
             practice.start(events, s.section, s.goal)

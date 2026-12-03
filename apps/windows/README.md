@@ -56,7 +56,7 @@ keyboard folds away when a piano connects and comes back when it disconnects; a 
 the notice offers **重新连接 · Reconnect**. At the end a report overlays the score (stars, errors by measure,
 **Most mistakes**: up to 3 measures as "m. 7 · 3", tinted on the score until practice starts). **Practise these
 measures** (spec R10) practises them with the neighbouring measure that has notes for the hands on each side, or the
-worst one when that spans more than 8, at the current tempo and settings. 记录 · History lists the current piece's
+worst one when that spans more than 8, at the current tempo and settings (both hands when a hotspot has no notes for the chosen hands). 记录 · History lists the current piece's
 most-missed measures summed over the profile's sessions, with the same button. Shortcuts: Space start/pause, R restart,
 D demo, H hands, [ and ] section start/end at the current measure, Esc back (letters are left to the computer
 keyboard while it is the input). Settings changed mid-pass keep the pass: the goal changes in place, other settings

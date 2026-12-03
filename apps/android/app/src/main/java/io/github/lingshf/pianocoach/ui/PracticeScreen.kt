@@ -1,6 +1,7 @@
 package io.github.lingshf.pianocoach.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,10 +48,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -65,6 +78,26 @@ import pianocoach.score.HandSelection
 
 /** The sheets the practice screen opens over the score. */
 private enum class PracticeSheet { NONE, SETTINGS, PIANO }
+
+/**
+ * The practice shortcut for a hardware key (docs/ux.md "Practice screen"): Space play/pause, R
+ * restart, D demo, H hands, [ ] section, Esc back, and + / - zoom. None with Ctrl, Alt or Meta held.
+ */
+fun practiceShortcut(event: KeyEvent): PracticeShortcut? {
+    if (event.type != KeyEventType.KeyDown || event.isCtrlPressed || event.isAltPressed || event.isMetaPressed) return null
+    return when (event.key) {
+        Key.Spacebar -> PracticeShortcut.PLAY_PAUSE
+        Key.R -> PracticeShortcut.RESTART
+        Key.D -> PracticeShortcut.DEMO
+        Key.H -> PracticeShortcut.HANDS
+        Key.LeftBracket -> PracticeShortcut.PREVIOUS_SECTION
+        Key.RightBracket -> PracticeShortcut.NEXT_SECTION
+        Key.Escape -> PracticeShortcut.BACK
+        Key.Plus, Key.Equals, Key.NumPadAdd -> PracticeShortcut.ZOOM_IN
+        Key.Minus, Key.NumPadSubtract -> PracticeShortcut.ZOOM_OUT
+        else -> null
+    }
+}
 
 /** "Right · 75 % · m. 5–12": the practice settings in one line, for the practice screen's summary chip. */
 fun settingsSummary(state: AppUiState): String {
@@ -205,7 +238,16 @@ internal fun PracticeScreen(
         ZoomMenu(state.zoom, core::setZoom)
     }
 
-    Column(Modifier.fillMaxSize().testTag("practiceScreen")) {
+    val keys = remember { FocusRequester() }
+    LaunchedEffect(Unit) { keys.requestFocus() }
+    Column(
+        Modifier
+            .fillMaxSize()
+            .onPreviewKeyEvent { e -> practiceShortcut(e)?.let(core::shortcut) == true }
+            .focusRequester(keys)
+            .focusable()
+            .testTag("practiceScreen"),
+    ) {
         if (compactHeight) {
             Row(Modifier.fillMaxWidth().height(48.dp).testTag("practiceTopBar"), verticalAlignment = Alignment.CenterVertically) {
                 topBar()

@@ -139,7 +139,7 @@ class FakePianoJourneyTest {
         rig.shot("journey-3-goal-report")
 
         // Demo-out (AN14): the demo plays on the connected piano with no local sound, and no key is graded.
-        compose.onNodeWithText("Close").performClick()
+        compose.onNodeWithTag("reportClose").performClick()
         rig.settle()
         rig.piano.clearReceived()
         compose.onNodeWithTag("demo").performClick()

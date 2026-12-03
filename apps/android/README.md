@@ -40,6 +40,17 @@ toggle and the zoom menu. On a phone in landscape the two bars share one row. Th
 while no piano is connected and can be hidden or shown with one tap. If the piano disconnects,
 practice pauses with a banner and **Reconnect**; it carries on once the piano is back.
 
+With a hardware keyboard the practice screen takes shortcuts: **Space** play/pause (Start in
+tempo mode), **R** restart, **D** demo, **H** hands (both → right → left), **[** / **]** previous /
+next section (the same length, stopping at the piece's ends; nothing with the whole piece),
+**+** / **−** zoom and **Esc** back. With Android's *Remove animations* on, the score jumps to
+the cursor instead of scrolling and the report's stars appear at once.
+
+The **report** fills the screen: stars, a new best or the best so far, the measures with most
+mistakes, then the details. **Again** restarts the section, **Practise these measures** sets the
+section to the (up to three) measures with most mistakes, **Back** returns to where practice was
+opened, and × returns to the score.
+
 ## Connect the piano (Roland FP-10)
 
 The app never opens a device by itself; you pick it under **Settings ▸ Piano** (or tap the piano pill).
@@ -135,8 +146,9 @@ waiting for each note (R6):
 - **speed %** scales the score's tempo map from 50% to 120% (120 BPM if the score has no tempo);
   the status line shows the resulting BPM at the section start, and later tempo changes keep
   their ratio.
-- **Start** plays a count-in of one measure of clicks (first click accented; as many clicks as
-  quarter notes in the section's first measure, measured on the whole score), then every note is
+- **Start** plays a count-in of one measure of clicks (**Count-in** under the detail's More:
+  Off, 1 bar or 2 bars (first click accented; as many clicks as
+  per bar as quarter notes in the section's first measure, measured on the whole score), then every note is
   due on its beat. **Metronome** keeps clicking after the count-in; turn it off for count-in only.
   Clicks come from the app's synth and are never graded.
 - A note played within ±100 ms of its beat is **on time**, up to ±250 ms **early** or **late**

@@ -44,7 +44,13 @@ public sealed class MistakeHotspotsTests
         var hotspots = MistakeHotspots.Hotspots(MistakeHotspots.Cumulative(sessions, "s"), Events(score, "both").Select(e => e.Measure));
         Assert.Equal(Parse(c["expected"]!["hotspots"]), hotspots);
 
-        var events = Events(score, c["hands"]!.GetValue<string>());
+        var hands = c["hands"]!.GetValue<string>();
+        if (hands != "both" && MistakeHotspots.NeedsBothHands(hotspots, Events(score, hands)))
+        {
+            hands = "both";
+        }
+
+        var events = Events(score, hands);
         var section = MistakeHotspots.Section(hotspots, events);
         if (c["expected"]!["section"] is not { } want)
         {
@@ -53,6 +59,7 @@ public sealed class MistakeHotspotsTests
         }
 
         Assert.NotNull(section);
+        Assert.Equal(want["hands"]!.GetValue<string>(), hands);
         Assert.Equal(
             (want["from"]!.GetValue<int>(), want["fromOccurrence"]!.GetValue<int>(), want["to"]!.GetValue<int>()),
             (section.From, section.FromOccurrence, section.To));

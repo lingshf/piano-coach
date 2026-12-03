@@ -43,6 +43,18 @@ public static class MistakeHotspots
     }
 
     /// <summary>
+    /// R10.7: Practise these measures uses both hands instead when a hotspot measure has no expected event for the
+    /// hands to practise (History counts come from all hands).
+    /// </summary>
+    public static bool NeedsBothHands(IReadOnlyList<MeasureMistakes> hotspots, IReadOnlyList<PracticeEvent> handEvents)
+    {
+        ArgumentNullException.ThrowIfNull(hotspots);
+        ArgumentNullException.ThrowIfNull(handEvents);
+        var m = handEvents.Select(e => e.Measure).ToHashSet();
+        return hotspots.Any(h => !m.Contains(h.Measure));
+    }
+
+    /// <summary>
     /// The section of Practise these measures (R10.7) for the expected events of the hands to practise, or none when
     /// there are no hotspots or the section has no events.
     /// </summary>

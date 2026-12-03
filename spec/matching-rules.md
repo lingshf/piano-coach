@@ -325,8 +325,10 @@ into a section. They are read from wrong-note counts only and never change gradi
    visible with the list, every occurrence of each hotspot measure gets a light tint, distinct from the
    current-measure highlight. The tint clears when practice starts.
 7. **Practise these measures.** The hands are the reported session's hands (from the report) or the piece's current
-   hands setting (from History). *M* is the list of distinct written measure numbers among the expected events of
-   those hands, ascending. For a range of written measures *lo*–*hi*:
+   hands setting (from History). If any hotspot measure has no expected event for those hands (possible in History,
+   whose counts come from all hands), the hands become both hands instead, so the section always contains every
+   hotspot measure. *M* is the list of distinct written measure numbers among the expected events of those hands,
+   ascending. For a range of written measures *lo*–*hi*:
    - `from` is the largest measure in *M* below *lo*, or the smallest measure in *M* when there is none;
    - `to` is the smallest measure in *M* above *hi*, or the largest measure in *M* when there is none;
    - its *length* is the number of measures in *M* from `from` to `to` inclusive.
@@ -347,5 +349,5 @@ into a section. They are read from wrong-note counts only and never change gradi
 
 Fixture: `fixtures/hotspots/hotspots.json`. Each case names a `score` (a path under `fixtures/`) and `hands`, and
 gives `sessions` (one list of `{measure, count}` per saved session; one list is the latest view). `expected` holds
-the `hotspots` (`{measure, count}` in rank order) and the `section` (`from`, `fromOccurrence`, `to`, and the
-whole-score event indices `firstEvent` and `lastEvent` for those hands) or `null`.
+the `hotspots` (`{measure, count}` in rank order) and the `section` (the `hands` it uses, `from`, `fromOccurrence`,
+`to`, and the whole-score event indices `firstEvent` and `lastEvent` for those hands) or `null`.
