@@ -104,4 +104,14 @@ public sealed class HandsInTurnTests
         Assert.Same(s.HandStages![0].Events, s.Events);
         Assert.Equal([new HandStageRecord(1, HandsInTurn.Right, 0, 0)], s.HandsRecord()!.Stages);
     }
+
+    [Fact]
+    public void AHandsInTurnSessionKeepsItsGoal()
+    {
+        // R13.5: a goal change applies to the next start, so the running stages keep the goal they started with.
+        var score = JsonNode.Parse(System.IO.File.ReadAllText(Path.Combine(FixtureTests.FixturesDir, "expected", "twinkle.expected-events.json")))!;
+        var s = Session(score, new Section(1, 4), 3);
+        Assert.Throws<InvalidOperationException>(() => s.SetGoal(1));
+        Assert.Equal((3, 2), (s.Goal, s.Needed));
+    }
 }

@@ -512,8 +512,14 @@ try {
     Click-FirstNote
     $three = (Find-Flyout 'Finger3' '').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState
     Mouse-Click (Wait-Until { $r = Find-Flyout '' "Use the score's or suggested finger"; if ($r -and $r.Current.IsEnabled) { $r } } 10 'the reset item enabled')
-    $cleared = Wait-Until { $j = Get-Content $fingerFile -Raw | ConvertFrom-Json; if (@($j.pieces.PSObject.Properties).Count -eq 0) { $true } } 15 'the mark to be removed'
-    Check ($three -eq 'On' -and [bool]$cleared) "the menu shows the note's finger 3 ($three); Use the score's or suggested finger removes the saved mark"    Start-Sleep -Milliseconds 800
+    # A click while the flyout is still opening can be lost; while the menu is open, click the item again.
+    $cleared = Wait-Until {
+        $j = Get-Content $fingerFile -Raw | ConvertFrom-Json
+        if (@($j.pieces.PSObject.Properties).Count -eq 0) { $true }
+        elseif (($r = Find-Flyout '' "Use the score's or suggested finger") -and $r.Current.IsEnabled) { Start-Sleep -Milliseconds 500; Mouse-Click $r }
+    } 15 'the mark to be removed'
+    Check ($three -eq 'On' -and [bool]$cleared) "the menu shows the note's finger 3 ($three); Use the score's or suggested finger removes the saved mark"
+    Start-Sleep -Milliseconds 800
     # Pause the whole-piece practice started above: step 4's piano plays the scale on connecting, which would otherwise
     # complete it and add a fourth history entry.
     (Find 'PauseButton').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
@@ -643,6 +649,18 @@ try {
     # P10 practise in chunks (R12): the 4-measure scale is m. 1–2, then m. 3–4, then m. 1–4; with goal 1 each step needs one clean pass.
     (Wait-Until { Find 'ChunksCheck' } 15 'the chunks option').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
     Wait-Until { (Text 'ProgressText') -like 'Chunk 1 of 3 · m. 1–2 · Pass 1 in progress · clean streak 0/1 · measure 1, beat 1*' } 15 'chunk step 1' | Out-Null
+    # M0 #163 R1 (R12.6): a goal change mid-session waits for the next start; the running chunk keeps its goal.
+    Type-Keys 'A'
+    Wait-Until { (Text 'ProgressText') -like 'Chunk 1 of 3 · m. 1–2 · Pass 1 in progress · clean streak 0/1 · measure 1, beat 2*' } 10 'a chunk pass in progress' | Out-Null
+    (Find 'GoalBox').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern).SetValue(2)
+    $pending = Wait-Until { Find-Once 'PendingNote' } 10 'the next-start note'
+    Check ([bool]$pending) "a goal change in a chunked session waits: $($pending.Current.Name)"
+    Close-Settings
+    $kept = Text 'ProgressText'
+    Check ($kept -like 'Chunk 1 of 3 · m. 1–2 · Pass 1 in progress · clean streak 0/1 · measure 1, beat 2*') "the chunk keeps its goal and place: $kept"
+    (Find 'GoalBox').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern).SetValue(1)
+    Click 'RestartButton'
+    Wait-Until { (Text 'ProgressText') -like 'Chunk 1 of 3 · m. 1–2 · Pass 1 in progress · clean streak 0/1 · measure 1, beat 1*' } 15 'a new chunked session' | Out-Null
     Type-Keys 'ASDFGHJK'
     $step2 = Wait-Until { $t = Text 'ProgressText'; if ($t -like 'Chunk 2 of 3 · m. 3–4 · Pass 2 in progress*measure 3, beat 1*') { $t } } 15 'chunk step 2'
     Check ([bool]$step2) "a clean pass of m. 1–2 moves on quietly to m. 3–4, the cursor on its first note: $step2 / $(Text 'LastResultText')"
@@ -1207,7 +1225,8 @@ try {
     Click 'ConnectButton'
     $script:Window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close()
     Wait-Until { Find-Name 'Practice not saved' } 15 'the Practice not saved dialog on close' | Out-Null
-    Check (-not $proc.HasExited -and [bool](Find-Name 'Close anyway')) 'closing with a practice left unsaved by a restart keeps the window and offers Retry or Close anyway'
+    $closeAnyway = Wait-Until { Find-Name 'Close anyway' } 10 'the Close anyway button'
+    Check (-not $proc.HasExited -and [bool]$closeAnyway) 'closing with a practice left unsaved by a restart keeps the window and offers Retry or Close anyway'
     Start-Sleep -Seconds ([int]$onePass.TotalSeconds + 5) # the fake piano would complete a pass by now
     Remove-Item $meFile
     Click 'PrimaryButton'

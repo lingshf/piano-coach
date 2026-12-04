@@ -277,6 +277,7 @@ fun PianoCoachScreen(
                 state.tempoReport?.let { r ->
                     TempoReportScreen(
                         r,
+                        state.ladderReport,
                         state.bestBefore,
                         hotspots,
                         canPractise,
