@@ -63,6 +63,7 @@ final class AppSettings {
 /// Opens the profile picker or the app's navigation shell, with the current profile's history.
 struct RootView: View {
     @Environment(ProfileModel.self) private var profiles
+    @AppStorage(Appearance.key) private var appearance = Appearance.system
 
     var body: some View {
         @Bindable var profiles = profiles
@@ -78,8 +79,12 @@ struct RootView: View {
             }
         }
         .tint(Style.accent)
+        .preferredColorScheme(appearance.colorScheme)
         .sheet(isPresented: $profiles.showProfiles) {
             ProfilesView()
+        }
+        .sheet(item: $profiles.editing) { target in
+            ProfileEditor(target: target)
         }
         .alert(
             "Profiles",

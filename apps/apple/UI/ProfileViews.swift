@@ -102,16 +102,7 @@ struct ProfilePickerView: View {
 struct ProfilesView: View {
     @Environment(ProfileModel.self) private var profiles
     @Environment(\.dismiss) private var dismiss
-    @State private var editing: EditTarget?
-
-    enum EditTarget: Identifiable {
-        case new
-        case existing(Profile)
-        var id: String {
-            if case .existing(let p) = self { return p.id }
-            return "new"
-        }
-    }
+    @State private var editing: ProfileEditTarget?
 
     var body: some View {
         NavigationStack {
@@ -147,9 +138,20 @@ struct ProfilesView: View {
     }
 }
 
+/// A new profile, or one to rename or delete.
+enum ProfileEditTarget: Identifiable {
+    case new
+    case existing(Profile)
+
+    var id: String {
+        if case .existing(let p) = self { return p.id }
+        return "new"
+    }
+}
+
 /// Add or change a profile: nickname and picture. Deleting asks again and names what goes.
 struct ProfileEditor: View {
-    let target: ProfilesView.EditTarget
+    let target: ProfileEditTarget
     @Environment(ProfileModel.self) private var profiles
     @Environment(\.dismiss) private var dismiss
     @State private var nickname = ""
@@ -191,6 +193,7 @@ struct ProfileEditor: View {
                 if case .existing(let profile) = target, profiles.profiles.count > 1 {
                     SwiftUI.Section {
                         Button("Delete profile", role: .destructive) { confirmDelete = true }
+                            .accessibilityIdentifier("deleteProfile")
                             .confirmationDialog(
                                 "Delete \(profile.nickname)?", isPresented: $confirmDelete, titleVisibility: .visible
                             ) {
@@ -199,7 +202,7 @@ struct ProfileEditor: View {
                                 }
                             } message: {
                                 Text(
-                                    "\(profile.nickname)'s practice history and stars are deleted from this device."
+                                    "\(profile.nickname)'s practice history, practice days and stars are deleted from this device. This cannot be undone."
                                 )
                             }
                     }
