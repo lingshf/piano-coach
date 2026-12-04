@@ -666,7 +666,8 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        if (ReferenceEquals(sender, GoalBox) && _session is { Finished: false } && !_pendingSetup)
+        // R12.6: a chunked session keeps its goal; a change waits for the next start like any other setting.
+        if (ReferenceEquals(sender, GoalBox) && _session is { Finished: false, ChunkSteps: null } && !_pendingSetup)
         {
             // The goal is checked when a pass ends, so it changes without losing the pass in progress.
             _session.SetGoal(double.IsNaN(GoalBox.Value) ? PracticeSession.DefaultGoal : (int)GoalBox.Value);

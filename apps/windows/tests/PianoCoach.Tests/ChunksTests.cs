@@ -106,6 +106,17 @@ public sealed class ChunksTests
     }
 
     [Fact]
+    public void AChunkedSessionKeepsItsGoal()
+    {
+        // M0 #163 R1: R12.6 applies a goal change to the next start, so the running steps keep the goal they started with.
+        var events = Enumerable.Range(1, 4).Select(m => new PracticeEvent(m, 1, [60 + m], m * 4)).ToArray();
+        var s = new PracticeSession(events, goal: 3, chunked: true);
+        s.Play(61, 0);
+        Assert.Throws<InvalidOperationException>(() => s.SetGoal(1));
+        Assert.Equal((3, 2), (s.Goal, s.Needed));
+    }
+
+    [Fact]
     public void WithoutChunksTheSessionHasNoSteps()
     {
         var s = new PracticeSession([new PracticeEvent(1, 1, [60], 0)]);
