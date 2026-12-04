@@ -326,8 +326,8 @@ into a section. They are read from wrong-note counts only and never change gradi
    current-measure highlight. The tint clears when practice starts.
 7. **Practise these measures.** The hands are the reported session's hands (from the report) or the piece's current
    hands setting (from History). If any hotspot measure has no expected event for those hands (possible in History,
-   whose counts come from all hands), the hands become both hands instead, so the section always contains every
-   hotspot measure. *M* is the list of distinct written measure numbers among the expected events of those hands,
+   whose counts come from all hands), the hands become both hands instead, so the hands always play every hotspot
+   measure the section is built from (all hotspots, or only the worst under the long-range fallback below). *M* is the list of distinct written measure numbers among the expected events of those hands,
    ascending. For a range of written measures *lo*–*hi*:
    - `from` is the largest measure in *M* below *lo*, or the smallest measure in *M* when there is none;
    - `to` is the smallest measure in *M* above *hi*, or the largest measure in *M* when there is none;
@@ -395,3 +395,41 @@ and nothing about it is shown.
 Fixture: `fixtures/ladder/ladder.json`. Each case gives the `target` and one `{wrongNotes, missed}` per finished
 pass, and expects, per pass, `step`, `percent`, `clean` and the `move` after it (`stay`, `up`, `down`, `complete`),
 then the saved `ladder` record and whether the session `finished`.
+
+## R12. Practise in chunks (Practice)
+
+Practising in chunks learns a section two measures at a time and joins the pieces as it goes. It is one setting,
+**Practise in chunks** (on or off, default off), under **More** in the practice settings. It applies in wait mode
+only; in tempo mode it has no effect and nothing about it is shown.
+
+1. **Played measures.** The section's events (R4.1, R8.10) are read in performance order. A *played measure* is a
+   run of consecutive events with the same written measure and occurrence. A measure played twice in a row is two
+   played measures; a measure with no event for the chosen hands is not one.
+2. **Chunks.** With three played measures or fewer, the whole section is one chunk. Otherwise the played measures
+   are taken two at a time from the start; an odd one left at the end joins the last chunk, which then has three.
+   Each chunk is a contiguous range of the section's events.
+3. **Steps.** With chunks 1…*n*, the steps are chunk 1, then for each *k* from 2 to *n*: chunk *k* alone, followed by
+   chunks 1…*k* together. That is 2*n* − 1 steps; the last one is the whole section. Each step is played as a
+   section of its own (R4): its first event to its last, the cursor returning to its first event after each pass.
+4. **Moving on.** A pass is clean as in R4.2. A step other than the last moves on after min(2, goal) consecutive
+   clean passes; the last step needs the goal and then the result is `goalReached`. Moving on resets the streak to
+   0, and a pass that is not clean resets it as usual. Steps never move back.
+5. **Limits.** The 100-pass limit (R4.3) counts every pass in the session, across all steps. Restart returns to
+   step 1. Stopping saves a partial report under R4.4.
+6. **Settings.** The section, hands, goal and the setting itself apply to the next start, as every setting does.
+   Practise these measures (R10) uses the section it sets; with chunks on, that section is chunked like any other.
+7. **Display.** The progress text shows the step quietly, for example "Chunk 3 of 7 · m. 1–4 · Pass 2", where the
+   measures are the written measures of the step's first and last event. Moving on shows no banner and plays no
+   sound; the cursor and the score view go to the new step's first event (R8.11).
+8. **Report and History.** The report (R5) covers every pass of the session: `totalEvents` is the section's,
+   the other counts and `measureErrors` are summed over all passes of all steps, so stars (R9, wait mode) and
+   mistake hotspots (R10) need nothing extra. A saved session adds
+   `chunks: {steps: [{step, from, to, passes, cleanPasses}], completed}`, one entry per step reached, with `from`
+   and `to` as in the display; `completed` is whether the goal was reached on the last step.
+9. **Profiles.** Chunked sessions belong to the active profile like any other (D11).
+
+Fixture: `fixtures/chunks/chunks.json`. Each case names a `score` (a path under `fixtures/`), `hands`, an optional
+`section` (`from`, `to`, occurrence 1) and the `goal`, and gives one `{wrongNotes}` per finished pass. `expected`
+holds the number of `sectionEvents` and `playedMeasures`, the `chunks` and `steps` (event indices within the
+section; `needed` is the clean passes a step needs), per pass the `step`, `clean` and the `move` after it (`stay`,
+`next`, `goalReached`, `passLimitReached`), the session `result`, and the saved `record`.
