@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -108,7 +109,7 @@ data class Highlight(
  *
  * Above the score, − / N% / + change the [zoom] through [onZoom] (AN18), and so does a pinch, shown
  * scaled while the fingers move and engraved again when they lift; N% goes back to 100%, the
- * normal size.
+ * normal size. With [onNoteTap], tapping near a note head tells which note (to set its finger).
  */
 @Composable
 fun ScoreView(
@@ -125,10 +126,11 @@ fun ScoreView(
     zoom: Int = ScoreZoom.DEFAULT,
     onZoom: (Int) -> Unit = {},
     showZoom: Boolean = true,
+    onNoteTap: ((String) -> Unit)? = null,
 ) {
     Column(modifier.background(Color.White)) {
         if (showZoom) ZoomBar(zoom, onZoom)
-        ScoreColumn(pages, engraving, highlight, measure, following, onUserScroll, onFollow, onViewport, onPageError, zoom, onZoom)
+        ScoreColumn(pages, engraving, highlight, measure, following, onUserScroll, onFollow, onViewport, onPageError, zoom, onZoom, onNoteTap)
     }
 }
 
@@ -172,6 +174,7 @@ private fun ColumnScope.ScoreColumn(
     onPageError: (page: ScorePage, reason: String) -> Unit,
     zoom: Int,
     onZoom: (Int) -> Unit,
+    onNoteTap: ((String) -> Unit)?,
 ) {
     // The pinch so far (1 = none): the score is shown scaled by it until the fingers lift.
     var pinch by remember { mutableFloatStateOf(1f) }
@@ -236,7 +239,7 @@ private fun ColumnScope.ScoreColumn(
         ) {
             pages.forEachIndexed { i, page ->
                 val css = remember(page, highlight) { highlight.cssFor(page.layout.noteIds) }
-                SvgPage(page, engraving, css, measure, onPageError, Modifier.testTag("score-page-$i"))
+                SvgPage(page, engraving, css, measure, onPageError, Modifier.testTag("score-page-$i"), onNoteTap)
             }
         }
         if (!following) {
@@ -284,8 +287,18 @@ private fun SvgPage(
     measure: String?,
     onPageError: (page: ScorePage, reason: String) -> Unit,
     modifier: Modifier,
+    onNoteTap: ((String) -> Unit)? = null,
 ) {
     val pageError by rememberUpdatedState(onPageError)
+    val noteTap by rememberUpdatedState(onNoteTap)
+    val taps =
+        if (onNoteTap == null) {
+            Modifier
+        } else {
+            Modifier.pointerInput(page) {
+                detectTapGestures { o -> page.layout.noteAt(o.x / size.width, o.y / size.height)?.let { noteTap?.invoke(it) } }
+            }
+        }
     // Until a page is parsed, its layout gives the shape; the last picture stays until the next is ready.
     var svg by remember(page.svg, engraving) { mutableStateOf<SVG?>(null) }
     var picture by remember(page.svg, engraving) { mutableStateOf<Picture?>(null) }
@@ -322,7 +335,13 @@ private fun SvgPage(
     val box = measure?.let { m -> page.layout.systems.firstNotNullOfOrNull { s -> s.measures[m]?.let { it to s.box.height } } }
     // Says whether the page shows notes yet, for tests and accessibility services.
     val drawn = picture != null
-    BoxWithConstraints(modifier.fillMaxWidth().aspectRatio(ratio).semantics { stateDescription = if (drawn) PAGE_DRAWN else PAGE_DRAWING }) {
+    BoxWithConstraints(
+        modifier
+            .fillMaxWidth()
+            .aspectRatio(ratio)
+            .then(taps)
+            .semantics { stateDescription = if (drawn) PAGE_DRAWN else PAGE_DRAWING },
+    ) {
         box?.let { (b, systemHeight) ->
             // Behind the notes: a tint over the measure, a little above and below its staff lines.
             val pad = systemHeight * MEASURE_PAD

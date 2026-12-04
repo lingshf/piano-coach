@@ -589,6 +589,8 @@ public sealed partial class MainWindow : Window
         ScoreAttribution.Visibility = attribution is null ? Visibility.Collapsed : Visibility.Visible;
         var all = _score.Timeline.ExpectedEvents(Hands.Both);
         var last = all.Max(ev => ev.Measure);
+        var first = Math.Min(1, all.Min(ev => ev.Measure)); // a pickup is measure 0 (R10.7 may start a section there)
+        FromBox.Minimum = ToBox.Minimum = first;
         FromBox.Maximum = ToBox.Maximum = last;
         ToBox.Value = last;
         FromBox.Value = 1;
@@ -607,6 +609,7 @@ public sealed partial class MainWindow : Window
         }
 
         NewSession();
+        RefreshRecordsHotspots();
     }
 
     /// <summary>While another score loads, notes are not graded and practice settings cannot change.</summary>
@@ -668,6 +671,9 @@ public sealed partial class MainWindow : Window
 
     private const string NothingToPractice = "Nothing to practice";
 
+    private static PracticeEvent ToPractice(ExpectedEvent ev) =>
+        new(ev.Measure, ev.Beat, ev.Pitches, ev.Quarter, ev.Occurrence, ev.Graces, ev.Ornaments, ev.Arpeggio);
+
     /// <summary>"measure 5", or "measure 5 (2nd time)" when repeats play it again (R8).</summary>
     internal static string MeasureLabel(PracticeEvent e) =>
         e.Occurrence <= 1 ? $"measure {e.Measure}" : $"measure {e.Measure} ({Ordinal(e.Occurrence)} time)";
@@ -693,7 +699,7 @@ public sealed partial class MainWindow : Window
         var events = new List<PracticeEvent>();
         foreach (var ev in _score.Timeline.ExpectedEvents(SelectedHands))
         {
-            var pe = new PracticeEvent(ev.Measure, ev.Beat, ev.Pitches, ev.Quarter, ev.Occurrence, ev.Graces, ev.Ornaments, ev.Arpeggio);
+            var pe = ToPractice(ev);
             _drawn[pe] = ev;
             events.Add(pe);
         }
@@ -752,6 +758,7 @@ public sealed partial class MainWindow : Window
 
     private void ResetPracticeView()
     {
+        TintHotspots([]); // R10.6: the tint clears when practice starts
         _lastWrong = null;
         _pausedForDemo = false;
         _nextClick = 0;

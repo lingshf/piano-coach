@@ -119,6 +119,22 @@ and the view keeps it and the next system on screen, turning a whole system at a
 page breaks. Changing the section or restarting jumps back to the section start. Scroll the
 score by hand to look elsewhere: following pauses until you tap **跟随 Follow**.
 
+## Fingering
+
+Finger numbers 1–5 are engraved on the score by Verovio, right hand above the notes and left
+hand below, per [docs/fingering.md](../../docs/fingering.md). Each note shows, in order of
+precedence: your own mark, the score's `<fingering>`, or a suggestion from the shared rules
+(drawn in grey). Fingering is guidance only and never graded.
+
+- It is shown by default; switch it in **Settings › Display › Fingering** or the practice ⋯ menu.
+  The switch survives restarts and changing it keeps practice where it is.
+- On the practice screen, tap a note head (outside the demo) to open **Finger for …**: pick 1–5,
+  **No finger** to hide it, or **Use the score's or suggested finger** to remove your mark.
+- Marks are saved per piece in `fingering.json` in the app's files and survive restarts;
+  deleting an imported score forgets its marks. A file that cannot be read is renamed to
+  `fingering.json.unreadable` (never overwritten) and a banner says so; if it cannot even be
+  set aside, new marks are refused rather than saved over it.
+
 ## Library
 
 The app bundles the 43 pieces of the song catalog (`fixtures/library/catalog.json`, D12), levels
