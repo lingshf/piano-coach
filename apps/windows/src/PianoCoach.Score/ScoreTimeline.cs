@@ -271,6 +271,29 @@ public sealed class ScoreTimeline
     public double MeasureQuarters(int number, int occurrence) =>
         Performance?.Measures.FirstOrDefault(m => m.Measure == number && m.Occurrence == occurrence)?.Length ?? MeasureQuarters(number);
 
+    /// <summary>
+    /// The played measures in performance order (R8.5) with their start quarter and length; a score without performance
+    /// order plays each written measure once.
+    /// </summary>
+    public IReadOnlyList<MeasurePlay> PlayedMeasures()
+    {
+        if (Performance is { } p)
+        {
+            return p.Measures;
+        }
+
+        var starts = _entries.Where(e => e.MeasureOn is not null).OrderBy(e => e.Qstamp).ToList();
+        var end = _entries.Count == 0 ? 0 : _entries.Max(e => e.Qstamp);
+        var result = new List<MeasurePlay>();
+        for (var i = 0; i < starts.Count; i++)
+        {
+            var number = _measureNumber.TryGetValue(starts[i].MeasureOn!, out var n) ? n : 0;
+            result.Add(new MeasurePlay(number, 1, starts[i].Qstamp, (i + 1 < starts.Count ? starts[i + 1].Qstamp : end) - starts[i].Qstamp, i));
+        }
+
+        return result;
+    }
+
     private static long OffsetKey(double quarters) => (long)Math.Round(quarters * 10000);
 
     private List<ExpectedEvent> WrittenEvents(Hands hands)

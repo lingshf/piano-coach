@@ -83,10 +83,15 @@ its toggle hides it (≥ 75 %).
    The score waits until the whole event is played. The report (accuracy, passes, errors by measure, last wrong
    notes) updates as you play. **Pause**/**Resume** stops the clock; **Restart** starts the section again.
 4. **Tempo mode** (Practice panel, Mode: Tempo) plays along instead of waiting: pick 50–120% of the score's marked tempo, press
-   **Start**, and after a count-in of one measure (metronome clicks; **Metronome** keeps clicking while you play)
-   each event is graded on time (±100 ms), early or late (up to ±250 ms) or missed. A chord counts at its last note,
+   **Start**, and after a count-in of one bar (spec R14: the first played measure's beats, the next measure's after a
+   pickup, at least 2) each event is graded on time (±100 ms), early or late (up to ±250 ms) or missed. A chord counts at its last note,
    an arpeggiated chord at its first matched note; due times follow the score's tempo changes scaled by your percent,
    and the count-in uses the tempo at the start.
+   **Metronome** (spec R14, off by default, in the practice settings) adds a quiet woodblock click on every quarter of
+   the played measures, accented on each measure's first, following the tempo changes; it is silent while paused and
+   stops when the run ends. In wait mode it gives a one-bar count-in at the Tempo % before the first pass and after a
+   **Restart** only; the cursor is ready and a note played during it ends it. Clicks sound through the computer's
+   built-in synthesizer, never through the piano, and are never graded. A change applies at the next start.
    The report adds the timing line (on time, early, late, missed; mean offset) and lists the events that were not
    on time. **Pause** freezes the song clock.
    **Tempo ladder** (spec R11, tempo mode only) plays passes one after another at 60, 70, 80, 90 and 100 % of the chosen
@@ -210,6 +215,8 @@ pressed note by note; the metronome only counts its clicks.
   after the tempo start (the fake schedules from the shared `FakeOrigin`, not its own clock). InputInbox tests check that input waiting for
   the UI thread is graded before a timer tick or report closes its window, and that concurrent input is never older
   than a drain's time.
+- `ClickTrackTests` run every `fixtures/metronome` case (R14) through `ClickTrack.Plan`: count-in length, count-in
+  and metronome click times within 1e-6, and the tempo session's first due time after the same count-in.
 - `FakePianoTests` (CI) drive the same `InputConnections`/`FakePianoLink` code the app uses: the practice fixtures,
   a score to the goal with a drop, a reconnect where a late note of the old connection is not graded, demo routing to the piano with All Notes Off at
   the end, on Stop, on Disconnect and on loss, held-note tracking, and BLE-MIDI packet encoding.

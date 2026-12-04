@@ -109,18 +109,15 @@ public class TempoTests
     }
 
     [Fact]
-    public void TempoIsClampedAndTheCountInComesFromTheFirstMeasure()
+    public void TempoIsClampedAndTheFirstEventComesAfterTheCountIn()
     {
         var events = new PracticeEvent[] { new(2, 1, [60], 4), new(2, 2, [62], 5), new(3, 1, [64], 8) };
-        var slow = new TempoSession(events, new Section(2, 3), 100, 10, TempoSession.DefaultCountIn(4));
+        var slow = new TempoSession(events, new Section(2, 3), 100, 10, 4);
         Assert.Equal(50, slow.TempoPercent);
         Assert.Equal(1200, slow.BeatMs, 6);
         Assert.Equal(4 * 1200, slow.Due(0), 6); // the section's first event comes right after the count-in
         Assert.Equal(5 * 1200, slow.Due(1), 6);
         Assert.Equal(120, new TempoSession(events, null, 100, 500, 3).TempoPercent);
-        Assert.Equal(3, TempoSession.DefaultCountIn(3));   // 3/4
-        Assert.Equal(3, TempoSession.DefaultCountIn(2.5)); // 5/8
-        Assert.Equal(1, TempoSession.DefaultCountIn(0));
         Assert.Throws<ArgumentException>(() => new TempoSession(events, new Section(7, 8), 100, 100, 4));
     }
 
@@ -135,8 +132,7 @@ public class TempoTests
         var timeline = FixtureTests.LoadTimeline("minuet-in-g");
         var events = timeline.ExpectedEvents(Hands.Both).Select(e => new PracticeEvent(e.Measure, e.Beat, e.Pitches, e.Quarter)).ToList();
         var section = new Section(1, 4);
-        var session = new TempoSession(events, section, timeline.Tempo, 80, TempoSession.DefaultCountIn(timeline.MeasureQuarters(1)));
-        Assert.Equal(3, session.CountInBeats); // the minuet is in 3/4
+        var session = new TempoSession(events, section, timeline.Tempo, 80, 3); // the minuet is in 3/4
         var n = session.Events.Count;
         var script = FakePiano.InTempo(
             [.. Enumerable.Range(0, n).Select(session.Due)], [.. session.Events.Select(e => e.Pitches)], wrongPitch: 30, loseAtEnd: true);

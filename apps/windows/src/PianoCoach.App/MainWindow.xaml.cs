@@ -147,6 +147,7 @@ public sealed partial class MainWindow : Window
             (_quickFixSound as IDisposable)?.Dispose();
             _closed = true;
             _tempoTimer.Stop();
+            StopWaitCountIn();
             _selection.Close();
             _demo.Dispose();
             _input.Dispose();
@@ -714,6 +715,7 @@ public sealed partial class MainWindow : Window
         }
 
         _tempoTimer.Stop();
+        StopWaitCountIn();
         Advance(); // input that arrived before the change belongs to the old practice
         SaveStoppedSession();
         _session = null;
@@ -733,16 +735,15 @@ public sealed partial class MainWindow : Window
             : null;
         var goal = double.IsNaN(GoalBox.Value) ? PracticeSession.DefaultGoal : (int)GoalBox.Value;
         RememberSetup(section, goal);
+        ReadClickTrack();
         Score.ResumeFollow(jump: false); // R8.11: a new (section) practice jumps to its start
         try
         {
             if (TempoMode)
             {
                 var percent = double.IsNaN(TempoBox.Value) ? 100 : (int)Math.Round(TempoBox.Value);
-                // R8.9: count-in follows the section's first measure (that time through) and the score's tempo map.
-                var selected = section is null ? events : section.Select(events);
-                var first = selected.Count > 0 ? selected[0] : null;
-                var countIn = first is null ? 1 : TempoSession.DefaultCountIn(_score.Timeline.MeasureQuarters(first.Measure, first.Occurrence));
+                // R14.2: one bar of the section's first played measure (the next one after a pickup), at least 2 beats.
+                var countIn = CountInBeats(section is null ? events : section.Select(events));
                 TempoPoint[] map = [.. _score.Timeline.TempoMap.Select(t => new TempoPoint(t.Quarter, t.Bpm))];
                 var bpm = _score.Timeline.Tempo;
                 _tempo = LadderOn
@@ -770,7 +771,7 @@ public sealed partial class MainWindow : Window
 
         GoalBox.Visibility = ChunksCheck.Visibility = TempoMode ? Visibility.Collapsed : Visibility.Visible;
         SyncHandsInTurn();
-        MetronomeCheck.Visibility = TempoBox.Visibility = TempoMode ? Visibility.Visible : Visibility.Collapsed;
+        SyncTempoBox();
         SyncLadderVisibility();
         ResetPracticeView();
     }
@@ -805,6 +806,7 @@ public sealed partial class MainWindow : Window
         HoldForDemo();
         HoldForSettings();
         Refresh();
+        StartWaitCountIn(); // R14.5: before the first pass and after a restart
     }
 
     private bool HasPractice => _session is not null || _tempo is not null;
@@ -910,6 +912,7 @@ public sealed partial class MainWindow : Window
             return;
         }
 
+        StopWaitCountIn(); // R14.5: a note ends the count-in and is graded as usual
         var step = _session.Step?.Step;
         var stage = _session.Stage?.Stage;
         var result = _session.Play(pitch, time);
@@ -969,6 +972,8 @@ public sealed partial class MainWindow : Window
             ReportText.Text = "";
             return;
         }
+
+        RefreshWaitClicks();
         var cur = _session.Finished ? null : _session.CurrentEvent;
         ProgressText.Text = (_session.Step is { } step ? $"Chunk {step.Step} of {_session.ChunkSteps!.Count} · {ChunkMeasures(step)} · " : "") +
             (_session is { Stage: { } stage, HandStages.Count: > 1 } ? $"{StageName(stage)} · {stage.Stage} of {_session.HandStages!.Count} · " : "") +
@@ -1125,16 +1130,15 @@ public sealed partial class MainWindow : Window
 
     private void StartTempo(TempoSession tempo)
     {
+        PlanTempoClicks(tempo);
         tempo.Start(Advance());
-        _nextClick = 0;
-        _metronome.ResetCount();
         StartButton.IsEnabled = false;
         LastResultText.Text = "Count-in…";
         _tempoTimer.Start();
         OnTempoTick();
     }
 
-    /// <summary>Gives count-in and metronome clicks on the beat grid of song time and closes missed windows.</summary>
+    /// <summary>Gives the count-in and metronome clicks due by song time (R14.3–R14.4) and closes missed windows.</summary>
     private void OnTempoTick()
     {
         var now = Advance();
@@ -1145,22 +1149,8 @@ public sealed partial class MainWindow : Window
         }
 
         var song = tempo.SongTime(now);
-        var changed = false;
-        if (song - (_nextClick * tempo.BeatMs) > tempo.BeatMs)
-        {
-            _nextClick = (int)Math.Floor(song / tempo.BeatMs); // the UI thread was held up: skip late clicks rather than burst them
-        }
-
-        while (_nextClick * tempo.BeatMs <= song)
-        {
-            if (_nextClick < tempo.CountInBeats || MetronomeCheck.IsChecked == true)
-            {
-                _metronome.Click(accent: _nextClick % tempo.CountInBeats == 0);
-            }
-
-            _nextClick++;
-            changed = true;
-        }
+        // Song time stands still while paused, so no click sounds then; a click held up by the UI thread is left out.
+        var changed = GiveClicks(_clicks, ref _nextClick, song, tempo.BeatMs);
 
         if (tempo.Update(now) && tempo.LastGrade is { Grade: TempoGrade.Missed } missed)
         {
@@ -1230,7 +1220,7 @@ public sealed partial class MainWindow : Window
         var countIn = tempo.CountInBeats * tempo.BeatMs;
         var state = !tempo.Started ? $"ready, press Start for a {tempo.CountInBeats}-beat count-in"
             : tempo.Finished ? "finished"
-            : song < countIn ? $"count-in {Math.Clamp(_nextClick, 1, tempo.CountInBeats)}/{tempo.CountInBeats}"
+            : song < countIn ? $"count-in {Math.Max(CountInGiven, 1)}/{tempo.CountInBeats}"
             : "playing";
         var next = tempo.Finished ? -1 : tempo.NextEvent;
         ProgressText.Text = LadderProgress() + $"Tempo ♩ = {tempo.StartBpm * tempo.TempoPercent / 100:0.#} ({tempo.TempoPercent}% of {tempo.StartBpm:0.#}{(tempo.FollowsTempoMap ? ", follows the score's tempo changes" : "")}) · {state}" +
