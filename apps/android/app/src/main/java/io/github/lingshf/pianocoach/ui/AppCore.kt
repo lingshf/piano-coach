@@ -179,8 +179,6 @@ data class AppUiState(
     val fingeringError: String? = null,
 )
 
-/** A tapped note for the finger picker; [marked] when the user set its finger before. */
-
 /** A running ladder session's progress text (R11.6): the pass being played, its tempo and step. */
 data class LadderStatus(
     val pass: Int,
@@ -201,6 +199,7 @@ data class LadderSummary(
         record.reached?.let { "Reached $it % of ${record.target} %" } ?: "Not yet reached the first step"
 }
 
+/** A tapped note for the finger picker; [marked] when the user set its finger before. */
 data class FingerPick(
     val noteId: String,
     val note: FingeredNote,
