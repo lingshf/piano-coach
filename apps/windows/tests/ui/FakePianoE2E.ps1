@@ -131,7 +131,7 @@ foreach ($id in 'NavHome', 'NavLibrary', 'NavRecords', 'NavSettings', 'ProfileBu
 foreach ($id in 'RestartButton', 'DemoButton', 'ProgressText', 'ReportText', 'LastResultText', 'KeyMapText', 'FollowButton', 'ScoreScroller',
     'TempoInfo', 'StartButton', 'PauseButton', 'ScoreAttribution', 'VerovioNotices', 'PracticeChip', 'PracticeMore', 'KeyboardToggle', 'ViewMore') { $PageOf[$id] = 'Practice' }
 # docs/ux.md practice screen: the settings are in the summary chip's flyout, the score tools in the ⋯ menu, zoom in the view flyout.
-foreach ($id in 'ScoreBox', 'HandsBox', 'GoalBox', 'SpeedBox', 'ModeBox', 'TempoBox', 'MetronomeCheck', 'SectionCheck', 'FromBox', 'FromPassBox', 'ToBox',
+foreach ($id in 'ScoreBox', 'HandsBox', 'GoalBox', 'SpeedBox', 'ModeBox', 'TempoBox', 'MetronomeCheck', 'LadderCheck', 'SectionCheck', 'FromBox', 'FromPassBox', 'ToBox',
     'SettingsDone', 'PendingNote') { $PageOf[$id] = 'PracticeSettings' }
 foreach ($id in 'ImportItem', 'OmrImportItem', 'QuickFixItem', 'DeleteScoreItem', 'FingeringItem') { $PageOf[$id] = 'PracticeMenu' }
 foreach ($id in 'ZoomResetButton', 'ZoomInButton', 'ZoomOutButton') { $PageOf[$id] = 'PracticeView' }
@@ -975,6 +975,13 @@ try {
     Check ($clicks -gt 0) "the (silent) metronome clicked $clicks times"
     Shot '9-tempo-report'
     Click 'DisconnectButton'
+    # P9 tempo ladder (R11): its passes start at 60 % of the chosen 80 % (48 %) on step 1; a session with no finished pass is not saved.
+    (Wait-Until { Find 'LadderCheck' } 15 'the tempo ladder option').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    $ladder = Wait-Until { $t = Text 'ProgressText'; if ($t -like 'Pass 1 · 48 % · step 1 of 5 · Tempo*(48% of*ready*') { $t } } 15 'the ladder on step 1'
+    Check ([bool]$ladder) "the tempo ladder starts on step 1 at 60 % of 80 % ($ladder)"
+    Shot 'p9-ladder' 800
+    (Find 'LadderCheck').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    Wait-Until { (Text 'ProgressText') -like 'Tempo*(80% of*ready*' } 15 'tempo mode without the ladder' | Out-Null
 
     # 8. History (R4.4): the finished sessions (wait, computer keyboard, tempo) are saved in this run's history file; delete one, it stays deleted after a
     #    restart; Clear all empties it.

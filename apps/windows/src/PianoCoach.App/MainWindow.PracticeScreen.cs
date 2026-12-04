@@ -59,11 +59,11 @@ public sealed partial class MainWindow
         PauseIcon.Glyph = paused ? "\uE768" : "\uE769";
         AutomationProperties.SetName(PauseButton, paused ? "Resume" : "Pause");
         ToolTipService.SetToolTip(PauseButton, paused ? "继续 · Resume (Space)" : "暂停 · Pause (Space)");
-        var finished = _session?.Finished == true || _tempo?.Finished == true;
+        var finished = _session?.Finished == true || (_tempo?.Finished == true && _ladder is null or { Finished: true });
         ReportOverlay.Visibility = Shown(finished && !_reportDismissed && !_demo.Active);
         if (finished)
         {
-            ReportTitle.Text = _tempo is not null ? "跟拍完成 · Run complete" : "练习完成 · Practice complete";
+            ReportTitle.Text = _ladder is not null ? "阶梯完成 · Ladder finished" : _tempo is not null ? "跟拍完成 · Run complete" : "练习完成 · Practice complete";
             var (hotspots, section) = ReportHotspotsAndSection();
             ReportHotspotList.Text = HotspotText(hotspots);
             ReportHotspots.Visibility = Shown(hotspots.Count > 0);
@@ -83,7 +83,9 @@ public sealed partial class MainWindow
         object owner = (object?)_session ?? _tempo!;
         if (_reportHotspots is not { } r || !ReferenceEquals(r.Report, owner))
         {
-            var hotspots = HotspotsOf(MistakeHotspots.Of(_session?.Report(Now).MeasureErrors ?? _tempo?.Report(Now).MeasureErrors ?? []));
+            var errors = _ladder is not null ? _ladderPasses.SelectMany(p => p.MeasureErrors) // R11.9: summed over the passes
+                : _session?.Report(Now).MeasureErrors ?? _tempo?.Report(Now).MeasureErrors ?? [];
+            var hotspots = HotspotsOf(MistakeHotspots.Of(errors));
             r = (owner, hotspots, HotspotSection(hotspots));
             _reportHotspots = r;
         }

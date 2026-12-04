@@ -436,4 +436,64 @@ public sealed class HistoryTests : IDisposable
         var entry = Entry("bad", 1) with { Section = new Section(2, to, occurrence) };
         Assert.Throws<FormatException>(() => PracticeHistory.Decode(PracticeHistory.Encode([entry])));
     }
+
+    private static TempoReport Pass(int wrong, int missed, params MeasureErrors[] errors) =>
+        new(4, 4 - missed, 4 - missed - wrong, 1, wrong, 1000, true, [], new TempoTiming(4 - missed, 0, 0, missed, 0, 0), [], errors);
+
+    [Fact]
+    public void ALadderSessionIsOneEntrySummedOverItsPassesAndRoundTrips()
+    {
+        var ladder = new TempoLadder(75);
+        TempoReport[] passes = [Pass(0, 0), Pass(0, 0), Pass(1, 0, new MeasureErrors(2, 1)), Pass(0, 1, new MeasureErrors(2, 2), new MeasureErrors(3, 1))];
+        foreach (var p in passes)
+        {
+            ladder.Record(TempoLadder.IsClean(p));
+        }
+
+        var entry = PracticeHistory.FromLadder("l", "s", "S", "Both", null, ladder, passes, T0);
+
+        Assert.NotNull(entry);
+        Assert.Equal((PracticeMode.Tempo, 75, 4, 2, 1), (entry.Mode, entry.TempoPercent, entry.Passes, entry.CleanPasses, entry.WrongNotes));
+        Assert.Equal((16, 15, 14), (entry.TotalEvents, entry.CompletedEvents, entry.FirstTryEvents));
+        Assert.Equal(new TimingCounts(15, 0, 0, 1), entry.Timing);
+        Assert.Equal([new MeasureMistakes(2, 3), new MeasureMistakes(3, 1)], entry.MeasureMistakes);
+        Assert.Equal((45, false, 1), (entry.Ladder!.Reached, entry.Ladder.Complete, entry.Ladder.EndStep));
+        var back = PracticeHistory.Decode(PracticeHistory.Encode([entry])).Single();
+        Assert.Equal(entry.Ladder.Steps, back.Ladder!.Steps);
+        Assert.Equal((45, 1), (back.Ladder.Reached, back.Ladder.EndStep));
+        Assert.Null(PracticeHistory.FromLadder("l", "s", "S", "Both", null, new TempoLadder(75), [], T0));
+    }
+
+    [Theory]
+    [InlineData("target")]
+    [InlineData("percent")]
+    [InlineData("passes")]
+    [InlineData("reached")]
+    [InlineData("complete")]
+    [InlineData("endStep")]
+    public void ADamagedLadderIsRejected(string what)
+    {
+        var good = new LadderRecord(75, [new LadderStep(1, 45, 2, 2), new LadderStep(2, 53, 1, 0)], 45, false, 2);
+        var ladder = what switch
+        {
+            "target" => good with { Target = 80 },
+            "percent" => good with { Steps = [new LadderStep(1, 46, 2, 2), new LadderStep(2, 53, 1, 0)] },
+            "passes" => good with { Steps = [new LadderStep(1, 45, 2, 2)] },
+            "reached" => good with { Reached = 50 },
+            "complete" => good with { Complete = true },
+            _ => good with { EndStep = 6 },
+        };
+        var entry = Entry("l", 1) with
+        {
+            Mode = PracticeMode.Tempo,
+            Goal = null,
+            GoalReached = false,
+            TempoPercent = 75,
+            Passes = 3,
+            CleanPasses = 2,
+            Timing = new TimingCounts(1, 0, 0, 0),
+        };
+        Assert.True(PracticeHistory.IsValid(entry with { Ladder = good }));
+        Assert.False(PracticeHistory.IsValid(entry with { Ladder = ladder }));
+    }
 }
