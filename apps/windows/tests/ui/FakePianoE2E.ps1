@@ -131,7 +131,7 @@ foreach ($id in 'NavHome', 'NavLibrary', 'NavRecords', 'NavSettings', 'ProfileBu
 foreach ($id in 'RestartButton', 'DemoButton', 'ProgressText', 'ReportText', 'LastResultText', 'KeyMapText', 'FollowButton', 'ScoreScroller',
     'TempoInfo', 'StartButton', 'PauseButton', 'ScoreAttribution', 'VerovioNotices', 'PracticeChip', 'PracticeMore', 'KeyboardToggle', 'ViewMore') { $PageOf[$id] = 'Practice' }
 # docs/ux.md practice screen: the settings are in the summary chip's flyout, the score tools in the ⋯ menu, zoom in the view flyout.
-foreach ($id in 'ScoreBox', 'HandsBox', 'GoalBox', 'SpeedBox', 'ModeBox', 'TempoBox', 'MetronomeCheck', 'LadderCheck', 'SectionCheck', 'FromBox', 'FromPassBox', 'ToBox',
+foreach ($id in 'ScoreBox', 'HandsBox', 'GoalBox', 'SpeedBox', 'ModeBox', 'TempoBox', 'MetronomeCheck', 'LadderCheck', 'ChunksCheck', 'SectionCheck', 'FromBox', 'FromPassBox', 'ToBox',
     'SettingsDone', 'PendingNote') { $PageOf[$id] = 'PracticeSettings' }
 foreach ($id in 'ImportItem', 'OmrImportItem', 'QuickFixItem', 'DeleteScoreItem', 'FingeringItem') { $PageOf[$id] = 'PracticeMenu' }
 foreach ($id in 'ZoomResetButton', 'ZoomInButton', 'ZoomOutButton') { $PageOf[$id] = 'PracticeView' }
@@ -640,6 +640,22 @@ try {
     Check ($report -match 'goal reached' -and $report -notmatch 'wrong note') "a short piece is completed with the computer keyboard only, no wrong notes`n$report"
     Check ((Text 'MidiActivity') -match 'velocity 80\)') "keyboard notes have the fixed velocity: $(Text 'MidiActivity')"
     Shot '5b-computer-keyboard' -Settle 500
+    # P10 practise in chunks (R12): the 4-measure scale is m. 1–2, then m. 3–4, then m. 1–4; with goal 1 each step needs one clean pass.
+    (Wait-Until { Find 'ChunksCheck' } 15 'the chunks option').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    Wait-Until { (Text 'ProgressText') -like 'Chunk 1 of 3 · m. 1–2 · Pass 1 in progress · clean streak 0/1 · measure 1, beat 1*' } 15 'chunk step 1' | Out-Null
+    Type-Keys 'ASDFGHJK'
+    $step2 = Wait-Until { $t = Text 'ProgressText'; if ($t -like 'Chunk 2 of 3 · m. 3–4 · Pass 2 in progress*measure 3, beat 1*') { $t } } 15 'chunk step 2'
+    Check ([bool]$step2) "a clean pass of m. 1–2 moves on quietly to m. 3–4, the cursor on its first note: $step2 / $(Text 'LastResultText')"
+    Type-Keys 'KJHGFDSA'
+    $step3 = Wait-Until { $t = Text 'ProgressText'; if ($t -like 'Chunk 3 of 3 · m. 1–4 · Pass 3 in progress*measure 1, beat 1*') { $t } } 15 'chunk step 3'
+    Check ([bool]$step3) "then the chunks are joined: $step3"
+    Shot 'p10-chunks' -Settle 500
+    Type-Keys 'ASDFGHJKKJHGFDSA'
+    Wait-Until { (Text 'ProgressText') -like 'Chunk 3 of 3 · m. 1–4 · Finished*' } 30 'the chunked session to be finished' | Out-Null
+    $chunked = @(Saved-History | Where-Object { $_.chunks })
+    Check ($chunked.Count -eq 1 -and $chunked[0].chunks.completed -and $chunked[0].chunks.steps.Count -eq 3 -and $chunked[0].passes -eq 3) "the chunked session is saved with its three steps: $($chunked | ConvertTo-Json -Depth 4 -Compress)"
+    (Find 'ChunksCheck').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    Wait-Until { (Text 'ProgressText') -like 'Pass 1 in progress*' } 15 'wait mode without chunks' | Out-Null
     Select-Item 'HandsBox' 'Both'
     (Find 'GoalBox').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern).SetValue(3)
 
@@ -987,8 +1003,9 @@ try {
     #    restart; Clear all empties it.
     $tempoRow = Wait-Until { (History-Items) | Where-Object { $_ -like '* · Tempo 80% · * 1 early, 1 late, 1 missed*' } } 15 'the tempo run in the history'
     $rows = History-Items
-    Check ($rows.Count -eq 3) "the history lists the wait session, the computer-keyboard session and the tempo run: $($rows -join ' | ') (saved: $((Saved-History).Count))"
-    Check ((Saved-History).Count -eq 3) 'all three sessions are saved in history.json'
+    Check ($rows.Count -eq 4) "the history lists the wait session, the computer-keyboard session, the chunked session and the tempo run: $($rows -join ' | ') (saved: $((Saved-History).Count))"
+    Check ((Saved-History).Count -eq 4) 'all four sessions are saved in history.json'
+    Check (@($rows | Where-Object { $_ -like '* · Wait, in chunks · goal reached*' }).Count -eq 1) 'the chunked session shows as practised in chunks'
     Show-History
     Shot '10-history'
     $row = Wait-Until {
@@ -997,8 +1014,8 @@ try {
     } 15 'the tempo row in the history list'
     $row.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
     Click 'DeleteHistoryButton'
-    Wait-Until { (History-Items).Count -eq 2 } 15 'the deleted session to leave the list' | Out-Null
-    Check (@(Saved-History | Where-Object mode -eq 'Tempo').Count -eq 0 -and (Saved-History).Count -eq 2) 'deleting a session removes it from the list and the file'
+    Wait-Until { (History-Items).Count -eq 3 } 15 'the deleted session to leave the list' | Out-Null
+    Check (@(Saved-History | Where-Object mode -eq 'Tempo').Count -eq 0 -and (Saved-History).Count -eq 3) 'deleting a session removes it from the list and the file'
     Stop-Process -Id $proc.Id
     $proc.WaitForExit()
     # A display.json of the wrong shape must not stop the app: it starts in the system theme and says so.
@@ -1021,7 +1038,7 @@ try {
     Remove-Item $displayFile
     Wait-Until { (History-Items).Count } 30 'the history after a restart' | Out-Null
     $kept = History-Items
-    Check ($kept.Count -eq 2 -and @($kept | Where-Object { $_ -like '* · Wait · *' }).Count -eq 2) "after a restart the history still holds the two wait sessions: $kept"
+    Check ($kept.Count -eq 3 -and @($kept | Where-Object { $_ -like '* · Wait · *' }).Count -eq 2 -and @($kept | Where-Object { $_ -like '* · Wait, in chunks · *' }).Count -eq 1) "after a restart the history still holds the three wait sessions: $kept"
     Click 'ClearHistoryButton'
     Click 'PrimaryButton'
     Wait-Until { (Text 'HistoryStatus') -like 'No finished sessions*' } 15 'the history to be cleared' | Out-Null

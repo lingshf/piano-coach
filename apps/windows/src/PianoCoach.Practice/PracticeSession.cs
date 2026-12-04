@@ -25,7 +25,8 @@ public sealed class PracticeSession
     private long? _runningSince;
     private long _elapsedMs;
 
-    public PracticeSession(IReadOnlyList<PracticeEvent> scoreEvents, Section? section = null, int goal = DefaultGoal)
+    /// <summary>A session over <paramref name="section"/> (the whole score if null); <paramref name="chunked"/> practises it in chunks (R12).</summary>
+    public PracticeSession(IReadOnlyList<PracticeEvent> scoreEvents, Section? section = null, int goal = DefaultGoal, bool chunked = false)
     {
         ArgumentNullException.ThrowIfNull(scoreEvents);
         ArgumentOutOfRangeException.ThrowIfLessThan(goal, 1);
@@ -36,6 +37,12 @@ public sealed class PracticeSession
         if (Events.Count == 0)
         {
             throw new ArgumentException("The section has no expected events.", nameof(section));
+        }
+
+        if (chunked)
+        {
+            ChunkSteps = Chunks.Steps(Events);
+            _stepPasses.Add((0, 0));
         }
     }
 
@@ -60,8 +67,23 @@ public sealed class PracticeSession
     public bool Finished { get; private set; }
     public bool Paused { get; private set; }
 
+    private readonly List<(int Passes, int Clean)> _stepPasses = [];
+    private int _stepIndex;
+
+    /// <summary>The steps of a chunked session (R12.3), or null when not practising in chunks.</summary>
+    public IReadOnlyList<ChunkStep>? ChunkSteps { get; }
+
+    /// <summary>The current step of a chunked session; null when not practising in chunks.</summary>
+    public ChunkStep? Step => ChunkSteps?[_stepIndex];
+
+    /// <summary>The clean passes in a row the current pass range needs: R12.4 when chunked, else the goal.</summary>
+    public int Needed => ChunkSteps is { } steps ? Chunks.Needed(_stepIndex + 1, steps.Count, Goal) : Goal;
+
+    private int FirstIndex => Step?.FirstEvent ?? 0;
+    private int LastIndex => Step?.LastEvent ?? Events.Count - 1;
+
     /// <summary>The current pass has graded input: a matched note or a wrong one.</summary>
-    public bool PassStarted => !Finished && (CurrentIndex > 0 || _matched.Count > 0 || _wrongInPass > 0);
+    public bool PassStarted => !Finished && (CurrentIndex > FirstIndex || _matched.Count > 0 || _wrongInPass > 0);
 
     /// <summary>Grades one played note (note-on with velocity &gt; 0) at time <paramref name="timeMs"/>.</summary>
     public GradeResult Play(int pitch, long timeMs)
@@ -136,7 +158,7 @@ public sealed class PracticeSession
             _carry.UnionWith(ev.OrnamentNotes);
         }
 
-        if (CurrentIndex < Events.Count - 1)
+        if (CurrentIndex < LastIndex)
         {
             CurrentIndex++;
             return GradeResult.EventCompleted;
@@ -150,10 +172,16 @@ public sealed class PracticeSession
         _passes.Add(new PassSummary(_wrongInPass, clean));
         Streak = clean ? Streak + 1 : 0;
         _wrongInPass = 0;
-        CurrentIndex = 0;
         _carry.Clear();
+        CurrentIndex = FirstIndex;
+        if (ChunkSteps is not null)
+        {
+            var (passes, cleanPasses) = _stepPasses[_stepIndex];
+            _stepPasses[_stepIndex] = (passes + 1, cleanPasses + (clean ? 1 : 0));
+        }
 
-        if (Streak >= Goal)
+        var last = ChunkSteps is null || _stepIndex == ChunkSteps.Count - 1;
+        if (last && Streak >= Goal)
         {
             GoalReached = true;
             Finish(timeMs);
@@ -164,6 +192,16 @@ public sealed class PracticeSession
             Finish(timeMs);
             return GradeResult.PassLimitReached;
         }
+
+        if (!last && Streak >= Needed)
+        {
+            // R12.4: move on to the next step; its streak starts again.
+            _stepIndex++;
+            _stepPasses.Add((0, 0));
+            Streak = 0;
+        }
+
+        CurrentIndex = FirstIndex;
         Pass++;
         return GradeResult.PassCompleted;
     }
@@ -221,6 +259,13 @@ public sealed class PracticeSession
         _clockStarted = false;
         _runningSince = null;
         _elapsedMs = 0;
+        _stepIndex = 0;
+        _stepPasses.Clear();
+        if (ChunkSteps is not null)
+        {
+            _stepPasses.Add((0, 0));
+        }
+
         CurrentIndex = 0;
         Pass = 1;
         Streak = 0;
@@ -237,6 +282,11 @@ public sealed class PracticeSession
             [.. _passes], [.. _wrongNotes],
             [.. _measureErrors.Select(kv => new MeasureErrors(kv.Key, kv.Value))]);
     }
+
+    /// <summary>R12.8: the saved chunks, one entry per step reached; null when not practising in chunks.</summary>
+    public ChunksRecord? ChunksRecord() => ChunkSteps is not { } steps ? null : new ChunksRecord(
+        [.. _stepPasses.Select((s, k) => new ChunkStepRecord(k + 1, steps[k].From, steps[k].To, s.Passes, s.Clean))],
+        GoalReached);
 
     private void StopClock(long timeMs)
     {

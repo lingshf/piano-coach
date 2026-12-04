@@ -95,6 +95,10 @@ its toggle hides it (≥ 75 %).
    "Pass 4 · 68 % · step 4 of 5"; the report says "Reached 68 % of 75 %". The session is saved as one History entry
    (its finished passes; stopping drops the pass in progress), and the next ladder session on the piece starts on the
    step this one ended on.
+   **Practise in chunks** (spec R12, wait mode only) learns the section two played measures at a time: chunk 1, then
+   each next chunk alone and joined to all before it, the last step being the whole section. A step moves on quietly
+   after min(2, goal) clean passes in a row; the whole section needs the goal. The progress text shows
+   "Chunk 3 of 5 · m. 1–4 · Pass 6 …"; the report, stars and hotspots cover every pass, and History saves the steps reached.
 5. **Demo** plays the selected hands at the chosen speed and highlights notes in orange. It never counts as a pass;
    practice input is ignored while it plays. With a piano connected the demo plays on the piano itself
    (USB MIDI out, or a write to the Bluetooth MIDI characteristic) and the PC stays silent; with none it plays on the
