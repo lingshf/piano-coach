@@ -147,6 +147,7 @@ public sealed partial class MainWindow : Window
             (_quickFixSound as IDisposable)?.Dispose();
             _closed = true;
             _tempoTimer.Stop();
+            StopWaitCountIn();
             _selection.Close();
             _demo.Dispose();
             _input.Dispose();
@@ -633,7 +634,31 @@ public sealed partial class MainWindow : Window
     }
     // ---- Practice ----
 
-    private Hands SelectedHands => HandsBox.SelectedIndex switch { 1 => Hands.Right, 2 => Hands.Left, _ => Hands.Both };
+    /// <summary>The hands practised: both while hands in turn is on (R13.2), otherwise the hands choice.</summary>
+    private Hands SelectedHands => HandsInTurnOn ? Hands.Both : HandsBox.SelectedIndex switch { 1 => Hands.Right, 2 => Hands.Left, _ => Hands.Both };
+
+    /// <summary>Hands in turn (R13) applies in wait mode only.</summary>
+    private bool HandsInTurnOn => !TempoMode && HandsInTurnCheck.IsChecked == true;
+
+    /// <summary>R13: hands in turn and practise in chunks are never on together; turning one on turns the other off.</summary>
+    private void OnPractiseKindClick(object sender, RoutedEventArgs e)
+    {
+        var other = ReferenceEquals(sender, ChunksCheck) ? HandsInTurnCheck : ChunksCheck;
+        if (sender is CheckBox { IsChecked: true })
+        {
+            other.IsChecked = false;
+        }
+
+        SyncHandsInTurn();
+        OnSettingsChanged(sender, e);
+    }
+
+    private void SyncHandsInTurn()
+    {
+        HandsInTurnCheck.Visibility = ChunksCheck.Visibility;
+        HandsBox.Visibility = HandsInTurnOn ? Visibility.Collapsed : Visibility.Visible;
+        HandsInTurnBox.Visibility = HandsInTurnOn ? Visibility.Visible : Visibility.Collapsed;
+    }
 
     private void OnSettingsChanged(object sender, object e)
     {
@@ -642,7 +667,8 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        if (ReferenceEquals(sender, GoalBox) && _session is { Finished: false } && !_pendingSetup)
+        // R12.6, R13.5: a chunked or hands-in-turn session keeps its goal; a change waits for the next start like any other setting.
+        if (ReferenceEquals(sender, GoalBox) && _session is { Finished: false, ChunkSteps: null, HandStages: null } && !_pendingSetup)
         {
             // The goal is checked when a pass ends, so it changes without losing the pass in progress.
             _session.SetGoal(double.IsNaN(GoalBox.Value) ? PracticeSession.DefaultGoal : (int)GoalBox.Value);
@@ -690,6 +716,7 @@ public sealed partial class MainWindow : Window
         }
 
         _tempoTimer.Stop();
+        StopWaitCountIn();
         Advance(); // input that arrived before the change belongs to the old practice
         SaveStoppedSession();
         _session = null;
@@ -709,25 +736,28 @@ public sealed partial class MainWindow : Window
             : null;
         var goal = double.IsNaN(GoalBox.Value) ? PracticeSession.DefaultGoal : (int)GoalBox.Value;
         RememberSetup(section, goal);
+        ReadClickTrack();
         Score.ResumeFollow(jump: false); // R8.11: a new (section) practice jumps to its start
         try
         {
             if (TempoMode)
             {
                 var percent = double.IsNaN(TempoBox.Value) ? 100 : (int)Math.Round(TempoBox.Value);
-                // R8.9: count-in follows the section's first measure (that time through) and the score's tempo map.
-                var selected = section is null ? events : section.Select(events);
-                var first = selected.Count > 0 ? selected[0] : null;
-                var countIn = first is null ? 1 : TempoSession.DefaultCountIn(_score.Timeline.MeasureQuarters(first.Measure, first.Occurrence));
+                // R14.2: one bar of the section's first played measure (the next one after a pickup), at least 2 beats.
+                var countIn = CountInBeats(section is null ? events : section.Select(events));
                 TempoPoint[] map = [.. _score.Timeline.TempoMap.Select(t => new TempoPoint(t.Quarter, t.Bpm))];
                 var bpm = _score.Timeline.Tempo;
                 _tempo = LadderOn
                     ? StartLadder(percent, p => new TempoSession(events, section, bpm, p, countIn, map, minPercent: 1))
                     : new TempoSession(events, section, bpm, percent, countIn, map);
             }
+            else if (HandsInTurnOn)
+            {
+                _session = PracticeSession.InTurn(events, HandEvents(Hands.Right), HandEvents(Hands.Left), section, goal);
+            }
             else
             {
-                _session = new PracticeSession(events, section, goal);
+                _session = new PracticeSession(events, section, goal, chunked: ChunksCheck.IsChecked == true);
             }
 
             if (Notice.Title == NothingToPractice)
@@ -740,8 +770,9 @@ public sealed partial class MainWindow : Window
             Show(InfoBarSeverity.Warning, NothingToPractice, ex.Message);
         }
 
-        GoalBox.Visibility = TempoMode ? Visibility.Collapsed : Visibility.Visible;
-        MetronomeCheck.Visibility = TempoBox.Visibility = TempoMode ? Visibility.Visible : Visibility.Collapsed;
+        GoalBox.Visibility = ChunksCheck.Visibility = TempoMode ? Visibility.Collapsed : Visibility.Visible;
+        SyncHandsInTurn();
+        SyncTempoBox();
         SyncLadderVisibility();
         ResetPracticeView();
     }
@@ -776,6 +807,7 @@ public sealed partial class MainWindow : Window
         HoldForDemo();
         HoldForSettings();
         Refresh();
+        StartWaitCountIn(); // R14.5: before the first pass and after a restart
     }
 
     private bool HasPractice => _session is not null || _tempo is not null;
@@ -881,11 +913,18 @@ public sealed partial class MainWindow : Window
             return;
         }
 
+        StopWaitCountIn(); // R14.5: a note ends the count-in and is graded as usual
+        var step = _session.Step?.Step;
+        var stage = _session.Stage?.Stage;
         var result = _session.Play(pitch, time);
         _lastWrong = result == GradeResult.Wrong ? pitch : null;
         LastResultText.Text = result switch
         {
             GradeResult.Wrong => $"Wrong note: {NoteName(pitch)}",
+            // R12.7: moving on to the next chunk step is quiet: no banner, no sound.
+            GradeResult.PassCompleted when _session.Step is { } s => s.Step != step ? $"Pass done. Next: {ChunkMeasures(s)}." : "Pass done. Back to the start of the chunk.",
+            // R13.6: moving on to the next hands stage is quiet too.
+            GradeResult.PassCompleted when _session.Stage is { } s && s.Stage != stage => $"Pass done. Next: {StageName(s).ToLowerInvariant()}.",
             GradeResult.PassCompleted => "Pass done. Back to the start of the section.",
             GradeResult.GoalReached => $"Goal reached: {_session.Goal} clean passes in a row!",
             GradeResult.PassLimitReached => $"Stopped after {PracticeSession.PassLimit} passes.",
@@ -934,12 +973,37 @@ public sealed partial class MainWindow : Window
             ReportText.Text = "";
             return;
         }
+
+        RefreshWaitClicks();
         var cur = _session.Finished ? null : _session.CurrentEvent;
-        ProgressText.Text = (cur is null ? $"Finished · clean streak {_session.Streak}/{_session.Goal}" : $"Pass {_session.Pass} in progress · clean streak {_session.Streak}/{_session.Goal}") +
+        ProgressText.Text = (_session.Step is { } step ? $"Chunk {step.Step} of {_session.ChunkSteps!.Count} · {ChunkMeasures(step)} · " : "") +
+            (_session is { Stage: { } stage, HandStages.Count: > 1 } ? $"{StageName(stage)} · {stage.Stage} of {_session.HandStages!.Count} · " : "") +
+            (cur is null ? $"Finished · clean streak {_session.Streak}/{_session.Needed}" : $"Pass {_session.Pass} in progress · clean streak {_session.Streak}/{_session.Needed}") +
             (cur is null ? "" : $" · {MeasureLabel(cur)}, beat {cur.Beat:0.##}: {string.Join(" ", cur.Pitches.Select(NoteName))}") +
             (_session.Paused ? " · paused" : "");
         ReportText.Text = FormatReport(_session.Report(Now));
     }
+
+    /// <summary>R13.6: "Right hand", "Left hand" or "Both hands".</summary>
+    private static string StageName(HandStage stage) =>
+        stage.Hands switch { HandsInTurn.Right => "Right hand", HandsInTurn.Left => "Left hand", _ => "Both hands" };
+
+    /// <summary>The expected events of one hand, drawn like the practised ones (R13.1).</summary>
+    private List<PracticeEvent> HandEvents(Hands hands)
+    {
+        var events = new List<PracticeEvent>();
+        foreach (var ev in _score!.Timeline.ExpectedEvents(hands))
+        {
+            var pe = ToPractice(ev);
+            _drawn[pe] = ev;
+            events.Add(pe);
+        }
+
+        return events;
+    }
+
+    /// <summary>R12.7: "m. 1–4", the written measures of the step's first and last event.</summary>
+    private static string ChunkMeasures(ChunkStep step) => step.From == step.To ? $"m. {step.From}" : $"m. {step.From}–{step.To}";
 
     private void UpdateHighlights()
     {
@@ -1067,16 +1131,15 @@ public sealed partial class MainWindow : Window
 
     private void StartTempo(TempoSession tempo)
     {
+        PlanTempoClicks(tempo);
         tempo.Start(Advance());
-        _nextClick = 0;
-        _metronome.ResetCount();
         StartButton.IsEnabled = false;
         LastResultText.Text = "Count-in…";
         _tempoTimer.Start();
         OnTempoTick();
     }
 
-    /// <summary>Gives count-in and metronome clicks on the beat grid of song time and closes missed windows.</summary>
+    /// <summary>Gives the count-in and metronome clicks due by song time (R14.3–R14.4) and closes missed windows.</summary>
     private void OnTempoTick()
     {
         var now = Advance();
@@ -1087,22 +1150,8 @@ public sealed partial class MainWindow : Window
         }
 
         var song = tempo.SongTime(now);
-        var changed = false;
-        if (song - (_nextClick * tempo.BeatMs) > tempo.BeatMs)
-        {
-            _nextClick = (int)Math.Floor(song / tempo.BeatMs); // the UI thread was held up: skip late clicks rather than burst them
-        }
-
-        while (_nextClick * tempo.BeatMs <= song)
-        {
-            if (_nextClick < tempo.CountInBeats || MetronomeCheck.IsChecked == true)
-            {
-                _metronome.Click(accent: _nextClick % tempo.CountInBeats == 0);
-            }
-
-            _nextClick++;
-            changed = true;
-        }
+        // Song time stands still while paused, so no click sounds then; a click held up by the UI thread is left out.
+        var changed = GiveClicks(_clicks, ref _nextClick, song, tempo.BeatMs);
 
         if (tempo.Update(now) && tempo.LastGrade is { Grade: TempoGrade.Missed } missed)
         {
@@ -1172,7 +1221,7 @@ public sealed partial class MainWindow : Window
         var countIn = tempo.CountInBeats * tempo.BeatMs;
         var state = !tempo.Started ? $"ready, press Start for a {tempo.CountInBeats}-beat count-in"
             : tempo.Finished ? "finished"
-            : song < countIn ? $"count-in {Math.Clamp(_nextClick, 1, tempo.CountInBeats)}/{tempo.CountInBeats}"
+            : song < countIn ? $"count-in {Math.Max(CountInGiven, 1)}/{tempo.CountInBeats}"
             : "playing";
         var next = tempo.Finished ? -1 : tempo.NextEvent;
         ProgressText.Text = LadderProgress() + $"Tempo ♩ = {tempo.StartBpm * tempo.TempoPercent / 100:0.#} ({tempo.TempoPercent}% of {tempo.StartBpm:0.#}{(tempo.FollowsTempoMap ? ", follows the score's tempo changes" : "")}) · {state}" +

@@ -63,9 +63,7 @@ public sealed class TempoSession
         MarkedBpm = markedBpm > 0 ? markedBpm : DefaultMarkedBpm;
         TempoPercent = Math.Clamp(tempoPercent, Math.Min(minPercent, MinPercent), MaxPercent); // a ladder step may be below 50 (R11.1)
         CountInBeats = countInBeats;
-        _map = tempoMap is { Count: > 0 } && tempoMap.All(t => t.Bpm > 0 && double.IsFinite(t.Bpm))
-            ? [.. tempoMap.OrderBy(t => t.Quarter)]
-            : [new TempoPoint(0, MarkedBpm)];
+        _map = ClickTrack.Map(tempoMap, MarkedBpm);
         var p = TempoPercent / 100.0;
         var first = Events[0].Quarter;
         StartBpm = BpmAt(first);
@@ -84,26 +82,12 @@ public sealed class TempoSession
     private readonly TempoPoint[] _map;
     private readonly double?[] _firstOffset;
 
-    private double BpmAt(double quarter) => _map.LastOrDefault(t => t.Quarter <= quarter)?.Bpm ?? _map[0].Bpm;
+    private double BpmAt(double quarter) => ClickTrack.BpmAt(_map, quarter);
 
-    /// <summary>Milliseconds from quarter 0 to <paramref name="quarter"/> at 100 %, following the tempo map (R8.7).</summary>
-    private double MapMs(double quarter)
-    {
-        var ms = 0.0;
-        for (var k = 0; k < _map.Length; k++)
-        {
-            var start = _map[k].Quarter;
-            var end = k + 1 < _map.Length ? _map[k + 1].Quarter : double.PositiveInfinity;
-            if (quarter <= start)
-            {
-                break;
-            }
+    private double MapMs(double quarter) => ClickTrack.MapMs(_map, quarter);
 
-            ms += (Math.Min(quarter, end) - start) * 60000 / _map[k].Bpm;
-        }
-
-        return ms;
-    }
+    /// <summary>The tempo map used for timing (R8.7).</summary>
+    public IReadOnlyList<TempoPoint> TempoMap => _map;
 
     /// <summary>Score tempo at the section start (count-in and metronome beat, R8.9).</summary>
     public double StartBpm { get; }
@@ -111,8 +95,6 @@ public sealed class TempoSession
     /// <summary>True if the tempo changes within the score (R8.7), so dues follow the tempo map.</summary>
     public bool FollowsTempoMap => _map.Select(t => t.Bpm).Distinct().Skip(1).Any();
 
-    /// <summary>Count-in beats by default (R6.3): the quarters in the section's first measure, at least one.</summary>
-    public static int DefaultCountIn(double firstMeasureQuarters) => Math.Max(1, (int)Math.Round(firstMeasureQuarters, MidpointRounding.AwayFromZero));
 
     public IReadOnlyList<PracticeEvent> Events { get; }
     public Section? Section { get; }

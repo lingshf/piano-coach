@@ -90,7 +90,7 @@ struct ScoreScreen: View {
     /// Back was tapped on the report: the practice screen closes once the report has gone.
     @State private var leavingAfterReport = false
     /// The saved session beat this profile's best stars for the piece (R9), for its report.
-    @State private var newBest = false
+    @State private var reportBest: ReportBest?
     /// The practice settings were read from the piece detail's card.
     @State private var settingsApplied = false
     /// The launch (start a pass, play the demo) has run once the score was first laid out.
@@ -229,8 +229,8 @@ struct ScoreScreen: View {
             content: {
                 if let report = practice.endedReport ?? practice.report {
                     ReportView(
-                        report: report, newBest: newBest,
-                        completion: reportCompletion { ReportFocus(report: report, scoreEvents: $0, section: $1) })
+                        report: report, best: reportBest,
+                        completion: reportCompletion { ReportFocus(report: report, hands: $0, events: $1) })
                 }
             }
         )
@@ -243,8 +243,8 @@ struct ScoreScreen: View {
             content: {
                 if let report = tempo.endedReport ?? tempo.liveReport {
                     TempoReportView(
-                        report: report, newBest: newBest,
-                        completion: reportCompletion { ReportFocus(report: report, scoreEvents: $0, section: $1) })
+                        report: report, best: reportBest,
+                        completion: reportCompletion { ReportFocus(report: report, hands: $0, events: $1) })
                 }
             })
     }
@@ -1185,15 +1185,15 @@ struct ScoreScreen: View {
 
     /// The report's actions; R10 runs on the whole score's events for the hands the reported session played.
     private func reportCompletion(
-        _ focus: (_ scoreEvents: [ExpectedEvent], _ section: Practice.Section?) -> ReportFocus
+        _ focus: (_ hands: HandSelection, _ events: (HandSelection) -> [ExpectedEvent]) -> ReportFocus
     ) -> ReportCompletion {
         let context = started?.context
         let hands = context?.hands ?? practice.hands
         return ReportCompletion(
-            focus: focus(score?.events(for: hands) ?? [], context?.section),
+            focus: focus(hands) { score?.events(for: $0) ?? [] },
             again: practiseAgain,
             back: { leavingAfterReport = true },
-            practise: { section in practise(section, hands: hands) })
+            practise: { target in practise(target.section, hands: target.hands) })
     }
 
     /// "Practise these measures": a new session on `section` for the reported hands; the rest of the current
@@ -1225,7 +1225,7 @@ struct ScoreScreen: View {
     }
 
     private func saveWaitHistory() {
-        newBest = false
+        reportBest = nil
         guard let started, let report = practice.endedReport ?? practice.report,
             let entry = PracticeHistory.entry(
                 id: UUID().uuidString, context: started.context, goal: started.goal, report: report,
@@ -1235,7 +1235,7 @@ struct ScoreScreen: View {
     }
 
     private func saveTempoHistory() {
-        newBest = false
+        reportBest = nil
         guard let started, let report = tempo.liveReport,
             let entry = PracticeHistory.entry(
                 id: UUID().uuidString, context: started.context, tempoPercent: started.tempoPercent, report: report,
@@ -1245,7 +1245,7 @@ struct ScoreScreen: View {
     }
 
     private func save(_ entry: HistoryEntry) {
-        newBest = Stars.of(entry) > Stars.best(in: history.entries, scoreId: entry.scoreId)
+        reportBest = ReportBest(stars: Stars.of(entry), earlier: history.entries, scoreId: entry.scoreId)
         history.add(entry)
     }
 

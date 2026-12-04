@@ -69,11 +69,25 @@ class TempoController(private val clockMs: () -> Long = { System.nanoTime() / 1_
         val percent: Int,
         val countIn: Int?,
         val tempoMap: List<TempoPoint>?,
+        val minPercent: Int,
     )
 
     private var setup: Setup? = null
     private var session: TempoSession? = null
     private val inputs = ArrayList<Input>()
+
+    /** The pass before this one (kept by [prepare]), still graded by notes stamped before this pass began. */
+    private class Previous(
+        val setup: Setup,
+        val inputs: ArrayList<Input>,
+        val endMs: Long,
+    )
+
+    private var previous: Previous? = null
+    private val _previousReport = MutableStateFlow<TempoReport?>(null)
+
+    /** The kept previous pass's report each time a late note regrades it. */
+    val previousReport: StateFlow<TempoReport?> = _previousReport.asStateFlow()
 
     /** The latest time the session has been advanced to. */
     private var appliedMs = Long.MIN_VALUE
@@ -81,7 +95,10 @@ class TempoController(private val clockMs: () -> Long = { System.nanoTime() / 1_
     private val _view = MutableStateFlow<TempoView?>(null)
     val view: StateFlow<TempoView?> = _view.asStateFlow()
 
-    /** Prepares a run that has not started; [begin] starts the count-in. */
+    /**
+     * Prepares a run that has not started; [begin] starts the count-in. With [keepPrevious] a finished run
+     * is kept, so a note stamped before the new run begins still grades it (see [previousReport]).
+     */
     @Synchronized
     fun prepare(
         events: List<ExpectedEvent>,
@@ -90,11 +107,21 @@ class TempoController(private val clockMs: () -> Long = { System.nanoTime() / 1_
         tempoPercent: Int,
         countInBeats: Int? = null,
         tempoMap: List<TempoPoint>? = null,
+        minPercent: Int = TempoSession.MIN_PERCENT,
+        keepPrevious: Boolean = false,
     ): TempoSession {
+        val old = setup
+        previous =
+            when {
+                !keepPrevious -> null
+                old != null && session?.finished == true -> Previous(old, ArrayList(inputs), appliedMs).also { _previousReport.value = null }
+                // The pass after it prepared again (a late note changed the ladder's move): the same previous pass.
+                else -> previous
+            }
         seq = 0
         inputs.clear()
         appliedMs = Long.MIN_VALUE
-        setup = Setup(events, section, markedBpm, tempoPercent, countInBeats, tempoMap)
+        setup = Setup(events, section, markedBpm, tempoPercent, countInBeats, tempoMap, minPercent)
         return fresh().also {
             session = it
             publish(null, null)
@@ -103,13 +130,27 @@ class TempoController(private val clockMs: () -> Long = { System.nanoTime() / 1_
 
     private fun fresh(): TempoSession {
         val u = setup!!
-        return TempoSession(u.events, u.section, u.markedBpm, u.percent, u.countIn, tempoMap = u.tempoMap)
+        return TempoSession(u.events, u.section, u.markedBpm, u.percent, u.countIn, tempoMap = u.tempoMap, minPercent = u.minPercent)
+    }
+
+    /** Drops the pass under way and makes the kept previous pass current again, finished as it was. */
+    @Synchronized
+    fun dropToPrevious() {
+        val p = previous ?: return
+        previous = null
+        setup = p.setup
+        inputs.clear()
+        inputs += p.inputs
+        appliedMs = p.endMs
+        session = fresh().also { s -> inputs.forEach { apply(s, it) } }.also { it.advance(p.endMs) }
+        publish(null, null)
     }
 
     @Synchronized
     fun stop() {
         setup = null
         session = null
+        previous = null
         inputs.clear()
         _view.value = null
     }
@@ -129,6 +170,9 @@ class TempoController(private val clockMs: () -> Long = { System.nanoTime() / 1_
         val clock = clockMs()
         // A stamp from the future (or none) counts as now.
         val at = key.timeMs.takeIf { it > 0 }?.coerceAtMost(clock) ?: clock
+        val p = previous
+        val begun = inputs.firstOrNull { it is Input.Start }?.atMs
+        if (p != null && at <= p.endMs && (begun == null || at < begun)) return regradePrevious(p, Input.Play(at, key.pitch))
         val result = record(Input.Play(at, key.pitch)) ?: TempoResult.IGNORED
         if (result != TempoResult.IGNORED) seq++
         publish(result, key.pitch)
@@ -149,6 +193,24 @@ class TempoController(private val clockMs: () -> Long = { System.nanoTime() / 1_
         if (!s.paused) return
         record(Input.Resume(now()))
         publish()
+    }
+
+    private fun regradePrevious(
+        p: Previous,
+        input: Input.Play,
+    ): TempoResult {
+        val at = p.inputs.indexOfFirst { it.atMs > input.atMs }.let { if (it < 0) p.inputs.size else it }
+        p.inputs.add(at, input)
+        val u = p.setup
+        val s = TempoSession(u.events, u.section, u.markedBpm, u.percent, u.countIn, tempoMap = u.tempoMap, minPercent = u.minPercent)
+        var result: TempoResult? = null
+        for (i in p.inputs) {
+            val r = apply(s, i)
+            if (i === input) result = r
+        }
+        s.advance(p.endMs)
+        _previousReport.value = s.report(p.endMs)
+        return result ?: TempoResult.IGNORED
     }
 
     /** Song time now, or null when nothing is running. */

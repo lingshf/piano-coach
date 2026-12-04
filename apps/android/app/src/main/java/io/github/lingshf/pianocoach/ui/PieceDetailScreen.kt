@@ -283,6 +283,10 @@ fun PracticeSettingsCard(
                         Text("Clean passes to finish", Modifier.weight(1f))
                         Stepper("", state.goal, 1..20, tag = "$tagPrefix-goal", onChange = core::setGoal)
                     }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Practise in chunks", Modifier.weight(1f))
+                        Switch(checked = state.chunks, onCheckedChange = core::setChunks, modifier = Modifier.testTag("$tagPrefix-chunks"))
+                    }
                 }
                 if (tempoMode) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -309,6 +313,10 @@ fun PracticeSettingsCard(
                                 modifier = Modifier.testTag("$tagPrefix-countin-$bars"),
                             )
                         }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Tempo ladder", Modifier.weight(1f))
+                        Switch(checked = state.tempoLadder, onCheckedChange = core::setTempoLadder, modifier = Modifier.testTag("$tagPrefix-ladder"))
                     }
                 }
             }

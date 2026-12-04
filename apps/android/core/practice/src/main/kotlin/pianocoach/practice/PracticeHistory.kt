@@ -50,6 +50,10 @@ data class HistoryEntry(
     val timing: TimingCounts? = null,
     /** Wrong notes per written measure, ascending (R10.2); null for a session saved without them. */
     val measureMistakes: List<MeasureErrors>? = null,
+    /** Set for a tempo ladder session (R11.7), whose passes, counts and stars cover all its finished passes. */
+    val ladder: LadderRecord? = null,
+    /** Set for a chunked session (R12.8), whose counts cover every pass of every step. */
+    val chunks: ChunksRecord? = null,
 ) {
     val tempo: Boolean get() = tempoPercent != null
 }
@@ -136,6 +140,57 @@ object PracticeHistory {
             tempoPercent = tempoPercent,
             timing = TimingCounts(t.onTime, t.early, t.late, t.missed),
             measureMistakes = report.measureErrors.sortedBy { it.measure },
+        )
+    }
+
+    /**
+     * A tempo ladder session (R11.7) over its finished [passes]: counts, timing and measure errors summed,
+     * stars by R9 tempo mode over all passes together; null before the first finished pass.
+     */
+    fun ladderEntry(
+        id: String,
+        scoreId: String,
+        scoreTitle: String,
+        hands: HandSelection,
+        section: Section?,
+        ladder: LadderRecord,
+        passes: List<TempoReport>,
+        finishedAtMs: Long,
+    ): HistoryEntry? {
+        val done = passes.filter { it.finished }
+        if (done.isEmpty()) return null
+        val total = done.sumOf { it.totalEvents }
+        val firstTry = done.sumOf { it.firstTryEvents }
+        return HistoryEntry(
+            id = id,
+            scoreId = scoreId,
+            scoreTitle = scoreTitle,
+            hands = hands,
+            section = section,
+            goal = 0,
+            passes = done.size,
+            cleanPasses = done.count { TempoLadder.clean(it.wrongNoteCount, it.timing.missed) },
+            goalReached = ladder.complete,
+            accuracy = done.sumOf { it.completedEvents }.let { if (it == 0) 1.0 else firstTry.toDouble() / it },
+            wrongNotes = done.sumOf { it.wrongNoteCount },
+            finishedAtMs = finishedAtMs,
+            durationMs = done.sumOf { it.elapsedMs }.roundToLong(),
+            stars = Stars.forTempo(total, firstTry, true),
+            tempoPercent = ladder.target,
+            timing =
+                TimingCounts(
+                    done.sumOf { it.timing.onTime },
+                    done.sumOf { it.timing.early },
+                    done.sumOf { it.timing.late },
+                    done.sumOf { it.timing.missed },
+                ),
+            measureMistakes =
+                done
+                    .flatMap { it.measureErrors }
+                    .groupBy { it.measure }
+                    .map { (m, e) -> MeasureErrors(m, e.sumOf { it.errors }) }
+                    .sortedBy { it.measure },
+            ladder = ladder,
         )
     }
 
@@ -247,6 +302,8 @@ object PracticeHistory {
                                 list.map { JsonObject(mapOf("measure" to JsonPrimitive(it.measure), "count" to JsonPrimitive(it.errors))) },
                             )
                     },
+                    e.ladder?.let { "ladder" to ladderJson(it) },
+                    e.chunks?.let { "chunks" to chunksJson(it) },
                 ),
         )
 
@@ -282,6 +339,85 @@ object PracticeHistory {
                     val m = it.jsonObject
                     MeasureErrors(m.getValue("measure").jsonPrimitive.int, m.getValue("count").jsonPrimitive.int)
                 },
+            ladder = o["ladder"]?.takeIf { it != JsonNull }?.let { ladderFromJson(it.jsonObject) },
+            chunks = o["chunks"]?.takeIf { it != JsonNull }?.let { chunksFromJson(it.jsonObject) },
         )
     }
+
+    /** A ladder record in the shared `ladder` shape (R11.7). */
+    fun ladderJson(l: LadderRecord) =
+        JsonObject(
+            mapOf(
+                "target" to JsonPrimitive(l.target),
+                "steps" to
+                    JsonArray(
+                        l.steps.map {
+                            JsonObject(
+                                mapOf(
+                                    "step" to JsonPrimitive(it.step),
+                                    "percent" to JsonPrimitive(it.percent),
+                                    "passes" to JsonPrimitive(it.passes),
+                                    "cleanPasses" to JsonPrimitive(it.cleanPasses),
+                                ),
+                            )
+                        },
+                    ),
+                "reached" to (l.reached?.let(::JsonPrimitive) ?: JsonNull),
+                "complete" to JsonPrimitive(l.complete),
+                "endStep" to JsonPrimitive(l.endStep),
+            ),
+        )
+
+    fun ladderFromJson(o: JsonObject): LadderRecord {
+        fun i(
+            obj: JsonObject,
+            k: String,
+        ) = obj.getValue(k).jsonPrimitive.int
+        val steps =
+            o.getValue("steps").jsonArray.map {
+                val s = it.jsonObject
+                LadderStep(i(s, "step"), i(s, "percent"), i(s, "passes"), i(s, "cleanPasses"))
+            }
+        return LadderRecord(
+            target = i(o, "target"),
+            steps = steps,
+            reached = o["reached"]?.takeIf { it != JsonNull }?.jsonPrimitive?.int,
+            complete = o.getValue("complete").jsonPrimitive.boolean,
+            // Saved before endStep (#156): the last visited step.
+            endStep = (o["endStep"]?.jsonPrimitive?.int ?: steps.lastOrNull()?.step ?: 1).coerceIn(1, TempoLadder.STEPS.size),
+        )
+    }
+
+    /** A chunked session's record in the shared `chunks` shape (R12.8). */
+    fun chunksJson(c: ChunksRecord) =
+        JsonObject(
+            mapOf(
+                "steps" to
+                    JsonArray(
+                        c.steps.map {
+                            JsonObject(
+                                mapOf(
+                                    "step" to JsonPrimitive(it.step),
+                                    "from" to JsonPrimitive(it.from),
+                                    "to" to JsonPrimitive(it.to),
+                                    "passes" to JsonPrimitive(it.passes),
+                                    "cleanPasses" to JsonPrimitive(it.cleanPasses),
+                                ),
+                            )
+                        },
+                    ),
+                "completed" to JsonPrimitive(c.completed),
+            ),
+        )
+
+    fun chunksFromJson(o: JsonObject): ChunksRecord =
+        ChunksRecord(
+            o.getValue("steps").jsonArray.map {
+                val s = it.jsonObject
+
+                fun i(k: String) = s.getValue(k).jsonPrimitive.int
+                ChunkVisit(i("step"), i("from"), i("to"), i("passes"), i("cleanPasses"))
+            },
+            o.getValue("completed").jsonPrimitive.boolean,
+        )
 }

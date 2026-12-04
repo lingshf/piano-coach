@@ -131,7 +131,7 @@ foreach ($id in 'NavHome', 'NavLibrary', 'NavRecords', 'NavSettings', 'ProfileBu
 foreach ($id in 'RestartButton', 'DemoButton', 'ProgressText', 'ReportText', 'LastResultText', 'KeyMapText', 'FollowButton', 'ScoreScroller',
     'TempoInfo', 'StartButton', 'PauseButton', 'ScoreAttribution', 'VerovioNotices', 'PracticeChip', 'PracticeMore', 'KeyboardToggle', 'ViewMore') { $PageOf[$id] = 'Practice' }
 # docs/ux.md practice screen: the settings are in the summary chip's flyout, the score tools in the ⋯ menu, zoom in the view flyout.
-foreach ($id in 'ScoreBox', 'HandsBox', 'GoalBox', 'SpeedBox', 'ModeBox', 'TempoBox', 'MetronomeCheck', 'LadderCheck', 'SectionCheck', 'FromBox', 'FromPassBox', 'ToBox',
+foreach ($id in 'ScoreBox', 'HandsBox', 'GoalBox', 'SpeedBox', 'ModeBox', 'TempoBox', 'MetronomeCheck', 'LadderCheck', 'ChunksCheck', 'HandsInTurnCheck', 'HandsInTurnBox', 'SectionCheck', 'FromBox', 'FromPassBox', 'ToBox',
     'SettingsDone', 'PendingNote') { $PageOf[$id] = 'PracticeSettings' }
 foreach ($id in 'ImportItem', 'OmrImportItem', 'QuickFixItem', 'DeleteScoreItem', 'FingeringItem') { $PageOf[$id] = 'PracticeMenu' }
 foreach ($id in 'ZoomResetButton', 'ZoomInButton', 'ZoomOutButton') { $PageOf[$id] = 'PracticeView' }
@@ -512,8 +512,14 @@ try {
     Click-FirstNote
     $three = (Find-Flyout 'Finger3' '').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState
     Mouse-Click (Wait-Until { $r = Find-Flyout '' "Use the score's or suggested finger"; if ($r -and $r.Current.IsEnabled) { $r } } 10 'the reset item enabled')
-    $cleared = Wait-Until { $j = Get-Content $fingerFile -Raw | ConvertFrom-Json; if (@($j.pieces.PSObject.Properties).Count -eq 0) { $true } } 15 'the mark to be removed'
-    Check ($three -eq 'On' -and [bool]$cleared) "the menu shows the note's finger 3 ($three); Use the score's or suggested finger removes the saved mark"    Start-Sleep -Milliseconds 800
+    # A click while the flyout is still opening can be lost; while the menu is open, click the item again.
+    $cleared = Wait-Until {
+        $j = Get-Content $fingerFile -Raw | ConvertFrom-Json
+        if (@($j.pieces.PSObject.Properties).Count -eq 0) { $true }
+        elseif (($r = Find-Flyout '' "Use the score's or suggested finger") -and $r.Current.IsEnabled) { Start-Sleep -Milliseconds 500; Mouse-Click $r }
+    } 15 'the mark to be removed'
+    Check ($three -eq 'On' -and [bool]$cleared) "the menu shows the note's finger 3 ($three); Use the score's or suggested finger removes the saved mark"
+    Start-Sleep -Milliseconds 800
     # Pause the whole-piece practice started above: step 4's piano plays the scale on connecting, which would otherwise
     # complete it and add a fourth history entry.
     (Find 'PauseButton').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
@@ -640,6 +646,58 @@ try {
     Check ($report -match 'goal reached' -and $report -notmatch 'wrong note') "a short piece is completed with the computer keyboard only, no wrong notes`n$report"
     Check ((Text 'MidiActivity') -match 'velocity 80\)') "keyboard notes have the fixed velocity: $(Text 'MidiActivity')"
     Shot '5b-computer-keyboard' -Settle 500
+    # P10 practise in chunks (R12): the 4-measure scale is m. 1–2, then m. 3–4, then m. 1–4; with goal 1 each step needs one clean pass.
+    (Wait-Until { Find 'ChunksCheck' } 15 'the chunks option').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    Wait-Until { (Text 'ProgressText') -like 'Chunk 1 of 3 · m. 1–2 · Pass 1 in progress · clean streak 0/1 · measure 1, beat 1*' } 15 'chunk step 1' | Out-Null
+    # M0 #163 R1 (R12.6): a goal change mid-session waits for the next start; the running chunk keeps its goal.
+    Type-Keys 'A'
+    Wait-Until { (Text 'ProgressText') -like 'Chunk 1 of 3 · m. 1–2 · Pass 1 in progress · clean streak 0/1 · measure 1, beat 2*' } 10 'a chunk pass in progress' | Out-Null
+    (Find 'GoalBox').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern).SetValue(2)
+    $pending = Wait-Until { Find-Once 'PendingNote' } 10 'the next-start note'
+    Check ([bool]$pending) "a goal change in a chunked session waits: $($pending.Current.Name)"
+    Close-Settings
+    $kept = Text 'ProgressText'
+    Check ($kept -like 'Chunk 1 of 3 · m. 1–2 · Pass 1 in progress · clean streak 0/1 · measure 1, beat 2*') "the chunk keeps its goal and place: $kept"
+    (Find 'GoalBox').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern).SetValue(1)
+    Click 'RestartButton'
+    Wait-Until { (Text 'ProgressText') -like 'Chunk 1 of 3 · m. 1–2 · Pass 1 in progress · clean streak 0/1 · measure 1, beat 1*' } 15 'a new chunked session' | Out-Null
+    Type-Keys 'ASDFGHJK'
+    $step2 = Wait-Until { $t = Text 'ProgressText'; if ($t -like 'Chunk 2 of 3 · m. 3–4 · Pass 2 in progress*measure 3, beat 1*') { $t } } 15 'chunk step 2'
+    Check ([bool]$step2) "a clean pass of m. 1–2 moves on quietly to m. 3–4, the cursor on its first note: $step2 / $(Text 'LastResultText')"
+    Type-Keys 'KJHGFDSA'
+    $step3 = Wait-Until { $t = Text 'ProgressText'; if ($t -like 'Chunk 3 of 3 · m. 1–4 · Pass 3 in progress*measure 1, beat 1*') { $t } } 15 'chunk step 3'
+    Check ([bool]$step3) "then the chunks are joined: $step3"
+    Shot 'p10-chunks' -Settle 500
+    Type-Keys 'ASDFGHJKKJHGFDSA'
+    Wait-Until { (Text 'ProgressText') -like 'Chunk 3 of 3 · m. 1–4 · Finished*' } 30 'the chunked session to be finished' | Out-Null
+    $chunked = @(Saved-History | Where-Object { $_.chunks })
+    Check ($chunked.Count -eq 1 -and $chunked[0].chunks.completed -and $chunked[0].chunks.steps.Count -eq 3 -and $chunked[0].passes -eq 3) "the chunked session is saved with its three steps: $($chunked | ConvertTo-Json -Depth 4 -Compress)"
+    (Find 'ChunksCheck').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    Wait-Until { (Text 'ProgressText') -like 'Pass 1 in progress*' } 15 'wait mode without chunks' | Out-Null
+    # P5 hands in turn (R13): right hand, then left hand, then both, over the whole scale; with goal 1 each one-hand stage
+    # needs one clean pass. The left hand (C3, G2, F2 G2, C3) is played two octaves down. Turning it on turns chunks off.
+    (Find 'ChunksCheck').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    (Find 'HandsInTurnCheck').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    $chunksOff = (Find 'ChunksCheck').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState
+    $inTurn = (Wait-Until { Find 'HandsInTurnBox' } 10 'the In turn hands').GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value
+    Check ($chunksOff -eq 'Off' -and $inTurn -eq 'In turn') "hands in turn turns chunks off ($chunksOff) and shows the hands as $inTurn"
+    Wait-Until { (Text 'ProgressText') -like 'Right hand · 1 of 3 · Pass 1 in progress · clean streak 0/1 · measure 1, beat 1: C4' } 15 'the right-hand stage' | Out-Null
+    $chip = (Find 'PracticeChip').Current.Name
+    Check ($chip -like '*左右手轮流*') "the settings chip says hands in turn: $chip"
+    Type-Keys 'ASDFGHJKKJHGFDSA'
+    $left = Wait-Until { $t = Text 'ProgressText'; if ($t -like 'Left hand · 2 of 3 · Pass 2 in progress · clean streak 0/1 · measure 1, beat 1: C3') { $t } } 15 'the left-hand stage'
+    Check ([bool]$left) "a clean right-hand pass moves on quietly to the left hand, the cursor on its first note: $left / $(Text 'LastResultText')"
+    Type-Keys 'ZZKGFGKXX'
+    $both = Wait-Until { $t = Text 'ProgressText'; if ($t -like 'Both hands · 3 of 3 · Pass 3 in progress · clean streak 0/1 · measure 1, beat 1: C3 C4') { $t } } 15 'the both-hands stage'
+    Check ([bool]$both) "then both hands: $both"
+    Shot 'p5-hands-in-turn' -Settle 500
+    (Find 'HandsInTurnCheck').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    Wait-Until { (Text 'ProgressText') -like 'Pass 1 in progress*' } 15 'wait mode without hands in turn' | Out-Null
+    $turned = Wait-Until { $h = @(Saved-History | Where-Object { $_.handsInTurn }); if ($h.Count -eq 1) { $h } } 15 'the stopped hands-in-turn session to be saved'
+    $stages = @($turned[0].handsInTurn.stages | ForEach-Object { "$($_.hands):$($_.passes)/$($_.cleanPasses)" }) -join ','
+    Check ($turned[0].hands -eq 'Both' -and -not $turned[0].handsInTurn.completed -and $stages -eq 'right:1/1,left:1/1,both:0/0' -and $turned[0].passes -eq 2) "leaving it saves the stages reached with both hands: $stages"
+    $kept = (Find 'HandsBox').GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection()[0].Current.Name
+    Check ($kept -eq 'Right') "the hands choice is kept while hands in turn is on: $kept"
     Select-Item 'HandsBox' 'Both'
     (Find 'GoalBox').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern).SetValue(3)
 
@@ -963,6 +1021,7 @@ try {
     $tempoBox = Wait-Until { Find 'TempoBox' } 15 'the Tempo % box'
     $tempoBox.GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern).SetValue(80)
     Wait-Until { (Text 'ProgressText') -like 'Tempo*(80% of*ready*' } 15 'tempo mode at 80%' | Out-Null
+    Check ((Find 'MetronomeCheck').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -eq 'Off') 'the metronome is off by default (R14)'
     Select-Device 'Fake piano (test)'
     Click 'ConnectButton'
     Wait-Until { (Text 'ProgressText') -like '*· playing*' } 30 'the tempo run to start after the count-in' | Out-Null
@@ -971,8 +1030,9 @@ try {
     $report = Text 'ReportText'
     Check ($report -match 'Timing\s+\d+ on time, 1 early, 1 late, 1 missed') "tempo report grades one early, one late and one missed event`n$report"
     Check ($report -match 'Wrong\s+1\b') 'tempo report counts the one wrong note'
-    $clicks = if ((Text 'TempoInfo') -match '(\d+) clicks') { [int]$Matches[1] } else { 0 }
-    Check ($clicks -gt 0) "the (silent) metronome clicked $clicks times"
+    # R14.3: tempo mode always counts in one bar; with the metronome off that is all it clicks (silent in test mode).
+    $info = Text 'TempoInfo'
+    Check ($info -match '^Count-in (\d+) beats · metronome off · (\d+) clicks' -and $Matches[1] -eq $Matches[2] -and [int]$Matches[1] -ge 2) "with the metronome off the tempo run clicks only its count-in: $info"
     Shot '9-tempo-report'
     Click 'DisconnectButton'
     # P9 tempo ladder (R11): its passes start at 60 % of the chosen 80 % (48 %) on step 1; a session with no finished pass is not saved.
@@ -982,13 +1042,28 @@ try {
     Shot 'p9-ladder' 800
     (Find 'LadderCheck').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
     Wait-Until { (Text 'ProgressText') -like 'Tempo*(80% of*ready*' } 15 'tempo mode without the ladder' | Out-Null
+    # P1 (R14.5): with the metronome on, wait mode counts in one bar at the Tempo % before the first pass and after a restart.
+    (Find 'MetronomeCheck').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    Select-Item 'ModeBox' 'Wait'
+    Check ([bool](Find 'TempoBox')) 'with the metronome on, wait mode shows the Tempo % of its count-in'
+    $countIn = Wait-Until { $i = Text 'TempoInfo'; if ($i -match '^Count-in (\d+) beats · metronome on · (\d+) clicks' -and $Matches[1] -eq $Matches[2]) { $i } } 30 'the wait-mode count-in'
+    Check ([bool]$countIn) "wait mode with the metronome on counts in one bar before the first pass: $countIn"
+    Check ((Text 'ProgressText') -like 'Pass 1 in progress*') 'the cursor waits at the start after the count-in'
+    Click 'RestartButton'
+    $again = Wait-Until { $i = Text 'TempoInfo'; if ($i -match '^Count-in (\d+) beats · metronome on · (\d+) clicks' -and $Matches[1] -eq $Matches[2]) { $i } } 30 'the count-in after a restart'
+    Check ([bool]$again) "a restart counts in again: $again"
+    (Find 'MetronomeCheck').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    Select-Item 'ModeBox' 'Tempo'
+    Wait-Until { (Text 'ProgressText') -like 'Tempo*(80% of*ready*' } 15 'tempo mode again' | Out-Null
 
     # 8. History (R4.4): the finished sessions (wait, computer keyboard, tempo) are saved in this run's history file; delete one, it stays deleted after a
     #    restart; Clear all empties it.
     $tempoRow = Wait-Until { (History-Items) | Where-Object { $_ -like '* · Tempo 80% · * 1 early, 1 late, 1 missed*' } } 15 'the tempo run in the history'
     $rows = History-Items
-    Check ($rows.Count -eq 3) "the history lists the wait session, the computer-keyboard session and the tempo run: $($rows -join ' | ') (saved: $((Saved-History).Count))"
-    Check ((Saved-History).Count -eq 3) 'all three sessions are saved in history.json'
+    Check ($rows.Count -eq 5) "the history lists the wait session, the computer-keyboard session, the chunked session, the hands-in-turn session and the tempo run: $($rows -join ' | ') (saved: $((Saved-History).Count))"
+    Check ((Saved-History).Count -eq 5) 'all five sessions are saved in history.json'
+    Check (@($rows | Where-Object { $_ -like '* · Wait, in chunks · goal reached*' }).Count -eq 1) 'the chunked session shows as practised in chunks'
+    Check (@($rows | Where-Object { $_ -like '* · Wait, hands in turn · stopped at the both hands stage after 2 passes, 2 clean*' }).Count -eq 1) 'the hands-in-turn session shows the stage it stopped at'
     Show-History
     Shot '10-history'
     $row = Wait-Until {
@@ -997,8 +1072,8 @@ try {
     } 15 'the tempo row in the history list'
     $row.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
     Click 'DeleteHistoryButton'
-    Wait-Until { (History-Items).Count -eq 2 } 15 'the deleted session to leave the list' | Out-Null
-    Check (@(Saved-History | Where-Object mode -eq 'Tempo').Count -eq 0 -and (Saved-History).Count -eq 2) 'deleting a session removes it from the list and the file'
+    Wait-Until { (History-Items).Count -eq 4 } 15 'the deleted session to leave the list' | Out-Null
+    Check (@(Saved-History | Where-Object mode -eq 'Tempo').Count -eq 0 -and (Saved-History).Count -eq 4) 'deleting a session removes it from the list and the file'
     Stop-Process -Id $proc.Id
     $proc.WaitForExit()
     # A display.json of the wrong shape must not stop the app: it starts in the system theme and says so.
@@ -1021,7 +1096,7 @@ try {
     Remove-Item $displayFile
     Wait-Until { (History-Items).Count } 30 'the history after a restart' | Out-Null
     $kept = History-Items
-    Check ($kept.Count -eq 2 -and @($kept | Where-Object { $_ -like '* · Wait · *' }).Count -eq 2) "after a restart the history still holds the two wait sessions: $kept"
+    Check ($kept.Count -eq 4 -and @($kept | Where-Object { $_ -like '* · Wait · *' }).Count -eq 2 -and @($kept | Where-Object { $_ -like '* · Wait, in chunks · *' }).Count -eq 1 -and @($kept | Where-Object { $_ -like '* · Wait, hands in turn · *' }).Count -eq 1) "after a restart the history still holds the four wait sessions: $kept"
     Click 'ClearHistoryButton'
     Click 'PrimaryButton'
     Wait-Until { (Text 'HistoryStatus') -like 'No finished sessions*' } 15 'the history to be cleared' | Out-Null
@@ -1150,7 +1225,8 @@ try {
     Click 'ConnectButton'
     $script:Window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close()
     Wait-Until { Find-Name 'Practice not saved' } 15 'the Practice not saved dialog on close' | Out-Null
-    Check (-not $proc.HasExited -and [bool](Find-Name 'Close anyway')) 'closing with a practice left unsaved by a restart keeps the window and offers Retry or Close anyway'
+    $closeAnyway = Wait-Until { Find-Name 'Close anyway' } 10 'the Close anyway button'
+    Check (-not $proc.HasExited -and [bool]$closeAnyway) 'closing with a practice left unsaved by a restart keeps the window and offers Retry or Close anyway'
     Start-Sleep -Seconds ([int]$onePass.TotalSeconds + 5) # the fake piano would complete a pass by now
     Remove-Item $meFile
     Click 'PrimaryButton'
