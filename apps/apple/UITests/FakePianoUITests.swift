@@ -561,6 +561,20 @@ final class FakePianoUITests: XCTestCase {
         connectOnDetail()
         tapOnDetail(app.buttons["Right"])
         tapOnDetail(app.buttons["Tempo"])
+        // One measure keeps each pass short (a count-in and four quarters at 48 bpm).
+        let section = app.buttons["detailSection"]
+        app.reveal(section)
+        let loaded = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: section)
+        XCTAssertEqual(XCTWaiter.wait(for: [loaded], timeout: 60), .completed, "the score did not load")
+        tap(section)
+        let from = app.steppers.matching(NSPredicate(format: "label BEGINSWITH 'From measure'")).firstMatch
+        XCTAssertTrue(from.waitForExistence(timeout: 10))
+        for _ in 1..<4 {
+            from.buttons.element(boundBy: 1).tap()
+        }
+        XCTAssertTrue(from.label.contains("4"), from.label)
+        tap(app.buttons["sectionDone"])
+        XCTAssertTrue(waitUntilGone(from), "the section popover stayed open")
         tapOnDetail(app.buttons["practiceMore"])
         let ladder = app.switches["tempoLadderToggle"]
         XCTAssertTrue(ladder.waitForExistence(timeout: 10), "no Tempo ladder in tempo mode")
@@ -591,7 +605,7 @@ final class FakePianoUITests: XCTestCase {
         let summary = app.staticTexts["ladderSummary"]
         XCTAssertTrue(summary.waitForExistence(timeout: 5), "the report has no ladder summary")
         XCTAssertEqual(summary.label, "Reached 60 % of 100 %")
-        assertReportRow("Events played", "32 of 32")
+        assertReportRow("Events played", "8 of 8")
         snapshot("52-tempo-ladder-report")
     }
 
