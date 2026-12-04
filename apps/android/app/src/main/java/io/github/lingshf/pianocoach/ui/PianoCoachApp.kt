@@ -199,6 +199,8 @@ fun PianoCoachScreen(
                                             profiles = { ProfilesSettings(profiles, core::showProfilePicker, core::openProfiles) },
                                             onLicenses = { showLicenses = true },
                                             modifier = body,
+                                            showFingering = state.showFingering,
+                                            onShowFingering = core::setShowFingering,
                                             developer = fakePiano?.let { f -> { FakePianoPanel(f, core, Modifier.fillMaxWidth()) } },
                                         )
                                     else ->
@@ -226,6 +228,12 @@ fun PianoCoachScreen(
                     scoreId,
                     history,
                     state.historyError,
+                    hotspots = remember(history, scoreId, state.measures) { core.historyHotspots(scoreId) },
+                    canPractiseHotspots = state.scores.any { AppCore.historyId(it) == scoreId },
+                    onPractiseHotspots = {
+                        historyScore = null
+                        core.practiseHistoryHotspots(scoreId)
+                    },
                     onDelete = core::deleteHistoryEntry,
                     onClearAll = { core.clearHistory(scoreId) },
                     onDismissError = core::dismissHistoryError,
@@ -246,11 +254,33 @@ fun PianoCoachScreen(
                     onClose = core::closeProfiles,
                 )
             }
-            state.report?.let { r ->
-                ReportDialog(r, onRestart = core::restartPractice, onDismiss = core::dismissReport, bestBefore = state.bestBefore)
-            }
-            state.tempoReport?.let { r ->
-                TempoReportDialog(r, onRestart = core::restartPractice, onDismiss = core::dismissReport, bestBefore = state.bestBefore)
+            if (state.report != null || state.tempoReport != null) {
+                val hotspots = remember(state.report, state.tempoReport, state.measures) { core.reportHotspots() }
+                val canPractise = remember(hotspots, state.hands) { core.hotspotTarget(hotspots, state.hands) != null }
+                state.report?.let { r ->
+                    ReportScreen(
+                        r,
+                        state.bestBefore,
+                        hotspots,
+                        canPractise,
+                        core::restartPractice,
+                        core::practiseWorstMeasures,
+                        core::reportBack,
+                        core::dismissReport,
+                    )
+                }
+                state.tempoReport?.let { r ->
+                    TempoReportScreen(
+                        r,
+                        state.bestBefore,
+                        hotspots,
+                        canPractise,
+                        core::restartPractice,
+                        core::practiseWorstMeasures,
+                        core::reportBack,
+                        core::dismissReport,
+                    )
+                }
             }
         }
     }

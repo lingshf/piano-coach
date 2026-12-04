@@ -2,6 +2,7 @@ package io.github.lingshf.pianocoach
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -10,13 +11,18 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.lingshf.pianocoach.history.MemoryHistoryStore
 import io.github.lingshf.pianocoach.input.FakePianoScripts
+import io.github.lingshf.pianocoach.ui.AppCore
+import io.github.lingshf.pianocoach.ui.Screen
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import pianocoach.practice.HistoryEntry
+import pianocoach.practice.MeasureErrors
 import pianocoach.practice.Section
+import pianocoach.score.HandSelection
 import java.io.File
 
 /** AN10 on the real screen: sessions finished with the fake piano show up in the history. */
@@ -46,12 +52,12 @@ class HistoryJourneyTest {
         val clean = FakePianoScripts.perform(events, startMs = first.last().atMs + 1000)
         (first + clean).forEach(rig::send)
         rig.settle()
-        compose.onNodeWithText("Close").performClick()
+        compose.onNodeWithTag("reportClose").performClick()
         rig.core.restartPractice()
         rig.settle()
         FakePianoScripts.perform(events, startMs = clean.last().atMs + 1000).forEach(rig::send)
         rig.settle()
-        compose.onNodeWithText("Close").performClick()
+        compose.onNodeWithTag("reportClose").performClick()
         rig.settle()
         assertEquals(2, store.entries.size)
         val (newest, older) = store.entries
@@ -78,6 +84,36 @@ class HistoryJourneyTest {
         compose.onNodeWithTag("historyEmpty").assertIsDisplayed()
         compose.onNodeWithTag("historyClearAll").assertIsNotEnabled()
         rig.shot("history-2-cleared")
+        rig.close()
+    }
+
+    @Test
+    fun historyListsThePiecesHotspotsAndPractisesThem() {
+        val twinkle = fixtureScore("twinkle")
+        val piece = AppCore.historyId(twinkle.info)
+
+        fun entry(
+            id: String,
+            mistakes: List<MeasureErrors>,
+        ) = HistoryEntry(id, piece, "twinkle", HandSelection.BOTH, null, 1, 1, 0, false, 0.9, 1, 1000, 1000, measureMistakes = mistakes)
+        val store =
+            MemoryHistoryStore(
+                listOf(
+                    entry("a", listOf(MeasureErrors(2, 2), MeasureErrors(4, 1))),
+                    entry("b", listOf(MeasureErrors(4, 2))),
+                ),
+            )
+        val rig = FakePianoRig(compose, ReadyBackend(twinkle, File(fixturesDir, "verovio/twinkle.page1.svg").readText()), store)
+        rig.settle()
+
+        rig.menu("openHistory")
+        compose.onNodeWithTag("historyHotspots").assertTextEquals("m. 4 · 3, m. 2 · 2")
+        rig.shot("an27-history-hotspots")
+        compose.onNodeWithTag("historyPractiseHotspots").performClick()
+        rig.settle()
+        compose.onNodeWithTag("history").assertDoesNotExist()
+        assertEquals(Section(1, 5), rig.core.ui.value.section)
+        assertEquals(Screen.PRACTICE, rig.core.ui.value.screen)
         rig.close()
     }
 }

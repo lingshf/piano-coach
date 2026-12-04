@@ -6,8 +6,10 @@ struct ReportView: View {
     let report: PracticeReport
     /// These stars beat the profile's best for the piece (R9).
     var newBest = false
-    var onRestart: () -> Void
+    let completion: ReportCompletion
     @Environment(\.dismiss) private var dismiss
+    /// An action was taken: the sheet is going, so a second tap does nothing.
+    @State private var finished = false
 
     var body: some View {
         NavigationStack {
@@ -33,6 +35,7 @@ struct ReportView: View {
                         Label("Goal reached", systemImage: "checkmark.seal.fill").foregroundStyle(.green)
                     }
                 }
+                MostMistakesSection(focus: completion.focus) { section in finish { completion.practise(section) } }
                 if !report.passes.isEmpty {
                     SwiftUI.Section("Passes") {
                         ForEach(Array(report.passes.enumerated()), id: \.offset) { index, pass in
@@ -72,16 +75,16 @@ struct ReportView: View {
             }
             .navigationTitle("Practice report")
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Practise again") {
-                        onRestart()
-                        dismiss()
-                    }
-                }
+                ReportToolbar(back: { finish(completion.back) }, again: { finish(completion.again) })
             }
         }
+        .interactiveDismissDisabled()
+    }
+
+    private func finish(_ action: () -> Void) {
+        guard !finished else { return }
+        finished = true
+        dismiss()
+        action()
     }
 }

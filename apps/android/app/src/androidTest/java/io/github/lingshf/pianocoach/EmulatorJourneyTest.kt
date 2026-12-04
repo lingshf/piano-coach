@@ -244,6 +244,59 @@ class EmulatorJourneyTest {
         return events
     }
 
+    /** AN26: Verovio engraves the fingering with the ids the app taps by, and a mark is drawn. */
+    @Test
+    fun verovioEngravesFingeringAndATappedNoteTakesAMark() {
+        openTwinkle()
+        onUi { vm.core.setShowFingering(true) }
+        waitFor("fingering engraved") {
+            vm.ui.value.pages
+                .any { "class=\"fing\"" in it.svg }
+        }
+        val page =
+            vm.ui.value.pages
+                .first()
+        val fing = Regex("""<g\b[^>]*class="fing"[^>]*data-startid="#([^"]+)"""").findAll(page.svg).map { it.groupValues[1] }.toList()
+        assertTrue("fingering refers to its note: ${page.svg.take(400)}", fing.isNotEmpty())
+        assertTrue(
+            "every fingering's note has a head to tap",
+            page.layout.noteHeads.keys
+                .containsAll(fing),
+        )
+        val note = fing.first()
+
+        onUi { vm.core.navigate(Screen.PRACTICE) }
+        onUi { vm.core.onNoteTapped(note) }
+        waitFor("picker for $note") {
+            vm.ui.value.fingerPick
+                ?.noteId == note
+        }
+        compose.onNodeWithTag("fingerPicker").assertIsDisplayed()
+        shot("an26-finger-picker")
+        val finger =
+            if (vm.ui.value.fingerPick!!
+                    .note.shown == 5
+            ) {
+                4
+            } else {
+                5
+            }
+        compose.onNodeWithTag("finger-$finger").performClick()
+        val mark = Regex("""<g\b[^>]*class="fing"[^>]*data-startid="#$note"[^>]*>.*?</g>""", RegexOption.DOT_MATCHES_ALL)
+        waitFor("finger $finger drawn on $note") {
+            vm.ui.value.pages
+                .any { p -> mark.find(p.svg)?.value?.contains(">$finger<") == true }
+        }
+        shot("an26-finger-marked")
+        onUi { vm.core.onNoteTapped(note) }
+        waitFor("picker again") {
+            vm.ui.value.fingerPick
+                ?.marked == true
+        }
+        compose.onNodeWithTag("fingerReset").performClick()
+        waitFor("mark removed") { vm.ui.value.fingerPick == null }
+    }
+
     @Test
     fun waitModeWithAMistakeThenACleanPassReachesTheGoal() {
         openTwinkle()

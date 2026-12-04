@@ -48,6 +48,8 @@ data class HistoryEntry(
     val stars: Int = Stars.forLegacy(accuracy, passes),
     val tempoPercent: Int? = null,
     val timing: TimingCounts? = null,
+    /** Wrong notes per written measure, ascending (R10.2); null for a session saved without them. */
+    val measureMistakes: List<MeasureErrors>? = null,
 ) {
     val tempo: Boolean get() = tempoPercent != null
 }
@@ -99,6 +101,7 @@ object PracticeHistory {
             finishedAtMs = finishedAtMs,
             durationMs = report.elapsedMs,
             stars = Stars.of(report),
+            measureMistakes = report.measureErrors.sortedBy { it.measure },
         )
     }
 
@@ -132,6 +135,7 @@ object PracticeHistory {
             stars = Stars.of(report),
             tempoPercent = tempoPercent,
             timing = TimingCounts(t.onTime, t.early, t.late, t.missed),
+            measureMistakes = report.measureErrors.sortedBy { it.measure },
         )
     }
 
@@ -237,6 +241,12 @@ object PracticeHistory {
                     e.timing?.let {
                         "timing" to JsonArray(listOf(it.onTime, it.early, it.late, it.missed).map(::JsonPrimitive))
                     },
+                    e.measureMistakes?.let { list ->
+                        "measureMistakes" to
+                            JsonArray(
+                                list.map { JsonObject(mapOf("measure" to JsonPrimitive(it.measure), "count" to JsonPrimitive(it.errors))) },
+                            )
+                    },
                 ),
         )
 
@@ -266,6 +276,11 @@ object PracticeHistory {
                 o["timing"]?.jsonArray?.map { it.jsonPrimitive.int }?.let {
                     require(it.size == 4) { "Bad timing counts" }
                     TimingCounts(it[0], it[1], it[2], it[3])
+                },
+            measureMistakes =
+                o["measureMistakes"]?.jsonArray?.map {
+                    val m = it.jsonObject
+                    MeasureErrors(m.getValue("measure").jsonPrimitive.int, m.getValue("count").jsonPrimitive.int)
                 },
         )
     }

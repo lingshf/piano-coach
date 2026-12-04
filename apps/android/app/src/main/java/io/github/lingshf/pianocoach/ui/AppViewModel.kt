@@ -13,6 +13,7 @@ import io.github.lingshf.pianocoach.input.MidiInput
 import io.github.lingshf.pianocoach.input.MidiSource
 import io.github.lingshf.pianocoach.playback.NativeSynth
 import io.github.lingshf.pianocoach.practice.PracticeController
+import io.github.lingshf.pianocoach.score.FileFingeringStore
 import io.github.lingshf.pianocoach.score.ScoreEngine
 import io.github.lingshf.pianocoach.score.ScoreInfo
 import kotlinx.coroutines.Dispatchers
@@ -35,6 +36,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             historyStore = FileHistoryStore(File(app.filesDir, "history.json")),
             pianoOut = midi.pianoOut,
             demoContext = Dispatchers.Default,
+            fingeringStore = FileFingeringStore(app.filesDir),
         )
     val practice: PracticeController get() = core.practice
     val ui: StateFlow<AppUiState> get() = core.ui

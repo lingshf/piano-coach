@@ -589,6 +589,8 @@ public sealed partial class MainWindow : Window
         ScoreAttribution.Visibility = attribution is null ? Visibility.Collapsed : Visibility.Visible;
         var all = _score.Timeline.ExpectedEvents(Hands.Both);
         var last = all.Max(ev => ev.Measure);
+        var first = Math.Min(1, all.Min(ev => ev.Measure)); // a pickup is measure 0 (R10.7 may start a section there)
+        FromBox.Minimum = ToBox.Minimum = first;
         FromBox.Maximum = ToBox.Maximum = last;
         ToBox.Value = last;
         FromBox.Value = 1;
@@ -607,6 +609,7 @@ public sealed partial class MainWindow : Window
         }
 
         NewSession();
+        RefreshRecordsHotspots();
     }
 
     /// <summary>While another score loads, notes are not graded and practice settings cannot change.</summary>
@@ -668,6 +671,9 @@ public sealed partial class MainWindow : Window
 
     private const string NothingToPractice = "Nothing to practice";
 
+    private static PracticeEvent ToPractice(ExpectedEvent ev) =>
+        new(ev.Measure, ev.Beat, ev.Pitches, ev.Quarter, ev.Occurrence, ev.Graces, ev.Ornaments, ev.Arpeggio);
+
     /// <summary>"measure 5", or "measure 5 (2nd time)" when repeats play it again (R8).</summary>
     internal static string MeasureLabel(PracticeEvent e) =>
         e.Occurrence <= 1 ? $"measure {e.Measure}" : $"measure {e.Measure} ({Ordinal(e.Occurrence)} time)";
@@ -688,12 +694,13 @@ public sealed partial class MainWindow : Window
         SaveStoppedSession();
         _session = null;
         _tempo = null;
+        ClearLadder();
         _pendingSetup = false;
         _drawn.Clear();
         var events = new List<PracticeEvent>();
         foreach (var ev in _score.Timeline.ExpectedEvents(SelectedHands))
         {
-            var pe = new PracticeEvent(ev.Measure, ev.Beat, ev.Pitches, ev.Quarter, ev.Occurrence, ev.Graces, ev.Ornaments, ev.Arpeggio);
+            var pe = ToPractice(ev);
             _drawn[pe] = ev;
             events.Add(pe);
         }
@@ -712,8 +719,11 @@ public sealed partial class MainWindow : Window
                 var selected = section is null ? events : section.Select(events);
                 var first = selected.Count > 0 ? selected[0] : null;
                 var countIn = first is null ? 1 : TempoSession.DefaultCountIn(_score.Timeline.MeasureQuarters(first.Measure, first.Occurrence));
-                _tempo = new TempoSession(events, section, _score.Timeline.Tempo, percent, countIn,
-                    [.. _score.Timeline.TempoMap.Select(t => new TempoPoint(t.Quarter, t.Bpm))]);
+                TempoPoint[] map = [.. _score.Timeline.TempoMap.Select(t => new TempoPoint(t.Quarter, t.Bpm))];
+                var bpm = _score.Timeline.Tempo;
+                _tempo = LadderOn
+                    ? StartLadder(percent, p => new TempoSession(events, section, bpm, p, countIn, map, minPercent: 1))
+                    : new TempoSession(events, section, bpm, percent, countIn, map);
             }
             else
             {
@@ -732,6 +742,7 @@ public sealed partial class MainWindow : Window
 
         GoalBox.Visibility = TempoMode ? Visibility.Collapsed : Visibility.Visible;
         MetronomeCheck.Visibility = TempoBox.Visibility = TempoMode ? Visibility.Visible : Visibility.Collapsed;
+        SyncLadderVisibility();
         ResetPracticeView();
     }
 
@@ -752,6 +763,7 @@ public sealed partial class MainWindow : Window
 
     private void ResetPracticeView()
     {
+        TintHotspots([]); // R10.6: the tint clears when practice starts
         _lastWrong = null;
         _pausedForDemo = false;
         _nextClick = 0;
@@ -1134,8 +1146,20 @@ public sealed partial class MainWindow : Window
     private void OnTempoFinished(TempoSession tempo)
     {
         _tempoTimer.Stop();
-        var t = tempo.Report(_played.Watermark).Timing;
-        LastResultText.Text = $"Finished: {t.OnTime} on time, {t.Early} early, {t.Late} late, {t.Missed} missed.";
+        if (_ladder is not null)
+        {
+            if (NextLadderPass(tempo))
+            {
+                Refresh();
+                return;
+            }
+        }
+        else
+        {
+            var t = tempo.Report(_played.Watermark).Timing;
+            LastResultText.Text = $"Finished: {t.OnTime} on time, {t.Early} early, {t.Late} late, {t.Missed} missed.";
+        }
+
         SaveFinishedSession();
         Refresh();
     }
@@ -1151,12 +1175,12 @@ public sealed partial class MainWindow : Window
             : song < countIn ? $"count-in {Math.Clamp(_nextClick, 1, tempo.CountInBeats)}/{tempo.CountInBeats}"
             : "playing";
         var next = tempo.Finished ? -1 : tempo.NextEvent;
-        ProgressText.Text = $"Tempo ♩ = {tempo.StartBpm * tempo.TempoPercent / 100:0.#} ({tempo.TempoPercent}% of {tempo.StartBpm:0.#}{(tempo.FollowsTempoMap ? ", follows the score's tempo changes" : "")}) · {state}" +
+        ProgressText.Text = LadderProgress() + $"Tempo ♩ = {tempo.StartBpm * tempo.TempoPercent / 100:0.#} ({tempo.TempoPercent}% of {tempo.StartBpm:0.#}{(tempo.FollowsTempoMap ? ", follows the score's tempo changes" : "")}) · {state}" +
             (next < 0 ? "" : $" · next: {MeasureLabel(tempo.Events[next])}, beat {tempo.Events[next].Beat:0.##}: {string.Join(" ", tempo.Events[next].Pitches.Select(NoteName))}") +
             (tempo.Paused ? " · paused" : "");
         TempoInfo.Text = $"Count-in {tempo.CountInBeats} beats · metronome {(MetronomeCheck.IsChecked == true ? "on" : "off")} · " +
             $"{_metronome.Clicks} click{(_metronome.Clicks == 1 ? "" : "s")}{(MidiInputService.FakePianoEnabled ? " (silent in test mode)" : "")}";
-        ReportText.Text = FormatTempoReport(tempo.Report(now));
+        ReportText.Text = _ladder is { Finished: true } ladder ? FormatLadderReport(ladder) : FormatTempoReport(tempo.Report(now));
     }
 
     private static string GradeName(TempoGrade grade) => grade switch

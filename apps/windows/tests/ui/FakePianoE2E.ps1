@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   End-to-end check of the published app with the fake piano (no MIDI hardware, no sound), driven by UI Automation.
 .DESCRIPTION
@@ -131,7 +131,7 @@ foreach ($id in 'NavHome', 'NavLibrary', 'NavRecords', 'NavSettings', 'ProfileBu
 foreach ($id in 'RestartButton', 'DemoButton', 'ProgressText', 'ReportText', 'LastResultText', 'KeyMapText', 'FollowButton', 'ScoreScroller',
     'TempoInfo', 'StartButton', 'PauseButton', 'ScoreAttribution', 'VerovioNotices', 'PracticeChip', 'PracticeMore', 'KeyboardToggle', 'ViewMore') { $PageOf[$id] = 'Practice' }
 # docs/ux.md practice screen: the settings are in the summary chip's flyout, the score tools in the ⋯ menu, zoom in the view flyout.
-foreach ($id in 'ScoreBox', 'HandsBox', 'GoalBox', 'SpeedBox', 'ModeBox', 'TempoBox', 'MetronomeCheck', 'SectionCheck', 'FromBox', 'FromPassBox', 'ToBox',
+foreach ($id in 'ScoreBox', 'HandsBox', 'GoalBox', 'SpeedBox', 'ModeBox', 'TempoBox', 'MetronomeCheck', 'LadderCheck', 'SectionCheck', 'FromBox', 'FromPassBox', 'ToBox',
     'SettingsDone', 'PendingNote') { $PageOf[$id] = 'PracticeSettings' }
 foreach ($id in 'ImportItem', 'OmrImportItem', 'QuickFixItem', 'DeleteScoreItem', 'FingeringItem') { $PageOf[$id] = 'PracticeMenu' }
 foreach ($id in 'ZoomResetButton', 'ZoomInButton', 'ZoomOutButton') { $PageOf[$id] = 'PracticeView' }
@@ -410,15 +410,23 @@ try {
     Shot '2-goal-reached'
     Check-ConnectState 'Fake piano (test)' 'Computer keyboard (QWERTY)'
 
-    # W24 (docs/ux.md practice screen): a finished practice opens its report over the score; Practise these measures
-    # starts a section on the measures with mistakes.
+    # W24 (docs/ux.md practice screen): a finished practice opens its report over the score; P8 lists the measures with
+    # the most mistakes and R10 Practise these measures practises them with one more measure on each side.
     Go-Page 'Practice'
     $title = Wait-Until { $t = Text 'ReportTitle'; if ($t -like '*Practice complete*') { $t } } 10 'the report'
-    Check ([bool]$title -and (Find-Once 'ReportMeasures').Current.IsEnabled) "a finished practice shows its report and offers its measures with mistakes ($title)"
+    Check ([bool]$title -and (Find-Once 'ReportMeasures')) "a finished practice shows its report and offers its measures with mistakes ($title)"
+    $hot = Text 'ReportHotspotList'
+    $worst = if ($hot -match '^m\. (\d+) · 1$') { [int]$Matches[1] } else { 0 }
+    Check ($worst -ge 1) "the report lists the one measure with a mistake as R10 'm. N · count' ($hot)"
+    $tint = (Find 'ScoreScroller').Current.HelpText
+    Check ($tint -match '; 1 measures tinted') "the report tints the hotspot measure on the score ($tint)"
     Shot 'w24-report' 800
     Click 'ReportMeasures'
     $chip = Wait-Until { $t = Text 'PracticeChip'; if ($t -like '*小节*') { $t } } 15 'the section of the mistakes'
-    Check (-not (Find-Once 'ReportTitle')) "Practise these measures closes the report and practises a section: $chip"
+    $from = [Math]::Max(1, $worst - 1)
+    Check (-not (Find-Once 'ReportTitle') -and ($chip -like "*第 $from–$worst 小节*" -or $chip -like "*第 $from–$($worst + 1) 小节*")) "Practise these measures closes the report and practises measure $worst with one on each side: $chip"
+    $cleared = Wait-Until { $h = (Find 'ScoreScroller').Current.HelpText; if ($h -match '; 0 measures tinted') { $h } } 10 'the tint to clear'
+    Check ([bool]$cleared) 'the hotspot tint clears when practice starts'
     (Find 'SectionCheck').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
     Wait-Until { ((Text 'ProgressText') -like 'Pass 1*') -and ((Text 'PracticeChip') -like '*整首*') } 15 'the whole piece again' | Out-Null
     # Opening the settings chip pauses the practice; closing it resumes.
@@ -967,6 +975,13 @@ try {
     Check ($clicks -gt 0) "the (silent) metronome clicked $clicks times"
     Shot '9-tempo-report'
     Click 'DisconnectButton'
+    # P9 tempo ladder (R11): its passes start at 60 % of the chosen 80 % (48 %) on step 1; a session with no finished pass is not saved.
+    (Wait-Until { Find 'LadderCheck' } 15 'the tempo ladder option').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    $ladder = Wait-Until { $t = Text 'ProgressText'; if ($t -like 'Pass 1 · 48 % · step 1 of 5 · Tempo*(48% of*ready*') { $t } } 15 'the ladder on step 1'
+    Check ([bool]$ladder) "the tempo ladder starts on step 1 at 60 % of 80 % ($ladder)"
+    Shot 'p9-ladder' 800
+    (Find 'LadderCheck').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    Wait-Until { (Text 'ProgressText') -like 'Tempo*(80% of*ready*' } 15 'tempo mode without the ladder' | Out-Null
 
     # 8. History (R4.4): the finished sessions (wait, computer keyboard, tempo) are saved in this run's history file; delete one, it stays deleted after a
     #    restart; Clear all empties it.

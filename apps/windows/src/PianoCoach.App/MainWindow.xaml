@@ -90,6 +90,8 @@
                                        SpinButtonPlacementMode="Compact" ValueChanged="OnSettingsChanged" ToolTipService.ToolTip="Percent of the score's marked tempo (50–120)" />
                         </StackPanel>
                         <CheckBox x:Name="MetronomeCheck" AutomationProperties.AutomationId="MetronomeCheck" Content="Metronome" IsChecked="True" />
+                        <CheckBox x:Name="LadderCheck" AutomationProperties.AutomationId="LadderCheck" Content="Tempo ladder" Visibility="Collapsed" Click="OnSettingsChanged"
+                                  ToolTipService.ToolTip="Passes one after another from 60 % of the tempo up to 100 %: two clean passes in a row move up, two with mistakes move down" />
                         <ComboBox x:Name="SpeedBox" AutomationProperties.AutomationId="SpeedBox" Header="Demo speed" SelectedIndex="2" Width="120">
                             <x:String>50%</x:String>
                             <x:String>75%</x:String>
@@ -288,6 +290,12 @@
             <StackPanel Spacing="8">
                 <TextBlock x:Name="RecordsSummary" AutomationProperties.AutomationId="RecordsSummary" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
                 <TextBlock x:Name="RecordsSongs" AutomationProperties.AutomationId="RecordsSongs" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                <!-- R10: the current piece's most-missed measures over all its saved sessions. -->
+                <StackPanel x:Name="RecordsHotspots" AutomationProperties.AutomationId="RecordsHotspots" Spacing="4" Visibility="Collapsed">
+                    <TextBlock x:Name="RecordsHotspotTitle" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
+                    <TextBlock x:Name="RecordsHotspotList" AutomationProperties.AutomationId="RecordsHotspotList" TextWrapping="Wrap" />
+                    <Button x:Name="RecordsMeasures" AutomationProperties.AutomationId="RecordsMeasures" Content="练习出错的小节 · Practise these measures" Click="OnRecordsMeasures" />
+                </StackPanel>
             </StackPanel>
         </Border>
         <Grid Grid.Row="1" ColumnSpacing="8">
@@ -417,16 +425,22 @@
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
                         <TextBlock x:Name="ReportTitle" AutomationProperties.AutomationId="ReportTitle" Style="{ThemeResource SubtitleTextBlockStyle}" TextWrapping="Wrap" />
                         <TextBlock x:Name="ReportStars" AutomationProperties.AutomationId="ReportStars" Grid.Row="1" FontSize="28" Visibility="Collapsed"
                                    Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
-                        <ScrollViewer Grid.Row="2" MaxHeight="260">
+                        <!-- P8: the measures with the most mistakes; Practise these measures practises them (R10). -->
+                        <StackPanel x:Name="ReportHotspots" AutomationProperties.AutomationId="ReportHotspots" Grid.Row="2" Spacing="2" Visibility="Collapsed">
+                            <TextBlock Text="出错最多 · Most mistakes" Style="{ThemeResource BodyStrongTextBlockStyle}" />
+                            <TextBlock x:Name="ReportHotspotList" AutomationProperties.AutomationId="ReportHotspotList" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <ScrollViewer Grid.Row="3" MaxHeight="260">
                             <TextBlock x:Name="ReportText" AutomationProperties.AutomationId="ReportText" TextWrapping="Wrap" IsTextSelectionEnabled="True" FontFamily="Consolas" FontSize="12" />
                         </ScrollViewer>
-                        <StackPanel Grid.Row="3" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                        <StackPanel Grid.Row="4" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
                             <Button x:Name="ReportMeasures" AutomationProperties.AutomationId="ReportMeasures" Content="练习出错的小节 · Practise these measures" Click="OnReportMeasures" />
                             <Button x:Name="ReportBack" AutomationProperties.AutomationId="ReportBack" Content="返回 · Back" Click="OnPracticeBack" />
                             <Button x:Name="ReportAgain" AutomationProperties.AutomationId="ReportAgain" Content="再来一次 · Again" Style="{ThemeResource AccentButtonStyle}" Click="OnRestart" />

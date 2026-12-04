@@ -191,6 +191,7 @@ class ProfilesAppTest {
                         widthDp: Int,
                         heightDp: Int,
                         scale: Int,
+                        fingering: io.github.lingshf.pianocoach.score.FingeringView,
                     ) = ready.render(score, widthDp, heightDp, scale).also { scales += scale }
                 }
             var list = ProfileList(listOf(Profiles.legacyDefault()), null)

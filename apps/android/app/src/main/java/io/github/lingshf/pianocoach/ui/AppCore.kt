@@ -12,11 +12,15 @@ import io.github.lingshf.pianocoach.playback.PianoOutput
 import io.github.lingshf.pianocoach.playback.Synth
 import io.github.lingshf.pianocoach.practice.PracticeController
 import io.github.lingshf.pianocoach.practice.TempoController
+import io.github.lingshf.pianocoach.score.FingeringStore
+import io.github.lingshf.pianocoach.score.FingeringView
 import io.github.lingshf.pianocoach.score.LoadedScore
+import io.github.lingshf.pianocoach.score.MemoryFingeringStore
 import io.github.lingshf.pianocoach.score.PrivateFolderState
 import io.github.lingshf.pianocoach.score.ScoreBackend
 import io.github.lingshf.pianocoach.score.ScoreInfo
 import io.github.lingshf.pianocoach.score.ScorePage
+import io.github.lingshf.pianocoach.score.UnreadableFingeringException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -40,6 +44,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import pianocoach.input.KeyEvent
 import pianocoach.practice.HistoryEntry
+import pianocoach.practice.Hotspots
+import pianocoach.practice.MeasureErrors
 import pianocoach.practice.PracticeHistory
 import pianocoach.practice.PracticeReport
 import pianocoach.practice.PracticeSession
@@ -51,6 +57,8 @@ import pianocoach.profile.ProfileList
 import pianocoach.profile.Profiles
 import pianocoach.profile.ScoreZoom
 import pianocoach.score.ExpectedEvent
+import pianocoach.score.FingerMarks
+import pianocoach.score.FingeredNote
 import pianocoach.score.HandSelection
 import pianocoach.score.ImportDetails
 import pianocoach.score.LibraryCatalog
@@ -69,6 +77,28 @@ enum class PracticeMode { WAIT, TEMPO }
  * the practice screen, which is full screen; both go back to where they were opened from.
  */
 enum class Screen { HOME, LIBRARY, HISTORY, SETTINGS, DETAIL, PRACTICE }
+
+/** The practice screen's hardware-keyboard shortcuts (docs/ux.md "Practice screen"). */
+enum class PracticeShortcut { PLAY_PAUSE, RESTART, DEMO, HANDS, PREVIOUS_SECTION, NEXT_SECTION, BACK, ZOOM_IN, ZOOM_OUT }
+
+/** The section moved by its own length within [measures] (the [ and ] shortcuts), keeping its length at the edges. */
+fun Section.shifted(
+    direction: Int,
+    measures: IntRange,
+): Section {
+    val length = maxOf(0, to - from)
+    val span = minOf(length, measures.last - measures.first)
+    val start = minOf(measures.last - span, maxOf(measures.first, from + Integer.signum(direction) * (length + 1)))
+    return Section(start, start + span)
+}
+
+/** Both → right → left → both (the H shortcut). */
+fun HandSelection.next(): HandSelection =
+    when (this) {
+        HandSelection.BOTH -> HandSelection.RIGHT
+        HandSelection.RIGHT -> HandSelection.LEFT
+        HandSelection.LEFT -> HandSelection.BOTH
+    }
 
 data class AppUiState(
     val screen: Screen = Screen.HOME,
@@ -127,9 +157,24 @@ data class AppUiState(
     /** Tempo mode: percent of the marked tempo (R6.1) and whether the metronome keeps clicking after the count-in. */
     val tempoPercent: Int = 100,
     val metronome: Boolean = true,
+    /** Tempo mode: bars of count-in clicks before the first note, 0 for none (docs/ux.md "Practice settings"). */
+    val countInBars: Int = 1,
     val tempoReport: TempoReport? = null,
     /** The profile's best stars on this score before the session in [report] was saved (R9.4), to say when it beats them. */
     val bestBefore: Int? = null,
+    /** Fingering is drawn on the score (docs/fingering.md); the user's own, else the score's, else suggested. */
+    val showFingering: Boolean = true,
+    /** The note the user tapped to set its finger, while the finger picker is open. */
+    val fingerPick: FingerPick? = null,
+    /** The user's fingering could not be read or saved. */
+    val fingeringError: String? = null,
+)
+
+/** A tapped note for the finger picker; [marked] when the user set its finger before. */
+data class FingerPick(
+    val noteId: String,
+    val note: FingeredNote,
+    val marked: Boolean,
 )
 
 /** The profiles (D11): [list] is null until read. */
@@ -176,6 +221,7 @@ class AppCore(
     /** The profiles and each one's history (D11); by default one profile whose history is [historyStore]. */
     private val profileStore: ProfileStore = MemoryProfileStore(historyStore),
     private val newProfileId: () -> String = { UUID.randomUUID().toString() },
+    private val fingeringStore: FingeringStore = MemoryFingeringStore(),
 ) {
     companion object {
         private const val CLOSE_SAVE_MS = 3_000L
@@ -188,6 +234,8 @@ class AppCore(
         /** Metronome clicks: high, short notes on the synth (accented first beat). */
         const val CLICK_ACCENT = 96
         const val CLICK = 89
+
+        const val MAX_COUNT_IN_BARS = 2
 
         /** The score a history entry belongs to: bundled, imported and private pieces never share an id. */
         fun historyId(info: ScoreInfo) =
@@ -248,6 +296,9 @@ class AppCore(
     internal val loadedScore: LoadedScore? get() = loaded
     private var selection = 0
     private var viewport: Triple<Int, Int, Int>? = null
+
+    /** Beats in a bar of the prepared tempo run, for the metronome's accents. */
+    private var tempoBarBeats = 4
 
     // The view's size and its Verovio scale at 100%; [viewport] is that at the current zoom.
     private var baseViewport: Triple<Int, Int, Int>? = null
@@ -325,8 +376,23 @@ class AppCore(
     /** The profiles, the active one and whether the profiles dialog is open. */
     val profiles: StateFlow<ProfilesState> = _profiles.asStateFlow()
 
+    /** The user's fingers on every piece; [marksWritable] is false while unreadable marks are still in their file. */
+    private var marks = FingerMarks.empty()
+    private var marksWritable = true
+
+    /** Completed once the saved fingering has been read (or failed to be): no finger is picked or saved before. */
+    private val fingeringRead = CompletableDeferred<Unit>()
+
+    /** Bumped whenever a finger picker on its way would be stale (fingering hidden, demo, practice left). */
+    private var tapToken = 0
+    private val fingeringWrites = Mutex()
+
+    /** Fingering as drawn on [info] now. */
+    private fun fingeringView(info: ScoreInfo): FingeringView = FingeringView(_ui.value.showFingering, marks.of(historyId(info)))
+
     init {
         _ui.update { it.copy(audioError = synth.start()) }
+        scope.launch { readFingering() }
         scope.launch {
             var previous: PianoOutput.Ready? = null
             pianoOut.collectLatest { out ->
@@ -452,13 +518,14 @@ class AppCore(
                 following = true,
                 report = null,
                 tempoReport = null,
+                fingerPick = null,
             )
         }
         loadJob =
             scope.launch {
                 val score =
                     try {
-                        backend.load(info)
+                        backend.load(info, fingeringView(info))
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -467,6 +534,11 @@ class AppCore(
                     }
                 if (sel != selection) return@launch
                 loaded = score
+                val hotspotsOf = pendingHotspots?.takeIf { it == historyId(info) }
+                pendingHotspots = null
+                hotspotsOf
+                    ?.let { id -> hotspotTarget(hotspots(Hotspots.cumulative(_history.value, id)), _ui.value.hands) }
+                    ?.let { t -> _ui.update { it.copy(hands = t.hands, section = t.section) } }
                 _ui.update {
                     it.copy(
                         measures = score.measures,
@@ -588,6 +660,7 @@ class AppCore(
                     list.firstOrNull()?.let(::selectScore)
                 }
                 clearHistory(historyId(info))
+                if (marksWritable && marks.forget(historyId(info))) saveMarks()
                 val failed = clearInOtherProfiles(historyId(info))
                 if (failed != null) {
                     _ui.update {
@@ -613,6 +686,108 @@ class AppCore(
                 "The saved details of ${bad.joinToString { it.title }} could not be read. They are kept in the app's storage; " +
                     "the file's own title is shown until you save the details again."
             }
+
+    private suspend fun readFingering() {
+        try {
+            val before = loaded?.let { fingeringView(it.info) }
+            val show = runCatching { fingeringStore.readShow() }.getOrDefault(true)
+            val error =
+                try {
+                    marks = fingeringStore.readMarks()
+                    null
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // Marks still in their file are not overwritten by an empty set.
+                    marksWritable = e is UnreadableFingeringException && e.setAside
+                    "${e.message ?: "Your fingering could not be read"}. The score's own and suggested fingers are shown."
+                }
+            _ui.update { it.copy(showFingering = show, fingeringError = error ?: it.fingeringError) }
+            if (loaded?.let { fingeringView(it.info) } != before) viewport?.let(::render)
+        } finally {
+            fingeringRead.complete(Unit)
+        }
+    }
+
+    /** Shows or hides fingering on the score; practice and its place stay as they are. */
+    fun setShowFingering(show: Boolean) {
+        if (show == _ui.value.showFingering) return
+        tapToken++
+        _ui.update { it.copy(showFingering = show, fingerPick = null) }
+        viewport?.let(::render)
+        scope.launch {
+            try {
+                fingeringWrites.withLock { fingeringStore.writeShow(show) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _ui.update { it.copy(fingeringError = "Could not save the fingering setting: ${e.message ?: "unknown error"}") }
+            }
+        }
+    }
+
+    /** A tap on note [noteId] of the practice score opens the finger picker for it while fingering is shown. */
+    fun onNoteTapped(noteId: String) {
+        val score = loaded ?: return
+        if (!canPick()) return
+        val sel = selection
+        val token = ++tapToken
+
+        // Still the same tap on the same score, and a picker still belongs on screen.
+        fun current() = sel == selection && loaded === score && token == tapToken && canPick()
+        scope.launch {
+            fingeringRead.await()
+            if (!current()) return@launch
+            val view = fingeringView(score.info)
+            val note =
+                try {
+                    backend.noteAt(score, noteId, view)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    null
+                } ?: return@launch
+            if (!current() || fingeringView(score.info) != view) return@launch
+            _ui.update { it.copy(fingerPick = FingerPick(noteId, note, note.index in marks.of(historyId(score.info)))) }
+        }
+    }
+
+    private fun canPick(): Boolean {
+        val ui = _ui.value
+        return ui.screen == Screen.PRACTICE && ui.showFingering && !ui.demoPlaying
+    }
+
+    /** Sets the picked note's finger (0 for none), or with null goes back to the score's or the suggested one. */
+    fun setFinger(finger: Int?) {
+        if (!fingeringRead.isCompleted) return
+        val pick = _ui.value.fingerPick ?: return
+        val score = loaded ?: return
+        _ui.update { it.copy(fingerPick = null) }
+        if (!marksWritable) {
+            _ui.update { it.copy(fingeringError = "Your fingering could not be read, so a new finger is not saved over it.") }
+            return
+        }
+        marks.set(historyId(score.info), pick.note.index, pick.note.pitch, finger)
+        viewport?.let(::render)
+        saveMarks()
+    }
+
+    fun dismissFingerPick() = _ui.update { it.copy(fingerPick = null) }
+
+    fun dismissFingeringError() = _ui.update { it.copy(fingeringError = null) }
+
+    private fun saveMarks() {
+        val copy = FingerMarks.decode(marks.encode())
+        scope.launch {
+            try {
+                fingeringWrites.withLock { fingeringStore.writeMarks(copy) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _ui.update { it.copy(fingeringError = "Could not save your fingering: ${e.message ?: "unknown error"}") }
+            }
+        }
+    }
 
     fun dismissImportError() {
         _ui.update { it.copy(importError = null) }
@@ -691,7 +866,7 @@ class AppCore(
             scope.launch {
                 val pages =
                     try {
-                        backend.render(score, v.first, v.second, v.third)
+                        backend.render(score, v.first, v.second, v.third, fingeringView(score.info))
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -773,6 +948,8 @@ class AppCore(
     }
 
     private fun leavePractice() {
+        tapToken++
+        _ui.update { it.copy(fingerPick = null) }
         pausedForPiano = false
         pauseRunning()
     }
@@ -846,6 +1023,113 @@ class AppCore(
         restartPractice()
     }
 
+    /** Count-in bars for tempo mode (0..[MAX_COUNT_IN_BARS]); applies to the next run. */
+    fun setCountIn(bars: Int) {
+        _ui.update { it.copy(countInBars = bars.coerceIn(0, MAX_COUNT_IN_BARS)) }
+        // A run already under way (even paused) keeps its count-in; the next run gets the new one.
+        if (_ui.value.mode == PracticeMode.TEMPO && tempo.view.value?.started != true) restartPractice()
+    }
+
+    /** A practice-screen shortcut; false when it does nothing now (so the key is not consumed). */
+    fun shortcut(s: PracticeShortcut): Boolean {
+        val ui = _ui.value
+        if (ui.screen != Screen.PRACTICE || ui.report != null || ui.tempoReport != null) return false
+        when (s) {
+            PracticeShortcut.PLAY_PAUSE ->
+                if (ui.mode == PracticeMode.TEMPO && tempo.view.value?.started != true) {
+                    if (tempo.view.value == null || ui.demoPlaying) return false
+                    startTempo()
+                } else {
+                    if (ui.demoPlaying) return false
+                    togglePause()
+                }
+            PracticeShortcut.RESTART -> restartPractice()
+            PracticeShortcut.DEMO -> toggleDemo()
+            PracticeShortcut.HANDS -> setHands(ui.hands.next())
+            PracticeShortcut.PREVIOUS_SECTION, PracticeShortcut.NEXT_SECTION -> {
+                val section = ui.section ?: return false
+                val measures = ui.measures ?: return false
+                val moved = section.shifted(if (s == PracticeShortcut.NEXT_SECTION) 1 else -1, measures)
+                if (moved == section) return false
+                setSection(moved)
+            }
+            PracticeShortcut.BACK -> back()
+            PracticeShortcut.ZOOM_IN -> setZoom(ScoreZoom.zoomIn(ui.zoom))
+            PracticeShortcut.ZOOM_OUT -> setZoom(ScoreZoom.zoomOut(ui.zoom))
+        }
+        return true
+    }
+
+    /** Mistake hotspots (R10) of [counts] among the loaded piece's measures; none while nothing is loaded. */
+    fun hotspots(counts: List<MeasureErrors>): List<MeasureErrors> {
+        val score = loaded ?: return emptyList()
+        return Hotspots.rank(counts, Hotspots.measures(score.events(HandSelection.BOTH)))
+    }
+
+    /** Where "Practise these measures" sends [hotspots] with [hands] (R10.7); null hides the button. */
+    fun hotspotTarget(
+        hotspots: List<MeasureErrors>,
+        hands: HandSelection,
+    ): Hotspots.Target? {
+        val score = loaded ?: return null
+        return Hotspots.section(hotspots, hands, score::events)
+    }
+
+    /** The open report's hotspots: the measures where that session's wrong notes fell. */
+    fun reportHotspots(): List<MeasureErrors> =
+        hotspots((_ui.value.report?.measureErrors ?: _ui.value.tempoReport?.measureErrors).orEmpty())
+
+    /**
+     * The report's "Practise these measures" (R10.7): the report session's hands (both when a hotspot
+     * has none of theirs) and the hotspots' section, as a new session; mode and tempo stay.
+     */
+    fun practiseWorstMeasures() {
+        val target = hotspotTarget(reportHotspots(), _ui.value.hands) ?: return
+        dismissReport()
+        practiseTarget(target)
+    }
+
+    /** A piece's whole-history hotspots (R10.2) for the active profile, by history id. */
+    fun historyHotspots(scoreId: String): List<MeasureErrors> {
+        val counts = Hotspots.cumulative(_history.value, scoreId)
+        val selected = _ui.value.selected
+        return if (selected != null && historyId(selected) == scoreId && loaded != null) {
+            hotspots(counts)
+        } else {
+            Hotspots.rank(counts, counts.map { it.measure })
+        }
+    }
+
+    /**
+     * History's "Practise these measures": opens the piece (loading it first when needed) on its
+     * whole-history hotspots with the piece's current hands.
+     */
+    fun practiseHistoryHotspots(scoreId: String) {
+        val info = _ui.value.scores.firstOrNull { historyId(it) == scoreId } ?: return
+        if (info == _ui.value.selected && loaded != null) {
+            val target = hotspotTarget(hotspots(Hotspots.cumulative(_history.value, scoreId)), _ui.value.hands) ?: return
+            navigate(Screen.PRACTICE)
+            practiseTarget(target)
+        } else {
+            pendingHotspots = scoreId
+            practise(info)
+        }
+    }
+
+    /** History's Practise waiting for its piece to load. */
+    private var pendingHotspots: String? = null
+
+    private fun practiseTarget(target: Hotspots.Target) {
+        _ui.update { it.copy(hands = target.hands, section = target.section) }
+        restartPractice()
+    }
+
+    /** The report's Back: leaves practice for where it was opened (docs/ux.md flow Report → Detail or Home). */
+    fun reportBack() {
+        dismissReport()
+        if (_ui.value.screen == Screen.PRACTICE) back()
+    }
+
     fun setGoal(goal: Int) {
         _ui.update { it.copy(goal = goal.coerceIn(1, 20)) }
         restartPractice()
@@ -877,8 +1161,12 @@ class AppCore(
         _ui.update { it.copy(error = null) }
         if (s.mode == PracticeMode.TEMPO) {
             practice.stop()
-            val countIn = score.measureQuartersAt(inSection.first())?.let(TempoSession::countInFromQuarters)
-            tempo.prepare(events, s.section, score.tempoMap.first().bpm, s.tempoPercent, countIn, score.tempoMap)
+            // Clicks per bar of the section's first measure: the count-in is whole bars of them and they set the accents.
+            val bar =
+                score.measureQuartersAt(inSection.first())?.let(TempoSession::countInFromQuarters)
+                    ?: TempoSession.defaultCountIn(score.events(HandSelection.BOTH), inSection.first().measure)
+            tempoBarBeats = bar
+            tempo.prepare(events, s.section, score.tempoMap.first().bpm, s.tempoPercent, bar * s.countInBars, score.tempoMap)
         } else {
             practice.start(events, s.section, s.goal)
             waitRun = s.selected?.let { info -> slot?.let { WaitRun(info, s.hands, s.section, s.goal, it) } }
@@ -911,6 +1199,7 @@ class AppCore(
         if (s.mode != PracticeMode.TEMPO || s.demoPlaying) return
         val v = tempo.view.value ?: return
         if (v.started) return
+        val bar = tempoBarBeats.coerceAtLeast(1)
         _ui.update { it.copy(audioError = synth.start(), tempoReport = null) }
         tempo.begin()
         tempoJob =
@@ -925,7 +1214,8 @@ class AppCore(
                         while (click * v.beatMs <= song) {
                             // A click more than a moment late (the app was busy) is skipped, not played late.
                             if ((click < v.countInBeats || _ui.value.metronome) && song - click * v.beatMs < 60) {
-                                click(accent = click % v.countInBeats.coerceAtLeast(1) == 0)
+                                // The first beat of each bar, counted from the count-in's first click.
+                                click(accent = (click - v.countInBeats).mod(bar) == 0)
                             }
                             click++
                         }
@@ -1001,6 +1291,8 @@ class AppCore(
     }
 
     fun toggleDemo() {
+        tapToken++
+        _ui.update { it.copy(fingerPick = null) }
         if (_ui.value.demoPlaying) {
             stopDemo()
             return
