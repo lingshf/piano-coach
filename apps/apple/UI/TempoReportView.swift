@@ -31,7 +31,7 @@ struct TempoReportView: View {
                         "Practice time",
                         value: Duration.milliseconds(Int64(report.elapsedMs)).formatted(.time(pattern: .minuteSecond)))
                 }
-                MostMistakesSection(focus: completion.focus) { section in finish { completion.practise(section) } }
+                MostMistakesSection(focus: completion.focus) { target in finish { completion.practise(target) } }
                 SwiftUI.Section("Timing") {
                     LabeledContent("On time", value: "\(report.timing.onTime)")
                     LabeledContent("Early", value: "\(report.timing.early)")
