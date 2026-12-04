@@ -387,6 +387,12 @@ class AppCore(
     /** The user's fingers on every piece; [marksWritable] is false while unreadable marks are still in their file. */
     private var marks = FingerMarks.empty()
     private var marksWritable = true
+
+    /** Completed once the saved fingering has been read (or failed to be): no finger is picked or saved before. */
+    private val fingeringRead = CompletableDeferred<Unit>()
+
+    /** Bumped whenever a finger picker on its way would be stale (fingering hidden, demo, practice left). */
+    private var tapToken = 0
     private val fingeringWrites = Mutex()
 
     /** Fingering as drawn on [info] now. */
@@ -698,26 +704,31 @@ class AppCore(
             }
 
     private suspend fun readFingering() {
-        val before = loaded?.let { fingeringView(it.info) }
-        val show = runCatching { fingeringStore.readShow() }.getOrDefault(true)
-        val error =
-            try {
-                marks = fingeringStore.readMarks()
-                null
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // Marks still in their file are not overwritten by an empty set.
-                marksWritable = e is UnreadableFingeringException && e.setAside
-                "${e.message ?: "Your fingering could not be read"}. The score's own and suggested fingers are shown."
-            }
-        _ui.update { it.copy(showFingering = show, fingeringError = error ?: it.fingeringError) }
-        if (loaded?.let { fingeringView(it.info) } != before) viewport?.let(::render)
+        try {
+            val before = loaded?.let { fingeringView(it.info) }
+            val show = runCatching { fingeringStore.readShow() }.getOrDefault(true)
+            val error =
+                try {
+                    marks = fingeringStore.readMarks()
+                    null
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // Marks still in their file are not overwritten by an empty set.
+                    marksWritable = e is UnreadableFingeringException && e.setAside
+                    "${e.message ?: "Your fingering could not be read"}. The score's own and suggested fingers are shown."
+                }
+            _ui.update { it.copy(showFingering = show, fingeringError = error ?: it.fingeringError) }
+            if (loaded?.let { fingeringView(it.info) } != before) viewport?.let(::render)
+        } finally {
+            fingeringRead.complete(Unit)
+        }
     }
 
     /** Shows or hides fingering on the score; practice and its place stay as they are. */
     fun setShowFingering(show: Boolean) {
         if (show == _ui.value.showFingering) return
+        tapToken++
         _ui.update { it.copy(showFingering = show, fingerPick = null) }
         viewport?.let(::render)
         scope.launch {
@@ -733,12 +744,17 @@ class AppCore(
 
     /** A tap on note [noteId] of the practice score opens the finger picker for it while fingering is shown. */
     fun onNoteTapped(noteId: String) {
-        val ui = _ui.value
         val score = loaded ?: return
-        if (ui.screen != Screen.PRACTICE || !ui.showFingering || ui.demoPlaying) return
+        if (!canPick()) return
         val sel = selection
-        val view = fingeringView(score.info)
+        val token = ++tapToken
+
+        // Still the same tap on the same score, and a picker still belongs on screen.
+        fun current() = sel == selection && loaded === score && token == tapToken && canPick()
         scope.launch {
+            fingeringRead.await()
+            if (!current()) return@launch
+            val view = fingeringView(score.info)
             val note =
                 try {
                     backend.noteAt(score, noteId, view)
@@ -747,13 +763,19 @@ class AppCore(
                 } catch (e: Exception) {
                     null
                 } ?: return@launch
-            if (sel != selection || loaded !== score) return@launch
+            if (!current() || fingeringView(score.info) != view) return@launch
             _ui.update { it.copy(fingerPick = FingerPick(noteId, note, note.index in marks.of(historyId(score.info)))) }
         }
     }
 
+    private fun canPick(): Boolean {
+        val ui = _ui.value
+        return ui.screen == Screen.PRACTICE && ui.showFingering && !ui.demoPlaying
+    }
+
     /** Sets the picked note's finger (0 for none), or with null goes back to the score's or the suggested one. */
     fun setFinger(finger: Int?) {
+        if (!fingeringRead.isCompleted) return
         val pick = _ui.value.fingerPick ?: return
         val score = loaded ?: return
         _ui.update { it.copy(fingerPick = null) }
@@ -942,6 +964,8 @@ class AppCore(
     }
 
     private fun leavePractice() {
+        tapToken++
+        _ui.update { it.copy(fingerPick = null) }
         pausedForPiano = false
         pauseRunning()
     }
@@ -1300,6 +1324,8 @@ class AppCore(
     }
 
     fun toggleDemo() {
+        tapToken++
+        _ui.update { it.copy(fingerPick = null) }
         if (_ui.value.demoPlaying) {
             stopDemo()
             return

@@ -375,16 +375,22 @@ and nothing about it is shown.
    Moving resets both counts. On the first step, unclean passes never move down; the counts keep running.
 4. **Limits.** The session also finishes after 100 passes. When the player stops it, a run in progress is
    discarded; the passes already finished are kept.
-5. **Start.** A new ladder session starts on the first step. One exception: **Practise these measures** (R10) from
-   the report of a ladder session starts on the step that session ended on. Tempo, target, section, hands and the
+5. **Start.** A ladder session starts on the `endStep` (7) of the latest saved ladder session of the piece for the
+   active profile, or on the first step when there is none; **Practise these measures** (R10) starts the same way.
+   Both consecutive counts start at 0 in every session; they are not saved. Tempo, target, section, hands and the
    ladder setting itself, when changed during a session, apply to the next start as every setting does.
-6. **Display.** The progress text shows the current step quietly, for example "Pass 4 · 68 % · step 4 of 5". Moving
-   between steps shows no banner or sound; the count-in of the next pass is at the new tempo.
+6. **Display.** The progress text shows the current step quietly, for example "Pass 4 · 68 % · step 4 of 5". After a
+   move the current step is already the new one. Moving between steps shows no banner or sound; the count-in of the
+   next pass is at the new tempo.
 7. **Report and History.** A ladder session is saved (R4.4) when at least one pass finished, with
-   `ladder: {target, steps, reached, complete}`:
+   `ladder: {target, steps, reached, complete, endStep}`:
    - `steps`: one entry per visit to a step, in order, `{step, percent, passes, cleanPasses}` (`step` from 1);
    - `reached`: the tempo percent of the highest step on which 2 consecutive clean passes were played, or `null`;
-   - `complete`: whether the ladder was completed (then `reached` is the target).
+   - `complete`: whether the ladder was completed (then `reached` is the target);
+   - `endStep`: the current step after the last finished pass and its move, from 1: the step the next session
+     starts on. A move on the final pass (including the 100th) counts; a completed ladder ends on the last step.
+     Visits alone cannot give it: clean, clean, clean, unclean, unclean ends on step 1, while clean, clean,
+     unclean, clean, unclean ends on step 2, with the same `steps`.
 
    The report shows "Reached 68 % of 75 %" (or "Not yet reached the first step" when `reached` is `null`).
    Stars follow R9 tempo mode over the finished passes together: `f` and `n` are the sums of `firstTryEvents` and
@@ -394,7 +400,8 @@ and nothing about it is shown.
 
 Fixture: `fixtures/ladder/ladder.json`. Each case gives the `target` and one `{wrongNotes, missed}` per finished
 pass, and expects, per pass, `step`, `percent`, `clean` and the `move` after it (`stay`, `up`, `down`, `complete`),
-then the saved `ladder` record and whether the session `finished`.
+then the saved `ladder` record (with `endStep`) and whether the session `finished`. Each case starts on the first
+step.
 
 ## R12. Practise in chunks (Practice)
 

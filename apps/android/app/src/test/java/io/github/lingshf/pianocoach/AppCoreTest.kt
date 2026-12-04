@@ -3,6 +3,7 @@ package io.github.lingshf.pianocoach
 import io.github.lingshf.pianocoach.history.HistoryStore
 import io.github.lingshf.pianocoach.history.MemoryHistoryStore
 import io.github.lingshf.pianocoach.playback.Synth
+import io.github.lingshf.pianocoach.score.FingeringStore
 import io.github.lingshf.pianocoach.score.FingeringView
 import io.github.lingshf.pianocoach.score.LoadedScore
 import io.github.lingshf.pianocoach.score.MemoryFingeringStore
@@ -142,7 +143,13 @@ class AppCoreTest {
             score: LoadedScore,
             noteId: String,
             fingering: FingeringView,
-        ) = fingered[noteId]
+        ): FingeredNote? {
+            noteGate?.await()
+            return fingered[noteId]
+        }
+
+        /** When set, [noteAt] answers only once it completes. */
+        var noteGate: CompletableDeferred<Unit>? = null
 
         fun pending(asset: String) = loads.last { it.first == asset }.second
 
@@ -199,6 +206,7 @@ class AppCoreTest {
         clock: () -> Long = { 1000 },
         demoContext: CoroutineContext = EmptyCoroutineContext,
         val fingering: MemoryFingeringStore = MemoryFingeringStore(),
+        readGate: CompletableDeferred<Unit>? = null,
         history: HistoryStore = MemoryHistoryStore(),
     ) {
         val keys = MutableSharedFlow<KeyEvent>(extraBufferCapacity = 64)
@@ -211,7 +219,8 @@ class AppCoreTest {
                 clockMs = clock,
                 historyStore = history,
                 demoContext = demoContext,
-                fingeringStore = fingering,
+                fingeringStore =
+                    readGate?.let { GatedFingeringStore(fingering, it) } ?: fingering,
             )
 
         fun expected() =
@@ -226,9 +235,10 @@ class AppCoreTest {
         synth: FakeSynth = FakeSynth(),
         clock: () -> Long = { 1000 },
         fingering: MemoryFingeringStore = MemoryFingeringStore(),
+        readGate: CompletableDeferred<Unit>? = null,
         history: HistoryStore = MemoryHistoryStore(),
     ): Harness {
-        val h = Harness(this, FakeBackend(scores.toList()), synth, clock, fingering = fingering, history = history)
+        val h = Harness(this, FakeBackend(scores.toList()), synth, clock, fingering = fingering, readGate = readGate, history = history)
         runCurrent()
         return h
     }
@@ -1191,6 +1201,104 @@ class AppCoreTest {
             h.core.reportBack()
             assertNull(h.core.ui.value.report)
             assertEquals("back to the detail it was opened from", Screen.DETAIL, h.core.ui.value.screen)
+        }
+
+    /** Saved marks that are read only once [gate] completes. */
+    private class GatedFingeringStore(
+        private val inner: MemoryFingeringStore,
+        private val gate: CompletableDeferred<Unit>,
+    ) : FingeringStore by inner {
+        override suspend fun readMarks(): FingerMarks {
+            gate.await()
+            return inner.readMarks()
+        }
+    }
+
+    @Test
+    fun noFingerIsPickedOrSavedBeforeTheSavedFingeringIsRead() =
+        runTest(UnconfinedTestDispatcher()) {
+            val gate = CompletableDeferred<Unit>()
+            val h = harness(cMajor, fingering = MemoryFingeringStore(marks = "not json"), readGate = gate)
+            h.backend.fingered = mapOf("e4" to FingeredNote(2, "E4", null))
+            h.backend.finishLoad(cMajor)
+            runCurrent()
+            h.core.navigate(Screen.PRACTICE)
+            h.core.onNoteTapped("e4")
+            runCurrent()
+            assertNull("no picker while the saved fingering is still being read", h.core.ui.value.fingerPick)
+            h.core.setFinger(2)
+            runCurrent()
+            assertEquals("not json", h.fingering.marks)
+
+            gate.complete(Unit)
+            runCurrent()
+            assertTrue(
+                h.core.ui.value.fingeringError!!
+                    .startsWith("Your fingering could not be read"),
+            )
+            h.core.setFinger(2)
+            runCurrent()
+            assertEquals("the unreadable file is never written over", "not json", h.fingering.marks)
+        }
+
+    @Test
+    fun aFingerSetAfterALateReadIsKept() =
+        runTest(UnconfinedTestDispatcher()) {
+            val gate = CompletableDeferred<Unit>()
+            val saved = FingerMarks.empty().apply { set(AppCore.historyId(cMajor.info), 0, "C4", 1) }
+            val h = harness(cMajor, fingering = MemoryFingeringStore(marks = saved.encode()), readGate = gate)
+            h.backend.fingered = mapOf("e4" to FingeredNote(2, "E4", null))
+            h.backend.finishLoad(cMajor)
+            runCurrent()
+            h.core.navigate(Screen.PRACTICE)
+            h.core.onNoteTapped("e4")
+            runCurrent()
+            gate.complete(Unit)
+            runCurrent()
+            h.core.setFinger(3)
+            runCurrent()
+            assertEquals(
+                mapOf(0 to FingerMark("C4", 1), 2 to FingerMark("E4", 3)),
+                FingerMarks.decode(h.fingering.marks!!).of(AppCore.historyId(cMajor.info)),
+            )
+        }
+
+    @Test
+    fun aPickerOnItsWayIsDroppedWhenItNoLongerBelongs() =
+        runTest(UnconfinedTestDispatcher()) {
+            val h = harness(cMajor)
+            h.backend.fingered = mapOf("e4" to FingeredNote(2, "E4", null))
+            h.backend.finishLoad(cMajor)
+            runCurrent()
+            h.core.navigate(Screen.PRACTICE)
+
+            fun tapThen(change: () -> Unit) {
+                val gate = CompletableDeferred<Unit>()
+                h.backend.noteGate = gate
+                h.core.onNoteTapped("e4")
+                runCurrent()
+                change()
+                gate.complete(Unit)
+                runCurrent()
+                assertNull(h.core.ui.value.fingerPick)
+            }
+            tapThen { h.core.setShowFingering(false) }
+            h.core.setShowFingering(true)
+            tapThen { h.core.toggleDemo() }
+            if (h.core.ui.value.demoPlaying) h.core.toggleDemo()
+            tapThen {
+                h.core.navigate(Screen.DETAIL)
+                h.core.navigate(Screen.PRACTICE)
+            }
+
+            h.backend.noteGate = null
+            h.core.onNoteTapped("e4")
+            runCurrent()
+            assertEquals(
+                FingeredNote(2, "E4", null),
+                h.core.ui.value.fingerPick!!
+                    .note,
+            )
         }
 
     @Test
