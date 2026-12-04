@@ -272,13 +272,13 @@ public sealed class PracticeSession
     }
 
     /// <summary>Changes the clean-pass goal without losing progress; it is checked when the current pass ends.
-    /// A chunked session keeps its goal (R12.6: settings apply to the next start).</summary>
+    /// A chunked or hands-in-turn session keeps its goal (R12.6, R13.5: settings apply to the next start).</summary>
     public void SetGoal(int goal)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(goal, 1);
-        if (ChunkSteps is not null)
+        if (Stepped)
         {
-            throw new InvalidOperationException("A chunked session keeps its goal; a new goal applies to the next start (R12.6).");
+            throw new InvalidOperationException("A chunked or hands-in-turn session keeps its goal; a new goal applies to the next start (R12.6, R13.5).");
         }
 
         if (!Finished)
