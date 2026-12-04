@@ -50,6 +50,8 @@ data class HistoryEntry(
     val timing: TimingCounts? = null,
     /** Wrong notes per written measure, ascending (R10.2); null for a session saved without them. */
     val measureMistakes: List<MeasureErrors>? = null,
+    /** Set for a tempo ladder session (R11.7), whose passes, counts and stars cover all its finished passes. */
+    val ladder: LadderRecord? = null,
 ) {
     val tempo: Boolean get() = tempoPercent != null
 }
@@ -247,6 +249,7 @@ object PracticeHistory {
                                 list.map { JsonObject(mapOf("measure" to JsonPrimitive(it.measure), "count" to JsonPrimitive(it.errors))) },
                             )
                     },
+                    e.ladder?.let { "ladder" to ladderJson(it) },
                 ),
         )
 
@@ -282,6 +285,51 @@ object PracticeHistory {
                     val m = it.jsonObject
                     MeasureErrors(m.getValue("measure").jsonPrimitive.int, m.getValue("count").jsonPrimitive.int)
                 },
+            ladder = o["ladder"]?.takeIf { it != JsonNull }?.let { ladderFromJson(it.jsonObject) },
+        )
+    }
+
+    /** A ladder record in the shared `ladder` shape (R11.7). */
+    fun ladderJson(l: LadderRecord) =
+        JsonObject(
+            mapOf(
+                "target" to JsonPrimitive(l.target),
+                "steps" to
+                    JsonArray(
+                        l.steps.map {
+                            JsonObject(
+                                mapOf(
+                                    "step" to JsonPrimitive(it.step),
+                                    "percent" to JsonPrimitive(it.percent),
+                                    "passes" to JsonPrimitive(it.passes),
+                                    "cleanPasses" to JsonPrimitive(it.cleanPasses),
+                                ),
+                            )
+                        },
+                    ),
+                "reached" to (l.reached?.let(::JsonPrimitive) ?: JsonNull),
+                "complete" to JsonPrimitive(l.complete),
+                "endStep" to JsonPrimitive(l.endStep),
+            ),
+        )
+
+    fun ladderFromJson(o: JsonObject): LadderRecord {
+        fun i(
+            obj: JsonObject,
+            k: String,
+        ) = obj.getValue(k).jsonPrimitive.int
+        val steps =
+            o.getValue("steps").jsonArray.map {
+                val s = it.jsonObject
+                LadderStep(i(s, "step"), i(s, "percent"), i(s, "passes"), i(s, "cleanPasses"))
+            }
+        return LadderRecord(
+            target = i(o, "target"),
+            steps = steps,
+            reached = o["reached"]?.takeIf { it != JsonNull }?.jsonPrimitive?.int,
+            complete = o.getValue("complete").jsonPrimitive.boolean,
+            // Saved before endStep (#156): the last visited step.
+            endStep = (o["endStep"]?.jsonPrimitive?.int ?: steps.lastOrNull()?.step ?: 1).coerceIn(1, TempoLadder.STEPS.size),
         )
     }
 }
