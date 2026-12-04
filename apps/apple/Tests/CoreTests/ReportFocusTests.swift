@@ -3,88 +3,63 @@ import Testing
 
 @testable import Practice
 
-@Suite("R10 practise these measures")
+@Suite("R10 mistake hotspots")
 struct ReportFocusTests {
-    /// U1 (AC6): every case of the shared fixture.
-    @Test func practiseMeasuresFixture() throws {
-        let object = try Fixtures.json("report/practise-measures.json") as! [String: Any]
-        #expect(object["focusMeasures"] as? Int == ReportFocus.focusMeasureCount)
-        #expect(object["maxPlayedMeasures"] as? Int == ReportFocus.maxPlayedMeasures)
+    /// Every case of the shared fixture: the hotspots summed over the sessions, and the section with its hands.
+    @Test func hotspotsFixture() throws {
+        let object = try Fixtures.json("hotspots/hotspots.json") as! [String: Any]
+        #expect(object["rule"] as? String == "R10")
         let cases = object["cases"] as! [[String: Any]]
-        #expect(cases.count == 27)
+        #expect(cases.count >= 17)
         for c in cases {
             let id = c["id"] as! String
-            let focus = ReportFocus(
-                scoreEvents: try Self.events(c), section: Fixtures.section(c["section"]),
-                measureErrors: (c["measureErrors"] as! [[String: Int]]).map {
-                    MeasureErrors(measure: $0["measure"]!, errors: $0["errors"]!)
-                },
-                wrongNoteEvents: c["wrongNoteEvents"] as! [Int])
-            let expected = (c["expected"] as? [String: Int]).map {
-                ReportFocus.Range(
-                    section: Section(from: $0["from"]!, to: $0["to"]!, fromOccurrence: $0["fromOccurrence"]!),
-                    firstEvent: $0["firstEvent"]!, lastEvent: $0["lastEvent"]!)
+            let score = try Fixtures.json(c["score"] as! String) as! [String: Any]
+            let events = { (hands: HandSelection) in
+                (score[hands.rawValue] as! [[String: Any]]).map(Fixtures.event)
             }
-            #expect(focus.range == expected, "\(id)")
+            let sessions = (c["sessions"] as! [[[String: Int]]]).map {
+                $0.map { MeasureErrors(measure: $0["measure"]!, errors: $0["count"]!) }
+            }
+            let expected = c["expected"] as! [String: Any]
+            let hotspots = Hotspots.ranked(sessions, pieceMeasures: Set(events(.both).map(\.measure)))
+            let expectedHotspots = (expected["hotspots"] as! [[String: Int]]).map {
+                MeasureErrors(measure: $0["measure"]!, errors: $0["count"]!)
+            }
+            #expect(hotspots == expectedHotspots, "\(id)")
+            let hands = HandSelection(rawValue: c["hands"] as! String)!
+            let target = Hotspots.target(hotspots, hands: hands, events: events)
+            let section = (expected["section"] as? [String: Any]).map {
+                Hotspots.Target(
+                    hands: HandSelection(rawValue: $0["hands"] as! String)!,
+                    section: Section(
+                        from: $0["from"] as! Int, to: $0["to"] as! Int, fromOccurrence: $0["fromOccurrence"] as! Int),
+                    firstEvent: $0["firstEvent"] as! Int, lastEvent: $0["lastEvent"] as! Int)
+            }
+            #expect(target == section, "\(id)")
+            if sessions.count == 1 {
+                let focus = ReportFocus(measureErrors: sessions[0], hands: hands, events: events)
+                #expect(focus.mostMistakes == expectedHotspots && focus.target == section, "\(id) latest")
+            }
         }
     }
 
-    /// U2 (AC4): most errors first, ties by the first kept position, a measure with no kept record after those
-    /// with one, then by number; at most three.
-    @Test func mostMistakesRanksByCountThenFirstPositionThenNumber() {
-        let events = Self.plain(measures: 6)
-        let focus = ReportFocus(
-            scoreEvents: events, section: nil,
-            measureErrors: [
-                .init(measure: 1, errors: 1), .init(measure: 2, errors: 2), .init(measure: 4, errors: 2),
-                .init(measure: 5, errors: 2), .init(measure: 6, errors: 3),
-            ],
-            wrongNoteEvents: [0, 6, 7, 3])
-        // Measure 5 has only uncapped errors: it sorts after 2 (position 3) and 4 (position 6).
-        #expect(focus.mostMistakes.map(\.measure) == [6, 2, 4])
-        #expect(focus.mostMistakes.map(\.errors) == [3, 2, 2])
-
-        let noKept = ReportFocus(
-            scoreEvents: events, section: nil,
-            measureErrors: [.init(measure: 5, errors: 2), .init(measure: 3, errors: 2), .init(measure: 4, errors: 0)],
-            wrongNoteEvents: [])
-        #expect(noKept.mostMistakes.map(\.measure) == [3, 5])
-        #expect(noKept.range == nil)
-    }
-
-    /// U3 (AC1, AC5 data): a wait and a tempo report with the same records give the same list, range and label.
-    @Test func waitAndTempoReportsOfferTheSameRange() {
-        let events = Self.plain(measures: 6)
+    /// A wait and a tempo report with the same counts give the same list, section and label; a clean one none.
+    @Test func waitAndTempoReportsOfferTheSameSection() {
+        let events = { (_: HandSelection) in Self.plain(measures: 6) }
         let measureErrors = [MeasureErrors(measure: 3, errors: 1), MeasureErrors(measure: 5, errors: 2)]
         var wait = PracticeHistoryTests.waitReport()
         wait.measureErrors = measureErrors
-        wait.wrongNotes = [4, 8, 9].map {
-            WrongNote(pass: 1, event: $0, measure: $0 / 2 + 1, beat: 1, expected: [60], played: 61)
-        }
         var tempo = PracticeHistoryTests.tempoReport
         tempo.measureErrors = measureErrors
-        tempo.wrongNotes = [4, 8, 9].map {
-            TempoWrongNote(event: $0, measure: $0 / 2 + 1, beat: 1, expected: [60], played: 61)
-        }
-        let fromWait = ReportFocus(report: wait, scoreEvents: events, section: nil)
-        let fromTempo = ReportFocus(report: tempo, scoreEvents: events, section: nil)
+        let fromWait = ReportFocus(report: wait, hands: .right, events: events)
+        let fromTempo = ReportFocus(report: tempo, hands: .right, events: events)
         #expect(fromWait == fromTempo)
         #expect(fromWait.mostMistakes.map(\.measure) == [5, 3])
-        #expect(fromWait.range == .init(section: Section(from: 3, to: 5), firstEvent: 4, lastEvent: 9))
-        #expect(fromWait.rangeTitle == "m. 3–5")
+        #expect(fromWait.target == .init(hands: .right, section: Section(from: 2, to: 6), firstEvent: 2, lastEvent: 11))
+        #expect(fromWait.rangeTitle == "m. 2–6")
 
-        // A clean report offers no range, so the report shows Again and Back only.
-        let clean = ReportFocus(report: PracticeHistoryTests.waitReport(), scoreEvents: events, section: nil)
-        #expect(clean.mostMistakes.isEmpty && clean.range == nil && clean.rangeTitle == nil)
-    }
-
-    /// U3: the label is the section's title form (R8.10), with the pass when it starts at a repeated one.
-    @Test func theRangeLabelNamesARepeatedPass() throws {
-        let events = try Self.events(["score": "synthetic-single-staff", "hands": "right"])
-        let focus = ReportFocus(
-            scoreEvents: events, section: nil, measureErrors: [.init(measure: 3, errors: 1)], wrongNoteEvents: [9])
-        #expect(focus.range?.section == Section(from: 3, to: 3, fromOccurrence: 2))
-        #expect(focus.rangeTitle == "m. 3 (time 2)–3")
+        let clean = ReportFocus(report: PracticeHistoryTests.waitReport(), hands: .right, events: events)
+        #expect(clean.mostMistakes.isEmpty && clean.target == nil && clean.rangeTitle == nil)
     }
 
     /// U4 (AC5): the range and the reported hands replace the current ones; the rest stays, and validation keeps
@@ -98,21 +73,6 @@ struct ReportFocusTests {
             hands: .right, section: range, mode: .tempo, tempoPercent: 75, metronome: false, goal: 2)
         #expect(next == expected)
         #expect(next.validated(measures: 0...4) == next)
-    }
-
-    private static func events(_ c: [String: Any]) throws -> [ExpectedEvent] {
-        if let inline = c["events"] as? [[String: Int]] {
-            return inline.map {
-                ExpectedEvent(measure: $0["measure"]!, beat: 1, pitches: [60], occurrence: $0["occurrence"]!)
-            }
-        }
-        let score = c["score"] as! String
-        let plain = "expected/\(score).expected-events.json"
-        let path =
-            FileManager.default.fileExists(atPath: Fixtures.root.appendingPathComponent(plain).path)
-            ? plain : "complex/expected/\(score).expected-events.json"
-        let object = try Fixtures.json(path) as! [String: Any]
-        return (object[c["hands"] as! String] as! [[String: Any]]).map(Fixtures.event)
     }
 
     /// Two events in each of `measures` measures, no repeats.
