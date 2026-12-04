@@ -26,7 +26,7 @@ internal fun JsonObject.toExpectedEvent(): ExpectedEvent {
 
 /** The fixture's `section`, with R8.10's `fromOccurrence`. */
 internal fun JsonObject.toSection(): Section? =
-    this["section"]?.jsonObject?.let {
+    (this["section"] as? JsonObject)?.let {
         Section(it.getValue("from").jsonPrimitive.int, it.getValue("to").jsonPrimitive.int, it["fromOccurrence"]?.jsonPrimitive?.int ?: 1)
     }
 

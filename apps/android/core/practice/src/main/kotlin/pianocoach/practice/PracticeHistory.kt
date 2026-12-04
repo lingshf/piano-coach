@@ -52,6 +52,8 @@ data class HistoryEntry(
     val measureMistakes: List<MeasureErrors>? = null,
     /** Set for a tempo ladder session (R11.7), whose passes, counts and stars cover all its finished passes. */
     val ladder: LadderRecord? = null,
+    /** Set for a chunked session (R12.8), whose counts cover every pass of every step. */
+    val chunks: ChunksRecord? = null,
 ) {
     val tempo: Boolean get() = tempoPercent != null
 }
@@ -301,6 +303,7 @@ object PracticeHistory {
                             )
                     },
                     e.ladder?.let { "ladder" to ladderJson(it) },
+                    e.chunks?.let { "chunks" to chunksJson(it) },
                 ),
         )
 
@@ -337,6 +340,7 @@ object PracticeHistory {
                     MeasureErrors(m.getValue("measure").jsonPrimitive.int, m.getValue("count").jsonPrimitive.int)
                 },
             ladder = o["ladder"]?.takeIf { it != JsonNull }?.let { ladderFromJson(it.jsonObject) },
+            chunks = o["chunks"]?.takeIf { it != JsonNull }?.let { chunksFromJson(it.jsonObject) },
         )
     }
 
@@ -383,4 +387,37 @@ object PracticeHistory {
             endStep = (o["endStep"]?.jsonPrimitive?.int ?: steps.lastOrNull()?.step ?: 1).coerceIn(1, TempoLadder.STEPS.size),
         )
     }
+
+    /** A chunked session's record in the shared `chunks` shape (R12.8). */
+    fun chunksJson(c: ChunksRecord) =
+        JsonObject(
+            mapOf(
+                "steps" to
+                    JsonArray(
+                        c.steps.map {
+                            JsonObject(
+                                mapOf(
+                                    "step" to JsonPrimitive(it.step),
+                                    "from" to JsonPrimitive(it.from),
+                                    "to" to JsonPrimitive(it.to),
+                                    "passes" to JsonPrimitive(it.passes),
+                                    "cleanPasses" to JsonPrimitive(it.cleanPasses),
+                                ),
+                            )
+                        },
+                    ),
+                "completed" to JsonPrimitive(c.completed),
+            ),
+        )
+
+    fun chunksFromJson(o: JsonObject): ChunksRecord =
+        ChunksRecord(
+            o.getValue("steps").jsonArray.map {
+                val s = it.jsonObject
+
+                fun i(k: String) = s.getValue(k).jsonPrimitive.int
+                ChunkVisit(i("step"), i("from"), i("to"), i("passes"), i("cleanPasses"))
+            },
+            o.getValue("completed").jsonPrimitive.boolean,
+        )
 }
