@@ -221,6 +221,7 @@ even after the next pass has begun: the earlier pass, its move, the saved entry 
 corrected, and a next pass already started at a tempo the corrected move no longer gives starts again
 at the right one (or ends, if the ladder is now complete). History's accuracy for a ladder session is
 first-try over completed events of all its passes.
+
 ### Practise in chunks
 
 **Practise in chunks** (under More, wait mode only, off by default) splits the section into chunks
