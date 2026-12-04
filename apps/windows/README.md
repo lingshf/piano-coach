@@ -89,6 +89,12 @@ its toggle hides it (≥ 75 %).
    and the count-in uses the tempo at the start.
    The report adds the timing line (on time, early, late, missed; mean offset) and lists the events that were not
    on time. **Pause** freezes the song clock.
+   **Tempo ladder** (spec R11, tempo mode only) plays passes one after another at 60, 70, 80, 90 and 100 % of the chosen
+   tempo, each with its own count-in: two clean passes in a row (no wrong note, no missed event) move up a step, two
+   with mistakes move down, two clean at the top complete it (100 passes at most). The progress text shows
+   "Pass 4 · 68 % · step 4 of 5"; the report says "Reached 68 % of 75 %". The session is saved as one History entry
+   (its finished passes; stopping drops the pass in progress), and the next ladder session on the piece starts on the
+   step this one ended on.
 5. **Demo** plays the selected hands at the chosen speed and highlights notes in orange. It never counts as a pass;
    practice input is ignored while it plays. With a piano connected the demo plays on the piano itself
    (USB MIDI out, or a write to the Bluetooth MIDI characteristic) and the PC stays silent; with none it plays on the
