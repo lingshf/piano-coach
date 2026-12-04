@@ -545,8 +545,8 @@ final class FakePianoUITests: XCTestCase {
         // E6: the tempo report offers the measure with the wrong note too.
         let practise = app.buttons["reportPractiseMeasures"]
         XCTAssertTrue(practise.waitForExistence(timeout: 5), "the tempo report offers no range")
-        XCTAssertTrue(practise.label.contains("m. 1"), practise.label)
-        assertReportRow("Measure 1", "1")
+        XCTAssertTrue(practise.label.contains("m. 1–2"), practise.label)
+        XCTAssertTrue(textContaining("Measure 1: 1 wrong").exists, "Most mistakes lacks m. 1")
     }
 
     /// The report's way out (docs/report-completion.md E1, E4, E5): it has no Close and can't be swiped away, a
@@ -589,7 +589,7 @@ final class FakePianoUITests: XCTestCase {
     }
 
     /// "Practise these measures" (docs/report-completion.md E3): the report lists the measure with the wrong
-    /// note, practises just that measure, and the detail keeps it as the section.
+    /// note, practises it with one measure either side (R10.7), and the detail keeps that as the section.
     func testReportPractisesTheMeasuresWithMistakes() {
         continueAfterFailure = false
         app = XCUIApplication()
@@ -609,20 +609,20 @@ final class FakePianoUITests: XCTestCase {
         XCTAssertTrue(textContaining("Measure 1: 1 wrong").waitForExistence(timeout: 5), "Most mistakes lacks m. 1")
         let practise = app.buttons["reportPractiseMeasures"]
         XCTAssertTrue(practise.waitForExistence(timeout: 5), "no Practise these measures")
-        XCTAssertTrue(practise.label.contains("m. 1"), practise.label)
+        XCTAssertTrue(practise.label.contains("m. 1–2"), practise.label)
         snapshot("49-report-most-mistakes")
 
         tap(practise)
         XCTAssertTrue(waitUntilGone(app.navigationBars["Practice report"]), "the report stayed")
         XCTAssertTrue(progress("Pass 1 · Clean 0/3").waitForExistence(timeout: 10), "no new session on the range")
         let chip = app.buttons["settingsChip"]
-        XCTAssertTrue(chip.label.contains("m. 1"), chip.label)
+        XCTAssertTrue(chip.label.contains("m. 1–2"), chip.label)
         snapshot("50-practising-the-range")
 
         tap(app.buttons["practiceBack"])
         let summary = app.staticTexts["detailSummary"]
         app.reveal(summary)
-        XCTAssertEqual(summary.label, "Right · Wait · m. 1")
+        XCTAssertEqual(summary.label, "Right · Wait · m. 1–2")
     }
 
     /// Practice history (R4.4): a finished wait-mode session is listed with its score, mode and results,

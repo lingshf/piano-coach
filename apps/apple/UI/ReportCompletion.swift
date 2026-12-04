@@ -10,26 +10,26 @@ struct ReportCompletion {
     var again: () -> Void
     /// Leaves the practice screen for the piece detail.
     var back: () -> Void
-    /// A new session on the section, for the reported hands.
-    var practise: (Practice.Section) -> Void
+    /// A new session on the hotspot section, with the hands R10.7 chose.
+    var practise: (Hotspots.Target) -> Void
 }
 
 /// The report's "Most mistakes" (R10's focus measures) and its "Practise these measures" button.
 struct MostMistakesSection: View {
     let focus: ReportFocus
-    let practise: (Practice.Section) -> Void
+    let practise: (Hotspots.Target) -> Void
 
     var body: some View {
         if !focus.mostMistakes.isEmpty {
             SwiftUI.Section("Most mistakes") {
                 ForEach(focus.mostMistakes, id: \.measure) { item in
-                    Text("Measure \(item.measure) · \(item.errors)")
+                    Text("m. \(item.measure) · \(item.errors)")
                         .accessibilityLabel("Measure \(item.measure): \(item.errors) wrong")
                         .accessibilityIdentifier("reportMostMistakes")
                 }
-                if let range = focus.range, let title = focus.rangeTitle {
+                if let target = focus.target, let title = focus.rangeTitle {
                     Button {
-                        practise(range.section)
+                        practise(target)
                     } label: {
                         LabeledContent("Practise these measures", value: title)
                     }
