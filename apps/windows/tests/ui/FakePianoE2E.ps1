@@ -610,6 +610,19 @@ try {
     $b = Find 'ConnectButton'
     $waiting = Wait-Until { if ($b.Current.Name -eq 'Connecting…' -and -not $b.Current.IsEnabled -and (Find 'DisconnectButton').Current.IsEnabled) { $true } } 10 'the connect to wait'
     Check ($waiting -eq $true) 'while a connect waits, Connect shows Connecting… and Disconnect is enabled'
+    # Connecting another device while one waits switches to it; the replaced connect ends without touching the new one.
+    Select-Device 'Computer keyboard (QWERTY)'
+    Click 'ConnectButton'
+    Wait-Until { (Text 'DeviceStatus') -like 'Connected: Computer keyboard (QWERTY).*' } 15 'the switch to the computer keyboard' | Out-Null
+    Start-Sleep 11 # past the replaced connect's 10 s limit, had it not been given up
+    $status = Text 'DeviceStatus'
+    $stale = $script:Window.FindFirst('Descendants', (New-Object $PC ($AE::NameProperty, 'Could not connect to Fake piano, never answers (test)')))
+    Check ($status -like 'Connected: Computer keyboard (QWERTY).*' -and $null -eq $stale) "the replaced connect leaves the new connection's status alone: $status"
+    Check-ConnectState 'Computer keyboard (QWERTY)' 'Fake piano, never answers (test)'
+    Click 'DisconnectButton'
+    Select-Device 'Fake piano, never answers (test)'
+    Click 'ConnectButton'
+    Wait-Until { if ($b.Current.Name -eq 'Connecting…' -and (Find 'DisconnectButton').Current.IsEnabled) { $true } } 10 'the connect to wait again' | Out-Null
     Click 'DisconnectButton'
     $given = Wait-Until { if ($b.Current.Name -eq 'Connect' -and $b.Current.IsEnabled -and -not (Find 'DisconnectButton').Current.IsEnabled) { $true } } 10 'the wait to be given up'
     Check ($given -eq $true) 'Disconnect gives up the waiting connect and Connect is enabled again for the picked device'
