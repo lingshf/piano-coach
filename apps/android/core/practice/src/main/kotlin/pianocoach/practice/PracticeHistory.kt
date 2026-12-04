@@ -54,6 +54,8 @@ data class HistoryEntry(
     val ladder: LadderRecord? = null,
     /** Set for a chunked session (R12.8), whose counts cover every pass of every step. */
     val chunks: ChunksRecord? = null,
+    /** Set for a hands-in-turn session (R13.7), saved with both hands; counts cover every pass of every stage. */
+    val handsInTurn: HandsRecord? = null,
 ) {
     val tempo: Boolean get() = tempoPercent != null
 }
@@ -304,6 +306,7 @@ object PracticeHistory {
                     },
                     e.ladder?.let { "ladder" to ladderJson(it) },
                     e.chunks?.let { "chunks" to chunksJson(it) },
+                    e.handsInTurn?.let { "handsInTurn" to handsJson(it) },
                 ),
         )
 
@@ -341,6 +344,7 @@ object PracticeHistory {
                 },
             ladder = o["ladder"]?.takeIf { it != JsonNull }?.let { ladderFromJson(it.jsonObject) },
             chunks = o["chunks"]?.takeIf { it != JsonNull }?.let { chunksFromJson(it.jsonObject) },
+            handsInTurn = o["handsInTurn"]?.takeIf { it != JsonNull }?.let { handsFromJson(it.jsonObject) },
         )
     }
 
@@ -417,6 +421,48 @@ object PracticeHistory {
 
                 fun i(k: String) = s.getValue(k).jsonPrimitive.int
                 ChunkVisit(i("step"), i("from"), i("to"), i("passes"), i("cleanPasses"))
+            },
+            o.getValue("completed").jsonPrimitive.boolean,
+        )
+
+    /** A hands-in-turn session's record in the shared `handsInTurn` shape (R13.7). */
+    fun handsJson(h: HandsRecord) =
+        JsonObject(
+            mapOf(
+                "stages" to
+                    JsonArray(
+                        h.stages.map {
+                            JsonObject(
+                                mapOf(
+                                    "stage" to JsonPrimitive(it.stage),
+                                    "hands" to JsonPrimitive(it.hands.name.lowercase()),
+                                    "passes" to JsonPrimitive(it.passes),
+                                    "cleanPasses" to JsonPrimitive(it.cleanPasses),
+                                ),
+                            )
+                        },
+                    ),
+                "completed" to JsonPrimitive(h.completed),
+            ),
+        )
+
+    fun handsFromJson(o: JsonObject): HandsRecord =
+        HandsRecord(
+            o.getValue("stages").jsonArray.map {
+                val s = it.jsonObject
+
+                fun i(k: String) = s.getValue(k).jsonPrimitive.int
+                HandsVisit(
+                    i("stage"),
+                    HandSelection.valueOf(
+                        s
+                            .getValue("hands")
+                            .jsonPrimitive.content
+                            .uppercase(),
+                    ),
+                    i("passes"),
+                    i("cleanPasses"),
+                )
             },
             o.getValue("completed").jsonPrimitive.boolean,
         )
