@@ -213,7 +213,7 @@ jobs:
     # Push runs only, like the IPA and Mac builds.
     if: github.event_name != 'pull_request'
     runs-on: macos-15
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       XCODEGEN_VERSION: "2.44.1"
     steps:
