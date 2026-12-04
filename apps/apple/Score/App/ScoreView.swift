@@ -431,10 +431,8 @@ private struct NoteTaps: ViewModifier {
                     }
                 }
                 .overlay(alignment: .topLeading) {
-                    FingerElements(spots: system.map { page.fingerings(in: $0) } ?? [], scale: scale) { id in
-                        onNoteTap.tap(id)
-                    }
-                    .equatable()
+                    FingerElements(spots: system.map { page.fingerings(in: $0) } ?? [], scale: scale)
+                        .equatable()
                 }
         } else {
             content
@@ -442,13 +440,11 @@ private struct NoteTaps: ViewModifier {
     }
 }
 
-/// An invisible accessibility element over each finger number ("Finger 3"), whose action opens its note's fingers.
-/// It is score content, not one of the screen's controls, so it has no button trait.
-/// Taps go through to the page.
+/// An invisible accessibility element over each finger number ("Finger 3"). It is score text, not one of the
+/// screen's controls; taps go through to the page, which opens the note's fingers.
 private struct FingerElements: View, Equatable {
     let spots: [FingerSpot]
     let scale: Double
-    let open: (String) -> Void
 
     nonisolated static func == (a: FingerElements, b: FingerElements) -> Bool {
         a.spots == b.spots && a.scale == b.scale
@@ -457,7 +453,7 @@ private struct FingerElements: View, Equatable {
     var body: some View {
         ZStack(alignment: .topLeading) {
             ForEach(Array(spots.enumerated()), id: \.offset) { _, spot in
-                if let note = FingeringMEI.noteID(ofFingering: spot.id) {
+                if FingeringMEI.noteID(ofFingering: spot.id) != nil {
                     // Nearly clear rather than clear, so the element is kept.
                     Rectangle()
                         .fill(Color.primary.opacity(0.001))
@@ -467,7 +463,7 @@ private struct FingerElements: View, Equatable {
                         .accessibilityLabel("Finger \(spot.text)")
                         .accessibilityValue(FingeringMEI.isSuggestion(spot.id) ? "Suggested" : "")
                         .accessibilityIdentifier("finger")
-                        .accessibilityAction { open(note) }
+                        .accessibilityAddTraits(.isStaticText)
                 }
             }
         }
