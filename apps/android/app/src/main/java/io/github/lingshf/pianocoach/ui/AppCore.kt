@@ -168,6 +168,8 @@ data class AppUiState(
     val tempoReport: TempoReport? = null,
     /** Tempo mode: the tempo ladder setting (R11), off by default; it applies at the next start. */
     val tempoLadder: Boolean = false,
+    /** Practise in chunks (R12), wait mode only; applies at the next start. */
+    val chunks: Boolean = false,
     /** The running ladder session's progress (R11.6), else null. */
     val ladder: LadderStatus? = null,
     /** The finished ladder session shown with [tempoReport] (R11.7). */
@@ -1290,7 +1292,7 @@ class AppCore(
             }
             prepareTempo(score, s, inSection.first())
         } else {
-            practice.start(events, s.section, s.goal)
+            practice.start(events, s.section, s.goal, chunked = s.chunks)
             waitRun = s.selected?.let { info -> slot?.let { WaitRun(info, s.hands, s.section, s.goal, it) } }
         }
         follow(practiceEvent())
@@ -1443,6 +1445,12 @@ class AppCore(
     fun setTempoLadder(on: Boolean) {
         _ui.update { it.copy(tempoLadder = on) }
         if (_ui.value.mode == PracticeMode.TEMPO && tempo.view.value?.started != true) restartPractice()
+    }
+
+    /** Practise in chunks (R12): applies at the next start, so only a run with no note played yet restarts. */
+    fun setChunks(on: Boolean) {
+        _ui.update { it.copy(chunks = on) }
+        if (_ui.value.mode == PracticeMode.WAIT && practice.view.value?.started != true) restartPractice()
     }
 
     fun setTempoPercent(percent: Int) {
@@ -1765,17 +1773,19 @@ class AppCore(
         val report = practice.report() ?: return null
         if (report.finished || run.slot.retired) return null
         val entry =
-            PracticeHistory.entry(
-                id = UUID.randomUUID().toString(),
-                scoreId = historyId(run.info),
-                scoreTitle = run.info.title,
-                hands = run.hands,
-                section = run.section,
-                goal = run.goal,
-                report = report,
-                finishedAtMs = wallClockMs(),
-                stopped = true,
-            ) ?: return null
+            PracticeHistory
+                .entry(
+                    id = UUID.randomUUID().toString(),
+                    scoreId = historyId(run.info),
+                    scoreTitle = run.info.title,
+                    hands = run.hands,
+                    section = run.section,
+                    goal = run.goal,
+                    report = report,
+                    finishedAtMs = wallClockMs(),
+                    stopped = true,
+                )?.copy(chunks = practice.chunksRecord())
+                ?: return null
         run.slot.entries = PracticeHistory.add(run.slot.entries, entry)
         run.slot.publish()
         return run.slot
@@ -1790,16 +1800,18 @@ class AppCore(
         val info = s.selected ?: return
         val slot = slot ?: return
         val entry =
-            PracticeHistory.entry(
-                id = UUID.randomUUID().toString(),
-                scoreId = historyId(info),
-                scoreTitle = info.title,
-                hands = s.hands,
-                section = s.section,
-                goal = s.goal,
-                report = report,
-                finishedAtMs = wallClockMs(),
-            ) ?: return
+            PracticeHistory
+                .entry(
+                    id = UUID.randomUUID().toString(),
+                    scoreId = historyId(info),
+                    scoreTitle = info.title,
+                    hands = s.hands,
+                    section = s.section,
+                    goal = s.goal,
+                    report = report,
+                    finishedAtMs = wallClockMs(),
+                )?.copy(chunks = practice.chunksRecord())
+                ?: return
         _ui.update { it.copy(bestBefore = PracticeHistory.bestStars(slot.entries, entry.scoreId)) }
         slot.entries = PracticeHistory.add(slot.entries, entry)
         slot.publish()

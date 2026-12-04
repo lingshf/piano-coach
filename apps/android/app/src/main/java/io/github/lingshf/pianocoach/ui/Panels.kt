@@ -132,9 +132,11 @@ private fun practiceStatus(
 ): Pair<String, Pair<String, Color>> {
     if (view == null) return "Loading…" to ("" to Color.Unspecified)
     val e = view.current
-    val progress = "Pass ${view.passNumber} · Clean ${view.streak}/${view.goal} · Note ${view.cursor + 1}/${view.totalEvents} · m. ${e.measure} b. ${beatText(
-        e.beat,
-    )}"
+    val progress =
+        view.chunk?.let { "$it · Pass ${view.passNumber}" }
+            ?: "Pass ${view.passNumber} · Clean ${view.streak}/${view.goal} · Note ${view.cursor + 1}/${view.totalEvents} · m. ${e.measure} b. ${beatText(
+                e.beat,
+            )}"
     val feedback =
         when {
             demoPlaying -> demoText(demoOnPiano)
