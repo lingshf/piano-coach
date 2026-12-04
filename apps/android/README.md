@@ -219,7 +219,8 @@ Before the first pass, the start step follows the piece's history as it is read 
 deleted session no longer sets it). A note that reaches the app late is graded by its own time stamp
 even after the next pass has begun: the earlier pass, its move, the saved entry and the report are
 corrected, and a next pass already started at a tempo the corrected move no longer gives starts again
-at the right one (or ends, if the ladder is now complete). History's accuracy for a ladder session is
+at the right one (or ends, if the ladder is now complete). Every late note of that pass corrects it
+the same way, however often its move has changed already. History's accuracy for a ladder session is
 first-try over completed events of all its passes.
 
 ## Your own scores

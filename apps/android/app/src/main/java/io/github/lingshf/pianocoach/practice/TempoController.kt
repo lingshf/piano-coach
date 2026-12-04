@@ -115,9 +115,8 @@ class TempoController(private val clockMs: () -> Long = { System.nanoTime() / 1_
             when {
                 !keepPrevious -> null
                 old != null && session?.finished == true -> Previous(old, ArrayList(inputs), appliedMs).also { _previousReport.value = null }
-                // Prepared again before it began (a ladder move changed by a late note): the same previous pass.
-                session?.started == false -> previous
-                else -> null
+                // The pass after it prepared again (a late note changed the ladder's move): the same previous pass.
+                else -> previous
             }
         seq = 0
         inputs.clear()
@@ -132,6 +131,19 @@ class TempoController(private val clockMs: () -> Long = { System.nanoTime() / 1_
     private fun fresh(): TempoSession {
         val u = setup!!
         return TempoSession(u.events, u.section, u.markedBpm, u.percent, u.countIn, tempoMap = u.tempoMap, minPercent = u.minPercent)
+    }
+
+    /** Drops the pass under way and makes the kept previous pass current again, finished as it was. */
+    @Synchronized
+    fun dropToPrevious() {
+        val p = previous ?: return
+        previous = null
+        setup = p.setup
+        inputs.clear()
+        inputs += p.inputs
+        appliedMs = p.endMs
+        session = fresh().also { s -> inputs.forEach { apply(s, it) } }.also { it.advance(p.endMs) }
+        publish(null, null)
     }
 
     @Synchronized

@@ -529,8 +529,12 @@ class AppCore(
                     opened = true
                     val r = tempo.report()
                     val run = ladderRun
+                    val done = lastLadder
                     if (run != null && r != null) {
                         ladderPassFinished(run, r)
+                    } else if (done != null) {
+                        // The finished session's last pass, current again after a dropped next pass.
+                        if (r != null) ladderRegraded(done, r)
                     } else {
                         _ui.update { it.copy(tempoReport = r) }
                         saved = r?.let { recordTempo(it, v.tempoPercent, null) }
@@ -1367,12 +1371,13 @@ class AppCore(
         recordLadder(run, record)
         val score = loaded
         if (run.ladder.finished || score == null) {
-            // A late note can finish the session while its next pass already runs: that pass is dropped.
-            if (ladderRun === run) {
-                if (tempo.view.value?.finished == true) stopTempoTicker() else stopTempo()
-            }
+            // A late note can finish the session while its next pass already runs: that pass is dropped and
+            // the finished one is current again, so later late notes still regrade it.
+            val dropNext = ladderRun === run && tempo.view.value?.finished != true
+            if (ladderRun === run) stopTempoTicker()
             ladderRun = null
             lastLadder = run
+            if (dropNext) tempo.dropToPrevious()
             val stars = Stars.forTempo(run.passes.sumOf { it.totalEvents }, run.passes.sumOf { it.firstTryEvents }, true)
             val errors =
                 run.passes

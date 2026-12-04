@@ -220,6 +220,10 @@ class LadderRegressionTest {
                     .single { it.ladder != null && it.id != "old" }
             assertEquals(2, entry.cleanPasses)
             assertTrue(entry.ladder!!.complete)
-            assertEquals(null, run.core.tempo.view.value)
+            assertTrue(
+                "the finished pass is current again",
+                run.core.tempo.view.value!!
+                    .finished,
+            )
         }
 }
