@@ -310,6 +310,10 @@ fun PracticeSettingsCard(
                             )
                         }
                     }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Tempo ladder", Modifier.weight(1f))
+                        Switch(checked = state.tempoLadder, onCheckedChange = core::setTempoLadder, modifier = Modifier.testTag("$tagPrefix-ladder"))
+                    }
                 }
             }
         }

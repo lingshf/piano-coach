@@ -141,6 +141,57 @@ object PracticeHistory {
         )
     }
 
+    /**
+     * A tempo ladder session (R11.7) over its finished [passes]: counts, timing and measure errors summed,
+     * stars by R9 tempo mode over all passes together; null before the first finished pass.
+     */
+    fun ladderEntry(
+        id: String,
+        scoreId: String,
+        scoreTitle: String,
+        hands: HandSelection,
+        section: Section?,
+        ladder: LadderRecord,
+        passes: List<TempoReport>,
+        finishedAtMs: Long,
+    ): HistoryEntry? {
+        val done = passes.filter { it.finished }
+        if (done.isEmpty()) return null
+        val total = done.sumOf { it.totalEvents }
+        val firstTry = done.sumOf { it.firstTryEvents }
+        return HistoryEntry(
+            id = id,
+            scoreId = scoreId,
+            scoreTitle = scoreTitle,
+            hands = hands,
+            section = section,
+            goal = 0,
+            passes = done.size,
+            cleanPasses = done.count { TempoLadder.clean(it.wrongNoteCount, it.timing.missed) },
+            goalReached = ladder.complete,
+            accuracy = if (total == 0) 0.0 else done.sumOf { it.accuracy * it.totalEvents } / total,
+            wrongNotes = done.sumOf { it.wrongNoteCount },
+            finishedAtMs = finishedAtMs,
+            durationMs = done.sumOf { it.elapsedMs }.roundToLong(),
+            stars = Stars.forTempo(total, firstTry, true),
+            tempoPercent = ladder.target,
+            timing =
+                TimingCounts(
+                    done.sumOf { it.timing.onTime },
+                    done.sumOf { it.timing.early },
+                    done.sumOf { it.timing.late },
+                    done.sumOf { it.timing.missed },
+                ),
+            measureMistakes =
+                done
+                    .flatMap { it.measureErrors }
+                    .groupBy { it.measure }
+                    .map { (m, e) -> MeasureErrors(m, e.sumOf { it.errors }) }
+                    .sortedBy { it.measure },
+            ladder = ladder,
+        )
+    }
+
     /** [entries] plus [entry]; only the newest [MAX_ENTRIES] are kept. */
     fun add(
         entries: List<HistoryEntry>,

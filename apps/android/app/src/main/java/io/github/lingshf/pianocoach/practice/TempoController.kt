@@ -69,6 +69,7 @@ class TempoController(private val clockMs: () -> Long = { System.nanoTime() / 1_
         val percent: Int,
         val countIn: Int?,
         val tempoMap: List<TempoPoint>?,
+        val minPercent: Int,
     )
 
     private var setup: Setup? = null
@@ -90,11 +91,12 @@ class TempoController(private val clockMs: () -> Long = { System.nanoTime() / 1_
         tempoPercent: Int,
         countInBeats: Int? = null,
         tempoMap: List<TempoPoint>? = null,
+        minPercent: Int = TempoSession.MIN_PERCENT,
     ): TempoSession {
         seq = 0
         inputs.clear()
         appliedMs = Long.MIN_VALUE
-        setup = Setup(events, section, markedBpm, tempoPercent, countInBeats, tempoMap)
+        setup = Setup(events, section, markedBpm, tempoPercent, countInBeats, tempoMap, minPercent)
         return fresh().also {
             session = it
             publish(null, null)
@@ -103,7 +105,7 @@ class TempoController(private val clockMs: () -> Long = { System.nanoTime() / 1_
 
     private fun fresh(): TempoSession {
         val u = setup!!
-        return TempoSession(u.events, u.section, u.markedBpm, u.percent, u.countIn, tempoMap = u.tempoMap)
+        return TempoSession(u.events, u.section, u.markedBpm, u.percent, u.countIn, tempoMap = u.tempoMap, minPercent = u.minPercent)
     }
 
     @Synchronized

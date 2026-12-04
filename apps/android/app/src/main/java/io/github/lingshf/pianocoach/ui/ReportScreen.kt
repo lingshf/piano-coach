@@ -67,6 +67,7 @@ fun ReportScreen(
 @Composable
 fun TempoReportScreen(
     report: TempoReport,
+    ladder: LadderSummary?,
     bestBefore: Int?,
     hotspots: List<MeasureErrors>,
     canPractiseHotspots: Boolean,
@@ -75,8 +76,18 @@ fun TempoReportScreen(
     onBack: () -> Unit,
     onClose: () -> Unit,
 ) {
-    val title = if (report.finished) "Tempo run finished" else "Tempo report"
-    ReportFrame("tempoReport", title, Stars.of(report), bestBefore, hotspots, canPractiseHotspots, onAgain, onMeasures, onBack, onClose) {
+    val title =
+        when {
+            ladder != null -> "Tempo ladder finished"
+            report.finished -> "Tempo run finished"
+            else -> "Tempo report"
+        }
+    val stars = ladder?.stars ?: Stars.of(report)
+    ReportFrame("tempoReport", title, stars, bestBefore, hotspots, canPractiseHotspots, onAgain, onMeasures, onBack, onClose) {
+        if (ladder != null) {
+            Text(ladder.text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("ladderReached"))
+            Text("Last pass", style = MaterialTheme.typography.labelLarge)
+        }
         TempoReportBody(report)
     }
 }
