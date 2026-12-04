@@ -33,7 +33,9 @@ public sealed partial class MainWindow : Window
     private FakePiano? _connectedFake;
     private PianoOut? _connectedOut;
     private MidiDeviceEntry? _connectedDevice;
-    private bool _connecting;
+    /// <summary>The device a connect is waiting for, if any; another pick can still be connected, and Disconnect gives up the wait.</summary>
+    private MidiDeviceEntry? _connectingDevice;
+    private int _connectAttempt;
     // Why the connected piano's MIDI out stopped working (the demo then plays on the PC), else null.
     private string? _connectedOutFault;
 
@@ -1489,7 +1491,8 @@ public sealed partial class MainWindow : Window
             }
             else if (_input.Connected is null)
             {
-                DeviceStatus.Text = $"{found.Count - 1} MIDI device(s) found. Pick one and press Connect.";
+                DeviceStatus.Text = $"{found.Count - 1} MIDI device(s) found. Pick one and press Connect."
+                    + (_connectingDevice is { } waiting ? $" Still connecting to {waiting}; Disconnect stops that." : "");
             }
         }
         finally
@@ -1499,19 +1502,21 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Connect is only offered for a picked device that is not the connected one; while the picked device is connected
-    /// the button says so (and names it) and Disconnect is the action.
+    /// Connect is offered for any picked device that is not connected and not being connected; while the picked device is
+    /// connected the button says so (and names it) and Disconnect is the action. While a connect waits, Disconnect gives
+    /// it up and picking another device lets Connect switch to it.
     /// </summary>
     private void UpdateConnectButton()
     {
         var picked = DeviceBox.SelectedItem as MidiDeviceEntry;
         var isConnected = picked is not null && picked == _connectedDevice;
-        ConnectButton.Content = isConnected ? "Connected ✓" : "Connect";
-        ConnectButton.IsEnabled = !_connecting && picked is not null && !isConnected;
+        var isConnecting = picked is not null && picked == _connectingDevice;
+        ConnectButton.Content = isConnected ? "Connected ✓" : isConnecting ? "Connecting…" : "Connect";
+        ConnectButton.IsEnabled = picked is not null && !isConnected && !isConnecting;
         var name = _connectedDevice is { } d ? $"Connected to {d}" : "Not connected";
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(ConnectButton, name);
         ToolTipService.SetToolTip(ConnectButton, isConnected ? name : _connectedDevice is null ? "Connect to the picked device" : $"{name}; Connect switches to the picked device");
-        DisconnectButton.IsEnabled = _connectedDevice is not null;
+        DisconnectButton.IsEnabled = _connectedDevice is not null || _connectingDevice is not null;
         UpdateDevicePill();
     }
 
@@ -1522,7 +1527,8 @@ public sealed partial class MainWindow : Window
             DeviceStatus.Text = "Pick a device first.";
             return;
         }
-        _connecting = true;
+        var attempt = ++_connectAttempt;
+        _connectingDevice = device;
         UpdateConnectButton();
         DeviceStatus.Text = $"Connecting to {device}…";
         StopDemoOnPiano("switching device");
@@ -1559,15 +1565,22 @@ public sealed partial class MainWindow : Window
             MidiActivity.Text = device.Kind == MidiDeviceKind.ComputerKeyboard ? "Waiting for notes… press a letter key." : "Waiting for notes… play a key on the piano.";
             Notice.IsOpen = false;
         }
-        catch (Exception ex) when (ex is InvalidOperationException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
+        catch (Exception ex) when (ex is InvalidOperationException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException or TimeoutException)
         {
             ForgetClosedOut(previousOut);
             _connectedDevice = null;
-            DeviceStatus.Text = "Could not connect: " + ex.Message;
+            var why = ex is TimeoutException
+                ? $"{device} did not answer within {MidiInputService.OpenTimeout(device)?.TotalSeconds:0} seconds. Check that the piano is on and near this PC, turn its Bluetooth off and on, then press Find devices and try again."
+                : ex.Message;
+            DeviceStatus.Text = $"Could not connect to {device}: {why}";
+            Show(InfoBarSeverity.Error, $"Could not connect to {device}", why);
         }
         finally
         {
-            _connecting = false;
+            if (attempt == _connectAttempt)
+            {
+                _connectingDevice = null;
+            }
             UpdateConnectButton();
         }
     }
