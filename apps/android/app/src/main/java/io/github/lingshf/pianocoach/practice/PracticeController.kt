@@ -113,6 +113,10 @@ class PracticeController(private val clockMs: () -> Long = { System.nanoTime() /
         return result
     }
 
+    /** A chunked session with a note played and not finished: setting edits wait for its next start (R12.6). */
+    val chunksUnderWay: Boolean
+        @Synchronized get() = chunks?.let { started && !it.finished } ?: false
+
     /** The chunked session's record (R12.8), or null when it is not chunked. */
     @Synchronized fun chunksRecord(): ChunksRecord? = chunks?.record()
 

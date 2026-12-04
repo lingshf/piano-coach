@@ -232,8 +232,8 @@ fewer measures are one chunk) (R12). The steps are chunk 1, then each next chunk
 section) after the goal; it never moves back. A session ends after 100 passes. The status line shows
 "Chunk 3 of 7 · m. 1–4 · Pass 2" (passes per step); moving on shows only the finished pass. Restart
 goes back to step 1. The report and stars cover every pass of the session, and History saves each
-step's visits. Turning the setting on or off applies at the next start; a run already played keeps
-going as it is.
+step's visits. Turning the setting on or off, or changing the section, hands or goal, applies at the
+next start; a run already played keeps going as it is.
 
 ## Your own scores
 
