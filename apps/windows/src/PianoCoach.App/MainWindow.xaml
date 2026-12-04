@@ -70,6 +70,8 @@
                             <x:String>Right</x:String>
                             <x:String>Left</x:String>
                         </ComboBox>
+                        <!-- R13.2: while hands in turn is on, the hands choice is kept but shown as "In turn". -->
+                        <TextBox x:Name="HandsInTurnBox" AutomationProperties.AutomationId="HandsInTurnBox" Header="Hands (H)" Text="In turn" IsReadOnly="True" Visibility="Collapsed" HorizontalAlignment="Stretch" />
                         <StackPanel Spacing="4">
                             <CheckBox x:Name="SectionCheck" AutomationProperties.AutomationId="SectionCheck" Content="Section ([ and ] set it at the current measure)" Click="OnSettingsChanged" />
                             <StackPanel Orientation="Horizontal" Spacing="8">
@@ -89,8 +91,10 @@
                             <NumberBox x:Name="TempoBox" AutomationProperties.AutomationId="TempoBox" Header="Tempo %" Value="100" Minimum="50" Maximum="120" SmallChange="5" LargeChange="10" Width="110"
                                        SpinButtonPlacementMode="Compact" ValueChanged="OnSettingsChanged" ToolTipService.ToolTip="Percent of the score's marked tempo (50–120)" />
                         </StackPanel>
-                        <CheckBox x:Name="ChunksCheck" AutomationProperties.AutomationId="ChunksCheck" Content="Practise in chunks" Click="OnSettingsChanged"
+                        <CheckBox x:Name="ChunksCheck" AutomationProperties.AutomationId="ChunksCheck" Content="Practise in chunks" Click="OnPractiseKindClick"
                                   ToolTipService.ToolTip="Learn the section two measures at a time, joining the pieces as you go" />
+                        <CheckBox x:Name="HandsInTurnCheck" AutomationProperties.AutomationId="HandsInTurnCheck" Content="Hands in turn" Click="OnPractiseKindClick"
+                                  ToolTipService.ToolTip="Learn the section with the right hand, then the left, then both" />
                         <CheckBox x:Name="MetronomeCheck" AutomationProperties.AutomationId="MetronomeCheck" Content="Metronome" IsChecked="True" />
                         <CheckBox x:Name="LadderCheck" AutomationProperties.AutomationId="LadderCheck" Content="Tempo ladder" Visibility="Collapsed" Click="OnSettingsChanged"
                                   ToolTipService.ToolTip="Passes one after another from 60 % of the tempo up to 100 %: two clean passes in a row move up, two with mistakes move down" />

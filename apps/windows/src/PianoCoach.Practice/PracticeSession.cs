@@ -39,12 +39,29 @@ public sealed class PracticeSession
             throw new ArgumentException("The section has no expected events.", nameof(section));
         }
 
+        TotalEvents = Events.Count;
         if (chunked)
         {
             ChunkSteps = Chunks.Steps(Events);
             _stepPasses.Add((0, 0));
         }
     }
+
+    private PracticeSession(IReadOnlyList<HandStage> stages, Section? section, int goal)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(goal, 1);
+        Section = section;
+        Goal = goal;
+        HandStages = stages;
+        Events = stages[0].Events;
+        TotalEvents = stages[^1].Events.Count;
+        _stepPasses.Add((0, 0));
+    }
+
+    /// <summary>A session that practises <paramref name="section"/> with the right hand, the left, then both (R13).</summary>
+    public static PracticeSession InTurn(IReadOnlyList<PracticeEvent> both, IReadOnlyList<PracticeEvent> right, IReadOnlyList<PracticeEvent> left,
+        Section? section = null, int goal = DefaultGoal) =>
+        new(HandsInTurn.Stages(both, right, left, section), section, goal);
 
     /// <summary>Semitones around an ornament's main note that are ignored (R8.8).</summary>
     public const int OrnamentRange = 2;
@@ -53,8 +70,11 @@ public sealed class PracticeSession
 
     private static bool NearOrnament(int pitch, IEnumerable<int> ornaments) => ornaments.Any(o => Math.Abs(pitch - o) <= OrnamentRange);
 
-    /// <summary>The section's expected events, in order.</summary>
-    public IReadOnlyList<PracticeEvent> Events { get; }
+    /// <summary>The expected events being practised, in order: the section's, or the current hands-in-turn stage's.</summary>
+    public IReadOnlyList<PracticeEvent> Events { get; private set; }
+
+    /// <summary>The events the report counts: the section's, with both hands when practising hands in turn (R13.7).</summary>
+    public int TotalEvents { get; }
     public Section? Section { get; }
     public int Goal { get; private set; }
 
@@ -76,8 +96,18 @@ public sealed class PracticeSession
     /// <summary>The current step of a chunked session; null when not practising in chunks.</summary>
     public ChunkStep? Step => ChunkSteps?[_stepIndex];
 
-    /// <summary>The clean passes in a row the current pass range needs: R12.4 when chunked, else the goal.</summary>
-    public int Needed => ChunkSteps is { } steps ? Chunks.Needed(_stepIndex + 1, steps.Count, Goal) : Goal;
+    /// <summary>The stages of a hands-in-turn session (R13.1), or null when not practising hands in turn.</summary>
+    public IReadOnlyList<HandStage>? HandStages { get; }
+
+    /// <summary>The current stage of a hands-in-turn session; null when not practising hands in turn.</summary>
+    public HandStage? Stage => HandStages?[_stepIndex];
+
+    private bool Stepped => ChunkSteps is not null || HandStages is not null;
+
+    private int StepCount => ChunkSteps?.Count ?? HandStages?.Count ?? 1;
+
+    /// <summary>The clean passes in a row the current pass range needs: R12.4 / R13.3 for a step or stage, else the goal.</summary>
+    public int Needed => Chunks.Needed(_stepIndex + 1, StepCount, Goal);
 
     private int FirstIndex => Step?.FirstEvent ?? 0;
     private int LastIndex => Step?.LastEvent ?? Events.Count - 1;
@@ -174,13 +204,13 @@ public sealed class PracticeSession
         _wrongInPass = 0;
         _carry.Clear();
         CurrentIndex = FirstIndex;
-        if (ChunkSteps is not null)
+        if (Stepped)
         {
             var (passes, cleanPasses) = _stepPasses[_stepIndex];
             _stepPasses[_stepIndex] = (passes + 1, cleanPasses + (clean ? 1 : 0));
         }
 
-        var last = ChunkSteps is null || _stepIndex == ChunkSteps.Count - 1;
+        var last = _stepIndex == StepCount - 1;
         if (last && Streak >= Goal)
         {
             GoalReached = true;
@@ -195,10 +225,14 @@ public sealed class PracticeSession
 
         if (!last && Streak >= Needed)
         {
-            // R12.4: move on to the next step; its streak starts again.
+            // R12.4, R13.3: move on to the next step or stage; its streak starts again.
             _stepIndex++;
             _stepPasses.Add((0, 0));
             Streak = 0;
+            if (HandStages is { } stages)
+            {
+                Events = stages[_stepIndex].Events;
+            }
         }
 
         CurrentIndex = FirstIndex;
@@ -238,13 +272,13 @@ public sealed class PracticeSession
     }
 
     /// <summary>Changes the clean-pass goal without losing progress; it is checked when the current pass ends.
-    /// A chunked session keeps its goal (R12.6: settings apply to the next start).</summary>
+    /// A chunked or hands-in-turn session keeps its goal (R12.6, R13.5: settings apply to the next start).</summary>
     public void SetGoal(int goal)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(goal, 1);
-        if (ChunkSteps is not null)
+        if (Stepped)
         {
-            throw new InvalidOperationException("A chunked session keeps its goal; a new goal applies to the next start (R12.6).");
+            throw new InvalidOperationException("A chunked or hands-in-turn session keeps its goal; a new goal applies to the next start (R12.6, R13.5).");
         }
 
         if (!Finished)
@@ -267,9 +301,14 @@ public sealed class PracticeSession
         _elapsedMs = 0;
         _stepIndex = 0;
         _stepPasses.Clear();
-        if (ChunkSteps is not null)
+        if (Stepped)
         {
             _stepPasses.Add((0, 0));
+        }
+
+        if (HandStages is { } stages)
+        {
+            Events = stages[0].Events;
         }
 
         CurrentIndex = 0;
@@ -283,7 +322,7 @@ public sealed class PracticeSession
         var elapsed = _elapsedMs + (_runningSince is { } since ? Math.Max(0, timeMs - since) : 0);
         var accuracy = _completedEvents == 0 ? 1.0 : (double)_firstTryEvents / _completedEvents;
         return new PracticeReport(
-            Events.Count, _completedEvents, _firstTryEvents, accuracy, _wrongNoteCount, elapsed,
+            TotalEvents, _completedEvents, _firstTryEvents, accuracy, _wrongNoteCount, elapsed,
             Streak, GoalReached, Finished,
             [.. _passes], [.. _wrongNotes],
             [.. _measureErrors.Select(kv => new MeasureErrors(kv.Key, kv.Value))]);
@@ -292,6 +331,11 @@ public sealed class PracticeSession
     /// <summary>R12.8: the saved chunks, one entry per step reached; null when not practising in chunks.</summary>
     public ChunksRecord? ChunksRecord() => ChunkSteps is not { } steps ? null : new ChunksRecord(
         [.. _stepPasses.Select((s, k) => new ChunkStepRecord(k + 1, steps[k].From, steps[k].To, s.Passes, s.Clean))],
+        GoalReached);
+
+    /// <summary>R13.7: the saved stages, one entry per stage reached; null when not practising hands in turn.</summary>
+    public HandsInTurnRecord? HandsRecord() => HandStages is not { } stages ? null : new HandsInTurnRecord(
+        [.. _stepPasses.Select((s, k) => new HandStageRecord(k + 1, stages[k].Hands, s.Passes, s.Clean))],
         GoalReached);
 
     private void StopClock(long timeMs)

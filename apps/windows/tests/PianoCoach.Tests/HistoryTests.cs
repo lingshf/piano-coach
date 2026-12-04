@@ -567,4 +567,56 @@ public sealed class HistoryTests : IDisposable
 
         Assert.False(PracticeHistory.IsValid(entry with { Chunks = chunks }));
     }
+
+    [Fact]
+    public void AHandsInTurnSessionSavesTheStagesItReachedAndRoundTrips()
+    {
+        PracticeEvent[] right = [new(1, 1, [72], 0), new(1, 2, [74], 1)];
+        PracticeEvent[] left = [new(1, 1, [48], 0)];
+        PracticeEvent[] both = [new(1, 1, [48, 72], 0), new(1, 2, [74], 1)];
+        var session = PracticeSession.InTurn(both, right, left, goal: 1);
+        long t = 0;
+        foreach (var p in new[] { 72, 74, 48 })
+        {
+            session.Play(p, t++);
+        }
+
+        var entry = PracticeHistory.FromWait("h", "s", "S", "Both", null, 1, session.Report(t), T0, stopped: true, handsInTurn: session.HandsRecord());
+
+        Assert.NotNull(entry);
+        Assert.Equal(
+            [new HandStageRecord(1, "right", 1, 1), new HandStageRecord(2, "left", 1, 1), new HandStageRecord(3, "both", 0, 0)],
+            entry.HandsInTurn!.Stages);
+        Assert.Equal(2, entry.TotalEvents);
+        var back = PracticeHistory.Decode(PracticeHistory.Encode([entry])).Single();
+        Assert.Equal(entry.HandsInTurn.Stages, back.HandsInTurn!.Stages);
+        Assert.Contains("\"handsInTurn\"", PracticeHistory.Encode([entry]), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("hands")]
+    [InlineData("stageHands")]
+    [InlineData("order")]
+    [InlineData("passes")]
+    [InlineData("completed")]
+    [InlineData("chunks")]
+    [InlineData("empty")]
+    public void DamagedHandsInTurnIsRejected(string what)
+    {
+        var good = new HandsInTurnRecord([new HandStageRecord(1, "right", 2, 2), new HandStageRecord(2, "left", 1, 0)], false);
+        var entry = Entry("h", 1) with { Passes = 3, CleanPasses = 2, GoalReached = false };
+        Assert.True(PracticeHistory.IsValid(entry with { HandsInTurn = good }));
+        Assert.True(PracticeHistory.IsValid(entry with { Passes = 2, HandsInTurn = new([new HandStageRecord(1, "both", 2, 2)], false) }));
+        var bad = what switch
+        {
+            "hands" => entry with { Hands = "Right", HandsInTurn = good },
+            "stageHands" => entry with { HandsInTurn = good with { Stages = [good.Stages[0] with { Hands = "left" }, good.Stages[1]] } },
+            "order" => entry with { HandsInTurn = good with { Stages = [good.Stages[1], good.Stages[0]] } },
+            "passes" => entry with { Passes = 4, HandsInTurn = good },
+            "completed" => entry with { HandsInTurn = good with { Completed = true } },
+            "chunks" => entry with { HandsInTurn = good, Chunks = new ChunksRecord([new ChunkStepRecord(1, 1, 2, 3, 2)], false) },
+            _ => entry with { HandsInTurn = good with { Stages = [] } },
+        };
+        Assert.False(PracticeHistory.IsValid(bad));
+    }
 }

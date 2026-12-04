@@ -99,6 +99,10 @@ its toggle hides it (≥ 75 %).
    each next chunk alone and joined to all before it, the last step being the whole section. A step moves on quietly
    after min(2, goal) clean passes in a row; the whole section needs the goal. The progress text shows
    "Chunk 3 of 5 · m. 1–4 · Pass 6 …"; the report, stars and hotspots cover every pass, and History saves the steps reached.
+   **Hands in turn** (spec R13, wait mode only; it turns Practise in chunks off and vice versa) learns the section with
+   the right hand, then the left, then both. A one-hand stage moves on quietly after min(2, goal) clean passes in a row
+   and the other hand is not played; both hands need the goal. While it is on, Hands shows "In turn" and keeps the choice.
+   The progress text shows "Right hand · 1 of 3 · Pass 2 …"; the session is saved with both hands and the stages reached.
 5. **Demo** plays the selected hands at the chosen speed and highlights notes in orange. It never counts as a pass;
    practice input is ignored while it plays. With a piano connected the demo plays on the piano itself
    (USB MIDI out, or a write to the Bluetooth MIDI characteristic) and the PC stays silent; with none it plays on the

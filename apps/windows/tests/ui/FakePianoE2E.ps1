@@ -131,7 +131,7 @@ foreach ($id in 'NavHome', 'NavLibrary', 'NavRecords', 'NavSettings', 'ProfileBu
 foreach ($id in 'RestartButton', 'DemoButton', 'ProgressText', 'ReportText', 'LastResultText', 'KeyMapText', 'FollowButton', 'ScoreScroller',
     'TempoInfo', 'StartButton', 'PauseButton', 'ScoreAttribution', 'VerovioNotices', 'PracticeChip', 'PracticeMore', 'KeyboardToggle', 'ViewMore') { $PageOf[$id] = 'Practice' }
 # docs/ux.md practice screen: the settings are in the summary chip's flyout, the score tools in the ⋯ menu, zoom in the view flyout.
-foreach ($id in 'ScoreBox', 'HandsBox', 'GoalBox', 'SpeedBox', 'ModeBox', 'TempoBox', 'MetronomeCheck', 'LadderCheck', 'ChunksCheck', 'SectionCheck', 'FromBox', 'FromPassBox', 'ToBox',
+foreach ($id in 'ScoreBox', 'HandsBox', 'GoalBox', 'SpeedBox', 'ModeBox', 'TempoBox', 'MetronomeCheck', 'LadderCheck', 'ChunksCheck', 'HandsInTurnCheck', 'HandsInTurnBox', 'SectionCheck', 'FromBox', 'FromPassBox', 'ToBox',
     'SettingsDone', 'PendingNote') { $PageOf[$id] = 'PracticeSettings' }
 foreach ($id in 'ImportItem', 'OmrImportItem', 'QuickFixItem', 'DeleteScoreItem', 'FingeringItem') { $PageOf[$id] = 'PracticeMenu' }
 foreach ($id in 'ZoomResetButton', 'ZoomInButton', 'ZoomOutButton') { $PageOf[$id] = 'PracticeView' }
@@ -674,6 +674,30 @@ try {
     Check ($chunked.Count -eq 1 -and $chunked[0].chunks.completed -and $chunked[0].chunks.steps.Count -eq 3 -and $chunked[0].passes -eq 3) "the chunked session is saved with its three steps: $($chunked | ConvertTo-Json -Depth 4 -Compress)"
     (Find 'ChunksCheck').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
     Wait-Until { (Text 'ProgressText') -like 'Pass 1 in progress*' } 15 'wait mode without chunks' | Out-Null
+    # P5 hands in turn (R13): right hand, then left hand, then both, over the whole scale; with goal 1 each one-hand stage
+    # needs one clean pass. The left hand (C3, G2, F2 G2, C3) is played two octaves down. Turning it on turns chunks off.
+    (Find 'ChunksCheck').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    (Find 'HandsInTurnCheck').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    $chunksOff = (Find 'ChunksCheck').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState
+    $inTurn = (Wait-Until { Find 'HandsInTurnBox' } 10 'the In turn hands').GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value
+    Check ($chunksOff -eq 'Off' -and $inTurn -eq 'In turn') "hands in turn turns chunks off ($chunksOff) and shows the hands as $inTurn"
+    Wait-Until { (Text 'ProgressText') -like 'Right hand · 1 of 3 · Pass 1 in progress · clean streak 0/1 · measure 1, beat 1: C4' } 15 'the right-hand stage' | Out-Null
+    $chip = (Find 'PracticeChip').Current.Name
+    Check ($chip -like '*左右手轮流*') "the settings chip says hands in turn: $chip"
+    Type-Keys 'ASDFGHJKKJHGFDSA'
+    $left = Wait-Until { $t = Text 'ProgressText'; if ($t -like 'Left hand · 2 of 3 · Pass 2 in progress · clean streak 0/1 · measure 1, beat 1: C3') { $t } } 15 'the left-hand stage'
+    Check ([bool]$left) "a clean right-hand pass moves on quietly to the left hand, the cursor on its first note: $left / $(Text 'LastResultText')"
+    Type-Keys 'ZZKGFGKXX'
+    $both = Wait-Until { $t = Text 'ProgressText'; if ($t -like 'Both hands · 3 of 3 · Pass 3 in progress · clean streak 0/1 · measure 1, beat 1: C3 C4') { $t } } 15 'the both-hands stage'
+    Check ([bool]$both) "then both hands: $both"
+    Shot 'p5-hands-in-turn' -Settle 500
+    (Find 'HandsInTurnCheck').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    Wait-Until { (Text 'ProgressText') -like 'Pass 1 in progress*' } 15 'wait mode without hands in turn' | Out-Null
+    $turned = Wait-Until { $h = @(Saved-History | Where-Object { $_.handsInTurn }); if ($h.Count -eq 1) { $h } } 15 'the stopped hands-in-turn session to be saved'
+    $stages = @($turned[0].handsInTurn.stages | ForEach-Object { "$($_.hands):$($_.passes)/$($_.cleanPasses)" }) -join ','
+    Check ($turned[0].hands -eq 'Both' -and -not $turned[0].handsInTurn.completed -and $stages -eq 'right:1/1,left:1/1,both:0/0' -and $turned[0].passes -eq 2) "leaving it saves the stages reached with both hands: $stages"
+    $kept = (Find 'HandsBox').GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection()[0].Current.Name
+    Check ($kept -eq 'Right') "the hands choice is kept while hands in turn is on: $kept"
     Select-Item 'HandsBox' 'Both'
     (Find 'GoalBox').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern).SetValue(3)
 
@@ -1021,9 +1045,10 @@ try {
     #    restart; Clear all empties it.
     $tempoRow = Wait-Until { (History-Items) | Where-Object { $_ -like '* · Tempo 80% · * 1 early, 1 late, 1 missed*' } } 15 'the tempo run in the history'
     $rows = History-Items
-    Check ($rows.Count -eq 4) "the history lists the wait session, the computer-keyboard session, the chunked session and the tempo run: $($rows -join ' | ') (saved: $((Saved-History).Count))"
-    Check ((Saved-History).Count -eq 4) 'all four sessions are saved in history.json'
+    Check ($rows.Count -eq 5) "the history lists the wait session, the computer-keyboard session, the chunked session, the hands-in-turn session and the tempo run: $($rows -join ' | ') (saved: $((Saved-History).Count))"
+    Check ((Saved-History).Count -eq 5) 'all five sessions are saved in history.json'
     Check (@($rows | Where-Object { $_ -like '* · Wait, in chunks · goal reached*' }).Count -eq 1) 'the chunked session shows as practised in chunks'
+    Check (@($rows | Where-Object { $_ -like '* · Wait, hands in turn · stopped at the both hands stage after 2 passes, 2 clean*' }).Count -eq 1) 'the hands-in-turn session shows the stage it stopped at'
     Show-History
     Shot '10-history'
     $row = Wait-Until {
@@ -1032,8 +1057,8 @@ try {
     } 15 'the tempo row in the history list'
     $row.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
     Click 'DeleteHistoryButton'
-    Wait-Until { (History-Items).Count -eq 3 } 15 'the deleted session to leave the list' | Out-Null
-    Check (@(Saved-History | Where-Object mode -eq 'Tempo').Count -eq 0 -and (Saved-History).Count -eq 3) 'deleting a session removes it from the list and the file'
+    Wait-Until { (History-Items).Count -eq 4 } 15 'the deleted session to leave the list' | Out-Null
+    Check (@(Saved-History | Where-Object mode -eq 'Tempo').Count -eq 0 -and (Saved-History).Count -eq 4) 'deleting a session removes it from the list and the file'
     Stop-Process -Id $proc.Id
     $proc.WaitForExit()
     # A display.json of the wrong shape must not stop the app: it starts in the system theme and says so.
@@ -1056,7 +1081,7 @@ try {
     Remove-Item $displayFile
     Wait-Until { (History-Items).Count } 30 'the history after a restart' | Out-Null
     $kept = History-Items
-    Check ($kept.Count -eq 3 -and @($kept | Where-Object { $_ -like '* · Wait · *' }).Count -eq 2 -and @($kept | Where-Object { $_ -like '* · Wait, in chunks · *' }).Count -eq 1) "after a restart the history still holds the three wait sessions: $kept"
+    Check ($kept.Count -eq 4 -and @($kept | Where-Object { $_ -like '* · Wait · *' }).Count -eq 2 -and @($kept | Where-Object { $_ -like '* · Wait, in chunks · *' }).Count -eq 1 -and @($kept | Where-Object { $_ -like '* · Wait, hands in turn · *' }).Count -eq 1) "after a restart the history still holds the four wait sessions: $kept"
     Click 'ClearHistoryButton'
     Click 'PrimaryButton'
     Wait-Until { (Text 'HistoryStatus') -like 'No finished sessions*' } 15 'the history to be cleared' | Out-Null
