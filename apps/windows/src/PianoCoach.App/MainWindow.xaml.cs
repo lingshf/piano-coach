@@ -633,7 +633,31 @@ public sealed partial class MainWindow : Window
     }
     // ---- Practice ----
 
-    private Hands SelectedHands => HandsBox.SelectedIndex switch { 1 => Hands.Right, 2 => Hands.Left, _ => Hands.Both };
+    /// <summary>The hands practised: both while hands in turn is on (R13.2), otherwise the hands choice.</summary>
+    private Hands SelectedHands => HandsInTurnOn ? Hands.Both : HandsBox.SelectedIndex switch { 1 => Hands.Right, 2 => Hands.Left, _ => Hands.Both };
+
+    /// <summary>Hands in turn (R13) applies in wait mode only.</summary>
+    private bool HandsInTurnOn => !TempoMode && HandsInTurnCheck.IsChecked == true;
+
+    /// <summary>R13: hands in turn and practise in chunks are never on together; turning one on turns the other off.</summary>
+    private void OnPractiseKindClick(object sender, RoutedEventArgs e)
+    {
+        var other = ReferenceEquals(sender, ChunksCheck) ? HandsInTurnCheck : ChunksCheck;
+        if (sender is CheckBox { IsChecked: true })
+        {
+            other.IsChecked = false;
+        }
+
+        SyncHandsInTurn();
+        OnSettingsChanged(sender, e);
+    }
+
+    private void SyncHandsInTurn()
+    {
+        HandsInTurnCheck.Visibility = ChunksCheck.Visibility;
+        HandsBox.Visibility = HandsInTurnOn ? Visibility.Collapsed : Visibility.Visible;
+        HandsInTurnBox.Visibility = HandsInTurnOn ? Visibility.Visible : Visibility.Collapsed;
+    }
 
     private void OnSettingsChanged(object sender, object e)
     {
@@ -725,6 +749,10 @@ public sealed partial class MainWindow : Window
                     ? StartLadder(percent, p => new TempoSession(events, section, bpm, p, countIn, map, minPercent: 1))
                     : new TempoSession(events, section, bpm, percent, countIn, map);
             }
+            else if (HandsInTurnOn)
+            {
+                _session = PracticeSession.InTurn(events, HandEvents(Hands.Right), HandEvents(Hands.Left), section, goal);
+            }
             else
             {
                 _session = new PracticeSession(events, section, goal, chunked: ChunksCheck.IsChecked == true);
@@ -741,6 +769,7 @@ public sealed partial class MainWindow : Window
         }
 
         GoalBox.Visibility = ChunksCheck.Visibility = TempoMode ? Visibility.Collapsed : Visibility.Visible;
+        SyncHandsInTurn();
         MetronomeCheck.Visibility = TempoBox.Visibility = TempoMode ? Visibility.Visible : Visibility.Collapsed;
         SyncLadderVisibility();
         ResetPracticeView();
@@ -882,6 +911,7 @@ public sealed partial class MainWindow : Window
         }
 
         var step = _session.Step?.Step;
+        var stage = _session.Stage?.Stage;
         var result = _session.Play(pitch, time);
         _lastWrong = result == GradeResult.Wrong ? pitch : null;
         LastResultText.Text = result switch
@@ -889,6 +919,8 @@ public sealed partial class MainWindow : Window
             GradeResult.Wrong => $"Wrong note: {NoteName(pitch)}",
             // R12.7: moving on to the next chunk step is quiet: no banner, no sound.
             GradeResult.PassCompleted when _session.Step is { } s => s.Step != step ? $"Pass done. Next: {ChunkMeasures(s)}." : "Pass done. Back to the start of the chunk.",
+            // R13.6: moving on to the next hands stage is quiet too.
+            GradeResult.PassCompleted when _session.Stage is { } s && s.Stage != stage => $"Pass done. Next: {StageName(s).ToLowerInvariant()}.",
             GradeResult.PassCompleted => "Pass done. Back to the start of the section.",
             GradeResult.GoalReached => $"Goal reached: {_session.Goal} clean passes in a row!",
             GradeResult.PassLimitReached => $"Stopped after {PracticeSession.PassLimit} passes.",
@@ -939,10 +971,29 @@ public sealed partial class MainWindow : Window
         }
         var cur = _session.Finished ? null : _session.CurrentEvent;
         ProgressText.Text = (_session.Step is { } step ? $"Chunk {step.Step} of {_session.ChunkSteps!.Count} · {ChunkMeasures(step)} · " : "") +
+            (_session is { Stage: { } stage, HandStages.Count: > 1 } ? $"{StageName(stage)} · {stage.Stage} of {_session.HandStages!.Count} · " : "") +
             (cur is null ? $"Finished · clean streak {_session.Streak}/{_session.Needed}" : $"Pass {_session.Pass} in progress · clean streak {_session.Streak}/{_session.Needed}") +
             (cur is null ? "" : $" · {MeasureLabel(cur)}, beat {cur.Beat:0.##}: {string.Join(" ", cur.Pitches.Select(NoteName))}") +
             (_session.Paused ? " · paused" : "");
         ReportText.Text = FormatReport(_session.Report(Now));
+    }
+
+    /// <summary>R13.6: "Right hand", "Left hand" or "Both hands".</summary>
+    private static string StageName(HandStage stage) =>
+        stage.Hands switch { HandsInTurn.Right => "Right hand", HandsInTurn.Left => "Left hand", _ => "Both hands" };
+
+    /// <summary>The expected events of one hand, drawn like the practised ones (R13.1).</summary>
+    private List<PracticeEvent> HandEvents(Hands hands)
+    {
+        var events = new List<PracticeEvent>();
+        foreach (var ev in _score!.Timeline.ExpectedEvents(hands))
+        {
+            var pe = ToPractice(ev);
+            _drawn[pe] = ev;
+            events.Add(pe);
+        }
+
+        return events;
     }
 
     /// <summary>R12.7: "m. 1–4", the written measures of the step's first and last event.</summary>

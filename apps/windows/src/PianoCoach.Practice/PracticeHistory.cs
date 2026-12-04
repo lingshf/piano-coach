@@ -19,6 +19,7 @@ public sealed record TimingCounts(int OnTime, int Early, int Late, int Missed);
 /// counts (R5, R6.8) that stars are worked out from (R9); entries saved before they were kept have none.
 /// <paramref name="Ladder"/> is set for a tempo-ladder session (R11.7): its <paramref name="TempoPercent"/> is the target, its counts are summed over the passes.
 /// <paramref name="Chunks"/> is set for a wait-mode session practised in chunks (R12.8).
+/// <paramref name="HandsInTurn"/> is set for a wait-mode session practised hands in turn (R13.7), saved with both hands.
 /// <paramref name="MeasureMistakes"/> are the wrong notes per written measure in ascending order (R10.2), empty for a session without one and null in entries saved before they were kept.
 /// </summary>
 public sealed record HistoryEntry(
@@ -43,7 +44,8 @@ public sealed record HistoryEntry(
     int? FirstTryEvents = null,
     IReadOnlyList<MeasureMistakes>? MeasureMistakes = null,
     LadderRecord? Ladder = null,
-    ChunksRecord? Chunks = null);
+    ChunksRecord? Chunks = null,
+    HandsInTurnRecord? HandsInTurn = null);
 
 /// <summary>Practice history rules (R4.4): finished reports only, newest first, at most <see cref="MaxEntries"/>; never uploaded.</summary>
 public static class PracticeHistory
@@ -64,13 +66,13 @@ public static class PracticeHistory
     /// at least one completed pass (R4.4; its counts include the pass in progress, R9.1); otherwise null.
     /// </summary>
     public static HistoryEntry? FromWait(string id, string scoreId, string scoreTitle, string hands, Section? section, int goal,
-        PracticeReport report, DateTimeOffset finishedAt, bool stopped = false, ChunksRecord? chunks = null)
+        PracticeReport report, DateTimeOffset finishedAt, bool stopped = false, ChunksRecord? chunks = null, HandsInTurnRecord? handsInTurn = null)
     {
         ArgumentNullException.ThrowIfNull(report);
         return report.Finished || (stopped && report.Passes.Count >= 1)
             ? new HistoryEntry(id, scoreId, scoreTitle, PracticeMode.Wait, hands, section, goal, null, report.Passes.Count,
                 report.Passes.Count(p => p.Clean), report.GoalReached, report.Accuracy, report.WrongNoteCount, null, report.ElapsedMs, finishedAt,
-                report.TotalEvents, report.CompletedEvents, report.FirstTryEvents, MistakeHotspots.Of(report.MeasureErrors), Chunks: chunks)
+                report.TotalEvents, report.CompletedEvents, report.FirstTryEvents, MistakeHotspots.Of(report.MeasureErrors), Chunks: chunks, HandsInTurn: handsInTurn)
             : null;
     }
 
@@ -176,7 +178,18 @@ public static class PracticeHistory
             : e.Goal is null && e.TempoPercent is >= 50 and <= 120 && !e.GoalReached
                 && e.Timing is { OnTime: >= 0, Early: >= 0, Late: >= 0, Missed: >= 0 })
         && (e.Ladder is null || IsValidLadder(e.Ladder, e))
-        && (e.Chunks is null || IsValidChunks(e.Chunks, e));
+        && (e.Chunks is null || IsValidChunks(e.Chunks, e))
+        && (e.HandsInTurn is null || (e.Chunks is null && IsValidHandsInTurn(e.HandsInTurn, e)));
+
+    private static readonly string[] StageHands = [HandsInTurn.Right, HandsInTurn.Left, HandsInTurn.Both];
+
+    private static bool IsValidHandsInTurn(HandsInTurnRecord h, HistoryEntry e) =>
+        e.Mode == PracticeMode.Wait && e.Hands == "Both" && h.Stages is { Count: >= 1 and <= 3 } stages
+        && stages.Select((s, k) => s is not null && s.Stage == k + 1 && s.CleanPasses >= 0 && s.CleanPasses <= s.Passes
+            && (s.Passes >= 1 || (s.Passes == 0 && k == stages.Count - 1))).All(ok => ok)
+        && (stages.Select(s => s.Hands).SequenceEqual(StageHands.Take(stages.Count)) || stages is [{ Hands: HandsInTurn.Both }])
+        && stages.Sum(s => s.Passes) == e.Passes && h.Completed == e.GoalReached
+        && (!h.Completed || stages[^1].Hands == HandsInTurn.Both);
 
     private static bool IsValidChunks(ChunksRecord c, HistoryEntry e) =>
         e.Mode == PracticeMode.Wait && c.Steps is { Count: >= 1 } steps
