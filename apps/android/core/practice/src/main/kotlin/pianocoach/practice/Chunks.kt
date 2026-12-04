@@ -107,51 +107,31 @@ enum class ChunkMove(
  */
 class ChunkSession(
     val plan: ChunkPlan,
-    val passLimit: Int = PracticeSession.PASS_LIMIT,
-) {
+    override val passLimit: Int = PracticeSession.PASS_LIMIT,
+    /** The section's events, which [stepEvents] are taken from. */
+    private val events: List<ExpectedEvent> = emptyList(),
+) : StepProgress {
+    private val steps = StepCounter(plan.steps.map { it.needed }, passLimit)
+
     /** Index into [ChunkPlan.steps] of the step being played. */
-    var index = 0
-        private set
-    var passes = 0
-        private set
-    var streak = 0
-        private set
-    var finished = false
-        private set
-    var goalReached = false
-        private set
+    val index get() = steps.index
+    override val passes get() = steps.passes
+    val streak get() = steps.streak
+    override val finished get() = steps.finished
+    override val goalReached get() = steps.goalReached
     private val visits = mutableListOf(visit(0))
 
     val step: ChunkStep get() = plan.steps[index]
-    val last: Boolean get() = index == plan.steps.lastIndex
+    override val needed get() = step.needed
+    override val stepEvents: List<ExpectedEvent> get() = step.range.let { events.subList(it.firstEvent, it.lastEvent + 1) }
 
     /** Records a finished pass of the current step and moves (R12.4, R12.5). */
-    fun pass(clean: Boolean): ChunkMove {
+    override fun pass(clean: Boolean): ChunkMove {
         check(!finished) { "The chunked session has finished" }
-        passes++
         val v = visits.last()
         visits[visits.lastIndex] = v.copy(passes = v.passes + 1, cleanPasses = v.cleanPasses + if (clean) 1 else 0)
-        streak = if (clean) streak + 1 else 0
-        val move =
-            when {
-                last && streak >= step.needed -> ChunkMove.GOAL_REACHED
-                passes >= passLimit -> ChunkMove.PASS_LIMIT_REACHED
-                streak >= step.needed -> ChunkMove.NEXT
-                else -> ChunkMove.STAY
-            }
-        when (move) {
-            ChunkMove.GOAL_REACHED -> {
-                goalReached = true
-                finished = true
-            }
-            ChunkMove.PASS_LIMIT_REACHED -> finished = true
-            ChunkMove.NEXT -> {
-                index++
-                streak = 0
-                visits += visit(index)
-            }
-            ChunkMove.STAY -> {}
-        }
+        val move = steps.pass(clean)
+        if (move == ChunkMove.NEXT) visits += visit(index)
         return move
     }
 
@@ -159,7 +139,7 @@ class ChunkSession(
     fun record() = ChunksRecord(visits.toList(), goalReached)
 
     /** "Chunk 3 of 7 · m. 1–4" (R12.7); the caller adds the pass. */
-    fun text(): String {
+    override fun text(): String {
         val r = step.range
         val m = if (r.from == r.to) "m. ${r.from}" else "m. ${r.from}–${r.to}"
         return "Chunk ${step.step} of ${plan.steps.size} · $m"

@@ -44,6 +44,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import pianocoach.input.KeyEvent
+import pianocoach.practice.HandsPlan
 import pianocoach.practice.HistoryEntry
 import pianocoach.practice.Hotspots
 import pianocoach.practice.LadderRecord
@@ -170,6 +171,8 @@ data class AppUiState(
     val tempoLadder: Boolean = false,
     /** Practise in chunks (R12), wait mode only; applies at the next start. */
     val chunks: Boolean = false,
+    /** Hands in turn (R13), wait mode only, never on with [chunks]; applies at the next start. */
+    val handsInTurn: Boolean = false,
     /** The running ladder session's progress (R11.6), else null. */
     val ladder: LadderStatus? = null,
     /** The finished ladder session shown with [tempoReport] (R11.7). */
@@ -1118,12 +1121,12 @@ class AppCore(
 
     fun setHands(hands: HandSelection) {
         _ui.update { it.copy(hands = hands) }
-        if (!practice.chunksUnderWay) restartPractice()
+        if (!practice.stepsUnderWay) restartPractice()
     }
 
     fun setSection(section: Section?) {
         _ui.update { it.copy(section = section) }
-        if (!practice.chunksUnderWay) restartPractice()
+        if (!practice.stepsUnderWay) restartPractice()
     }
 
     /** Count-in bars for tempo mode (0..[MAX_COUNT_IN_BARS]); applies to the next run. */
@@ -1187,7 +1190,7 @@ class AppCore(
      * has none of theirs) and the hotspots' section, as a new session; mode and tempo stay.
      */
     fun practiseWorstMeasures() {
-        val target = hotspotTarget(reportHotspots(), _ui.value.hands) ?: return
+        val target = hotspotTarget(reportHotspots(), practiceHands(_ui.value)) ?: return
         dismissReport()
         practiseTarget(target)
     }
@@ -1253,14 +1256,14 @@ class AppCore(
     fun setGoal(goal: Int) {
         _ui.update { it.copy(goal = goal.coerceIn(1, 20)) }
         // A chunked run under way keeps its steps; the edit applies at its next start (R12.6).
-        if (!practice.chunksUnderWay) restartPractice()
+        if (!practice.stepsUnderWay) restartPractice()
     }
 
     /** The expected events of the selected hands and section, in order; empty while nothing is loaded. */
     fun sectionEvents(): List<ExpectedEvent> {
         val score = loaded ?: return emptyList()
         val s = _ui.value
-        val events = score.events(s.hands)
+        val events = score.events(practiceHands(s))
         return s.section?.select(events) ?: events
     }
 
@@ -1273,7 +1276,8 @@ class AppCore(
         val score = loaded ?: return
         startDeferred = false
         val s = _ui.value
-        val events = score.events(s.hands)
+        val hands = practiceHands(s)
+        val events = score.events(hands)
         val inSection = sectionEvents()
         // A new run starts at the section's start, so the view follows again.
         _ui.update { it.copy(report = null, tempoReport = null, following = true) }
@@ -1293,8 +1297,9 @@ class AppCore(
             }
             prepareTempo(score, s, inSection.first())
         } else {
-            practice.start(events, s.section, s.goal, chunked = s.chunks)
-            waitRun = s.selected?.let { info -> slot?.let { WaitRun(info, s.hands, s.section, s.goal, it) } }
+            val plan = if (s.handsInTurn) HandsPlan.of(score::events, s.section, s.goal) else null
+            practice.start(events, s.section, s.goal, chunked = s.chunks, hands = plan)
+            waitRun = s.selected?.let { info -> slot?.let { WaitRun(info, hands, s.section, s.goal, it) } }
         }
         follow(practiceEvent())
     }
@@ -1450,9 +1455,18 @@ class AppCore(
 
     /** Practise in chunks (R12): applies at the next start, so only a run with no note played yet restarts. */
     fun setChunks(on: Boolean) {
-        _ui.update { it.copy(chunks = on) }
+        _ui.update { it.copy(chunks = on, handsInTurn = it.handsInTurn && !on) }
         if (_ui.value.mode == PracticeMode.WAIT && practice.view.value?.started != true) restartPractice()
     }
+
+    /** Hands in turn (R13.2): turning it on turns chunks off; applies at the next start like [setChunks]. */
+    fun setHandsInTurn(on: Boolean) {
+        _ui.update { it.copy(handsInTurn = on, chunks = it.chunks && !on) }
+        if (_ui.value.mode == PracticeMode.WAIT && practice.view.value?.started != true) restartPractice()
+    }
+
+    /** The hands a wait run plays: both while hands in turn is on, whatever the kept choice (R13.2). */
+    fun practiceHands(s: AppUiState = _ui.value) = if (s.mode == PracticeMode.WAIT && s.handsInTurn) HandSelection.BOTH else s.hands
 
     fun setTempoPercent(percent: Int) {
         _ui.update { it.copy(tempoPercent = percent.coerceIn(TempoSession.MIN_PERCENT, TempoSession.MAX_PERCENT)) }
@@ -1785,7 +1799,7 @@ class AppCore(
                     report = report,
                     finishedAtMs = wallClockMs(),
                     stopped = true,
-                )?.copy(chunks = practice.chunksRecord())
+                )?.copy(chunks = practice.chunksRecord(), handsInTurn = practice.handsRecord())
                 ?: return null
         run.slot.entries = PracticeHistory.add(run.slot.entries, entry)
         run.slot.publish()
@@ -1813,7 +1827,7 @@ class AppCore(
                     goal = run?.goal ?: s.goal,
                     report = report,
                     finishedAtMs = wallClockMs(),
-                )?.copy(chunks = practice.chunksRecord())
+                )?.copy(chunks = practice.chunksRecord(), handsInTurn = practice.handsRecord())
                 ?: return
         _ui.update { it.copy(bestBefore = PracticeHistory.bestStars(slot.entries, entry.scoreId)) }
         slot.entries = PracticeHistory.add(slot.entries, entry)

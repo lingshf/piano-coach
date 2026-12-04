@@ -15,6 +15,7 @@ import io.github.lingshf.pianocoach.ui.FingerPick
 import io.github.lingshf.pianocoach.ui.PracticeMode
 import io.github.lingshf.pianocoach.ui.PracticeShortcut
 import io.github.lingshf.pianocoach.ui.Screen
+import io.github.lingshf.pianocoach.ui.settingsSummary
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -33,6 +34,8 @@ import org.junit.Test
 import pianocoach.input.KeyEvent
 import pianocoach.practice.ChunkVisit
 import pianocoach.practice.ChunksRecord
+import pianocoach.practice.HandsRecord
+import pianocoach.practice.HandsVisit
 import pianocoach.practice.HistoryEntry
 import pianocoach.practice.LadderRecord
 import pianocoach.practice.LadderStep
@@ -1605,5 +1608,55 @@ class AppCoreTest {
                 ChunksRecord(listOf(ChunkVisit(1, 1, 2, 2, 2), ChunkVisit(2, 3, 4, 2, 2), ChunkVisit(3, 1, 4, 2, 2)), true),
                 done.chunks,
             )
+        }
+
+    @Test
+    fun handsInTurnPlaysRightLeftThenBothAndSavesWithBothHands() =
+        runTest(UnconfinedTestDispatcher()) {
+            val h = harness(twinkle)
+            h.backend.finishLoad(twinkle)
+            runCurrent()
+            h.core.practise(twinkle.info)
+            h.core.setHands(HandSelection.LEFT)
+            h.core.setSection(Section(1, 4))
+            h.core.setGoal(2)
+            val view = { h.core.practice.view.value!! }
+            h.core.setChunks(true)
+            h.core.setHandsInTurn(true)
+            assertFalse("turning hands in turn on turns chunks off", h.core.ui.value.chunks)
+            assertEquals("Right hand · 1 of 3", view().chunk)
+            assertEquals(14, view().totalEvents)
+            assertEquals("In turn · Wait · m. 1–4", settingsSummary(h.core.ui.value))
+
+            chunkPass(h)
+            chunkPass(h, wrong = true)
+            chunkPass(h)
+            chunkPass(h)
+            assertEquals("Left hand · 2 of 3", view().chunk)
+            assertEquals(7, view().totalEvents)
+            assertEquals("the cursor goes to the stage's first event", 0, view().cursor)
+            repeat(2) { chunkPass(h) }
+            assertEquals("Both hands · 3 of 3", view().chunk)
+            repeat(2) { chunkPass(h) }
+            assertTrue(view().goalReached)
+            val report = h.core.ui.value.report!!
+            assertEquals("the both-hands section's events", 14, report.totalEvents)
+            assertEquals(8, report.passes.size)
+            val done =
+                h.core.history.value
+                    .single()
+            assertEquals(HandSelection.BOTH, done.hands)
+            assertEquals(1, done.wrongNotes)
+            assertEquals(
+                HandsRecord(
+                    listOf(HandsVisit(1, HandSelection.RIGHT, 4, 3), HandsVisit(2, HandSelection.LEFT, 2, 2), HandsVisit(3, HandSelection.BOTH, 2, 2)),
+                    true,
+                ),
+                done.handsInTurn,
+            )
+
+            h.core.setChunks(true)
+            assertFalse("turning chunks on turns hands in turn off", h.core.ui.value.handsInTurn)
+            assertEquals("the kept hands choice applies again", HandSelection.LEFT, h.core.practiceHands())
         }
 }

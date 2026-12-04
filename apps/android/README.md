@@ -235,6 +235,18 @@ goes back to step 1. The report and stars cover every pass of the session, and H
 step's visits. Turning the setting on or off, or changing the section, hands or goal, applies at the
 next start; a run already played keeps going as it is.
 
+### Hands in turn
+
+**Hands in turn** (under More, wait mode only, off by default) practises the section right hand,
+then left hand, then both hands (R13). Each one-hand stage covers the same span of beats as the
+both-hands section and moves on after min(2, goal) clean passes in a row; the both-hands stage needs
+the goal. The other hand is not played. If either hand has no notes in the span, there is a single
+both-hands stage and no stage text. Turning it on turns Practise in chunks off, and the other way
+round. The hands chips show "In turn" while it is on; the chosen hand is kept for when it is turned
+off. The status line shows "Right hand · 1 of 3 · Pass 2". The session is saved with both hands;
+the report and stars cover every pass, and History saves each stage's visits. Restart, the 100-pass
+limit and "applies at the next start" work as for chunks.
+
 ## Your own scores
 
 **Import score** (under the score list) opens the system file picker; choose a MusicXML file
