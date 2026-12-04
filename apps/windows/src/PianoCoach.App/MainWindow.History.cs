@@ -36,8 +36,10 @@ public sealed partial class MainWindow
                 ? (l.Reached is { } r ? $"reached {r}% of {l.Target}%" : "not yet reached the first step") + $" in {e.Passes} passes{(l.Complete ? ", complete" : "")}"
                 : e.Mode == PracticeMode.Tempo && e.Timing is { } t
                 ? $"{t.OnTime} on time, {t.Early} early, {t.Late} late, {t.Missed} missed"
+                : e.Chunks is { Completed: false } c
+                ? $"stopped at step {c.Steps.Count} after {e.Passes} passes, {e.CleanPasses} clean"
                 : e.GoalReached ? $"goal reached ({e.CleanPasses} of {e.Passes} passes clean)" : $"stopped after {e.Passes} passes, {e.CleanPasses} clean";
-            var mode = e.Ladder is not null ? $"Tempo ladder {e.TempoPercent}%" : e.Mode == PracticeMode.Tempo ? $"Tempo {e.TempoPercent}%" : "Wait";
+            var mode = e.Ladder is not null ? $"Tempo ladder {e.TempoPercent}%" : e.Mode == PracticeMode.Tempo ? $"Tempo {e.TempoPercent}%" : e.Chunks is not null ? "Wait, in chunks" : "Wait";
             var part = (e.Section is { } s ? $"m{s.From}–{s.To}" : "whole score") + (e.Hands == "Both" ? "" : $", {e.Hands.ToLowerInvariant()} hand");
             return $"{e.FinishedAt.ToLocalTime():yyyy-MM-dd HH:mm} · {e.ScoreTitle} ({part}) · {mode} · {result} · " +
                 $"{e.Accuracy:P0}, {e.WrongNotes} wrong, {(int)time.TotalMinutes}:{time.Seconds:00} · {Stars.Text(Stars.For(e))}";
@@ -66,7 +68,8 @@ public sealed partial class MainWindow
             : _tempo is { } tempo
             ? PracticeHistory.FromTempo(id, s.ScoreId, s.ScoreTitle, s.Hands, s.Section, tempo.TempoPercent, tempo.Report(_played.Watermark), DateTimeOffset.Now)
             : _session is { } session
-                ? PracticeHistory.FromWait(id, s.ScoreId, s.ScoreTitle, s.Hands, s.Section, s.Goal, session.Report(_played.Watermark), DateTimeOffset.Now)
+                ? PracticeHistory.FromWait(id, s.ScoreId, s.ScoreTitle, s.Hands, s.Section, s.Goal, session.Report(_played.Watermark), DateTimeOffset.Now,
+                    chunks: session.ChunksRecord())
                 : null;
         if (entry is null)
         {
@@ -152,7 +155,7 @@ public sealed partial class MainWindow
         var entry = _ladder is not null ? LadderEntry(s)
             : _tempo is null && _session is { Finished: false } session
                 ? PracticeHistory.FromWait(Guid.NewGuid().ToString("N"), s.ScoreId, s.ScoreTitle, s.Hands, s.Section, s.Goal,
-                    session.Report(_played.Watermark), DateTimeOffset.Now, stopped: true)
+                    session.Report(_played.Watermark), DateTimeOffset.Now, stopped: true, chunks: session.ChunksRecord())
                 : null;
         if (entry is null || s.Store is not { } store)
         {

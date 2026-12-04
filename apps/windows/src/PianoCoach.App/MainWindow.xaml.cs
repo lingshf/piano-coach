@@ -727,7 +727,7 @@ public sealed partial class MainWindow : Window
             }
             else
             {
-                _session = new PracticeSession(events, section, goal);
+                _session = new PracticeSession(events, section, goal, chunked: ChunksCheck.IsChecked == true);
             }
 
             if (Notice.Title == NothingToPractice)
@@ -740,7 +740,7 @@ public sealed partial class MainWindow : Window
             Show(InfoBarSeverity.Warning, NothingToPractice, ex.Message);
         }
 
-        GoalBox.Visibility = TempoMode ? Visibility.Collapsed : Visibility.Visible;
+        GoalBox.Visibility = ChunksCheck.Visibility = TempoMode ? Visibility.Collapsed : Visibility.Visible;
         MetronomeCheck.Visibility = TempoBox.Visibility = TempoMode ? Visibility.Visible : Visibility.Collapsed;
         SyncLadderVisibility();
         ResetPracticeView();
@@ -881,11 +881,14 @@ public sealed partial class MainWindow : Window
             return;
         }
 
+        var step = _session.Step?.Step;
         var result = _session.Play(pitch, time);
         _lastWrong = result == GradeResult.Wrong ? pitch : null;
         LastResultText.Text = result switch
         {
             GradeResult.Wrong => $"Wrong note: {NoteName(pitch)}",
+            // R12.7: moving on to the next chunk step is quiet: no banner, no sound.
+            GradeResult.PassCompleted when _session.Step is { } s => s.Step != step ? $"Pass done. Next: {ChunkMeasures(s)}." : "Pass done. Back to the start of the chunk.",
             GradeResult.PassCompleted => "Pass done. Back to the start of the section.",
             GradeResult.GoalReached => $"Goal reached: {_session.Goal} clean passes in a row!",
             GradeResult.PassLimitReached => $"Stopped after {PracticeSession.PassLimit} passes.",
@@ -935,11 +938,15 @@ public sealed partial class MainWindow : Window
             return;
         }
         var cur = _session.Finished ? null : _session.CurrentEvent;
-        ProgressText.Text = (cur is null ? $"Finished · clean streak {_session.Streak}/{_session.Goal}" : $"Pass {_session.Pass} in progress · clean streak {_session.Streak}/{_session.Goal}") +
+        ProgressText.Text = (_session.Step is { } step ? $"Chunk {step.Step} of {_session.ChunkSteps!.Count} · {ChunkMeasures(step)} · " : "") +
+            (cur is null ? $"Finished · clean streak {_session.Streak}/{_session.Needed}" : $"Pass {_session.Pass} in progress · clean streak {_session.Streak}/{_session.Needed}") +
             (cur is null ? "" : $" · {MeasureLabel(cur)}, beat {cur.Beat:0.##}: {string.Join(" ", cur.Pitches.Select(NoteName))}") +
             (_session.Paused ? " · paused" : "");
         ReportText.Text = FormatReport(_session.Report(Now));
     }
+
+    /// <summary>R12.7: "m. 1–4", the written measures of the step's first and last event.</summary>
+    private static string ChunkMeasures(ChunkStep step) => step.From == step.To ? $"m. {step.From}" : $"m. {step.From}–{step.To}";
 
     private void UpdateHighlights()
     {

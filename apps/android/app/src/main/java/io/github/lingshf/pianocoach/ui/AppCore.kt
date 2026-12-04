@@ -24,6 +24,7 @@ import io.github.lingshf.pianocoach.score.UnreadableFingeringException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -330,16 +331,26 @@ class AppCore(
 
     /** A tempo ladder session (R11): its passes so far, saved after each one under one history id. */
     private class LadderRun(
-        val ladder: TempoLadder,
+        val target: Int,
+        val start: Int,
         val info: ScoreInfo,
         val hands: HandSelection,
         val section: Section?,
     ) {
         val id: String = UUID.randomUUID().toString()
+        var ladder = TempoLadder(target, start)
         val passes = mutableListOf<TempoReport>()
+
+        /** Replays the passes, after a late note regraded one (R6.4). */
+        fun replay() {
+            ladder = TempoLadder(target, start).also { l -> passes.forEach { l.pass(TempoLadder.clean(it.wrongNoteCount, it.timing.missed)) } }
+        }
     }
 
     private var ladderRun: LadderRun? = null
+
+    /** The finished ladder session whose report is shown, still regraded by late notes. */
+    private var lastLadder: LadderRun? = null
 
     /** Measures of the pieces loaded in this session, by history id, to check History's hotspots (R10.4). */
     private val pieceMeasures = mutableMapOf<String, List<Int>>()
@@ -390,7 +401,9 @@ class AppCore(
         val removedEntries = mutableSetOf<String>()
 
         fun publish() {
-            if (slot === this) _history.value = entries
+            if (slot !== this) return
+            _history.value = entries
+            reResolveReadyLadder()
         }
     }
 
@@ -526,10 +539,21 @@ class AppCore(
                     }
                 } else if (_ui.value.tempoReport != null) {
                     val r = tempo.report()
+                    val done = lastLadder
+                    if (done != null) {
+                        if (r != null) ladderRegraded(done, r)
+                        return@collect
+                    }
                     _ui.update { if (it.tempoReport != null) it.copy(tempoReport = r) else it }
                     val id = saved
                     if (r != null && id != null) recordTempo(r, v.tempoPercent, id)
                 }
+            }
+        }
+        scope.launch {
+            tempo.previousReport.collect { r ->
+                val run = ladderRun
+                if (r != null && run != null && run.passes.isNotEmpty()) ladderRegraded(run, r)
             }
         }
         scope.launch {
@@ -562,6 +586,7 @@ class AppCore(
         val sel = ++selection
         loaded = null
         ladderRun = null
+        lastLadder = null
         startDeferred = false
         practice.stop()
         stopTempo()
@@ -1238,6 +1263,7 @@ class AppCore(
         saveStoppedPractice()
         stopDemo()
         ladderRun = null
+        lastLadder = null
         _ui.update { it.copy(ladder = null, ladderReport = null) }
         val score = loaded ?: return
         startDeferred = false
@@ -1258,7 +1284,7 @@ class AppCore(
             val info = s.selected
             if (s.tempoLadder && info != null) {
                 val start = TempoLadder.startStep(slot?.entries.orEmpty(), historyId(info))
-                ladderRun = LadderRun(TempoLadder(s.tempoPercent, start), info, s.hands, s.section)
+                ladderRun = LadderRun(s.tempoPercent, start, info, s.hands, s.section)
             }
             prepareTempo(score, s, inSection.first())
         } else {
@@ -1279,6 +1305,7 @@ class AppCore(
         score: LoadedScore,
         s: AppUiState,
         first: ExpectedEvent,
+        keepPrevious: Boolean = false,
     ) {
         // Clicks per bar of the section's first measure: the count-in is whole bars of them and they set the accents.
         val bar =
@@ -1294,6 +1321,7 @@ class AppCore(
             bar * s.countInBars,
             score.tempoMap,
             minPercent = if (ladder != null) 1 else TempoSession.MIN_PERCENT,
+            keepPrevious = keepPrevious,
         )
         _ui.update { it.copy(ladder = ladder?.let { l -> LadderStatus(l.passes + 1, l.percent, l.step) }) }
     }
@@ -1308,11 +1336,45 @@ class AppCore(
     ) {
         run.passes += report
         run.ladder.pass(TempoLadder.clean(report.wrongNoteCount, report.timing.missed))
+        ladderMoved(run, report, nextPass = true)
+    }
+
+    /**
+     * A late note regraded the last finished pass of [run] (R6.4): its clean state, the move, the saved
+     * record and the report follow. A pass already prepared or playing at a tempo the move no longer
+     * gives is started again at the right one.
+     */
+    private fun ladderRegraded(
+        run: LadderRun,
+        report: TempoReport,
+    ) {
+        if (run.passes.isEmpty() || run.passes.last() == report) return
+        val before = run.ladder
+        run.passes[run.passes.lastIndex] = report
+        run.replay()
+        val l = run.ladder
+        if (run === lastLadder || l.finished || l.step != before.step) {
+            ladderMoved(run, report, nextPass = run !== lastLadder || !l.finished)
+        } else {
+            run.ladder.record()?.let { recordLadder(run, it) }
+        }
+    }
+
+    private fun ladderMoved(
+        run: LadderRun,
+        report: TempoReport,
+        nextPass: Boolean,
+    ) {
         val record = run.ladder.record() ?: return
         recordLadder(run, record)
         val score = loaded
         if (run.ladder.finished || score == null) {
+            // A late note can finish the session while its next pass already runs: that pass is dropped.
+            if (ladderRun === run) {
+                if (tempo.view.value?.finished == true) stopTempoTicker() else stopTempo()
+            }
             ladderRun = null
+            lastLadder = run
             val stars = Stars.forTempo(run.passes.sumOf { it.totalEvents }, run.passes.sumOf { it.firstTryEvents }, true)
             val errors =
                 run.passes
@@ -1322,11 +1384,34 @@ class AppCore(
             _ui.update { it.copy(ladder = null, tempoReport = report, ladderReport = LadderSummary(record, stars, errors)) }
             return
         }
+        if (!nextPass) return
+        // A finished session a late note reopened goes on from its next pass.
+        if (lastLadder === run) {
+            lastLadder = null
+            ladderRun = run
+            _ui.update { it.copy(tempoReport = null, ladderReport = null) }
+        }
         // The setting values of this session, not ones changed during it (R11.5).
         val s = _ui.value.copy(hands = run.hands, section = run.section)
         val first = (run.section?.select(score.events(run.hands)) ?: score.events(run.hands)).firstOrNull() ?: return
-        prepareTempo(score, s, first)
+        stopTempoTicker()
+        prepareTempo(score, s, first, keepPrevious = true)
         startTempo()
+    }
+
+    /**
+     * Before the first pass, the start step follows the piece's history as it is read or changed (R11.5).
+     */
+    private fun reResolveReadyLadder() {
+        val run = ladderRun ?: return
+        val score = loaded ?: return
+        if (run.passes.isNotEmpty() || tempo.view.value?.started != false) return
+        val start = TempoLadder.startStep(slot?.entries.orEmpty(), historyId(run.info))
+        if (start == run.start) return
+        ladderRun = LadderRun(run.target, start, run.info, run.hands, run.section)
+        val s = _ui.value.copy(hands = run.hands, section = run.section)
+        val first = (run.section?.select(score.events(run.hands)) ?: score.events(run.hands)).firstOrNull() ?: return
+        prepareTempo(score, s, first)
     }
 
     private fun recordLadder(
@@ -1385,12 +1470,17 @@ class AppCore(
         val bar = tempoBarBeats.coerceAtLeast(1)
         _ui.update { it.copy(audioError = synth.start(), tempoReport = null) }
         tempo.begin()
+        stopTempoTicker()
+        // Started once it is [tempoJob], so it knows itself as the current ticker.
         tempoJob =
-            scope.launch {
+            scope.launch(start = CoroutineStart.LAZY) {
+                val self = coroutineContext[Job]
                 var click = 0
                 try {
                     while (true) {
                         tempo.tick()
+                        // A finished ladder pass starts the next one, with its own ticker, from inside tick().
+                        if (tempoJob !== self) break
                         val now = tempo.view.value ?: break
                         if (now.finished) break
                         val song = tempo.songTime() ?: break
@@ -1405,10 +1495,14 @@ class AppCore(
                         delay(TEMPO_TICK_MS)
                     }
                 } finally {
-                    synth.noteOff(CLICK_ACCENT)
-                    synth.noteOff(CLICK)
+                    // A replaced ticker leaves the clicks to its replacement.
+                    if (tempoJob === self || tempoJob == null) {
+                        synth.noteOff(CLICK_ACCENT)
+                        synth.noteOff(CLICK)
+                    }
                 }
             }
+        tempoJob?.start()
     }
 
     private fun click(accent: Boolean) {
@@ -1421,9 +1515,13 @@ class AppCore(
     }
 
     private fun stopTempo() {
+        stopTempoTicker()
+        tempo.stop()
+    }
+
+    private fun stopTempoTicker() {
         tempoJob?.cancel()
         tempoJob = null
-        tempo.stop()
     }
 
     fun togglePause() {

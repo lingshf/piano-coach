@@ -215,6 +215,12 @@ these measures**) starts on that step. A completed ladder opens the report: "Rea
 the last pass's timing. Turning the setting on or off applies at the next start; a run under way
 keeps going as it is.
 
+Before the first pass, the start step follows the piece's history as it is read or changed (a
+deleted session no longer sets it). A note that reaches the app late is graded by its own time stamp
+even after the next pass has begun: the earlier pass, its move, the saved entry and the report are
+corrected, and a next pass already started at a tempo the corrected move no longer gives starts again
+at the right one (or ends, if the ladder is now complete). History's accuracy for a ladder session is
+first-try over completed events of all its passes.
 ### Practise in chunks
 
 **Practise in chunks** (under More, wait mode only, off by default) splits the section into chunks
