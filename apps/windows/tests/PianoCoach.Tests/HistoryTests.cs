@@ -138,6 +138,24 @@ public sealed class HistoryTests : IDisposable
     }
 
     [Fact]
+    public async Task ASectionFromThePickupMeasureIsSavedAndLoaded()
+    {
+        var session = new PracticeSession([new PracticeEvent(0, 1, [60]), new PracticeEvent(2, 1, [62])], new Section(0, 2), 1);
+        session.Play(60, 0);
+        session.Play(62, 100);
+        var entry = PracticeHistory.FromWait("x", "s", "S", "Both", new Section(0, 2), 1, session.Report(200), T0);
+
+        Assert.NotNull(entry);
+        Assert.True(PracticeHistory.IsValid(entry));
+        using (var store = new HistoryStore(HistoryPath))
+        {
+            Assert.Equal(SaveOutcome.Saved, await new PendingSave(store, entry).TryAsync(TimeSpan.FromSeconds(10)));
+        }
+
+        Assert.Equal(new Section(0, 2), PracticeHistory.Decode(File.ReadAllText(HistoryPath)).Single().Section);
+    }
+
+    [Fact]
     public void OnlyAFinishedWaitSessionMakesAnEntry()
     {
         var session = new PracticeSession([new PracticeEvent(1, 1, [60])], new Section(1, 1), 1);
@@ -428,12 +446,13 @@ public sealed class HistoryTests : IDisposable
     }
 
     [Theory]
-    [InlineData(1, 0)]
-    [InlineData(0, 1)]
-    [InlineData(1, -1)]
-    public void ANonpositiveSectionEndOrOccurrenceIsRejected(int to, int occurrence)
+    [InlineData(2, -1, 1)]
+    [InlineData(-1, 2, 1)]
+    [InlineData(2, 2, 0)]
+    [InlineData(2, 2, -1)]
+    public void ANegativeSectionMeasureOrNonpositiveOccurrenceIsRejected(int from, int to, int occurrence)
     {
-        var entry = Entry("bad", 1) with { Section = new Section(2, to, occurrence) };
+        var entry = Entry("bad", 1) with { Section = new Section(from, to, occurrence) };
         Assert.Throws<FormatException>(() => PracticeHistory.Decode(PracticeHistory.Encode([entry])));
     }
 }

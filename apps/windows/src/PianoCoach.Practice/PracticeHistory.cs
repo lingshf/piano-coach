@@ -134,7 +134,7 @@ public static class PracticeHistory
         !string.IsNullOrWhiteSpace(e.Id) && !string.IsNullOrWhiteSpace(e.ScoreId) && !string.IsNullOrWhiteSpace(e.ScoreTitle)
         && Enum.IsDefined(e.Mode) && HandsNames.Contains(e.Hands)
         // A section may end before its start measure number when it runs on through a repeat or jump (R8.10).
-        && e.Section is null or { From: >= 1, To: >= 1, FromOccurrence: >= 1 }
+        && e.Section is null or { From: >= 0, To: >= 0, FromOccurrence: >= 1 }
         && e.Passes >= 0 && e.CleanPasses >= 0 && e.CleanPasses <= e.Passes && e.WrongNotes >= 0
         && double.IsFinite(e.Accuracy) && e.Accuracy is >= 0 and <= 1
         && e.DurationMs >= 0 && e.DurationMs <= (long)MaxDuration.TotalMilliseconds
