@@ -55,21 +55,10 @@ final class ScreenshotUITests: XCTestCase {
         XCTAssertTrue(stars.waitForExistence(timeout: 30), "the report did not open")
         snapshot(appearance, "5-report")
 
-        leaveReport()
+        tap(app.buttons["reportBack"])
         app.openSection("home")
         app.openSettings()
         snapshot(appearance, "6-settings")
-    }
-
-    /// Back to the piece detail: the report's Back, or Close and then the practice screen's back.
-    private func leaveReport() {
-        let back = app.buttons["reportBack"]
-        if back.waitForExistence(timeout: 2) {
-            tap(back)
-        } else {
-            tap(app.buttons["Close"])
-            tap(app.buttons["practiceBack"])
-        }
     }
 
     private func tap(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {

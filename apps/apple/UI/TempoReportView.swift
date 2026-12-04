@@ -4,8 +4,8 @@ import SwiftUI
 /// Tempo-mode report (R6): totals, timing stats, each event's grade and the wrong notes.
 struct TempoReportView: View {
     let report: TempoReport
-    /// These stars beat the profile's best for the piece (R9).
-    var newBest = false
+    /// How these stars compare with the profile's best for the piece (R9); `nil` when nothing was saved.
+    var best: ReportBest?
     let completion: ReportCompletion
     @Environment(\.dismiss) private var dismiss
     /// An action was taken: the sheet is going, so a second tap does nothing.
@@ -14,24 +14,15 @@ struct TempoReportView: View {
     var body: some View {
         NavigationStack {
             List {
-                SwiftUI.Section {
-                    LabeledContent("Stars") {
-                        StarsView(count: Stars.of(report), size: 18).accessibilityIdentifier("reportStars")
-                    }
-                    if newBest {
-                        Label("New best!", systemImage: "sparkles")
-                            .foregroundStyle(Style.accent)
-                            .accessibilityIdentifier("newBest")
-                    }
-                    LabeledContent("Accuracy", value: report.accuracy.formatted(.percent.precision(.fractionLength(0))))
+                ReportSummarySection(
+                    stars: Stars.of(report), best: best, elapsedMs: Int64(report.elapsedMs),
+                    accuracy: report.accuracy)
+                MostMistakesSection(focus: completion.focus) { section in finish { completion.practise(section) } }
+                SwiftUI.Section("Details") {
                     LabeledContent("Events played", value: "\(report.completedEvents) of \(report.totalEvents)")
                     LabeledContent("Right first time", value: "\(report.firstTryEvents)")
                     LabeledContent("Wrong notes", value: "\(report.wrongNoteCount)")
-                    LabeledContent(
-                        "Practice time",
-                        value: Duration.milliseconds(Int64(report.elapsedMs)).formatted(.time(pattern: .minuteSecond)))
                 }
-                MostMistakesSection(focus: completion.focus) { section in finish { completion.practise(section) } }
                 SwiftUI.Section("Timing") {
                     LabeledContent("On time", value: "\(report.timing.onTime)")
                     LabeledContent("Early", value: "\(report.timing.early)")

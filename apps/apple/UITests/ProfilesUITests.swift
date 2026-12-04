@@ -58,6 +58,9 @@ final class ProfilesUITests: XCTestCase {
         XCTAssertTrue(stars.waitForExistence(timeout: 10))
         XCTAssertTrue(stars.label.contains("3 of 3 stars"), stars.label)
         XCTAssertTrue(app.descendants(matching: .any)["newBest"].exists, "the first stars are not a new best")
+        XCTAssertTrue(app.descendants(matching: .any)["reportBestNote"].exists, "the report has no best-ever note")
+        XCTAssertTrue(app.descendants(matching: .any)["reportTime"].exists, "the report shows no time")
+        XCTAssertTrue(app.descendants(matching: .any)["reportAccuracy"].exists, "the report shows no accuracy")
         snapshot("17-report-stars")
         tap(app.buttons["reportBack"])
 
