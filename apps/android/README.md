@@ -130,6 +130,13 @@ History, switching to both hands when a hotspot has no notes for them. Mode, tem
 settings stay; a new session starts at the section start. The report and History cover the whole
 screen on Android, so the score is never tinted beside the list.
 
+History counts only measures of the piece (R10.4). A piece's measures are known once it has loaded
+in this session; until then History shows the saved counts as they are, and **Practise these
+measures** loads the piece first, then starts practice only if its real measures still give a
+section. If none do (for example the score was edited and those measures are gone), History says so
+and stays open; it never falls back to the whole piece. Section and hands are not yet saved per
+piece (backlog AN30).
+
 ## Fingering
 
 Finger numbers 1–5 are engraved on the score by Verovio, right hand above the notes and left

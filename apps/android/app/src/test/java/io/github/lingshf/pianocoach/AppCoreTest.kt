@@ -1214,12 +1214,15 @@ class AppCoreTest {
             h.core.setHands(HandSelection.RIGHT)
             assertEquals(listOf(MeasureErrors(4, 3), MeasureErrors(2, 2)), h.core.historyHotspots(piece))
 
+            assertTrue("an unloaded piece offers Practise", h.core.canPractiseHistoryHotspots(piece))
             h.core.practiseHistoryHotspots(piece)
             runCurrent()
-            assertEquals(Screen.PRACTICE, h.core.ui.value.screen)
+            assertEquals("practice waits for the piece's own measures", Screen.HOME, h.core.ui.value.screen)
             assertNull("nothing applied before the piece loads", h.core.ui.value.section)
             h.backend.finishLoad(twinkle)
             runCurrent()
+            assertEquals(Screen.PRACTICE, h.core.ui.value.screen)
+            assertEquals(1, h.core.ui.value.historyPractised)
             assertEquals(twinkle.info, h.core.ui.value.selected)
             assertEquals(Section(1, 5), h.core.ui.value.section)
             assertEquals("the piece's current hands", HandSelection.RIGHT, h.core.ui.value.hands)
@@ -1228,5 +1231,41 @@ class AppCoreTest {
                 h.core.practice.view.value!!
                     .current.measure,
             )
+        }
+
+    @Test
+    fun historyHotspotsOutsideTheLoadedPiecesMeasuresAreDroppedAndNeverPractiseTheWholePiece() =
+        runTest(UnconfinedTestDispatcher()) {
+            val piece = AppCore.historyId(twinkle.info)
+
+            fun entry(
+                id: String,
+                mistakes: List<MeasureErrors>,
+            ) = HistoryEntry(id, piece, "twinkle", HandSelection.BOTH, null, 1, 1, 0, false, 0.9, 1, 1000, 1000, measureMistakes = mistakes)
+            val h = harness(cMajor, twinkle, history = MemoryHistoryStore(listOf(entry("a", listOf(MeasureErrors(999, 4))))))
+            h.backend.finishLoad(cMajor)
+            runCurrent()
+            assertEquals("unknown until loaded", listOf(MeasureErrors(999, 4)), h.core.historyHotspots(piece))
+
+            h.core.practiseHistoryHotspots(piece)
+            h.backend.finishLoad(twinkle)
+            runCurrent()
+            assertEquals("no fallback to the whole piece", Screen.HOME, h.core.ui.value.screen)
+            assertEquals(0, h.core.ui.value.historyPractised)
+            assertEquals(AppCore.NO_HOTSPOTS, h.core.ui.value.historyError)
+            assertEquals(emptyList<MeasureErrors>(), h.core.historyHotspots(piece))
+            assertFalse(h.core.canPractiseHistoryHotspots(piece))
+
+            // Mixed: the stale measure is ignored, the real one sets the section.
+            val mixed = harness(cMajor, twinkle, history = MemoryHistoryStore(listOf(entry("b", listOf(MeasureErrors(999, 5), MeasureErrors(2, 2))))))
+            mixed.backend.finishLoad(cMajor)
+            runCurrent()
+            mixed.core.practiseHistoryHotspots(piece)
+            mixed.backend.finishLoad(twinkle)
+            runCurrent()
+            assertEquals(listOf(MeasureErrors(2, 2)), mixed.core.historyHotspots(piece))
+            assertTrue(mixed.core.canPractiseHistoryHotspots(piece))
+            assertEquals(Screen.PRACTICE, mixed.core.ui.value.screen)
+            assertEquals(Section(1, 3), mixed.core.ui.value.section)
         }
 }
