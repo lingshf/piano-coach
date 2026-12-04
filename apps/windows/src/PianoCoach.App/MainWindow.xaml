@@ -89,6 +89,8 @@
                             <NumberBox x:Name="TempoBox" AutomationProperties.AutomationId="TempoBox" Header="Tempo %" Value="100" Minimum="50" Maximum="120" SmallChange="5" LargeChange="10" Width="110"
                                        SpinButtonPlacementMode="Compact" ValueChanged="OnSettingsChanged" ToolTipService.ToolTip="Percent of the score's marked tempo (50–120)" />
                         </StackPanel>
+                        <CheckBox x:Name="ChunksCheck" AutomationProperties.AutomationId="ChunksCheck" Content="Practise in chunks" Click="OnSettingsChanged"
+                                  ToolTipService.ToolTip="Learn the section two measures at a time, joining the pieces as you go" />
                         <CheckBox x:Name="MetronomeCheck" AutomationProperties.AutomationId="MetronomeCheck" Content="Metronome" IsChecked="True" />
                         <CheckBox x:Name="LadderCheck" AutomationProperties.AutomationId="LadderCheck" Content="Tempo ladder" Visibility="Collapsed" Click="OnSettingsChanged"
                                   ToolTipService.ToolTip="Passes one after another from 60 % of the tempo up to 100 %: two clean passes in a row move up, two with mistakes move down" />

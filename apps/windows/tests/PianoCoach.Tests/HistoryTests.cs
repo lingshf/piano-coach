@@ -515,4 +515,56 @@ public sealed class HistoryTests : IDisposable
         Assert.True(PracticeHistory.IsValid(entry with { Ladder = good }));
         Assert.False(PracticeHistory.IsValid(entry with { Ladder = ladder }));
     }
+
+    [Fact]
+    public void AChunkedSessionSavesTheStepsItReachedAndRoundTrips()
+    {
+        var events = Enumerable.Range(1, 4).Select(m => new PracticeEvent(m, 1, [60 + m], m * 4)).ToArray();
+        var session = new PracticeSession(events, goal: 3, chunked: true);
+        long t = 0;
+        foreach (var e in events.Take(2).Concat(events.Take(2)).Append(events[2]))
+        {
+            session.Play(e.Pitches[0], t++);
+        }
+
+        var entry = PracticeHistory.FromWait("c", "s", "S", "Both", null, 3, session.Report(t), T0, stopped: true, chunks: session.ChunksRecord());
+
+        Assert.NotNull(entry);
+        Assert.Equal([new ChunkStepRecord(1, 1, 2, 2, 2), new ChunkStepRecord(2, 3, 4, 0, 0)], entry.Chunks!.Steps);
+        Assert.False(entry.Chunks.Completed);
+        var back = PracticeHistory.Decode(PracticeHistory.Encode([entry])).Single();
+        Assert.Equal(entry.Chunks.Steps, back.Chunks!.Steps);
+    }
+
+    [Theory]
+    [InlineData("mode")]
+    [InlineData("order")]
+    [InlineData("passes")]
+    [InlineData("clean")]
+    [InlineData("empty")]
+    [InlineData("completed")]
+    public void DamagedChunksAreRejected(string what)
+    {
+        var good = new ChunksRecord([new ChunkStepRecord(1, 1, 2, 2, 2), new ChunkStepRecord(2, 3, 4, 1, 0), new ChunkStepRecord(3, 1, 4, 0, 0)], false);
+        var entry = Entry("c", 1) with { Passes = 3, CleanPasses = 2, GoalReached = false };
+        var chunks = what switch
+        {
+            "order" => good with { Steps = [good.Steps[1], good.Steps[0], good.Steps[2]] },
+            "passes" => good with { Steps = [good.Steps[0], good.Steps[1] with { Passes = 0 }, good.Steps[2] with { Passes = 1 }] },
+            "clean" => good with { Steps = [good.Steps[0], good.Steps[1] with { CleanPasses = 2 }, good.Steps[2]] },
+            "empty" => good with { Steps = [] },
+            "completed" => good with { Completed = true },
+            _ => good,
+        };
+        if (what == "mode")
+        {
+            entry = entry with { Mode = PracticeMode.Tempo, Goal = null, TempoPercent = 100, Timing = new TimingCounts(1, 0, 0, 0) };
+        }
+        else
+        {
+            Assert.True(PracticeHistory.IsValid(entry with { Chunks = good }));
+        }
+
+        Assert.False(PracticeHistory.IsValid(entry with { Chunks = chunks }));
+    }
 }
