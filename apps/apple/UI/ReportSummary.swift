@@ -53,6 +53,8 @@ struct ReportSummarySection: View {
         switch best.kind {
         case .first:
             String(localized: "Your first practice of this piece.")
+        case .newBest where best.previousBest == 0:
+            String(localized: "Your first stars for this piece.")
         case .newBest:
             String(localized: "Your best before was \(best.previousBest) of \(Stars.max) stars.")
         case .matched:
