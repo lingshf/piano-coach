@@ -215,6 +215,18 @@ these measures**) starts on that step. A completed ladder opens the report: "Rea
 the last pass's timing. Turning the setting on or off applies at the next start; a run under way
 keeps going as it is.
 
+### Practise in chunks
+
+**Practise in chunks** (under More, wait mode only, off by default) splits the section into chunks
+of two played measures, in performance order (an odd last measure joins the last chunk; three or
+fewer measures are one chunk) (R12). The steps are chunk 1, then each next chunk alone and chunks
+1 to it together. A step moves on after min(2, goal) clean passes in a row, the last step (the whole
+section) after the goal; it never moves back. A session ends after 100 passes. The status line shows
+"Chunk 3 of 7 · m. 1–4 · Pass 2" (passes per step); moving on shows only the finished pass. Restart
+goes back to step 1. The report and stars cover every pass of the session, and History saves each
+step's visits. Turning the setting on or off applies at the next start; a run already played keeps
+going as it is.
+
 ## Your own scores
 
 **Import score** (under the score list) opens the system file picker; choose a MusicXML file
