@@ -294,3 +294,142 @@ never earns them.
 
 Fixture: `fixtures/stars/stars.json`. Each case gives `mode`, the report counts (`totalEvents`, `completedEvents`,
 `firstTryEvents`), `passes` (wait) or `finished` (tempo), and the expected `stars`.
+
+## R10. Mistake hotspots (Practice)
+
+Mistake hotspots are the measures where most wrong notes fall. The report shows them for the session just played,
+History shows them across all of a profile's saved sessions on a piece, and **Practise these measures** turns them
+into a section. They are read from wrong-note counts only and never change grading, stars or a saved report
+(D1, D11, R9).
+
+1. **Counts.** A session's counts are its `measureErrors` (R5 in wait mode, R6.8 in tempo mode): one
+   `{measure, count}` per written measure with at least one wrong note, where `count` includes wrong notes beyond the
+   record cap. Missed, early and late events are not mistakes here. Every occurrence of a measure (R8) adds to the
+   same written measure.
+2. **Saved counts.** A saved session (R4.4) stores all of its counts, as `measureMistakes: [{measure, count}]` in
+   ascending measure order, never only the top three. A session with no wrong note stores an empty list. A session
+   saved without this field contributes nothing.
+3. **Views.**
+   - *Latest:* the report uses the counts of the session it describes.
+   - *Cumulative:* History sums, per written measure, the counts of every saved session of the active profile on
+     that piece, with any hands, section or mode. Deleting a saved session removes its counts; clearing History
+     leaves none. Another profile's sessions are never included (D11).
+4. **Measures of the piece.** The piece's measures are the distinct written measure numbers of its expected events
+   with both hands (R1, R8.4), in ascending order. Counts for any other measure number (for example after the score
+   was edited) are ignored.
+5. **Hotspots.** Rank the measures with a count of at least 1 by count, highest first; equal counts go to the
+   lower measure number first. The hotspots are the first three, or fewer when fewer measures have mistakes. The
+   *worst* measure is the first hotspot. No mistakes means no hotspots: the list is not shown and neither is
+   **Practise these measures**.
+6. **Display.** The list reads in rank order, each line a measure and its count ("m. 7 · 3"). Where the score is
+   visible with the list, every occurrence of each hotspot measure gets a light tint, distinct from the
+   current-measure highlight. The tint clears when practice starts.
+7. **Practise these measures.** The hands are the reported session's hands (from the report) or the piece's current
+   hands setting (from History). If any hotspot measure has no expected event for those hands (possible in History,
+   whose counts come from all hands), the hands become both hands instead, so the hands always play every hotspot
+   measure the section is built from (all hotspots, or only the worst under the long-range fallback below). *M* is the list of distinct written measure numbers among the expected events of those hands,
+   ascending. For a range of written measures *lo*–*hi*:
+   - `from` is the largest measure in *M* below *lo*, or the smallest measure in *M* when there is none;
+   - `to` is the smallest measure in *M* above *hi*, or the largest measure in *M* when there is none;
+   - its *length* is the number of measures in *M* from `from` to `to` inclusive.
+
+   First take *lo* and *hi* as the smallest and largest hotspot. If the length is more than **8**, take *lo* = *hi* =
+   the worst measure instead. The section is `Section(from, to, fromOccurrence: 1)` and its events are selected by
+   R8.10 from the whole score's events for those hands. If *M* is empty or R8.10 selects no event, the button is not
+   shown.
+   - One measure of context is added on each side, clamped to the first and last measure of the piece, not of the
+     section that was practised: the context may lie outside it.
+   - The length counts written measures. With repeats or jumps the section can contain more played measures, since
+     R8.10 runs from `from`'s first occurrence through the first run of `to` in performance order.
+8. **Starting.** **Practise these measures** stores the section and the hands of step 7 in the piece's settings for
+   the active profile and starts a new session at the section's first event (pass 1, streak 0; D10 jumps there).
+   Mode, tempo, goal, metronome and count-in are the current settings; the action never lowers the tempo by itself.
+   A setting changed during the run applies to this new session, as for any next start. The new session is graded
+   as usual and saved under R4.4.
+
+Fixture: `fixtures/hotspots/hotspots.json`. Each case names a `score` (a path under `fixtures/`) and `hands`, and
+gives `sessions` (one list of `{measure, count}` per saved session; one list is the latest view). `expected` holds
+the `hotspots` (`{measure, count}` in rank order) and the `section` (the `hands` it uses, `from`, `fromOccurrence`,
+`to`, and the whole-score event indices `firstEvent` and `lastEvent` for those hands) or `null`.
+
+## R11. Tempo ladder (Practice)
+
+The tempo ladder builds a section up to the chosen tempo in steps. It is one setting, **Tempo ladder** (on or off,
+default off), under **More** in the practice settings. It applies in tempo mode only; in wait mode it has no effect
+and nothing about it is shown.
+
+1. **Steps.** The *target* is the tempo percent the player chose (R6.1, 50–120). The ladder has five steps at 60, 70,
+   80, 90 and 100 % of the target. Step *k*'s tempo percent is `(target × p + 50) div 100` for its *p*, a whole
+   number rounded half up (target 75 gives 45, 53, 60, 68, 75). It may be below 50; R6.1's lower clamp does not
+   apply to ladder steps. All other R6 and R8.9 rules use the step's tempo percent unchanged.
+2. **Passes.** A ladder session is a series of tempo-mode runs (R6) over the same section, each called a pass. When
+   a run finishes (R6.7), the next one starts at once with its own count-in, at the current step's tempo. A pass is
+   *clean* when it had no wrong note and no `missed` event; early and late grades do not count against it.
+3. **Moving.** The session keeps two counts, consecutive clean passes and consecutive passes that were not clean;
+   a clean pass resets the second, any other pass resets the first. After each pass, in this order:
+   - 2 consecutive clean passes on the last step: the ladder is *complete* and the session finishes.
+   - 2 consecutive clean passes on another step: go **up** one step.
+   - 2 consecutive passes that were not clean, above the first step: go **down** one step.
+   - Otherwise stay.
+
+   Moving resets both counts. On the first step, unclean passes never move down; the counts keep running.
+4. **Limits.** The session also finishes after 100 passes. When the player stops it, a run in progress is
+   discarded; the passes already finished are kept.
+5. **Start.** A new ladder session starts on the first step. One exception: **Practise these measures** (R10) from
+   the report of a ladder session starts on the step that session ended on. Tempo, target, section, hands and the
+   ladder setting itself, when changed during a session, apply to the next start as every setting does.
+6. **Display.** The progress text shows the current step quietly, for example "Pass 4 · 68 % · step 4 of 5". Moving
+   between steps shows no banner or sound; the count-in of the next pass is at the new tempo.
+7. **Report and History.** A ladder session is saved (R4.4) when at least one pass finished, with
+   `ladder: {target, steps, reached, complete}`:
+   - `steps`: one entry per visit to a step, in order, `{step, percent, passes, cleanPasses}` (`step` from 1);
+   - `reached`: the tempo percent of the highest step on which 2 consecutive clean passes were played, or `null`;
+   - `complete`: whether the ladder was completed (then `reached` is the target).
+
+   The report shows "Reached 68 % of 75 %" (or "Not yet reached the first step" when `reached` is `null`).
+   Stars follow R9 tempo mode over the finished passes together: `f` and `n` are the sums of `firstTryEvents` and
+   `totalEvents`. Mistake hotspots (R10) use the session's `measureErrors` summed over its passes.
+8. **Profiles.** Ladder sessions belong to the active profile like any other (D11); nothing carries over to
+   another profile.
+
+Fixture: `fixtures/ladder/ladder.json`. Each case gives the `target` and one `{wrongNotes, missed}` per finished
+pass, and expects, per pass, `step`, `percent`, `clean` and the `move` after it (`stay`, `up`, `down`, `complete`),
+then the saved `ladder` record and whether the session `finished`.
+
+## R12. Practise in chunks (Practice)
+
+Practising in chunks learns a section two measures at a time and joins the pieces as it goes. It is one setting,
+**Practise in chunks** (on or off, default off), under **More** in the practice settings. It applies in wait mode
+only; in tempo mode it has no effect and nothing about it is shown.
+
+1. **Played measures.** The section's events (R4.1, R8.10) are read in performance order. A *played measure* is a
+   run of consecutive events with the same written measure and occurrence. A measure played twice in a row is two
+   played measures; a measure with no event for the chosen hands is not one.
+2. **Chunks.** With three played measures or fewer, the whole section is one chunk. Otherwise the played measures
+   are taken two at a time from the start; an odd one left at the end joins the last chunk, which then has three.
+   Each chunk is a contiguous range of the section's events.
+3. **Steps.** With chunks 1…*n*, the steps are chunk 1, then for each *k* from 2 to *n*: chunk *k* alone, followed by
+   chunks 1…*k* together. That is 2*n* − 1 steps; the last one is the whole section. Each step is played as a
+   section of its own (R4): its first event to its last, the cursor returning to its first event after each pass.
+4. **Moving on.** A pass is clean as in R4.2. A step other than the last moves on after min(2, goal) consecutive
+   clean passes; the last step needs the goal and then the result is `goalReached`. Moving on resets the streak to
+   0, and a pass that is not clean resets it as usual. Steps never move back.
+5. **Limits.** The 100-pass limit (R4.3) counts every pass in the session, across all steps. Restart returns to
+   step 1. Stopping saves a partial report under R4.4.
+6. **Settings.** The section, hands, goal and the setting itself apply to the next start, as every setting does.
+   Practise these measures (R10) uses the section it sets; with chunks on, that section is chunked like any other.
+7. **Display.** The progress text shows the step quietly, for example "Chunk 3 of 7 · m. 1–4 · Pass 2", where the
+   measures are the written measures of the step's first and last event. Moving on shows no banner and plays no
+   sound; the cursor and the score view go to the new step's first event (R8.11).
+8. **Report and History.** The report (R5) covers every pass of the session: `totalEvents` is the section's,
+   the other counts and `measureErrors` are summed over all passes of all steps, so stars (R9, wait mode) and
+   mistake hotspots (R10) need nothing extra. A saved session adds
+   `chunks: {steps: [{step, from, to, passes, cleanPasses}], completed}`, one entry per step reached, with `from`
+   and `to` as in the display; `completed` is whether the goal was reached on the last step.
+9. **Profiles.** Chunked sessions belong to the active profile like any other (D11).
+
+Fixture: `fixtures/chunks/chunks.json`. Each case names a `score` (a path under `fixtures/`), `hands`, an optional
+`section` (`from`, `to`, occurrence 1) and the `goal`, and gives one `{wrongNotes}` per finished pass. `expected`
+holds the number of `sectionEvents` and `playedMeasures`, the `chunks` and `steps` (event indices within the
+section; `needed` is the clean passes a step needs), per pass the `step`, `clean` and the `move` after it (`stay`,
+`next`, `goalReached`, `passLimitReached`), the session `result`, and the saved `record`.

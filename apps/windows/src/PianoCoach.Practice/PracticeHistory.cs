@@ -17,6 +17,7 @@ public sealed record TimingCounts(int OnTime, int Early, int Late, int Missed);
 /// <paramref name="Goal"/> is set in wait mode, <paramref name="TempoPercent"/> and <paramref name="Timing"/> in tempo mode.
 /// <paramref name="TotalEvents"/>, <paramref name="CompletedEvents"/> and <paramref name="FirstTryEvents"/> are the report's
 /// counts (R5, R6.8) that stars are worked out from (R9); entries saved before they were kept have none.
+/// <paramref name="MeasureMistakes"/> are the wrong notes per written measure in ascending order (R10.2), empty for a session without one and null in entries saved before they were kept.
 /// </summary>
 public sealed record HistoryEntry(
     string Id,
@@ -37,7 +38,8 @@ public sealed record HistoryEntry(
     DateTimeOffset FinishedAt,
     int? TotalEvents = null,
     int? CompletedEvents = null,
-    int? FirstTryEvents = null);
+    int? FirstTryEvents = null,
+    IReadOnlyList<MeasureMistakes>? MeasureMistakes = null);
 
 /// <summary>Practice history rules (R4.4): finished reports only, newest first, at most <see cref="MaxEntries"/>; never uploaded.</summary>
 public static class PracticeHistory
@@ -64,7 +66,7 @@ public static class PracticeHistory
         return report.Finished || (stopped && report.Passes.Count >= 1)
             ? new HistoryEntry(id, scoreId, scoreTitle, PracticeMode.Wait, hands, section, goal, null, report.Passes.Count,
                 report.Passes.Count(p => p.Clean), report.GoalReached, report.Accuracy, report.WrongNoteCount, null, report.ElapsedMs, finishedAt,
-                report.TotalEvents, report.CompletedEvents, report.FirstTryEvents)
+                report.TotalEvents, report.CompletedEvents, report.FirstTryEvents, MistakeHotspots.Of(report.MeasureErrors))
             : null;
     }
 
@@ -78,7 +80,7 @@ public static class PracticeHistory
             ? new HistoryEntry(id, scoreId, scoreTitle, PracticeMode.Tempo, hands, section, null, tempoPercent, 1,
                 report.WrongNoteCount == 0 ? 1 : 0, false, report.Accuracy, report.WrongNoteCount,
                 new TimingCounts(t.OnTime, t.Early, t.Late, t.Missed), (long)Math.Round(report.ElapsedMs), finishedAt,
-                report.TotalEvents, report.CompletedEvents, report.FirstTryEvents)
+                report.TotalEvents, report.CompletedEvents, report.FirstTryEvents, MistakeHotspots.Of(report.MeasureErrors))
             : null;
     }
 
@@ -137,6 +139,8 @@ public static class PracticeHistory
         && double.IsFinite(e.Accuracy) && e.Accuracy is >= 0 and <= 1
         && e.DurationMs >= 0 && e.DurationMs <= (long)MaxDuration.TotalMilliseconds
         && e.FinishedAt.Year is >= 2000 and <= 9000
+        && (e.MeasureMistakes is null || (e.MeasureMistakes.All(m => m is { Measure: >= 0, Count: >= 1 })
+            && e.MeasureMistakes.Zip(e.MeasureMistakes.Skip(1)).All(p => p.First.Measure < p.Second.Measure)))
         && ((e.TotalEvents, e.CompletedEvents, e.FirstTryEvents) is (null, null, null)
             || (e.TotalEvents is >= 0 && e.CompletedEvents is >= 0 && e.FirstTryEvents is >= 0 && e.FirstTryEvents <= e.CompletedEvents
                 && (e.Mode == PracticeMode.Wait || e.CompletedEvents <= e.TotalEvents)))

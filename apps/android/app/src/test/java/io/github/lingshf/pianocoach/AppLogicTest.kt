@@ -7,12 +7,15 @@ import io.github.lingshf.pianocoach.practice.PracticeController
 import io.github.lingshf.pianocoach.ui.KeyboardLayout
 import io.github.lingshf.pianocoach.ui.highlightCss
 import io.github.lingshf.pianocoach.ui.keyboardRangeFor
+import io.github.lingshf.pianocoach.ui.next
+import io.github.lingshf.pianocoach.ui.shifted
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import pianocoach.input.KeyEvent
 import pianocoach.practice.NoteResult
+import pianocoach.practice.Section
 import pianocoach.score.ExpectedEventBuilder
 import pianocoach.score.HandSelection
 import java.io.File
@@ -130,5 +133,21 @@ class AppLogicTest {
         val css = highlightCss(listOf("n1"), listOf("n2"), emptyList())
         assertTrue(css.contains("#n1, #n1 *"))
         assertTrue(css.contains("#n2, #n2 *"))
+    }
+
+    @Test
+    fun sectionShortcutsKeepTheLengthAndStopAtTheEdges() {
+        val piece = 1..14
+        assertEquals(Section(5, 8), Section(1, 4).shifted(1, piece))
+        assertEquals(Section(11, 14), Section(9, 12).shifted(1, piece))
+        assertEquals(Section(11, 14), Section(11, 14).shifted(1, piece))
+        assertEquals(Section(1, 4), Section(3, 6).shifted(-1, piece))
+        assertEquals(
+            HandSelection.BOTH,
+            HandSelection.BOTH
+                .next()
+                .next()
+                .next(),
+        )
     }
 }

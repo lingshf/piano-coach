@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   End-to-end check of the published app with the fake piano (no MIDI hardware, no sound), driven by UI Automation.
 .DESCRIPTION
@@ -410,15 +410,23 @@ try {
     Shot '2-goal-reached'
     Check-ConnectState 'Fake piano (test)' 'Computer keyboard (QWERTY)'
 
-    # W24 (docs/ux.md practice screen): a finished practice opens its report over the score; Practise these measures
-    # starts a section on the measures with mistakes.
+    # W24 (docs/ux.md practice screen): a finished practice opens its report over the score; P8 lists the measures with
+    # the most mistakes and R10 Practise these measures practises them with one more measure on each side.
     Go-Page 'Practice'
     $title = Wait-Until { $t = Text 'ReportTitle'; if ($t -like '*Practice complete*') { $t } } 10 'the report'
-    Check ([bool]$title -and (Find-Once 'ReportMeasures').Current.IsEnabled) "a finished practice shows its report and offers its measures with mistakes ($title)"
+    Check ([bool]$title -and (Find-Once 'ReportMeasures')) "a finished practice shows its report and offers its measures with mistakes ($title)"
+    $hot = Text 'ReportHotspotList'
+    $worst = if ($hot -match '^m\. (\d+) · 1$') { [int]$Matches[1] } else { 0 }
+    Check ($worst -ge 1) "the report lists the one measure with a mistake as R10 'm. N · count' ($hot)"
+    $tint = (Find 'ScoreScroller').Current.HelpText
+    Check ($tint -match '; 1 measures tinted') "the report tints the hotspot measure on the score ($tint)"
     Shot 'w24-report' 800
     Click 'ReportMeasures'
     $chip = Wait-Until { $t = Text 'PracticeChip'; if ($t -like '*小节*') { $t } } 15 'the section of the mistakes'
-    Check (-not (Find-Once 'ReportTitle')) "Practise these measures closes the report and practises a section: $chip"
+    $from = [Math]::Max(1, $worst - 1)
+    Check (-not (Find-Once 'ReportTitle') -and ($chip -like "*第 $from–$worst 小节*" -or $chip -like "*第 $from–$($worst + 1) 小节*")) "Practise these measures closes the report and practises measure $worst with one on each side: $chip"
+    $cleared = Wait-Until { $h = (Find 'ScoreScroller').Current.HelpText; if ($h -match '; 0 measures tinted') { $h } } 10 'the tint to clear'
+    Check ([bool]$cleared) 'the hotspot tint clears when practice starts'
     (Find 'SectionCheck').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
     Wait-Until { ((Text 'ProgressText') -like 'Pass 1*') -and ((Text 'PracticeChip') -like '*整首*') } 15 'the whole piece again' | Out-Null
     # Opening the settings chip pauses the practice; closing it resumes.

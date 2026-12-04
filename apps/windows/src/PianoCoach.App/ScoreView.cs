@@ -71,6 +71,22 @@ public sealed partial class ScoreView : UserControl
 
     public Color MeasureColor { get; set; } = Color.FromArgb(0x40, 0x1E, 0x90, 0xFF);
 
+    /// <summary>The light tint of mistake hotspot measures (R10.6), distinct from the current measure.</summary>
+    public Color TintColor { get; set; } = Color.FromArgb(0x30, 0xE8, 0x9A, 0x2C);
+
+    private IReadOnlyList<string> _tintNotes = [];
+
+    /// <summary>Tints every drawn measure holding one of <paramref name="noteIds"/> (R10.6); empty clears the tint.</summary>
+    public void SetTint(IEnumerable<string> noteIds)
+    {
+        _tintNotes = [.. noteIds];
+        _canvas.Invalidate();
+        ShowFollowState();
+    }
+
+    private List<(int Page, SvgForDirect2D.MeasureBox Box)> Tinted() =>
+        [.. _tintNotes.Where(_measureOf.ContainsKey).Select(n => _measureOf[n]).Distinct()];
+
     /// <summary>Zoom in percent (<see cref="ScoreZoom.Min"/>–<see cref="ScoreZoom.Max"/>).</summary>
     public int ZoomPercent => _zoom;
 
@@ -385,7 +401,7 @@ public sealed partial class ScoreView : UserControl
         {
             state = "No current measure; ";
         }
-        state += FormattableString.Invariant($"{whole} systems in view; zoom {_zoom}%");
+        state += FormattableString.Invariant($"{whole} systems in view; zoom {_zoom}%; {Tinted().Count} measures tinted");
         // Where the first note head is (DIPs from the view's top left), so UI tests can click a note like a user.
         if (_pages.Count > 0 && _pages[0].Heads is [var head, ..])
         {
@@ -582,6 +598,13 @@ public sealed partial class ScoreView : UserControl
                 Apply(id, color);
             }
         }
+        foreach (var (page, box) in Tinted())
+        {
+            var w = _pages[page].Width * _draw;
+            ds.FillRectangle((float)(_left + (box.Left * w)), (float)(PageTop(page) + (box.Top * PageHeight(page))),
+                (float)((box.Right - box.Left) * w), (float)((box.Bottom - box.Top) * PageHeight(page)), TintColor);
+        }
+
         if (_current is { } c)
         {
             var top = PageTop(c.Page);

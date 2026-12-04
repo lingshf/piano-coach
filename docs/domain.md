@@ -19,6 +19,8 @@ This document defines what the app's words mean and which rules every platform m
 | Wait mode | The score does not advance until the current expected event is fully matched. | |
 | Tempo mode | The score advances on its own at a chosen tempo after a count-in, and each expected event is graded by timing. | "play-along" for this mode |
 | Tempo percent | The chosen tempo as a whole percentage of the score's marked tempo, 50–120. | |
+| Tempo ladder | An optional tempo-mode practice that starts at 60 % of the chosen tempo and moves up one 10 % step after 2 clean passes, or down one after 2 passes with mistakes, until 2 clean passes at the chosen tempo (R11). | |
+| Chunk | Two played measures of a section (three for the last when the count is odd). Practising in chunks plays chunk 1, then each next chunk alone and joined to all before it, until the whole section reaches the goal (R12). | |
 | Count-in | Metronome clicks before the first expected event in tempo mode. | |
 | Metronome | Clicks on every quarter note at the chosen tempo. It is Playback and never grades. | |
 | Timing grade | How a tempo-mode event was played: `onTime`, `early`, `late` or `missed`. | "score" |
@@ -36,6 +38,7 @@ This document defines what the app's words mean and which rules every platform m
 | Library | The shared catalog of pieces with bilingual titles, level and tags (D12). | "song list" for the data |
 | Level | A piece's difficulty, 1–6 (启蒙 Starter … 高级 Advanced), from the library catalog (D12). | "grade" (grades are ABRSM/中国音协 exams) |
 | Tag | A controlled-vocabulary label on a piece in one facet: period, type, origin or skill (D12). | free-text labels |
+| Mistake hotspot | One of the 1–3 written measures with the most wrong notes, in one session (report) or summed over a profile's saved sessions on a piece (History). The UI labels the list "Most mistakes"; **Practise these measures** practises them with one measure of context on each side (R10). | |
 | Current measure | The measure (and occurrence) of the current expected event, or of the demo's position. The UI highlights it and keeps it and the next system visible (D10). | |
 
 ## Contexts
@@ -44,7 +47,7 @@ This document defines what the app's words mean and which rules every platform m
 | --- | --- | --- |
 | Score | Loading MusicXML, the Verovio layout, the ordered list of expected events, and the link from an event to its drawn element. | Know about MIDI devices. |
 | Input | Device discovery, explicit connection and reconnection, and turning raw MIDI or UMP into played notes with timestamps. | Judge right or wrong. |
-| Practice | Matching, wait mode, sections, passes, the error report and its stars (R9). It is the only place that decides right or wrong. | Talk to devices or draw. |
+| Practice | Matching, wait mode, sections, passes, the error report, its stars (R9) and mistake hotspots (R10). It is the only place that decides right or wrong. | Talk to devices or draw. |
 | Profile | The local profiles, the active profile, and keeping each profile's saved history, stars and practice days apart. | Grade notes, upload or sync anything, or ask for personal data. |
 | Playback | Demo audio and the metronome. | Change practice state. |
 | UI | Showing state and sending user commands. | Hold its own copy of a matching rule. |

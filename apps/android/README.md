@@ -40,6 +40,17 @@ toggle and the zoom menu. On a phone in landscape the two bars share one row. Th
 while no piano is connected and can be hidden or shown with one tap. If the piano disconnects,
 practice pauses with a banner and **Reconnect**; it carries on once the piano is back.
 
+With a hardware keyboard the practice screen takes shortcuts: **Space** play/pause (Start in
+tempo mode), **R** restart, **D** demo, **H** hands (both → right → left), **[** / **]** previous /
+next section (the same length, stopping at the piece's ends; nothing with the whole piece),
+**+** / **−** zoom and **Esc** back. With Android's *Remove animations* on, the score jumps to
+the cursor instead of scrolling and the report's stars appear at once.
+
+The **report** fills the screen: stars, a new best or the best so far, the measures with most
+mistakes, then the details. **Again** restarts the section, **Practise these measures** sets the
+section to the (up to three) measures with most mistakes, **Back** returns to where practice was
+opened, and × returns to the score.
+
 ## Connect the piano (Roland FP-10)
 
 The app never opens a device by itself; you pick it under **Settings ▸ Piano** (or tap the piano pill).
@@ -108,6 +119,33 @@ and the view keeps it and the next system on screen, turning a whole system at a
 page breaks. Changing the section or restarting jumps back to the section start. Scroll the
 score by hand to look elsewhere: following pauses until you tap **跟随 Follow**.
 
+## Mistake hotspots
+
+Every saved session keeps its wrong notes per written measure (`measureMistakes`, R10). The report
+lists the session's **Most mistakes** ("m. 7 · 3", up to three, most first), and History lists the
+same for the piece summed over the active profile's saved sessions. **Practise these measures**
+sets the section to the hotspots with one measure of context (the worst measure only when that
+would pass eight measures) and the hands to the report's hands, or the piece's current hands from
+History, switching to both hands when a hotspot has no notes for them. Mode, tempo and the other
+settings stay; a new session starts at the section start. The report and History cover the whole
+screen on Android, so the score is never tinted beside the list.
+
+## Fingering
+
+Finger numbers 1–5 are engraved on the score by Verovio, right hand above the notes and left
+hand below, per [docs/fingering.md](../../docs/fingering.md). Each note shows, in order of
+precedence: your own mark, the score's `<fingering>`, or a suggestion from the shared rules
+(drawn in grey). Fingering is guidance only and never graded.
+
+- It is shown by default; switch it in **Settings › Display › Fingering** or the practice ⋯ menu.
+  The switch survives restarts and changing it keeps practice where it is.
+- On the practice screen, tap a note head (outside the demo) to open **Finger for …**: pick 1–5,
+  **No finger** to hide it, or **Use the score's or suggested finger** to remove your mark.
+- Marks are saved per piece in `fingering.json` in the app's files and survive restarts;
+  deleting an imported score forgets its marks. A file that cannot be read is renamed to
+  `fingering.json.unreadable` (never overwritten) and a banner says so; if it cannot even be
+  set aside, new marks are refused rather than saved over it.
+
 ## Library
 
 The app bundles the 43 pieces of the song catalog (`fixtures/library/catalog.json`, D12), levels
@@ -135,8 +173,9 @@ waiting for each note (R6):
 - **speed %** scales the score's tempo map from 50% to 120% (120 BPM if the score has no tempo);
   the status line shows the resulting BPM at the section start, and later tempo changes keep
   their ratio.
-- **Start** plays a count-in of one measure of clicks (first click accented; as many clicks as
-  quarter notes in the section's first measure, measured on the whole score), then every note is
+- **Start** plays a count-in of one measure of clicks (**Count-in** under the detail's More:
+  Off, 1 bar or 2 bars (first click accented; as many clicks as
+  per bar as quarter notes in the section's first measure, measured on the whole score), then every note is
   due on its beat. **Metronome** keeps clicking after the count-in; turn it off for count-in only.
   Clicks come from the app's synth and are never graded.
 - A note played within ±100 ms of its beat is **on time**, up to ±250 ms **early** or **late**

@@ -6,8 +6,10 @@ struct TempoReportView: View {
     let report: TempoReport
     /// These stars beat the profile's best for the piece (R9).
     var newBest = false
-    var onRestart: () -> Void
+    let completion: ReportCompletion
     @Environment(\.dismiss) private var dismiss
+    /// An action was taken: the sheet is going, so a second tap does nothing.
+    @State private var finished = false
 
     var body: some View {
         NavigationStack {
@@ -29,6 +31,7 @@ struct TempoReportView: View {
                         "Practice time",
                         value: Duration.milliseconds(Int64(report.elapsedMs)).formatted(.time(pattern: .minuteSecond)))
                 }
+                MostMistakesSection(focus: completion.focus) { section in finish { completion.practise(section) } }
                 SwiftUI.Section("Timing") {
                     LabeledContent("On time", value: "\(report.timing.onTime)")
                     LabeledContent("Early", value: "\(report.timing.early)")
@@ -72,17 +75,17 @@ struct TempoReportView: View {
             }
             .navigationTitle("Tempo report")
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Practise again") {
-                        onRestart()
-                        dismiss()
-                    }
-                }
+                ReportToolbar(back: { finish(completion.back) }, again: { finish(completion.again) })
             }
         }
+        .interactiveDismissDisabled()
+    }
+
+    private func finish(_ action: () -> Void) {
+        guard !finished else { return }
+        finished = true
+        dismiss()
+        action()
     }
 
     private static func beat(_ beat: Double) -> String {

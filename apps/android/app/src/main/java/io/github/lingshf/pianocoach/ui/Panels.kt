@@ -12,9 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -39,7 +36,6 @@ import io.github.lingshf.pianocoach.practice.TempoView
 import pianocoach.practice.NoteResult
 import pianocoach.practice.PracticeReport
 import pianocoach.practice.Section
-import pianocoach.practice.Stars
 import pianocoach.practice.TempoGrade
 import pianocoach.practice.TempoReport
 import pianocoach.practice.TempoResult
@@ -163,6 +159,7 @@ private fun tempoStatus(
         when {
             demoPlaying -> demoText(demoOnPiano)
             view.finished -> "Finished" to Color.Gray
+            !view.started && view.countInBeats == 0 -> "Press Start, then play along" to Color(0xFF1E63D6)
             !view.started -> "Press Start: ${view.countInBeats} count-in clicks, then play along" to Color(0xFF1E63D6)
             view.paused -> "Paused" to Color.Gray
             view.countingIn -> "Count-in ${(view.songMs / view.beatMs).toInt() + 1}/${view.countInBeats}" to Color(0xFF1E63D6)
@@ -177,55 +174,44 @@ private fun tempoStatus(
     return progress to feedback
 }
 
+/** The tempo report's figures: timing counts and means, accuracy, per-note grades and wrong notes by measure. */
 @Composable
-fun TempoReportDialog(report: TempoReport, onRestart: () -> Unit, onDismiss: () -> Unit, bestBefore: Int? = null) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        modifier = Modifier.testTag("tempoReport"),
-        title = { Text(if (report.finished) "Tempo run finished" else "Tempo report") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                val stars = Stars.of(report)
-                StarsRow(stars, size = 32, animate = !reduceMotion())
-                if (bestBefore != null && stars > bestBefore) Text("New best for this piece!", color = Palette.Good, modifier = Modifier.testTag("newBest"))
-                val t = report.timing
-                Text(
-                    "On time ${t.onTime} · early ${t.early} · late ${t.late} · missed ${t.missed}",
-                    modifier = Modifier.testTag("timingCounts"),
-                )
-                Text(
-                    "Mean offset ${"%+.0f".format(t.meanOffsetMs)} ms · mean |offset| ${"%.0f".format(t.meanAbsOffsetMs)} ms",
-                    modifier = Modifier.testTag("timingMeans"),
-                )
-                Text("Accuracy ${"%.0f".format(report.accuracy * 100)}% (${report.firstTryEvents}/${report.completedEvents} without a wrong note)")
-                Text("Wrong notes ${report.wrongNoteCount} · played ${report.completedEvents}/${report.totalEvents} notes")
-                if (report.grades.isNotEmpty()) {
-                    HorizontalDivider()
-                    Text("Notes", style = MaterialTheme.typography.titleSmall)
-                    report.grades.take(100).forEach { g ->
-                        val label =
-                            when (g.grade) {
-                                TempoGrade.ON_TIME -> "on time"
-                                TempoGrade.EARLY -> "early"
-                                TempoGrade.LATE -> "late"
-                                TempoGrade.MISSED -> "missed"
-                            }
-                        Text(
-                            "m.${g.measure} b.${beatText(g.beat)}: $label" + (g.offsetMs?.let { " (${"%+.0f".format(it)} ms)" } ?: ""),
-                            style = MaterialTheme.typography.bodySmall,
-                        )
+fun TempoReportBody(report: TempoReport) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        val t = report.timing
+        Text(
+            "On time ${t.onTime} · early ${t.early} · late ${t.late} · missed ${t.missed}",
+            modifier = Modifier.testTag("timingCounts"),
+        )
+        Text(
+            "Mean offset ${"%+.0f".format(t.meanOffsetMs)} ms · mean |offset| ${"%.0f".format(t.meanAbsOffsetMs)} ms",
+            modifier = Modifier.testTag("timingMeans"),
+        )
+        Text("Accuracy ${"%.0f".format(report.accuracy * 100)}% (${report.firstTryEvents}/${report.completedEvents} without a wrong note)")
+        Text("Wrong notes ${report.wrongNoteCount} · played ${report.completedEvents}/${report.totalEvents} notes")
+        if (report.grades.isNotEmpty()) {
+            HorizontalDivider()
+            Text("Notes", style = MaterialTheme.typography.titleSmall)
+            report.grades.take(100).forEach { g ->
+                val label =
+                    when (g.grade) {
+                        TempoGrade.ON_TIME -> "on time"
+                        TempoGrade.EARLY -> "early"
+                        TempoGrade.LATE -> "late"
+                        TempoGrade.MISSED -> "missed"
                     }
-                }
-                if (report.measureErrors.isNotEmpty()) {
-                    HorizontalDivider()
-                    Text("Wrong notes by measure", style = MaterialTheme.typography.titleSmall)
-                    report.measureErrors.forEach { Text("Measure ${it.measure}: ${it.errors}") }
-                }
+                Text(
+                    "m.${g.measure} b.${beatText(g.beat)}: $label" + (g.offsetMs?.let { " (${"%+.0f".format(it)} ms)" } ?: ""),
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
-        },
-        confirmButton = { TextButton(onClick = onRestart) { Text("Play again") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
-    )
+        }
+        if (report.measureErrors.isNotEmpty()) {
+            HorizontalDivider()
+            Text("Wrong notes by measure", style = MaterialTheme.typography.titleSmall)
+            report.measureErrors.forEach { Text("Measure ${it.measure}: ${it.errors}") }
+        }
+    }
 }
 
 @Composable
@@ -290,37 +276,8 @@ fun InputSourcePanel(
 }
 
 @Composable
-fun ReportDialog(report: PracticeReport, onRestart: () -> Unit, onDismiss: () -> Unit, bestBefore: Int? = null) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        modifier = Modifier.testTag("report"),
-        title = {
-            Text(
-                if (report.goalReached) {
-                    "Goal reached"
-                } else if (report.finished) {
-                    "Practice finished"
-                } else {
-                    "Practice report"
-                },
-            )
-        },
-        text = {
-            Column {
-                val stars = Stars.of(report)
-                StarsRow(stars, size = 32, animate = !reduceMotion())
-                if (bestBefore != null && stars > bestBefore) Text("New best for this piece!", color = Palette.Good, modifier = Modifier.testTag("newBest"))
-                ReportBody(report)
-            }
-        },
-        confirmButton = { TextButton(onClick = onRestart) { Text("Practise again") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
-    )
-}
-
-@Composable
 fun ReportBody(report: PracticeReport) {
-    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("Accuracy ${"%.0f".format(report.accuracy * 100)}% (${report.firstTryEvents}/${report.completedEvents} first try)")
         Text("Wrong notes ${report.wrongNoteCount} · passes ${report.passes.size} · clean streak ${report.streak}")
         Text("Practice time ${report.elapsedMs / 60000}:${"%02d".format(report.elapsedMs / 1000 % 60)}")

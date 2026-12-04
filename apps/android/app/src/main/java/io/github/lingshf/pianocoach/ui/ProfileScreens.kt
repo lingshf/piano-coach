@@ -30,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,9 +58,13 @@ object Palette {
     val Star = Color(0xFFF9A825)
 }
 
+/** Overrides the system's reduce-motion setting (tests); null follows the system. */
+val LocalReduceMotion = compositionLocalOf<Boolean?> { null }
+
 /** True when the system asks for no animations (Settings › Accessibility › Remove animations). */
 @Composable
 fun reduceMotion(): Boolean {
+    LocalReduceMotion.current?.let { return it }
     val context = LocalContext.current
     return remember(context) {
         Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f

@@ -27,10 +27,38 @@ data class SystemLayout(
 /**
  * Where the systems and measures are on one Verovio SVG page (AN15), so the screen can highlight
  * the current measure and keep it and the next system in view. Boxes span the staff lines only.
- * [noteIds] are the notes engraved on the page.
+ * [noteIds] are the notes engraved on the page and [noteHeads] where their heads are.
  */
-data class PageLayout(val aspect: Float, val systems: List<SystemLayout>, val noteIds: Set<String> = emptySet()) {
+data class PageLayout(
+    val aspect: Float,
+    val systems: List<SystemLayout>,
+    val noteIds: Set<String> = emptySet(),
+    val noteHeads: Map<String, Box> = emptyMap(),
+) {
     fun systemOf(measureId: String): Int = systems.indexOfFirst { measureId in it.measures }
+
+    /**
+     * The note whose head is nearest to ([x], [y]) (fractions of the page), if one is within about a
+     * staff space of it, so a finger can pick a note.
+     */
+    fun noteAt(
+        x: Float,
+        y: Float,
+    ): String? {
+        // In page widths, so a distance is the same across and down.
+        val py = y / aspect
+        return noteHeads.entries
+            .mapNotNull { (id, b) ->
+                val space = b.height / aspect
+                val dx = maxOf(b.left - x, 0f, x - b.right)
+                val dy = maxOf(b.top / aspect - py, 0f, py - b.bottom / aspect)
+                if (dx > space || dy > space) return@mapNotNull null
+                val cx = (b.left + b.right) / 2 - x
+                val cy = (b.top + b.bottom) / 2 / aspect - py
+                id to cx * cx + cy * cy
+            }.minByOrNull { it.second }
+            ?.first
+    }
 
     companion object {
         val EMPTY = PageLayout(1f, emptyList())
@@ -72,8 +100,9 @@ data class PageLayout(val aspect: Float, val systems: List<SystemLayout>, val no
                 if (y > d[1]) d[1] = y
             }
             val notes = HashSet<String>()
+            val heads = HashMap<String, Box>()
 
-            fun walk(node: Node, dx: Float, dy: Float, measure: String?, inStaff: Boolean) {
+            fun walk(node: Node, dx: Float, dy: Float, measure: String?, inStaff: Boolean, note: String? = null, inHead: Boolean = false) {
                 if (node !is Element) return
                 var x = dx
                 var y = dy
@@ -94,9 +123,28 @@ data class PageLayout(val aspect: Float, val systems: List<SystemLayout>, val no
                 }
                 if ("measure" in classes) m = node.getAttribute("id")
                 if ("staff" in classes) staff = true
-                if ("note" in classes) notes += node.getAttribute("id")
+                var n = note
+                var head = inHead
+                if ("note" in classes) {
+                    n = node.getAttribute("id")
+                    notes += n
+                }
+                if ("notehead" in classes) head = true
                 if (system != null && inner != null) markDrawn(node, name, y, ::mark)
                 val size = inner
+                if (name == "use" && head && n != null && size != null) {
+                    // A notehead glyph is about 0.3 em wide and 0.25 em (a staff space) high, em = 1000 units × its scale.
+                    val em =
+                        1000f * (
+                            SCALE
+                                .find(node.getAttribute("transform"))
+                                ?.groupValues
+                                ?.get(1)
+                                ?.toFloat() ?: 1f
+                        )
+                    val b = Box(x / size[0], (y - em / 8) / size[1], (x + em * 0.3f) / size[0], (y + em / 8) / size[1])
+                    heads[n] = heads[n]?.union(b) ?: b
+                }
                 if (name == "path" && staff && m != null && size != null) {
                     LINE.find(node.getAttribute("d"))?.let { line ->
                         val (x1, y1, x2, y2) = line.groupValues.drop(1).map { it.toFloat() }
@@ -108,7 +156,7 @@ data class PageLayout(val aspect: Float, val systems: List<SystemLayout>, val no
                 }
                 var child = node.firstChild
                 while (child != null) {
-                    walk(child, x, y, m, staff)
+                    walk(child, x, y, m, staff, n, head)
                     child = child.nextSibling
                 }
             }
@@ -129,7 +177,7 @@ data class PageLayout(val aspect: Float, val systems: List<SystemLayout>, val no
                     SystemLayout(box, measures, top, bottom)
                 }
             require(layouts.isNotEmpty()) { "no measures were found on the page" }
-            return PageLayout(outer[0] / outer[1], layouts, notes)
+            return PageLayout(outer[0] / outer[1], layouts, notes, heads)
         }
 
         /**

@@ -1,12 +1,18 @@
 package io.github.lingshf.pianocoach
 
+import io.github.lingshf.pianocoach.history.HistoryStore
+import io.github.lingshf.pianocoach.history.MemoryHistoryStore
 import io.github.lingshf.pianocoach.playback.Synth
+import io.github.lingshf.pianocoach.score.FingeringView
 import io.github.lingshf.pianocoach.score.LoadedScore
+import io.github.lingshf.pianocoach.score.MemoryFingeringStore
 import io.github.lingshf.pianocoach.score.ScoreBackend
 import io.github.lingshf.pianocoach.score.ScoreInfo
 import io.github.lingshf.pianocoach.score.ScorePage
 import io.github.lingshf.pianocoach.ui.AppCore
+import io.github.lingshf.pianocoach.ui.FingerPick
 import io.github.lingshf.pianocoach.ui.PracticeMode
+import io.github.lingshf.pianocoach.ui.PracticeShortcut
 import io.github.lingshf.pianocoach.ui.Screen
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -24,9 +30,14 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import pianocoach.input.KeyEvent
+import pianocoach.practice.HistoryEntry
+import pianocoach.practice.MeasureErrors
 import pianocoach.practice.Section
 import pianocoach.score.Bilingual
 import pianocoach.score.ExpectedEventBuilder
+import pianocoach.score.FingerMark
+import pianocoach.score.FingerMarks
+import pianocoach.score.FingeredNote
 import pianocoach.score.HandSelection
 import pianocoach.score.ImportDetails
 import pianocoach.score.LibraryCatalog
@@ -110,6 +121,29 @@ class AppCoreTest {
         /** Engraved pages to return at once, through the engine's own page reading. */
         var svgs: List<String>? = null
 
+        /** The fingering each render was asked to draw, in order. */
+        val fingerings = mutableListOf<FingeringView>()
+
+        /** The notes [noteAt] knows, by id. */
+        var fingered = mapOf<String, FingeredNote>()
+
+        override suspend fun render(
+            score: LoadedScore,
+            widthDp: Int,
+            heightDp: Int,
+            scale: Int,
+            fingering: FingeringView,
+        ): List<ScorePage> {
+            fingerings += fingering
+            return render(score, widthDp, heightDp, scale)
+        }
+
+        override suspend fun noteAt(
+            score: LoadedScore,
+            noteId: String,
+            fingering: FingeringView,
+        ) = fingered[noteId]
+
         fun pending(asset: String) = loads.last { it.first == asset }.second
 
         fun finishLoad(score: LoadedScore) = pending(score.info.asset).complete(score)
@@ -164,9 +198,21 @@ class AppCoreTest {
         val synth: FakeSynth = FakeSynth(),
         clock: () -> Long = { 1000 },
         demoContext: CoroutineContext = EmptyCoroutineContext,
+        val fingering: MemoryFingeringStore = MemoryFingeringStore(),
+        history: HistoryStore = MemoryHistoryStore(),
     ) {
         val keys = MutableSharedFlow<KeyEvent>(extraBufferCapacity = 64)
-        val core = AppCore(scope.backgroundScope, backend, synth, keys, clockMs = clock, demoContext = demoContext)
+        val core =
+            AppCore(
+                scope.backgroundScope,
+                backend,
+                synth,
+                keys,
+                clockMs = clock,
+                historyStore = history,
+                demoContext = demoContext,
+                fingeringStore = fingering,
+            )
 
         fun expected() =
             core.practice.view.value!!
@@ -179,8 +225,10 @@ class AppCoreTest {
         vararg scores: LoadedScore,
         synth: FakeSynth = FakeSynth(),
         clock: () -> Long = { 1000 },
+        fingering: MemoryFingeringStore = MemoryFingeringStore(),
+        history: HistoryStore = MemoryHistoryStore(),
     ): Harness {
-        val h = Harness(this, FakeBackend(scores.toList()), synth, clock)
+        val h = Harness(this, FakeBackend(scores.toList()), synth, clock, fingering = fingering, history = history)
         runCurrent()
         return h
     }
@@ -752,6 +800,110 @@ class AppCoreTest {
         }
 
     @Test
+    fun fingeringIsToggledAndSavedWithoutRestartingPractice() =
+        runTest(UnconfinedTestDispatcher()) {
+            val h = harness(cMajor)
+            h.backend.svgs = emptyList()
+            h.backend.finishLoad(cMajor)
+            runCurrent()
+            h.core.setViewport(800, 600, 42)
+            runCurrent()
+            assertEquals(FingeringView(true), h.backend.fingerings.last())
+            h.expected().forEach { h.play(it) }
+            val cursor =
+                h.core.practice.view.value!!
+                    .cursor
+            assertEquals(1, cursor)
+
+            h.core.setShowFingering(false)
+            runCurrent()
+            assertFalse(h.core.ui.value.showFingering)
+            assertEquals("drawn again without fingering", FingeringView(false), h.backend.fingerings.last())
+            assertFalse("the setting is kept", h.fingering.show)
+            assertEquals(
+                "practice keeps its place",
+                cursor,
+                h.core.practice.view.value!!
+                    .cursor,
+            )
+        }
+
+    @Test
+    fun aTappedNoteGetsTheUsersFingerUntilReset() =
+        runTest(UnconfinedTestDispatcher()) {
+            val h = harness(cMajor)
+            h.backend.svgs = emptyList()
+            h.backend.fingered = mapOf("e4" to FingeredNote(2, "E4", 3))
+            h.backend.finishLoad(cMajor)
+            runCurrent()
+            h.core.setViewport(800, 600, 42)
+            h.core.onNoteTapped("e4")
+            runCurrent()
+            assertNull("only on the practice screen", h.core.ui.value.fingerPick)
+
+            h.core.navigate(Screen.PRACTICE)
+            h.core.onNoteTapped("e4")
+            runCurrent()
+            assertEquals(FingerPick("e4", FingeredNote(2, "E4", 3), marked = false), h.core.ui.value.fingerPick)
+            h.core.setFinger(2)
+            runCurrent()
+            assertNull(h.core.ui.value.fingerPick)
+            val piece = AppCore.historyId(cMajor.info)
+            assertEquals(
+                mapOf(2 to FingerMark("E4", 2)),
+                h.backend.fingerings
+                    .last()
+                    .marks,
+            )
+            assertEquals(mapOf(2 to FingerMark("E4", 2)), FingerMarks.decode(h.fingering.marks!!).of(piece))
+
+            h.core.onNoteTapped("e4")
+            runCurrent()
+            assertTrue(
+                "the picker knows the finger is the user's",
+                h.core.ui.value.fingerPick!!
+                    .marked,
+            )
+            h.core.setFinger(null)
+            runCurrent()
+            assertEquals(
+                emptyMap<Int, FingerMark>(),
+                h.backend.fingerings
+                    .last()
+                    .marks,
+            )
+            assertEquals(emptyMap<Int, FingerMark>(), FingerMarks.decode(h.fingering.marks!!).of(piece))
+
+            h.core.setShowFingering(false)
+            h.core.onNoteTapped("e4")
+            runCurrent()
+            assertNull("no picker while fingering is hidden", h.core.ui.value.fingerPick)
+        }
+
+    @Test
+    fun unreadableFingeringIsReportedAndNeverOverwritten() =
+        runTest(UnconfinedTestDispatcher()) {
+            val h = harness(cMajor, fingering = MemoryFingeringStore(marks = "not json"))
+            h.backend.fingered = mapOf("e4" to FingeredNote(2, "E4", null))
+            h.backend.finishLoad(cMajor)
+            runCurrent()
+            assertTrue(
+                h.core.ui.value.fingeringError!!
+                    .startsWith("Your fingering could not be read"),
+            )
+            h.core.navigate(Screen.PRACTICE)
+            h.core.onNoteTapped("e4")
+            runCurrent()
+            h.core.setFinger(1)
+            runCurrent()
+            assertEquals("not json", h.fingering.marks)
+            assertTrue(
+                h.core.ui.value.fingeringError!!
+                    .contains("not saved"),
+            )
+        }
+
+    @Test
     fun metronomeOffClicksOnlyTheCountIn() =
         runTest(UnconfinedTestDispatcher()) {
             val synth = FakeSynth()
@@ -762,6 +914,50 @@ class AppCoreTest {
             runCurrent()
             assertTrue(h.tempoView().finished)
             assertEquals(h.tempoView().countInBeats, synth.on.count { it == AppCore.CLICK || it == AppCore.CLICK_ACCENT })
+        }
+
+    @Test
+    fun metronomeAccentsTheFirstBeatOfEachBarWhateverTheCountIn() =
+        runTest(UnconfinedTestDispatcher()) {
+            for (bars in 0..AppCore.MAX_COUNT_IN_BARS) {
+                val synth = FakeSynth()
+                val h = tempoHarness(synth)
+                h.core.setCountIn(bars)
+                val beats = h.tempoView().countInBeats
+                assertEquals(4 * bars, beats)
+                h.core.startTempo()
+                advanceTimeBy(60_000)
+                runCurrent()
+                assertTrue(h.tempoView().finished)
+                val clicks = synth.on.filter { it == AppCore.CLICK || it == AppCore.CLICK_ACCENT }
+                assertTrue("count-in and metronome clicks", clicks.size > beats + 4)
+                assertEquals(
+                    "count-in of $bars bars: accents only on bar starts",
+                    clicks.indices.filter { it % 4 == 0 },
+                    clicks.indices.filter { clicks[it] == AppCore.CLICK_ACCENT },
+                )
+            }
+        }
+
+    @Test
+    fun aNewCountInWaitsForTheNextRunAndKeepsAPausedOne() =
+        runTest(UnconfinedTestDispatcher()) {
+            val h = tempoHarness(FakeSynth())
+            h.core.startTempo()
+            advanceTimeBy(5_000)
+            runCurrent()
+            h.core.togglePause()
+            val before = h.tempoView()
+            assertTrue(before.started && before.paused)
+            h.core.setCountIn(2)
+            assertEquals(2, h.core.ui.value.countInBars)
+            val after = h.tempoView()
+            assertTrue("the paused run is kept", after.started && after.paused)
+            assertEquals(before.countInBeats, after.countInBeats)
+            assertEquals(before.next, after.next)
+            assertEquals(before.songMs, after.songMs, 0.0)
+            h.core.restartPractice()
+            assertEquals("the next run counts in two bars", 8, h.tempoView().countInBeats)
         }
 
     @Test
@@ -858,5 +1054,179 @@ class AppCoreTest {
             h.core.setMode(PracticeMode.TEMPO)
             assertTrue(h.core.ui.value.following)
             assertEquals("a tempo run starts at the section start", measure(9), h.core.ui.value.followMeasure)
+        }
+
+    @Test
+    fun shortcutsActOnThePracticeScreenOnly() =
+        runTest(UnconfinedTestDispatcher()) {
+            val h = harness(twinkle)
+            h.backend.finishLoad(twinkle)
+            runCurrent()
+            assertFalse("not on the practice screen", h.core.shortcut(PracticeShortcut.HANDS))
+            h.core.navigate(Screen.PRACTICE)
+
+            assertTrue(h.core.shortcut(PracticeShortcut.HANDS))
+            assertEquals(HandSelection.RIGHT, h.core.ui.value.hands)
+            h.core.shortcut(PracticeShortcut.HANDS)
+            h.core.shortcut(PracticeShortcut.HANDS)
+            assertEquals("H cycles back to both hands", HandSelection.BOTH, h.core.ui.value.hands)
+
+            assertFalse("the whole piece has no neighbour", h.core.shortcut(PracticeShortcut.NEXT_SECTION))
+            h.core.setSection(Section(1, 4))
+            assertTrue(h.core.shortcut(PracticeShortcut.NEXT_SECTION))
+            assertEquals(Section(5, 8), h.core.ui.value.section)
+            h.core.shortcut(PracticeShortcut.PREVIOUS_SECTION)
+            assertEquals(Section(1, 4), h.core.ui.value.section)
+            assertFalse("already at the start", h.core.shortcut(PracticeShortcut.PREVIOUS_SECTION))
+
+            assertTrue(h.core.shortcut(PracticeShortcut.PLAY_PAUSE))
+            assertTrue(
+                h.core.practice.view.value!!
+                    .paused,
+            )
+            h.core.shortcut(PracticeShortcut.PLAY_PAUSE)
+            assertFalse(
+                h.core.practice.view.value!!
+                    .paused,
+            )
+            val zoom = h.core.ui.value.zoom
+            h.core.shortcut(PracticeShortcut.ZOOM_IN)
+            assertTrue(h.core.ui.value.zoom > zoom)
+            h.core.shortcut(PracticeShortcut.DEMO)
+            assertTrue(h.core.ui.value.demoPlaying)
+            h.core.shortcut(PracticeShortcut.DEMO)
+            assertFalse(h.core.ui.value.demoPlaying)
+
+            h.core.showReport()
+            assertFalse("an open report takes no shortcuts", h.core.shortcut(PracticeShortcut.RESTART))
+            h.core.dismissReport()
+            assertTrue(h.core.shortcut(PracticeShortcut.BACK))
+            assertEquals(Screen.HOME, h.core.ui.value.screen)
+        }
+
+    @Test
+    fun tempoShortcutStartsTheRunAndCountInIsAChoiceOfBars() =
+        runTest(UnconfinedTestDispatcher()) {
+            val h = harness(twinkle)
+            h.backend.finishLoad(twinkle)
+            runCurrent()
+            h.core.navigate(Screen.PRACTICE)
+            h.core.setMode(PracticeMode.TEMPO)
+            val oneBar =
+                h.core.tempo.view.value!!
+                    .countInBeats
+            assertEquals("one 4/4 bar by default", 4, oneBar)
+            h.core.setCountIn(2)
+            assertEquals(
+                2 * oneBar,
+                h.core.tempo.view.value!!
+                    .countInBeats,
+            )
+            h.core.setCountIn(0)
+            assertEquals(
+                0,
+                h.core.tempo.view.value!!
+                    .countInBeats,
+            )
+            h.core.setCountIn(9)
+            assertEquals(AppCore.MAX_COUNT_IN_BARS, h.core.ui.value.countInBars)
+
+            assertTrue(h.core.shortcut(PracticeShortcut.PLAY_PAUSE))
+            assertTrue(
+                h.core.tempo.view.value!!
+                    .started,
+            )
+            h.core.shortcut(PracticeShortcut.PLAY_PAUSE)
+            assertTrue(
+                h.core.tempo.view.value!!
+                    .paused,
+            )
+            h.core.restartPractice()
+        }
+
+    @Test
+    fun theReportPractisesItsWorstMeasuresOrGoesBack() =
+        runTest(UnconfinedTestDispatcher()) {
+            val h = harness(twinkle)
+            h.backend.finishLoad(twinkle)
+            runCurrent()
+            h.core.openPiece(twinkle.info)
+            h.core.navigate(Screen.PRACTICE)
+            h.core.setSection(Section(1, 4))
+            // A wrong note in measure 1 and two in measure 3.
+            val wrongIn = mutableSetOf<Int>()
+            while (h.core.practice.view.value!!
+                    .current.measure < 4
+            ) {
+                val m =
+                    h.core.practice.view.value!!
+                        .current.measure
+                if (wrongIn.add(m)) {
+                    if (m == 1) h.play(30)
+                    if (m == 3) {
+                        h.play(30)
+                        h.play(31)
+                    }
+                }
+                h.expected().forEach { h.play(it) }
+            }
+            h.core.showReport()
+            val errors =
+                h.core.ui.value.report!!
+                    .measureErrors
+            assertEquals(listOf(1, 3), errors.filter { it.errors > 0 }.map { it.measure })
+            assertEquals(listOf(MeasureErrors(3, 2), MeasureErrors(1, 1)), h.core.reportHotspots())
+            h.core.practiseWorstMeasures()
+            assertNull(h.core.ui.value.report)
+            assertEquals("the hotspots with one measure of context (R10.7)", Section(1, 4), h.core.ui.value.section)
+            assertEquals(
+                "a new session at the section start",
+                0,
+                h.core.practice.view.value!!
+                    .cursor,
+            )
+            assertEquals(Screen.PRACTICE, h.core.ui.value.screen)
+
+            h.core.showReport()
+            h.core.reportBack()
+            assertNull(h.core.ui.value.report)
+            assertEquals("back to the detail it was opened from", Screen.DETAIL, h.core.ui.value.screen)
+        }
+
+    @Test
+    fun historyPractisesAPiecesHotspotsOnceItHasLoaded() =
+        runTest(UnconfinedTestDispatcher()) {
+            val piece = AppCore.historyId(twinkle.info)
+
+            fun entry(
+                id: String,
+                mistakes: List<MeasureErrors>?,
+            ) = HistoryEntry(id, piece, "twinkle", HandSelection.BOTH, null, 1, 1, 0, false, 0.9, 1, 1000, 1000, measureMistakes = mistakes)
+            val saved =
+                listOf(
+                    entry("a", listOf(MeasureErrors(2, 2), MeasureErrors(4, 1))),
+                    entry("b", listOf(MeasureErrors(4, 2))),
+                    entry("c", null),
+                )
+            val h = harness(cMajor, twinkle, history = MemoryHistoryStore(saved))
+            h.backend.finishLoad(cMajor)
+            runCurrent()
+            h.core.setHands(HandSelection.RIGHT)
+            assertEquals(listOf(MeasureErrors(4, 3), MeasureErrors(2, 2)), h.core.historyHotspots(piece))
+
+            h.core.practiseHistoryHotspots(piece)
+            runCurrent()
+            assertEquals(Screen.PRACTICE, h.core.ui.value.screen)
+            assertNull("nothing applied before the piece loads", h.core.ui.value.section)
+            h.backend.finishLoad(twinkle)
+            runCurrent()
+            assertEquals(twinkle.info, h.core.ui.value.selected)
+            assertEquals(Section(1, 5), h.core.ui.value.section)
+            assertEquals("the piece's current hands", HandSelection.RIGHT, h.core.ui.value.hands)
+            assertEquals(
+                1,
+                h.core.practice.view.value!!
+                    .current.measure,
+            )
         }
 }

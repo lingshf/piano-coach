@@ -15,10 +15,14 @@ Every platform's unit tests read these files directly.
 | `complex/rejected/*.musicxml`, `rejected.json` | Hand-written CC0 scores whose structure R8.3 step 4 rejects; `rejected.json` maps each to the reference reason (wording not compared) | Written by hand; `rejected.json` from `tools/gen_complex.py` |
 | `complex/practice/*.json` | Wait-mode cases on a complex score (`score`, `hands`, optional `section` with `fromOccurrence`), R8.8 and R8.10 | `tools/gen_complex.py`, hand-written cases checked against a reference grader |
 | `stars/stars.json` | Star cases for rule R9: report counts, passes or finished, and the expected 0–3 stars, including the 60/80/95 % edges | Written by hand, checked against a reference implementation of R9 |
+| `report/practise-measures.json` | "Practise these measures" cases ([report-completion.md](../docs/report-completion.md) 3.2): a score (or inline `events`), hands, optional section, `measureErrors` and kept wrong-note positions, and the expected section with its whole-score first and last event, or `null` | `tools/gen_report.py`, from hand-written cases checked against a reference implementation |
 | `complex/tempo/*.json` | Tempo-mode cases with `tempoMap`, arpeggios, graces and ornaments, R8.9 | `tools/gen_complex.py`, hand-written cases checked against a reference grader |
 | `omr/twinkle.png`, `omr/twinkle-canon.pdf` | Sheet-music images for the OMR import tests: Twinkle on one A4 page at 300 dpi, and a two-page PDF (Twinkle, Canon in D) that Audiveris reads as two movements. Rendered from this project's own arrangements in `scores/` | `../tools/omr/render_fixtures.py` (Verovio) |
 | `library/catalog.json`, `catalog.schema.json` | The song library (D12): 6 levels, the tag vocabulary and every piece with both titles, pinyin, level, tags, key, metre, tempo, measures, duration, source, file and licence | Written by hand; validated by `tools/validate_library.py` |
 | `library/scores/*.musicxml` | Library pieces: CC0 engravings of public-domain melodies and PDMX CC0/PDM files; sources and licences in `library/SOURCES.md` | `tools/gen_library.py` / downloaded |
+| `hotspots/hotspots.json` | Mistake hotspots and **Practise these measures** (rule R10): saved per-measure counts, the ranked hotspots and the section with its first and last event, including ties, the 8-measure limit, first and last measures, a clean session, History sums, repeats and a pickup | `tools/gen_hotspots.py`, hand-written cases checked against a reference implementation |
+| `ladder/ladder.json` | Tempo ladder (rule R11): per finished pass the step, tempo percent, whether it was clean and the move after it, and the saved ladder record, including rounding, the lowest and highest target, dropping back, the first step, missed events and the pass limit | `tools/gen_ladder.py`, hand-written cases checked against a reference implementation |
+| `chunks/chunks.json` | Practise in chunks (rule R12): played measures, chunks, steps and per finished pass the step and the move after it, with the saved record, including an odd section, a short section, resets, goal 1, repeats and jumps, a measure repeated in a row and the pass limit | `tools/gen_chunks.py`, hand-written cases checked against a reference implementation |
 | `fingering/*.json`, `fingering/scores/*.musicxml` | Suggested fingering ([fingering.md](../docs/fingering.md)) for each built-in score and a hand-written CC0 score with chords, leaps and scales: per note `index`, `pitch`, `hand` and `finger` 1–5 | `tools/gen_fingering.py`, from the MusicXML |
 
 ## Score provenance
@@ -73,8 +77,22 @@ Regenerate the tempo fixtures after changing a case in `gen_tempo.py`:
 python fixtures/tools/gen_tempo.py
 ```
 
+Regenerate the "Practise these measures" fixture after changing a case in `gen_report.py`:
+
+```powershell
+python fixtures/tools/gen_report.py
+```
+
 Regenerate the complex-score fixtures after changing a score in `complex/scores/` or a case in `gen_complex.py`:
 
 ```powershell
 python fixtures/tools/gen_complex.py
+```
+
+Regenerate the hotspot, ladder and chunk fixtures after changing a case in `gen_hotspots.py`, `gen_ladder.py` or `gen_chunks.py`, or a score they use:
+
+```powershell
+python fixtures/tools/gen_hotspots.py
+python fixtures/tools/gen_ladder.py
+python fixtures/tools/gen_chunks.py
 ```
