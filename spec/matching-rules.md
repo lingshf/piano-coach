@@ -422,8 +422,10 @@ together: turning one on turns the other off.
 4. **Moving on.** A pass is clean as in R4.2. A step other than the last moves on after min(2, goal) consecutive
    clean passes; the last step needs the goal and then the result is `goalReached`. Moving on resets the streak to
    0, and a pass that is not clean resets it as usual. Steps never move back.
-5. **Limits.** The 100-pass limit (R4.3) counts every pass in the session, across all steps. Restart returns to
-   step 1. Stopping saves a partial report under R4.4.
+5. **Limits.** The 100-pass limit (R4.3) counts every pass in the session, across all steps. When the 100th pass
+   reaches the goal on the last step the result is `goalReached`; otherwise the session ends with
+   `passLimitReached`, even when that pass would have moved on. Restart returns to step 1. Stopping saves a partial
+   report under R4.4.
 6. **Settings.** The section, hands, goal and the setting itself apply to the next start, as every setting does.
    Practise these measures (R10) uses the section it sets; with chunks on, that section is chunked like any other.
 7. **Display.** The progress text shows the step quietly, for example "Chunk 3 of 7 · m. 1–4 · Pass 2", where the
@@ -459,8 +461,10 @@ turns the other off.
    each pass; a pass is clean as in R4.2. A one-hand stage moves on after min(2, goal) consecutive clean passes; the
    both-hands stage needs the goal and then the result is `goalReached`. Moving on resets the streak to 0. Stages
    never move back. The hand that is not being practised is not played (no accompaniment).
-4. **Limits.** The 100-pass limit (R4.3) counts every pass in the session, across all stages. Restart returns to the
-   first stage. Stopping saves a partial report under R4.4.
+4. **Limits.** The 100-pass limit (R4.3) counts every pass in the session, across all stages. When the 100th pass
+   reaches the goal on the last stage the result is `goalReached`; otherwise the session ends with
+   `passLimitReached`, even when that pass would have moved on. Restart returns to the first stage. Stopping saves a
+   partial report under R4.4.
 5. **Settings.** The section, goal and the setting itself apply to the next start, as every setting does.
 6. **Display.** The progress text names the stage quietly, for example "Right hand · 1 of 3 · Pass 2". Moving on shows
    no banner and plays no sound; the cursor and score view go to the new stage's first event (R8.11).

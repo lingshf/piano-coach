@@ -198,6 +198,16 @@ CASES: list[Case] = [
         [("right", 14), ("left", 7), ("both", 14)],
         "s" * 99 + "l",
     ),
+    case(
+        "pass-limit-before-next",
+        "98 passes with a wrong note, then 2 clean in the right-hand stage: the 100th pass would move on, but the pass limit ends the session first.",
+        TWINKLE,
+        sec(1, 4),
+        3,
+        "x" * 98 + "oo",
+        [("right", 14), ("left", 7), ("both", 14)],
+        "s" * 99 + "l",
+    ),
 ]
 
 
@@ -290,15 +300,15 @@ def run(
         else:
             streak = 0
         move: Move = "stay"
-        if streak >= stage["needed"]:
-            if k == len(stages) - 1:
-                move = "goalReached"
-            else:
-                move = "next"
-                k += 1
-                streak = 0
+        done = streak >= stage["needed"]
+        if done and k == len(stages) - 1:
+            move = "goalReached"
         elif len(results) + 1 == MAX_PASSES:
             move = "passLimitReached"
+        elif done:
+            move = "next"
+            k += 1
+            streak = 0
         if move in ("goalReached", "passLimitReached"):
             result = move
         results.append({"stage": stage["stage"], "clean": clean, "move": move})
