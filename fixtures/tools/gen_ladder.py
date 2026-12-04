@@ -42,6 +42,7 @@ class Record(TypedDict):
     steps: list[Visit]
     reached: int | None
     complete: bool
+    endStep: int
 
 
 class Expected(TypedDict):
@@ -57,6 +58,7 @@ class Case(TypedDict):
     input: list[Pass]
     moves: str
     reached: int | None
+    endStep: int
 
 
 class OutCase(TypedDict):
@@ -85,6 +87,7 @@ def case(
     pattern: str,
     moves: str,
     reached: int | None,
+    end_step: int,
 ) -> Case:
     return {
         "id": id_,
@@ -93,6 +96,7 @@ def case(
         "input": passes(pattern),
         "moves": moves,
         "reached": reached,
+        "endStep": end_step,
     }
 
 
@@ -104,6 +108,7 @@ CASES: list[Case] = [
         "oooooooooo",
         "sususususc",
         100,
+        5,
     ),
     case(
         "rounding",
@@ -112,6 +117,7 @@ CASES: list[Case] = [
         "ooooooo",
         "sususus",
         60,
+        4,
     ),
     case(
         "lowest-target",
@@ -120,6 +126,7 @@ CASES: list[Case] = [
         "oooooooooo",
         "sususususc",
         50,
+        5,
     ),
     case(
         "highest-target",
@@ -128,6 +135,7 @@ CASES: list[Case] = [
         "oooooooooo",
         "sususususc",
         120,
+        5,
     ),
     case(
         "drop-back",
@@ -136,6 +144,7 @@ CASES: list[Case] = [
         "ooxxoooo",
         "susdsusu",
         70,
+        3,
     ),
     case(
         "alternating-stays",
@@ -144,6 +153,7 @@ CASES: list[Case] = [
         "ooxoxoxo",
         "sussssss",
         60,
+        2,
     ),
     case(
         "first-step-holds",
@@ -152,6 +162,7 @@ CASES: list[Case] = [
         "xxxxx",
         "sssss",
         None,
+        1,
     ),
     case(
         "missed-is-not-clean",
@@ -160,6 +171,7 @@ CASES: list[Case] = [
         "oommm",
         "susds",
         60,
+        1,
     ),
     case(
         "down-from-top",
@@ -168,6 +180,7 @@ CASES: list[Case] = [
         "ooooooooxxoo",
         "susususus" + "dsu",
         90,
+        5,
     ),
     case(
         "pass-limit",
@@ -176,6 +189,34 @@ CASES: list[Case] = [
         "x" * 100,
         "s" * 100,
         None,
+        1,
+    ),
+    case(
+        "ends-after-drop",
+        "Clean, clean, clean, unclean, unclean: up to step 2, then down. The saved record ends on step 1.",
+        100,
+        "oooxx",
+        "sussd",
+        60,
+        1,
+    ),
+    case(
+        "ends-without-drop",
+        "Clean, clean, unclean, clean, unclean: the same visits as ends-after-drop, but it ends on step 2.",
+        100,
+        "ooxox",
+        "susss",
+        60,
+        2,
+    ),
+    case(
+        "pass-limit-moves-up",
+        "98 unclean passes, then 2 clean: pass 100 moves up and the session ends on step 2.",
+        100,
+        "x" * 98 + "oo",
+        "s" * 99 + "u",
+        60,
+        2,
     ),
 ]
 
@@ -242,6 +283,7 @@ def run(target: int, input_: list[Pass]) -> Expected:
             "steps": visits,
             "reached": reached,
             "complete": complete,
+            "endStep": step + 1,
         },
     }
 
@@ -256,6 +298,10 @@ def build(c: Case) -> OutCase:
     if expected["ladder"]["reached"] != c["reached"]:
         raise SystemExit(
             f"{c['id']}: reached {expected['ladder']['reached']} != {c['reached']}"
+        )
+    if expected["ladder"]["endStep"] != c["endStep"]:
+        raise SystemExit(
+            f"{c['id']}: endStep {expected['ladder']['endStep']} != {c['endStep']}"
         )
     return {
         "id": c["id"],

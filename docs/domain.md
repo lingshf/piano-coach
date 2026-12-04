@@ -19,10 +19,11 @@ This document defines what the app's words mean and which rules every platform m
 | Wait mode | The score does not advance until the current expected event is fully matched. | |
 | Tempo mode | The score advances on its own at a chosen tempo after a count-in, and each expected event is graded by timing. | "play-along" for this mode |
 | Tempo percent | The chosen tempo as a whole percentage of the score's marked tempo, 50–120. | |
-| Tempo ladder | An optional tempo-mode practice that starts at 60 % of the chosen tempo and moves up one 10 % step after 2 clean passes, or down one after 2 passes with mistakes, until 2 clean passes at the chosen tempo (R11). | |
+| Tempo ladder | An optional tempo-mode practice that starts at 60 % of the chosen tempo, or on the step the last ladder session of the piece ended on, and moves up one 10 % step after 2 clean passes, or down one after 2 passes with mistakes, until 2 clean passes at the chosen tempo (R11). | |
 | Chunk | Two played measures of a section (three for the last when the count is odd). Practising in chunks plays chunk 1, then each next chunk alone and joined to all before it, until the whole section reaches the goal (R12). | |
-| Count-in | Metronome clicks before the first expected event in tempo mode. | |
-| Metronome | Clicks on every quarter note at the chosen tempo. It is Playback and never grades. | |
+| Hands in turn | An optional wait-mode practice of a section with the right hand, then the left, then both; each one-hand stage moves on after 2 clean passes and both hands play to the goal (R13). | |
+| Count-in | One bar of clicks before the first expected event: before every run in tempo mode, and in wait mode with the metronome on (R14). | |
+| Metronome | Clicks on every quarter note of each played measure, the first accented, following the tempo map (R14). It is Playback and never grades. | |
 | Timing grade | How a tempo-mode event was played: `onTime`, `early`, `late` or `missed`. | "score" |
 | Section | A continuous range of measures chosen for practice, in performance order (D9). | |
 | Pass | One play-through of a section from its first to its last expected event. A pass ends when the last event is completed, and the cursor then returns to the section's start automatically. | |

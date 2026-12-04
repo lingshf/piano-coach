@@ -130,6 +130,13 @@ History, switching to both hands when a hotspot has no notes for them. Mode, tem
 settings stay; a new session starts at the section start. The report and History cover the whole
 screen on Android, so the score is never tinted beside the list.
 
+History counts only measures of the piece (R10.4). A piece's measures are known once it has loaded
+in this session; until then History shows the saved counts as they are, and **Practise these
+measures** loads the piece first, then starts practice only if its real measures still give a
+section. If none do (for example the score was edited and those measures are gone), History says so
+and stays open; it never falls back to the whole piece. Section and hands are not yet saved per
+piece (backlog AN31).
+
 ## Fingering
 
 Finger numbers 1–5 are engraved on the score by Verovio, right hand above the notes and left
@@ -190,6 +197,23 @@ waiting for each note (R6):
   (negative = early) and mean absolute offset, accuracy, and each note's grade.
 
 A finished tempo run is saved in the practice history with its stars, speed and on-time/early/late/missed counts; a late regrade while its report is open updates the saved entry.
+
+### Tempo ladder
+
+**Tempo ladder** (under More, tempo mode only, off by default) builds the section up to the chosen
+speed in five steps at 60, 70, 80, 90 and 100 % of it (R11); a step may be slower than 50 %. Each
+finished run (a pass) starts the next at once with its own count-in. A pass is clean with no wrong
+note and nothing missed. Two clean passes in a row go up a step (on the last step they complete the
+ladder), two unclean ones go down a step (never below the first); a session also ends after 100
+passes. The status line shows "Pass 4 · 68 % · step 4 of 5". Stopping (Restart, changing a setting,
+leaving the piece) discards the pass under way.
+
+The finished passes are one history entry, saved after every pass, with each step's visits, the
+highest step reached and the step it ended on; the next ladder session of the piece (and **Practise
+these measures**) starts on that step. A completed ladder opens the report: "Reached 68 % of 75 %"
+(or "Not yet reached the first step"), stars over all passes, mistake hotspots summed over them, and
+the last pass's timing. Turning the setting on or off applies at the next start; a run under way
+keeps going as it is.
 
 ## Your own scores
 

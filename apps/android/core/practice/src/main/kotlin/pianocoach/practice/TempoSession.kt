@@ -79,6 +79,8 @@ class TempoSession(
     countInBeats: Int? = null,
     /** The score's tempo changes in performance order (R8.7); null = [markedBpm] throughout. */
     tempoMap: List<TempoPoint>? = null,
+    /** Lowest tempo percent; a tempo ladder step may go below [MIN_PERCENT] (R11.1). */
+    minPercent: Int = MIN_PERCENT,
 ) {
     val events: List<ExpectedEvent> = section?.select(allEvents) ?: allEvents
 
@@ -87,7 +89,7 @@ class TempoSession(
         require(markedBpm > 0) { "marked tempo must be positive" }
     }
 
-    val tempoPercent: Int = tempoPercent.coerceIn(MIN_PERCENT, MAX_PERCENT)
+    val tempoPercent: Int = tempoPercent.coerceIn(minPercent.coerceAtLeast(1), MAX_PERCENT)
     private val tempoMap: List<TempoPoint> = tempoMap?.takeIf { it.isNotEmpty() } ?: listOf(TempoPoint(0.0, markedBpm))
 
     /** The tempo at the section's first event, scaled (R8.9); count-in clicks use it. */

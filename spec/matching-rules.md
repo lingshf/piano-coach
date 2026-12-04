@@ -343,7 +343,7 @@ into a section. They are read from wrong-note counts only and never change gradi
      R8.10 runs from `from`'s first occurrence through the first run of `to` in performance order.
 8. **Starting.** **Practise these measures** stores the section and the hands of step 7 in the piece's settings for
    the active profile and starts a new session at the section's first event (pass 1, streak 0; D10 jumps there).
-   Mode, tempo, goal, metronome and count-in are the current settings; the action never lowers the tempo by itself.
+   Mode, tempo, goal and metronome are the current settings; the action never lowers the tempo by itself.
    A setting changed during the run applies to this new session, as for any next start. The new session is graded
    as usual and saved under R4.4.
 
@@ -375,16 +375,22 @@ and nothing about it is shown.
    Moving resets both counts. On the first step, unclean passes never move down; the counts keep running.
 4. **Limits.** The session also finishes after 100 passes. When the player stops it, a run in progress is
    discarded; the passes already finished are kept.
-5. **Start.** A new ladder session starts on the first step. One exception: **Practise these measures** (R10) from
-   the report of a ladder session starts on the step that session ended on. Tempo, target, section, hands and the
+5. **Start.** A ladder session starts on the `endStep` (7) of the latest saved ladder session of the piece for the
+   active profile, or on the first step when there is none; **Practise these measures** (R10) starts the same way.
+   Both consecutive counts start at 0 in every session; they are not saved. Tempo, target, section, hands and the
    ladder setting itself, when changed during a session, apply to the next start as every setting does.
-6. **Display.** The progress text shows the current step quietly, for example "Pass 4 · 68 % · step 4 of 5". Moving
-   between steps shows no banner or sound; the count-in of the next pass is at the new tempo.
+6. **Display.** The progress text shows the current step quietly, for example "Pass 4 · 68 % · step 4 of 5". After a
+   move the current step is already the new one. Moving between steps shows no banner or sound; the count-in of the
+   next pass is at the new tempo.
 7. **Report and History.** A ladder session is saved (R4.4) when at least one pass finished, with
-   `ladder: {target, steps, reached, complete}`:
+   `ladder: {target, steps, reached, complete, endStep}`:
    - `steps`: one entry per visit to a step, in order, `{step, percent, passes, cleanPasses}` (`step` from 1);
    - `reached`: the tempo percent of the highest step on which 2 consecutive clean passes were played, or `null`;
-   - `complete`: whether the ladder was completed (then `reached` is the target).
+   - `complete`: whether the ladder was completed (then `reached` is the target);
+   - `endStep`: the current step after the last finished pass and its move, from 1: the step the next session
+     starts on. A move on the final pass (including the 100th) counts; a completed ladder ends on the last step.
+     Visits alone cannot give it: clean, clean, clean, unclean, unclean ends on step 1, while clean, clean,
+     unclean, clean, unclean ends on step 2, with the same `steps`.
 
    The report shows "Reached 68 % of 75 %" (or "Not yet reached the first step" when `reached` is `null`).
    Stars follow R9 tempo mode over the finished passes together: `f` and `n` are the sums of `firstTryEvents` and
@@ -394,13 +400,15 @@ and nothing about it is shown.
 
 Fixture: `fixtures/ladder/ladder.json`. Each case gives the `target` and one `{wrongNotes, missed}` per finished
 pass, and expects, per pass, `step`, `percent`, `clean` and the `move` after it (`stay`, `up`, `down`, `complete`),
-then the saved `ladder` record and whether the session `finished`.
+then the saved `ladder` record (with `endStep`) and whether the session `finished`. Each case starts on the first
+step.
 
 ## R12. Practise in chunks (Practice)
 
 Practising in chunks learns a section two measures at a time and joins the pieces as it goes. It is one setting,
 **Practise in chunks** (on or off, default off), under **More** in the practice settings. It applies in wait mode
-only; in tempo mode it has no effect and nothing about it is shown.
+only; in tempo mode it has no effect and nothing about it is shown. It and **Hands in turn** (R13) are never on
+together: turning one on turns the other off.
 
 1. **Played measures.** The section's events (R4.1, R8.10) are read in performance order. A *played measure* is a
    run of consecutive events with the same written measure and occurrence. A measure played twice in a row is two
@@ -414,8 +422,10 @@ only; in tempo mode it has no effect and nothing about it is shown.
 4. **Moving on.** A pass is clean as in R4.2. A step other than the last moves on after min(2, goal) consecutive
    clean passes; the last step needs the goal and then the result is `goalReached`. Moving on resets the streak to
    0, and a pass that is not clean resets it as usual. Steps never move back.
-5. **Limits.** The 100-pass limit (R4.3) counts every pass in the session, across all steps. Restart returns to
-   step 1. Stopping saves a partial report under R4.4.
+5. **Limits.** The 100-pass limit (R4.3) counts every pass in the session, across all steps. When the 100th pass
+   reaches the goal on the last step the result is `goalReached`; otherwise the session ends with
+   `passLimitReached`, even when that pass would have moved on. Restart returns to step 1. Stopping saves a partial
+   report under R4.4.
 6. **Settings.** The section, hands, goal and the setting itself apply to the next start, as every setting does.
    Practise these measures (R10) uses the section it sets; with chunks on, that section is chunked like any other.
 7. **Display.** The progress text shows the step quietly, for example "Chunk 3 of 7 · m. 1–4 · Pass 2", where the
@@ -433,3 +443,76 @@ Fixture: `fixtures/chunks/chunks.json`. Each case names a `score` (a path under 
 holds the number of `sectionEvents` and `playedMeasures`, the `chunks` and `steps` (event indices within the
 section; `needed` is the clean passes a step needs), per pass the `step`, `clean` and the `move` after it (`stay`,
 `next`, `goalReached`, `passLimitReached`), the session `result`, and the saved `record`.
+
+## R13. Hands in turn (Practice)
+
+Hands in turn learns a section with the right hand, then the left, then both. It is one setting, **Hands in turn**
+(on or off, default off), under **More** in the practice settings. It applies in wait mode only; in tempo mode it has
+no effect and nothing about it is shown. It and **Practise in chunks** (R12) are never on together: turning one on
+turns the other off.
+
+1. **Stages.** The section is selected with both hands (R4.1, R8.10); its first and last events give a span of
+   performance quarters. Each hand's stage is that hand's expected events (R8.4) whose quarter lies in the span. The
+   stages are right hand, left hand, then both hands. When either hand has no event in the span, there are no
+   one-hand stages and the session is plain practice with both hands.
+2. **Hands setting.** While the setting is on, the hands choice does not apply to the session and is shown as
+   "In turn". The choice is kept and applies again when the setting is turned off.
+3. **Moving on.** Each stage is played as a section of its own (R4), the cursor returning to its first event after
+   each pass; a pass is clean as in R4.2. A one-hand stage moves on after min(2, goal) consecutive clean passes; the
+   both-hands stage needs the goal and then the result is `goalReached`. Moving on resets the streak to 0. Stages
+   never move back. The hand that is not being practised is not played (no accompaniment).
+4. **Limits.** The 100-pass limit (R4.3) counts every pass in the session, across all stages. When the 100th pass
+   reaches the goal on the last stage the result is `goalReached`; otherwise the session ends with
+   `passLimitReached`, even when that pass would have moved on. Restart returns to the first stage. Stopping saves a
+   partial report under R4.4.
+5. **Settings.** The section, goal and the setting itself apply to the next start, as every setting does.
+6. **Display.** The progress text names the stage quietly, for example "Right hand · 1 of 3 · Pass 2". Moving on shows
+   no banner and plays no sound; the cursor and score view go to the new stage's first event (R8.11).
+7. **Report and History.** The session is saved with both hands. The report (R5) covers every pass: `totalEvents` is
+   the both-hands section's, and the other counts and `measureErrors` are summed over all passes of all stages, so
+   stars (R9, wait mode) and mistake hotspots (R10) need nothing extra; Practise these measures from this report uses
+   both hands. A saved session adds `handsInTurn: {stages: [{stage, hands, passes, cleanPasses}], completed}`, one
+   entry per stage reached; `completed` is whether the goal was reached with both hands.
+8. **Profiles.** These sessions belong to the active profile like any other (D11).
+
+Fixture: `fixtures/hands/hands.json`. Each case names a `score` (a path under `fixtures/`), an optional `section`
+(`from`, `to`, occurrence 1) and the `goal`, and gives one `{wrongNotes}` per finished pass. `expected` holds the
+`stages` (`hands`, the whole-score event indices `firstEvent` and `lastEvent` in that hand's list, the number of
+`events`, and the clean passes `needed`), per pass the `stage`, `clean` and the `move` after it (`stay`, `next`,
+`goalReached`, `passLimitReached`), the session `result`, and the saved `record`.
+
+## R14. Count-in and metronome (Practice)
+
+Tempo mode always counts in one bar; the metronome adds a quiet click through the music. There is one setting,
+**Metronome** (on or off, default off), under **More** in the practice settings. The count-in has no setting of its
+own; an app that offered a count-in choice removes it and ignores a stored value. Clicks are never graded and never
+change a grade, a report or stars.
+
+1. **Played measures.** The section's measures are the R8.5 entries in performance order from the one containing
+   the first expected event's quarter to the one containing the last expected event's quarter, for the chosen hands
+   (R8.4, R8.10). Plain scores are read the same way with one occurrence per measure.
+2. **Count-in length.** `countInBeats` is the first played measure's length in quarters, rounded up; when that
+   measure is shorter than the next played measure (a pickup), the next one's length is used instead. It is at least
+   2. This replaces the default in R6.3. A 4/4 section counts 4, 3/4 counts 3, 6/8 counts 3, 3/8 counts 2, and a
+   one-quarter pickup before 3/4 counts 3.
+3. **Count-in.** In tempo mode, the count-in plays before every run, as R6.3 and R8.9 describe: `countInBeats`
+   quarter clicks at `k × beatMs(start)`, the first accented, and the first event is due at
+   `countInBeats × beatMs(start)`. With the tempo ladder (R11), each pass counts in at its step's tempo.
+4. **Metronome in tempo mode.** With the metronome on, each played measure clicks on its quarters: at the measure's
+   start quarter plus *k* for *k* = 0 … ⌈length⌉ − 1, the click at *k* = 0 accented. A click before the first event's
+   quarter is left out. A click at quarter *q* sounds at song time
+   `countInBeats × beatMs(start) + (T(q) − T(quarter(first))) × 100 / tempoPercent`, the R8.9 `due` formula, so it
+   follows every tempo change. Clicks stop when the run finishes (R6.7) and are silent while paused.
+5. **Metronome in wait mode.** Wait mode has no beat, so the metronome only counts in: one bar of `countInBeats`
+   clicks at the tempo setting (`beatMs(start)` as above) before the session's first pass and after a restart, not
+   before later passes. The cursor is ready during the count-in; a note played during it ends the count-in and is
+   graded as usual. With the metronome off, wait mode starts at once.
+6. **Sound.** Clicks are short and quiet, a woodblock or similar, clearly softer than the piano; the accent is a
+   little louder or higher. They go to the app's own audio output, never to a connected MIDI instrument (R7).
+7. **Settings and profiles.** The setting belongs to the piece's practice settings for the active profile and, like
+   every setting, a change applies to the next start (or the next count-in in a running tempo ladder).
+
+Fixture: `fixtures/metronome/metronome.json`. Each case names a `score` (a path under `fixtures/`, with `measures`
+and `tempoMap`), `hands`, an optional `section` (`from`, `to`, occurrence 1) and the `tempoPercent`. `expected` holds
+`countInBeats`, `beatMs`, `firstEventMs`, the `countIn` clicks (`timeMs`, `accent`) and the metronome `clicks`
+(`measure`, `occurrence`, `quarter`, song time `timeMs`, `accent`). Times compare within 1e-6.

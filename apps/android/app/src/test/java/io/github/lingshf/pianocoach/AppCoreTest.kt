@@ -3,6 +3,7 @@ package io.github.lingshf.pianocoach
 import io.github.lingshf.pianocoach.history.HistoryStore
 import io.github.lingshf.pianocoach.history.MemoryHistoryStore
 import io.github.lingshf.pianocoach.playback.Synth
+import io.github.lingshf.pianocoach.score.FingeringStore
 import io.github.lingshf.pianocoach.score.FingeringView
 import io.github.lingshf.pianocoach.score.LoadedScore
 import io.github.lingshf.pianocoach.score.MemoryFingeringStore
@@ -31,6 +32,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import pianocoach.input.KeyEvent
 import pianocoach.practice.HistoryEntry
+import pianocoach.practice.LadderRecord
+import pianocoach.practice.LadderStep
 import pianocoach.practice.MeasureErrors
 import pianocoach.practice.Section
 import pianocoach.score.Bilingual
@@ -142,7 +145,13 @@ class AppCoreTest {
             score: LoadedScore,
             noteId: String,
             fingering: FingeringView,
-        ) = fingered[noteId]
+        ): FingeredNote? {
+            noteGate?.await()
+            return fingered[noteId]
+        }
+
+        /** When set, [noteAt] answers only once it completes. */
+        var noteGate: CompletableDeferred<Unit>? = null
 
         fun pending(asset: String) = loads.last { it.first == asset }.second
 
@@ -199,6 +208,7 @@ class AppCoreTest {
         clock: () -> Long = { 1000 },
         demoContext: CoroutineContext = EmptyCoroutineContext,
         val fingering: MemoryFingeringStore = MemoryFingeringStore(),
+        readGate: CompletableDeferred<Unit>? = null,
         history: HistoryStore = MemoryHistoryStore(),
     ) {
         val keys = MutableSharedFlow<KeyEvent>(extraBufferCapacity = 64)
@@ -211,7 +221,8 @@ class AppCoreTest {
                 clockMs = clock,
                 historyStore = history,
                 demoContext = demoContext,
-                fingeringStore = fingering,
+                fingeringStore =
+                    readGate?.let { GatedFingeringStore(fingering, it) } ?: fingering,
             )
 
         fun expected() =
@@ -226,9 +237,10 @@ class AppCoreTest {
         synth: FakeSynth = FakeSynth(),
         clock: () -> Long = { 1000 },
         fingering: MemoryFingeringStore = MemoryFingeringStore(),
+        readGate: CompletableDeferred<Unit>? = null,
         history: HistoryStore = MemoryHistoryStore(),
     ): Harness {
-        val h = Harness(this, FakeBackend(scores.toList()), synth, clock, fingering = fingering, history = history)
+        val h = Harness(this, FakeBackend(scores.toList()), synth, clock, fingering = fingering, readGate = readGate, history = history)
         runCurrent()
         return h
     }
@@ -1193,6 +1205,104 @@ class AppCoreTest {
             assertEquals("back to the detail it was opened from", Screen.DETAIL, h.core.ui.value.screen)
         }
 
+    /** Saved marks that are read only once [gate] completes. */
+    private class GatedFingeringStore(
+        private val inner: MemoryFingeringStore,
+        private val gate: CompletableDeferred<Unit>,
+    ) : FingeringStore by inner {
+        override suspend fun readMarks(): FingerMarks {
+            gate.await()
+            return inner.readMarks()
+        }
+    }
+
+    @Test
+    fun noFingerIsPickedOrSavedBeforeTheSavedFingeringIsRead() =
+        runTest(UnconfinedTestDispatcher()) {
+            val gate = CompletableDeferred<Unit>()
+            val h = harness(cMajor, fingering = MemoryFingeringStore(marks = "not json"), readGate = gate)
+            h.backend.fingered = mapOf("e4" to FingeredNote(2, "E4", null))
+            h.backend.finishLoad(cMajor)
+            runCurrent()
+            h.core.navigate(Screen.PRACTICE)
+            h.core.onNoteTapped("e4")
+            runCurrent()
+            assertNull("no picker while the saved fingering is still being read", h.core.ui.value.fingerPick)
+            h.core.setFinger(2)
+            runCurrent()
+            assertEquals("not json", h.fingering.marks)
+
+            gate.complete(Unit)
+            runCurrent()
+            assertTrue(
+                h.core.ui.value.fingeringError!!
+                    .startsWith("Your fingering could not be read"),
+            )
+            h.core.setFinger(2)
+            runCurrent()
+            assertEquals("the unreadable file is never written over", "not json", h.fingering.marks)
+        }
+
+    @Test
+    fun aFingerSetAfterALateReadIsKept() =
+        runTest(UnconfinedTestDispatcher()) {
+            val gate = CompletableDeferred<Unit>()
+            val saved = FingerMarks.empty().apply { set(AppCore.historyId(cMajor.info), 0, "C4", 1) }
+            val h = harness(cMajor, fingering = MemoryFingeringStore(marks = saved.encode()), readGate = gate)
+            h.backend.fingered = mapOf("e4" to FingeredNote(2, "E4", null))
+            h.backend.finishLoad(cMajor)
+            runCurrent()
+            h.core.navigate(Screen.PRACTICE)
+            h.core.onNoteTapped("e4")
+            runCurrent()
+            gate.complete(Unit)
+            runCurrent()
+            h.core.setFinger(3)
+            runCurrent()
+            assertEquals(
+                mapOf(0 to FingerMark("C4", 1), 2 to FingerMark("E4", 3)),
+                FingerMarks.decode(h.fingering.marks!!).of(AppCore.historyId(cMajor.info)),
+            )
+        }
+
+    @Test
+    fun aPickerOnItsWayIsDroppedWhenItNoLongerBelongs() =
+        runTest(UnconfinedTestDispatcher()) {
+            val h = harness(cMajor)
+            h.backend.fingered = mapOf("e4" to FingeredNote(2, "E4", null))
+            h.backend.finishLoad(cMajor)
+            runCurrent()
+            h.core.navigate(Screen.PRACTICE)
+
+            fun tapThen(change: () -> Unit) {
+                val gate = CompletableDeferred<Unit>()
+                h.backend.noteGate = gate
+                h.core.onNoteTapped("e4")
+                runCurrent()
+                change()
+                gate.complete(Unit)
+                runCurrent()
+                assertNull(h.core.ui.value.fingerPick)
+            }
+            tapThen { h.core.setShowFingering(false) }
+            h.core.setShowFingering(true)
+            tapThen { h.core.toggleDemo() }
+            if (h.core.ui.value.demoPlaying) h.core.toggleDemo()
+            tapThen {
+                h.core.navigate(Screen.DETAIL)
+                h.core.navigate(Screen.PRACTICE)
+            }
+
+            h.backend.noteGate = null
+            h.core.onNoteTapped("e4")
+            runCurrent()
+            assertEquals(
+                FingeredNote(2, "E4", null),
+                h.core.ui.value.fingerPick!!
+                    .note,
+            )
+        }
+
     @Test
     fun historyPractisesAPiecesHotspotsOnceItHasLoaded() =
         runTest(UnconfinedTestDispatcher()) {
@@ -1214,12 +1324,15 @@ class AppCoreTest {
             h.core.setHands(HandSelection.RIGHT)
             assertEquals(listOf(MeasureErrors(4, 3), MeasureErrors(2, 2)), h.core.historyHotspots(piece))
 
+            assertTrue("an unloaded piece offers Practise", h.core.canPractiseHistoryHotspots(piece))
             h.core.practiseHistoryHotspots(piece)
             runCurrent()
-            assertEquals(Screen.PRACTICE, h.core.ui.value.screen)
+            assertEquals("practice waits for the piece's own measures", Screen.HOME, h.core.ui.value.screen)
             assertNull("nothing applied before the piece loads", h.core.ui.value.section)
             h.backend.finishLoad(twinkle)
             runCurrent()
+            assertEquals(Screen.PRACTICE, h.core.ui.value.screen)
+            assertEquals(1, h.core.ui.value.historyPractised)
             assertEquals(twinkle.info, h.core.ui.value.selected)
             assertEquals(Section(1, 5), h.core.ui.value.section)
             assertEquals("the piece's current hands", HandSelection.RIGHT, h.core.ui.value.hands)
@@ -1228,5 +1341,197 @@ class AppCoreTest {
                 h.core.practice.view.value!!
                     .current.measure,
             )
+        }
+
+    /** Plays the current ladder pass on time, or [miss]es it, until the next pass (or the report) is up. */
+    private fun TestScope.ladderPass(
+        h: Harness,
+        miss: Boolean = false,
+    ) {
+        val pass =
+            h.core.ui.value.ladder!!
+                .pass
+        while (h.core.ui.value.ladder
+                ?.pass == pass
+        ) {
+            val v = h.tempoView()
+            val due = v.nextDueMs
+            if (miss || due == null || v.finished) {
+                advanceTimeBy(200)
+                runCurrent()
+            } else {
+                playAt(h, due, v.nextEvent!!.pitches)
+            }
+        }
+    }
+
+    @Test
+    fun theTempoLadderClimbsAfterTwoCleanPassesAndSavesOneSessionWhereTheNextStarts() =
+        runTest(UnconfinedTestDispatcher()) {
+            val h = tempoHarness()
+            assertNull("off by default", h.core.ui.value.ladder)
+            h.core.setTempoLadder(true)
+            assertEquals(
+                "Pass 1 · 60 % · step 1 of 5",
+                h.core.ui.value.ladder!!
+                    .text,
+            )
+            assertEquals(60, h.tempoView().tempoPercent)
+
+            h.core.startTempo()
+            runCurrent()
+            ladderPass(h)
+            assertTrue("the next pass starts at once", h.tempoView().started)
+            assertNull("no report between passes", h.core.ui.value.tempoReport)
+            assertEquals(
+                "Pass 2 · 60 % · step 1 of 5",
+                h.core.ui.value.ladder!!
+                    .text,
+            )
+            ladderPass(h)
+            assertEquals(
+                "up after 2 clean passes",
+                "Pass 3 · 70 % · step 2 of 5",
+                h.core.ui.value.ladder!!
+                    .text,
+            )
+            assertEquals(70, h.tempoView().tempoPercent)
+            ladderPass(h, miss = true)
+            assertEquals(
+                "Pass 4 · 70 % · step 2 of 5",
+                h.core.ui.value.ladder!!
+                    .text,
+            )
+
+            // Stopping discards the pass under way; the finished ones are one saved session.
+            advanceTimeBy(500)
+            runCurrent()
+            h.core.restartPractice()
+            val saved =
+                h.core.history.value
+                    .filter { it.ladder != null }
+            assertEquals(1, saved.size)
+            val e = saved.single()
+            assertEquals(3, e.passes)
+            assertEquals(LadderRecord(100, listOf(LadderStep(1, 60, 2, 2), LadderStep(2, 70, 1, 0)), 60, false, 2), e.ladder)
+            assertEquals(100, e.tempoPercent)
+            assertTrue(e.timing!!.missed > 0)
+
+            assertEquals(
+                "the next session starts on the saved end step",
+                "Pass 1 · 70 % · step 2 of 5",
+                h.core.ui.value.ladder!!
+                    .text,
+            )
+        }
+
+    @Test
+    fun ladderStepsMayGoBelowFiftyPercentAndTheSettingWaitsForTheNextStart() =
+        runTest(UnconfinedTestDispatcher()) {
+            val h = tempoHarness()
+            h.core.setTempoPercent(50)
+            h.core.setTempoLadder(true)
+            assertEquals("60 % of 50 %", 30, h.tempoView().tempoPercent)
+            h.core.startTempo()
+            runCurrent()
+            h.core.togglePause()
+            h.core.setTempoLadder(false)
+            assertNotNull("a paused session keeps going as it is", h.core.ui.value.ladder)
+            assertEquals(30, h.tempoView().tempoPercent)
+            h.core.restartPractice()
+            assertNull(h.core.ui.value.ladder)
+            assertEquals(50, h.tempoView().tempoPercent)
+
+            h.core.setMode(PracticeMode.WAIT)
+            h.core.setTempoLadder(true)
+            assertNull("wait mode shows nothing of the ladder", h.core.ui.value.ladder)
+        }
+
+    @Test
+    fun aCompletedLadderOpensTheReportWithWhatItReached() =
+        runTest(UnconfinedTestDispatcher()) {
+            val h = tempoHarness()
+            h.core.setTempoLadder(true)
+            h.core.startTempo()
+            runCurrent()
+            repeat(10) { ladderPass(h) }
+            assertNull(h.core.ui.value.ladder)
+            val summary = h.core.ui.value.ladderReport!!
+            assertTrue(summary.record.complete)
+            assertEquals("Reached 100 % of 100 %", summary.text)
+            assertEquals(5, summary.record.endStep)
+            assertEquals(3, summary.stars)
+            assertNotNull(h.core.ui.value.tempoReport)
+            assertEquals(
+                10,
+                h.core.history.value
+                    .single { it.ladder != null }
+                    .passes,
+            )
+        }
+
+    @Test
+    fun historyHotspotsOutsideTheLoadedPiecesMeasuresAreDroppedAndNeverPractiseTheWholePiece() =
+        runTest(UnconfinedTestDispatcher()) {
+            val piece = AppCore.historyId(twinkle.info)
+
+            fun entry(
+                id: String,
+                mistakes: List<MeasureErrors>,
+            ) = HistoryEntry(id, piece, "twinkle", HandSelection.BOTH, null, 1, 1, 0, false, 0.9, 1, 1000, 1000, measureMistakes = mistakes)
+            val h = harness(cMajor, twinkle, history = MemoryHistoryStore(listOf(entry("a", listOf(MeasureErrors(999, 4))))))
+            h.backend.finishLoad(cMajor)
+            runCurrent()
+            assertEquals("unknown until loaded", listOf(MeasureErrors(999, 4)), h.core.historyHotspots(piece))
+
+            h.core.practiseHistoryHotspots(piece)
+            h.backend.finishLoad(twinkle)
+            runCurrent()
+            assertEquals("no fallback to the whole piece", Screen.HOME, h.core.ui.value.screen)
+            assertEquals(0, h.core.ui.value.historyPractised)
+            assertEquals(AppCore.NO_HOTSPOTS, h.core.ui.value.historyError)
+            assertEquals(emptyList<MeasureErrors>(), h.core.historyHotspots(piece))
+            assertFalse(h.core.canPractiseHistoryHotspots(piece))
+            assertNull("no whole-piece run behind History", h.core.practice.view.value)
+            assertNull(h.core.tempo.view.value)
+
+            // Opened over Practice of another piece: the piece behind changes but no run starts and keys go nowhere.
+            val over = harness(cMajor, twinkle, history = MemoryHistoryStore(listOf(entry("c", listOf(MeasureErrors(999, 4))))))
+            over.backend.finishLoad(cMajor)
+            runCurrent()
+            over.core.navigate(Screen.PRACTICE)
+            assertNotNull(over.core.practice.view.value)
+            over.core.practiseHistoryHotspots(piece)
+            over.backend.finishLoad(twinkle)
+            runCurrent()
+            assertEquals(Screen.PRACTICE, over.core.ui.value.screen)
+            assertEquals(AppCore.NO_HOTSPOTS, over.core.ui.value.historyError)
+            assertNull("no whole-piece run behind History", over.core.practice.view.value)
+            twinkle.events(HandSelection.BOTH).flatMap { it.pitches }.forEach { over.play(it) }
+            runCurrent()
+            assertNull("keys start no run", over.core.practice.view.value)
+            assertEquals(0, over.core.ui.value.historyPractised)
+
+            // Opening the piece's practice afterwards is an explicit start of the whole piece.
+            h.core.practise(twinkle.info)
+            assertEquals(Screen.PRACTICE, h.core.ui.value.screen)
+            assertEquals(
+                0,
+                h.core.practice.view.value!!
+                    .cursor,
+            )
+            assertNull(h.core.ui.value.section)
+
+            // Mixed: the stale measure is ignored, the real one sets the section.
+            val mixed = harness(cMajor, twinkle, history = MemoryHistoryStore(listOf(entry("b", listOf(MeasureErrors(999, 5), MeasureErrors(2, 2))))))
+            mixed.backend.finishLoad(cMajor)
+            runCurrent()
+            mixed.core.practiseHistoryHotspots(piece)
+            mixed.backend.finishLoad(twinkle)
+            runCurrent()
+            assertEquals(listOf(MeasureErrors(2, 2)), mixed.core.historyHotspots(piece))
+            assertTrue(mixed.core.canPractiseHistoryHotspots(piece))
+            assertEquals(Screen.PRACTICE, mixed.core.ui.value.screen)
+            assertEquals(Section(1, 3), mixed.core.ui.value.section)
         }
 }

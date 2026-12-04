@@ -17,7 +17,7 @@ struct TempoReportView: View {
                 ReportSummarySection(
                     stars: Stars.of(report), best: best, elapsedMs: Int64(report.elapsedMs),
                     accuracy: report.accuracy)
-                MostMistakesSection(focus: completion.focus) { section in finish { completion.practise(section) } }
+                MostMistakesSection(focus: completion.focus) { target in finish { completion.practise(target) } }
                 SwiftUI.Section("Details") {
                     LabeledContent("Events played", value: "\(report.completedEvents) of \(report.totalEvents)")
                     LabeledContent("Right first time", value: "\(report.firstTryEvents)")

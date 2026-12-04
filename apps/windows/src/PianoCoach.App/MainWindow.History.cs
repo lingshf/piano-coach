@@ -32,10 +32,12 @@ public sealed partial class MainWindow
         {
             var e = Entry;
             var time = TimeSpan.FromMilliseconds(e.DurationMs);
-            var result = e.Mode == PracticeMode.Tempo && e.Timing is { } t
+            var result = e.Ladder is { } l
+                ? (l.Reached is { } r ? $"reached {r}% of {l.Target}%" : "not yet reached the first step") + $" in {e.Passes} passes{(l.Complete ? ", complete" : "")}"
+                : e.Mode == PracticeMode.Tempo && e.Timing is { } t
                 ? $"{t.OnTime} on time, {t.Early} early, {t.Late} late, {t.Missed} missed"
                 : e.GoalReached ? $"goal reached ({e.CleanPasses} of {e.Passes} passes clean)" : $"stopped after {e.Passes} passes, {e.CleanPasses} clean";
-            var mode = e.Mode == PracticeMode.Tempo ? $"Tempo {e.TempoPercent}%" : "Wait";
+            var mode = e.Ladder is not null ? $"Tempo ladder {e.TempoPercent}%" : e.Mode == PracticeMode.Tempo ? $"Tempo {e.TempoPercent}%" : "Wait";
             var part = (e.Section is { } s ? $"m{s.From}–{s.To}" : "whole score") + (e.Hands == "Both" ? "" : $", {e.Hands.ToLowerInvariant()} hand");
             return $"{e.FinishedAt.ToLocalTime():yyyy-MM-dd HH:mm} · {e.ScoreTitle} ({part}) · {mode} · {result} · " +
                 $"{e.Accuracy:P0}, {e.WrongNotes} wrong, {(int)time.TotalMinutes}:{time.Seconds:00} · {Stars.Text(Stars.For(e))}";
@@ -60,7 +62,8 @@ public sealed partial class MainWindow
         }
 
         var id = Guid.NewGuid().ToString("N");
-        var entry = _tempo is { } tempo
+        var entry = _ladder is not null ? LadderEntry(s)
+            : _tempo is { } tempo
             ? PracticeHistory.FromTempo(id, s.ScoreId, s.ScoreTitle, s.Hands, s.Section, tempo.TempoPercent, tempo.Report(_played.Watermark), DateTimeOffset.Now)
             : _session is { } session
                 ? PracticeHistory.FromWait(id, s.ScoreId, s.ScoreTitle, s.Hands, s.Section, s.Goal, session.Report(_played.Watermark), DateTimeOffset.Now)
@@ -71,6 +74,7 @@ public sealed partial class MainWindow
         }
 
         _historySaved = true;
+        RememberLadderEnd(s, entry);
         if (s.Store == CurrentStore)
         {
             ShowStars(entry);
@@ -107,14 +111,25 @@ public sealed partial class MainWindow
             return;
         }
 
+        if (outcome == SaveOutcome.Saved && save.Store == CurrentStore)
+        {
+            await LoadHistoryAsync();
+        }
+
+        // Saved (and re-read) or failed: from now on the history alone says where the ladder starts (R11.5).
+        _ladderEnds.Settled(save.Store, save.Entry);
+        if (_closed)
+        {
+            return;
+        }
+
+        RefreshLadderStart();
         if (outcome == SaveOutcome.Saved)
         {
-            if (save.Store == CurrentStore)
-            {
-                await LoadHistoryAsync();
-            }
+            return;
         }
-        else if (save.Store == CurrentStore)
+
+        if (save.Store == CurrentStore)
         {
             Show(InfoBarSeverity.Error, failure, save.Error ?? "");
         }
@@ -128,19 +143,24 @@ public sealed partial class MainWindow
     /// <summary>The report of the wait-mode practice being left, if R4.4 saves it (marked as saved: the caller saves it).</summary>
     private PendingSave? StoppedSave()
     {
-        if (_historySaved || _setup is not { } s || _tempo is not null || _session is not { Finished: false } session)
+        if (_historySaved || _setup is not { } s)
         {
             return null;
         }
 
-        var entry = PracticeHistory.FromWait(Guid.NewGuid().ToString("N"), s.ScoreId, s.ScoreTitle, s.Hands, s.Section, s.Goal,
-            session.Report(_played.Watermark), DateTimeOffset.Now, stopped: true);
+        // A ladder session is saved with its finished passes; the pass in progress is dropped (R11.4).
+        var entry = _ladder is not null ? LadderEntry(s)
+            : _tempo is null && _session is { Finished: false } session
+                ? PracticeHistory.FromWait(Guid.NewGuid().ToString("N"), s.ScoreId, s.ScoreTitle, s.Hands, s.Section, s.Goal,
+                    session.Report(_played.Watermark), DateTimeOffset.Now, stopped: true)
+                : null;
         if (entry is null || s.Store is not { } store)
         {
             return null;
         }
 
         _historySaved = true;
+        RememberLadderEnd(s, entry);
         return new PendingSave(store, entry);
     }
 
@@ -166,6 +186,7 @@ public sealed partial class MainWindow
             _entries = state.Entries;
             ShowHistory(state.Entries);
             RefreshToday();
+            RefreshLadderStart();
             if (state.SetAsideAs is { } aside)
             {
                 Show(InfoBarSeverity.Warning, "The practice history could not be read", $"It was kept as {aside} in {HistoryDir} and a new history was started.");
