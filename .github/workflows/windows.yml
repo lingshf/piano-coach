@@ -30,7 +30,7 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Fixture tools (ruff, complex, fingering, hotspot, ladder, chunk and hands fixtures regenerate without diff)
+      - name: Fixture tools (ruff, complex, fingering, practice fixtures regenerate without diff)
         working-directory: .
         run: |
           python -m pip install -q "ruff==0.17.*"
@@ -42,7 +42,8 @@ jobs:
           python fixtures/tools/gen_ladder.py
           python fixtures/tools/gen_chunks.py
           python fixtures/tools/gen_hands.py
-          git diff --exit-code -- fixtures/complex fixtures/fingering fixtures/hotspots fixtures/ladder fixtures/chunks fixtures/hands
+          python fixtures/tools/gen_metronome.py
+          git diff --exit-code -- fixtures/complex fixtures/fingering fixtures/hotspots fixtures/ladder fixtures/chunks fixtures/hands fixtures/metronome
 
       # Audiveris (AGPL) is only used by the tests here, as the external program users install; it is never shipped.
       - name: Cache Audiveris (OMR integration tests)
