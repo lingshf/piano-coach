@@ -31,6 +31,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import pianocoach.input.KeyEvent
+import pianocoach.practice.ChunkVisit
+import pianocoach.practice.ChunksRecord
 import pianocoach.practice.HistoryEntry
 import pianocoach.practice.LadderRecord
 import pianocoach.practice.LadderStep
@@ -1533,5 +1535,75 @@ class AppCoreTest {
             assertTrue(mixed.core.canPractiseHistoryHotspots(piece))
             assertEquals(Screen.PRACTICE, mixed.core.ui.value.screen)
             assertEquals(Section(1, 3), mixed.core.ui.value.section)
+        }
+
+    /** Plays one chunked pass, after a wrong note when [wrong], until the next pass, step or the end. */
+    private fun chunkPass(
+        h: Harness,
+        wrong: Boolean = false,
+    ) {
+        val start = h.core.practice.view.value!!
+        if (wrong) h.play(20)
+        while (true) {
+            val v = h.core.practice.view.value!!
+            if (v.finished || v.chunk != start.chunk || v.passNumber != start.passNumber) return
+            v.current.pitches.forEach { h.play(it) }
+        }
+    }
+
+    @Test
+    fun chunksMoveOnAfterCleanPassesRestartAtStepOneAndSaveEveryPass() =
+        runTest(UnconfinedTestDispatcher()) {
+            val h = harness(twinkle)
+            h.backend.finishLoad(twinkle)
+            runCurrent()
+            h.core.practise(twinkle.info)
+            h.core.setHands(HandSelection.RIGHT)
+            h.core.setSection(Section(1, 4))
+            h.core.setGoal(2)
+            val view = { h.core.practice.view.value!! }
+            assertNull("off by default", view().chunk)
+            h.core.setChunks(true)
+            assertEquals("Chunk 1 of 3 · m. 1–2", view().chunk)
+
+            chunkPass(h)
+            assertEquals(2, view().passNumber)
+            chunkPass(h)
+            assertEquals("moves on after min(2, goal) clean passes", "Chunk 2 of 3 · m. 3–4", view().chunk)
+            assertEquals(1, view().passNumber)
+            assertEquals("the cursor goes to the step's first event", 3, view().current.measure)
+            chunkPass(h, wrong = true)
+            assertEquals("a pass with a wrong note stays", "Chunk 2 of 3 · m. 3–4", view().chunk)
+
+            // The setting applies at the next start; this run keeps its chunks.
+            h.core.setChunks(false)
+            assertEquals("Chunk 2 of 3 · m. 3–4", view().chunk)
+            h.core.setChunks(true)
+
+            h.core.restartPractice()
+            assertEquals("restart returns to step 1", "Chunk 1 of 3 · m. 1–2", view().chunk)
+            val stopped =
+                h.core.history.value
+                    .single()
+            assertEquals(3, stopped.passes)
+            assertEquals(1, stopped.wrongNotes)
+            assertEquals(ChunksRecord(listOf(ChunkVisit(1, 1, 2, 2, 2), ChunkVisit(2, 3, 4, 1, 0)), false), stopped.chunks)
+
+            repeat(6) { chunkPass(h) }
+            assertTrue(view().finished)
+            assertTrue(view().goalReached)
+            val report = h.core.ui.value.report!!
+            assertEquals("the section's events", 14, report.totalEvents)
+            assertEquals(6, report.passes.size)
+            assertTrue(report.goalReached)
+            val done =
+                h.core.history.value
+                    .first { it.id != stopped.id }
+            assertEquals(6, done.passes)
+            assertTrue(done.goalReached)
+            assertEquals(
+                ChunksRecord(listOf(ChunkVisit(1, 1, 2, 2, 2), ChunkVisit(2, 3, 4, 2, 2), ChunkVisit(3, 1, 4, 2, 2)), true),
+                done.chunks,
+            )
         }
 }
