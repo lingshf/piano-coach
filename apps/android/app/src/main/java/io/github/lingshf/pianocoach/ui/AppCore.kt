@@ -300,6 +300,9 @@ class AppCore(
     /** Measures of the pieces loaded in this session, by history id, to check History's hotspots (R10.4). */
     private val pieceMeasures = mutableMapOf<String, List<Int>>()
 
+    /** The loaded piece has no run yet because History's Practise found no hotspots in it. */
+    private var startDeferred = false
+
     /** The score practice and the demo use now, for tests. */
     internal val loadedScore: LoadedScore? get() = loaded
     private var selection = 0
@@ -509,6 +512,7 @@ class AppCore(
         renderJob?.cancel()
         val sel = ++selection
         loaded = null
+        startDeferred = false
         practice.stop()
         stopTempo()
         _ui.update {
@@ -555,6 +559,8 @@ class AppCore(
                         _ui.update { it.copy(historyError = NO_HOTSPOTS) }
                     }
                 }
+                // No valid hotspots: the piece is shown but no run starts until Practice is opened or restarted.
+                val deferStart = hotspotsOf != null && target == null
                 _ui.update {
                     it.copy(
                         measures = score.measures,
@@ -569,7 +575,7 @@ class AppCore(
                         loading = false,
                     )
                 }
-                restartPractice()
+                if (deferStart) startDeferred = true else restartPractice()
                 viewport?.let(::render)
             }
     }
@@ -924,6 +930,7 @@ class AppCore(
                 detailBack = if (to == Screen.DETAIL && from != Screen.PRACTICE) from else it.detailBack,
             )
         }
+        if (to == Screen.PRACTICE && startDeferred && loaded != null) restartPractice()
     }
 
     /** Back from the practice screen or a piece's detail to where it was opened, else Home. */
@@ -1180,6 +1187,7 @@ class AppCore(
         saveStoppedPractice()
         stopDemo()
         val score = loaded ?: return
+        startDeferred = false
         val s = _ui.value
         val events = score.events(s.hands)
         val inSection = sectionEvents()

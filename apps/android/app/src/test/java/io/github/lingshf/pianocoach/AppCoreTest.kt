@@ -1363,6 +1363,35 @@ class AppCoreTest {
             assertEquals(AppCore.NO_HOTSPOTS, h.core.ui.value.historyError)
             assertEquals(emptyList<MeasureErrors>(), h.core.historyHotspots(piece))
             assertFalse(h.core.canPractiseHistoryHotspots(piece))
+            assertNull("no whole-piece run behind History", h.core.practice.view.value)
+            assertNull(h.core.tempo.view.value)
+
+            // Opened over Practice of another piece: the piece behind changes but no run starts and keys go nowhere.
+            val over = harness(cMajor, twinkle, history = MemoryHistoryStore(listOf(entry("c", listOf(MeasureErrors(999, 4))))))
+            over.backend.finishLoad(cMajor)
+            runCurrent()
+            over.core.navigate(Screen.PRACTICE)
+            assertNotNull(over.core.practice.view.value)
+            over.core.practiseHistoryHotspots(piece)
+            over.backend.finishLoad(twinkle)
+            runCurrent()
+            assertEquals(Screen.PRACTICE, over.core.ui.value.screen)
+            assertEquals(AppCore.NO_HOTSPOTS, over.core.ui.value.historyError)
+            assertNull("no whole-piece run behind History", over.core.practice.view.value)
+            twinkle.events(HandSelection.BOTH).flatMap { it.pitches }.forEach { over.play(it) }
+            runCurrent()
+            assertNull("keys start no run", over.core.practice.view.value)
+            assertEquals(0, over.core.ui.value.historyPractised)
+
+            // Opening the piece's practice afterwards is an explicit start of the whole piece.
+            h.core.practise(twinkle.info)
+            assertEquals(Screen.PRACTICE, h.core.ui.value.screen)
+            assertEquals(
+                0,
+                h.core.practice.view.value!!
+                    .cursor,
+            )
+            assertNull(h.core.ui.value.section)
 
             // Mixed: the stale measure is ignored, the real one sets the section.
             val mixed = harness(cMajor, twinkle, history = MemoryHistoryStore(listOf(entry("b", listOf(MeasureErrors(999, 5), MeasureErrors(2, 2))))))
