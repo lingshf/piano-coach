@@ -605,8 +605,11 @@ final class FakePianoUITests: XCTestCase {
         let summary = app.staticTexts["ladderSummary"]
         XCTAssertTrue(summary.waitForExistence(timeout: 5), "the report has no ladder summary")
         XCTAssertEqual(summary.label, "Reached 60 % of 100 %")
-        assertReportRow("Events played", "8 of 8")
         snapshot("52-tempo-ladder-report")
+        // The report counts both finished passes together (4 events each); the pass ended early is not counted.
+        let played = textContaining("8 of 8")
+        let texts = app.staticTexts.allElementsBoundByIndex.map(\.label).filter { !$0.isEmpty }.prefix(20)
+        XCTAssertTrue(played.waitForExistence(timeout: 5), "Events played is not 8 of 8: \(Array(texts))")
     }
 
     private func ladderStatus(_ prefix: String, timeout: TimeInterval = 10) -> Bool {

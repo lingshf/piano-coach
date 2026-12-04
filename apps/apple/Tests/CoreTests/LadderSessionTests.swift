@@ -48,11 +48,11 @@ struct LadderSessionTests {
     @Test func passesMoveTheLadderAndTheProgressShowsTheStep() {
         var session = LadderSession(target: 75, startStep: 3)
         #expect(session.percent == 60 && session.report == nil && session.record == nil)
-        #expect(PracticeProgress.ladder(session, measure: 2) == "Pass 1 · 60 % · step 3 of 5 · m. 2")
+        #expect(PracticeProgress.ladder(session) == "Pass 1 · 60 % · step 3 of 5")
         #expect(session.finish(Self.pass()) == .stay)
         #expect(session.finish(Self.pass(early: 1)) == .up)
         #expect(session.percent == 68)
-        #expect(PracticeProgress.ladder(session, measure: nil) == "Pass 3 · 68 % · step 4 of 5")
+        #expect(PracticeProgress.ladder(session) == "Pass 3 · 68 % · step 4 of 5")
         #expect(
             session.record
                 == TempoLadder.Record(

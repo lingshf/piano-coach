@@ -602,7 +602,7 @@ struct ScoreScreen: View {
         }
         if let session = tempo.session {
             if let ladder = tempo.ladder {
-                return PracticeProgress.ladder(ladder, measure: tempo.currentEvent?.measure)
+                return PracticeProgress.ladder(ladder)
             }
             return PracticeProgress.tempo(bpm: session.bpm, measure: tempo.currentEvent?.measure)
         }
