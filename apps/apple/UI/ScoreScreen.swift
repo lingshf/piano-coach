@@ -44,6 +44,7 @@ struct ScoreScreen: View {
     @Environment(HistoryModel.self) private var history
     @Environment(ProfileModel.self) private var profiles
     @Environment(PracticeSettingsStore.self) private var practiceSettings
+    @Environment(FingeringModel.self) private var fingering
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -64,6 +65,8 @@ struct ScoreScreen: View {
     @State private var showSettings = false
     /// The transport's ⋯ popover: zoom, the demo speed, End and the attribution.
     @State private var showMore = false
+    /// The note whose finger is being chosen (A25).
+    @State private var fingerNote: FingeredNote?
     @State private var layoutWidth = 0
     /// Score zoom in percent, remembered per profile (`ScoreZoomPreference`).
     @State private var zoom = ScoreZoom.standard
@@ -364,7 +367,8 @@ struct ScoreScreen: View {
                         restingMeasure: sessionMeasure ?? practice.section?.from,
                         following: $following,
                         onPinch: { setZoom(ScoreZoom.clamp(Double(zoom) * $0)) },
-                        followRequest: followRequest
+                        followRequest: followRequest,
+                        onNoteTap: noteTap
                     )
                     .padding(.horizontal, 8)
                 } else if let loadError {
@@ -379,8 +383,52 @@ struct ScoreScreen: View {
             .task(id: ScoreZoom.layoutWidth(forViewWidth: geometry.size.width, percent: zoom)) {
                 await load(viewWidth: geometry.size.width)
             }
+            .task(id: FingerKey(display: fingering.display(for: file.id), layoutWidth: layoutWidth)) {
+                await redrawFingers()
+            }
         }
         .overlay(alignment: .top) { banners }
+        .confirmationDialog(
+            fingerNote.map { String(localized: "Finger for \($0.pitch)") } ?? "",
+            isPresented: Binding(get: { fingerNote != nil }, set: { if !$0 { fingerNote = nil } }),
+            titleVisibility: .visible,
+            presenting: fingerNote
+        ) { note in
+            ForEach(1...5, id: \.self) { finger in
+                Button("Finger \(finger)") { fingering.set(finger, piece: file.id, note: note) }
+            }
+            Button("No finger") { fingering.set(0, piece: file.id, note: note) }
+            if fingering.marks.marks(for: file.id)[note.index] != nil {
+                Button("Reset to default") { fingering.set(nil, piece: file.id, note: note) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("Finger numbers are a guide; they are never graded.")
+        }
+    }
+
+    // MARK: - Finger numbers (A25)
+
+    /// Taps on notes choose fingers while the finger numbers are shown.
+    private var noteTap: ((String) -> Void)? {
+        guard fingering.show, score?.fingering != nil else { return nil }
+        return { noteID in chooseFinger(noteID: noteID) }
+    }
+
+    /// A tap on a note (or its finger number) opens its fingers.
+    private func chooseFinger(noteID: String) {
+        fingerNote = score?.fingering?.note(id: noteID)
+    }
+
+    /// Engraves the finger numbers again after they are switched or a mark changes, keeping the layout.
+    private func redrawFingers() async {
+        let display = fingering.display(for: file.id)
+        guard let current = score, current.fingering != nil, current.fingerDisplay != display else { return }
+        guard let pages = await ScoreEngine.shared.redraw(current, fingers: display), !Task.isCancelled,
+            score?.layoutWidth == current.layoutWidth
+        else { return }
+        score?.pages = pages
+        score?.fingerDisplay = display
     }
 
     private var practiceHighlight: Set<String> {
@@ -410,6 +458,19 @@ struct ScoreScreen: View {
             if mode == .practice, let error = tempo.enabled ? tempo.setupError : practice.setupError {
                 PracticeBanner(text: error, systemImage: "exclamationmark.triangle", tint: .red) {}
                     .transition(bannerTransition)
+            }
+            if let warning = fingering.warning {
+                PracticeBanner(text: warning, systemImage: "hand.raised", tint: Style.tryAgain) {
+                    Button {
+                        fingering.warning = nil
+                    } label: {
+                        Label("Dismiss", systemImage: "xmark")
+                            .labelStyle(.iconOnly)
+                            .frame(minWidth: 32, minHeight: 32)
+                    }
+                    .buttonStyle(.borderless)
+                }
+                .transition(bannerTransition)
             }
             if let renderError {
                 PracticeBanner(
@@ -460,7 +521,7 @@ struct ScoreScreen: View {
         [
             disconnectNotice ?? "", renderError ?? "", demoNotice?.text ?? "", dismissedNotice ?? "",
             "\(midi.health.unreleased.count) \(midi.health.cleanupFailures.count)",
-            practice.setupError ?? "", tempo.setupError ?? "",
+            practice.setupError ?? "", tempo.setupError ?? "", fingering.warning ?? "",
         ]
     }
 
@@ -708,6 +769,9 @@ struct ScoreScreen: View {
                 Spacer(minLength: 16)
                 zoomControls
             }
+            @Bindable var fingeringModel = fingering
+            Toggle("Finger numbers", isOn: $fingeringModel.show)
+                .accessibilityIdentifier("fingeringToggle")
             if mode == .demo {
                 demoSpeed
             }
@@ -1221,7 +1285,8 @@ struct ScoreScreen: View {
         let width = ScoreZoom.layoutWidth(forViewWidth: viewWidth, percent: zoom)
         guard viewWidth > 0, width != layoutWidth else { return }
         do {
-            let loaded = try await ScoreEngine.shared.load(file, width: width)
+            let loaded = try await ScoreEngine.shared.load(
+                file, width: width, fingers: fingering.display(for: file.id))
             // A newer layout (zoom, rotation) replaced this one while it was drawn.
             guard !Task.isCancelled else { return }
             // A relayout keeps every note id (same seed, same file), so a running demo or session
@@ -1319,4 +1384,10 @@ private struct BannerBackground: ViewModifier {
             .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(tint.opacity(0.45), lineWidth: 1))
             .shadow(color: .black.opacity(0.08), radius: 6, y: 2)
     }
+}
+
+/// What the finger numbers on screen depend on: what to show and the layout they are engraved into.
+private struct FingerKey: Equatable {
+    let display: FingerDisplay
+    let layoutWidth: Int
 }

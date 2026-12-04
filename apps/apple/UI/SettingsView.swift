@@ -201,10 +201,15 @@ struct SettingsView: View {
                 DefaultZoomPicker(profileId: profile.id)
                     .id(profile.id)
             }
+            FingerNumbersToggle()
         } header: {
             Text("Display")
         } footer: {
-            Text("The score zoom is kept for each profile; the practice screen starts with it.")
+            Text(
+                "The score zoom is kept for each profile; the practice screen starts with it. "
+                    + "Suggested fingers are drawn lighter; tap a note on the score to set your own. "
+                    + "Fingers are never graded."
+            )
         }
     }
 }
