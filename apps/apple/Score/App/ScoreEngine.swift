@@ -11,7 +11,7 @@ struct LoadedScore: Sendable {
     let timemap: [TimemapEntry]
     let mei: MEIIndex
     let pitches: [String: UInt8]
-    let layoutWidth: Int
+    var layoutWidth: Int
     /// R8 performance order (repeats, jumps, graces, ornaments, tempo map) read from the MusicXML.
     /// Compressed scores have none and keep R1's written order.
     var performance: PerformanceScore? = nil
@@ -56,6 +56,9 @@ actor ScoreEngine {
     static let shared = ScoreEngine()
 
     private var toolkit: UnsafeMutableRawPointer?
+    /// The last score loaded with finger numbers, without its pages: a new layout of it (zoom, rotation) only
+    /// loads `source` and renders, instead of reading the MusicXML and Verovio's MEI again.
+    private var prepared: (data: Data, fingers: FingerDisplay, score: LoadedScore, source: String)?
 
     /// Page height in layout units. One tall page fits the built-in scores; UI tests pass
     /// `-scorePageHeight` to split a score into several pages, as a very long score would be.
@@ -97,6 +100,17 @@ actor ScoreEngine {
         let tk = try handle()
         vrvToolkit_resetOptions(tk)
         _ = vrvToolkit_setOptions(tk, Self.layoutOptions(width: width))
+        if let fingers, let cached = prepared, cached.data == data, cached.score.id == file.id,
+            cached.fingers == fingers
+        {
+            if vrvToolkit_loadData(tk, cached.source) {
+                var score = cached.score
+                score.layoutWidth = width
+                score.pages = try renderPages(tk)
+                return score
+            }
+            prepared = nil
+        }
         let loaded: Bool
         var title = file.title
         var performance: PerformanceScore?
@@ -157,9 +171,10 @@ actor ScoreEngine {
             score.fingering = fingering
             score.baseMEI = meiText
             if fingers.show || meiText.contains("<fing") {
-                score.pages = try engrave(score, fingers: fingers, toolkit: tk)
-                if !score.pages.isEmpty {
+                if let engraved = try engrave(score, fingers: fingers, toolkit: tk) {
                     score.fingerDisplay = fingers
+                    prepared = (data, fingers, score, engraved.mei)
+                    score.pages = engraved.pages
                     return score
                 }
                 // Verovio could not read its own MEI back: show the score as it was read (same note ids).
@@ -170,6 +185,7 @@ actor ScoreEngine {
                 score.baseMEI = nil
             } else {
                 score.fingerDisplay = fingers
+                prepared = (data, fingers, score, input)
             }
         }
         score.pages = try renderPages(tk)
@@ -182,19 +198,29 @@ actor ScoreEngine {
         guard score.fingering != nil, score.baseMEI != nil, let tk = try? handle() else { return nil }
         vrvToolkit_resetOptions(tk)
         _ = vrvToolkit_setOptions(tk, Self.layoutOptions(width: score.layoutWidth))
-        guard let pages = try? engrave(score, fingers: fingers, toolkit: tk), !pages.isEmpty else { return nil }
-        return pages
+        guard let engraved = try? engrave(score, fingers: fingers, toolkit: tk) else {
+            prepared = nil
+            return nil
+        }
+        if var cached = prepared, cached.score.id == score.id {
+            cached.fingers = fingers
+            cached.score.fingerDisplay = fingers
+            cached.source = engraved.mei
+            prepared = cached
+        }
+        return engraved.pages
     }
 
-    /// Loads Verovio's MEI of `score` with `fingers` written in as `<fing>` and renders it; no pages if
-    /// Verovio cannot read it.
+    /// Loads Verovio's MEI of `score` with `fingers` written in as `<fing>` and renders it; `nil` if Verovio
+    /// cannot read it or draws no pages.
     private func engrave(_ score: LoadedScore, fingers: FingerDisplay, toolkit tk: UnsafeMutableRawPointer) throws
-        -> [ScorePage]
+        -> (pages: [ScorePage], mei: String)?
     {
-        guard let fingering = score.fingering, let base = score.baseMEI else { return [] }
+        guard let fingering = score.fingering, let base = score.baseMEI else { return nil }
         let mei = FingeringMEI.decorated(base, fingers: fingering.shown(fingers), index: score.mei)
-        guard vrvToolkit_loadData(tk, mei) else { return [] }
-        return try renderPages(tk)
+        guard vrvToolkit_loadData(tk, mei) else { return nil }
+        let pages = try renderPages(tk)
+        return pages.isEmpty ? nil : (pages, mei)
     }
 
     private func renderPages(_ tk: UnsafeMutableRawPointer) throws -> [ScorePage] {

@@ -442,7 +442,8 @@ private struct NoteTaps: ViewModifier {
     }
 }
 
-/// An invisible accessibility element over each finger number ("Finger 3"), which opens its note's fingers.
+/// An invisible accessibility element over each finger number ("Finger 3"), whose action opens its note's fingers.
+/// It is score content, not one of the screen's controls, so it has no button trait.
 /// Taps go through to the page.
 private struct FingerElements: View, Equatable {
     let spots: [FingerSpot]
@@ -466,7 +467,6 @@ private struct FingerElements: View, Equatable {
                         .accessibilityLabel("Finger \(spot.text)")
                         .accessibilityValue(FingeringMEI.isSuggestion(spot.id) ? "Suggested" : "")
                         .accessibilityIdentifier("finger")
-                        .accessibilityAddTraits(.isButton)
                         .accessibilityAction { open(note) }
                 }
             }
