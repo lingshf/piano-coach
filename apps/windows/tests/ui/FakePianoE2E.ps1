@@ -1021,6 +1021,7 @@ try {
     $tempoBox = Wait-Until { Find 'TempoBox' } 15 'the Tempo % box'
     $tempoBox.GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern).SetValue(80)
     Wait-Until { (Text 'ProgressText') -like 'Tempo*(80% of*ready*' } 15 'tempo mode at 80%' | Out-Null
+    Check ((Find 'MetronomeCheck').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -eq 'Off') 'the metronome is off by default (R14)'
     Select-Device 'Fake piano (test)'
     Click 'ConnectButton'
     Wait-Until { (Text 'ProgressText') -like '*· playing*' } 30 'the tempo run to start after the count-in' | Out-Null
@@ -1029,8 +1030,9 @@ try {
     $report = Text 'ReportText'
     Check ($report -match 'Timing\s+\d+ on time, 1 early, 1 late, 1 missed') "tempo report grades one early, one late and one missed event`n$report"
     Check ($report -match 'Wrong\s+1\b') 'tempo report counts the one wrong note'
-    $clicks = if ((Text 'TempoInfo') -match '(\d+) clicks') { [int]$Matches[1] } else { 0 }
-    Check ($clicks -gt 0) "the (silent) metronome clicked $clicks times"
+    # R14.3: tempo mode always counts in one bar; with the metronome off that is all it clicks (silent in test mode).
+    $info = Text 'TempoInfo'
+    Check ($info -match '^Count-in (\d+) beats · metronome off · (\d+) clicks' -and $Matches[1] -eq $Matches[2] -and [int]$Matches[1] -ge 2) "with the metronome off the tempo run clicks only its count-in: $info"
     Shot '9-tempo-report'
     Click 'DisconnectButton'
     # P9 tempo ladder (R11): its passes start at 60 % of the chosen 80 % (48 %) on step 1; a session with no finished pass is not saved.
@@ -1040,6 +1042,19 @@ try {
     Shot 'p9-ladder' 800
     (Find 'LadderCheck').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
     Wait-Until { (Text 'ProgressText') -like 'Tempo*(80% of*ready*' } 15 'tempo mode without the ladder' | Out-Null
+    # P1 (R14.5): with the metronome on, wait mode counts in one bar at the Tempo % before the first pass and after a restart.
+    (Find 'MetronomeCheck').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    Select-Item 'ModeBox' 'Wait'
+    Check ([bool](Find 'TempoBox')) 'with the metronome on, wait mode shows the Tempo % of its count-in'
+    $countIn = Wait-Until { $i = Text 'TempoInfo'; if ($i -match '^Count-in (\d+) beats · metronome on · (\d+) clicks' -and $Matches[1] -eq $Matches[2]) { $i } } 30 'the wait-mode count-in'
+    Check ([bool]$countIn) "wait mode with the metronome on counts in one bar before the first pass: $countIn"
+    Check ((Text 'ProgressText') -like 'Pass 1 in progress*') 'the cursor waits at the start after the count-in'
+    Click 'RestartButton'
+    $again = Wait-Until { $i = Text 'TempoInfo'; if ($i -match '^Count-in (\d+) beats · metronome on · (\d+) clicks' -and $Matches[1] -eq $Matches[2]) { $i } } 30 'the count-in after a restart'
+    Check ([bool]$again) "a restart counts in again: $again"
+    (Find 'MetronomeCheck').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    Select-Item 'ModeBox' 'Tempo'
+    Wait-Until { (Text 'ProgressText') -like 'Tempo*(80% of*ready*' } 15 'tempo mode again' | Out-Null
 
     # 8. History (R4.4): the finished sessions (wait, computer keyboard, tempo) are saved in this run's history file; delete one, it stays deleted after a
     #    restart; Clear all empties it.
