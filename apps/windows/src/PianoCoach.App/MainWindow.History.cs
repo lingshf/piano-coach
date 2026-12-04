@@ -111,14 +111,25 @@ public sealed partial class MainWindow
             return;
         }
 
+        if (outcome == SaveOutcome.Saved && save.Store == CurrentStore)
+        {
+            await LoadHistoryAsync();
+        }
+
+        // Saved (and re-read) or failed: from now on the history alone says where the ladder starts (R11.5).
+        _ladderEnds.Settled(save.Store, save.Entry);
+        if (_closed)
+        {
+            return;
+        }
+
+        RefreshLadderStart();
         if (outcome == SaveOutcome.Saved)
         {
-            if (save.Store == CurrentStore)
-            {
-                await LoadHistoryAsync();
-            }
+            return;
         }
-        else if (save.Store == CurrentStore)
+
+        if (save.Store == CurrentStore)
         {
             Show(InfoBarSeverity.Error, failure, save.Error ?? "");
         }
@@ -175,6 +186,7 @@ public sealed partial class MainWindow
             _entries = state.Entries;
             ShowHistory(state.Entries);
             RefreshToday();
+            RefreshLadderStart();
             if (state.SetAsideAs is { } aside)
             {
                 Show(InfoBarSeverity.Warning, "The practice history could not be read", $"It was kept as {aside} in {HistoryDir} and a new history was started.");
