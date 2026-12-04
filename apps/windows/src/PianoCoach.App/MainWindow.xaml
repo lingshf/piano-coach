@@ -90,6 +90,8 @@
                                        SpinButtonPlacementMode="Compact" ValueChanged="OnSettingsChanged" ToolTipService.ToolTip="Percent of the score's marked tempo (50–120)" />
                         </StackPanel>
                         <CheckBox x:Name="MetronomeCheck" AutomationProperties.AutomationId="MetronomeCheck" Content="Metronome" IsChecked="True" />
+                        <CheckBox x:Name="LadderCheck" AutomationProperties.AutomationId="LadderCheck" Content="Tempo ladder" Visibility="Collapsed" Click="OnSettingsChanged"
+                                  ToolTipService.ToolTip="Passes one after another from 60 % of the tempo up to 100 %: two clean passes in a row move up, two with mistakes move down" />
                         <ComboBox x:Name="SpeedBox" AutomationProperties.AutomationId="SpeedBox" Header="Demo speed" SelectedIndex="2" Width="120">
                             <x:String>50%</x:String>
                             <x:String>75%</x:String>

@@ -49,7 +49,7 @@ public sealed class TempoSession
     private long _pausedTotal;
     private double? _finishedAt;
 
-    public TempoSession(IReadOnlyList<PracticeEvent> scoreEvents, Section? section, double markedBpm, int tempoPercent, int countInBeats, IReadOnlyList<TempoPoint>? tempoMap = null)
+    public TempoSession(IReadOnlyList<PracticeEvent> scoreEvents, Section? section, double markedBpm, int tempoPercent, int countInBeats, IReadOnlyList<TempoPoint>? tempoMap = null, int minPercent = MinPercent)
     {
         ArgumentNullException.ThrowIfNull(scoreEvents);
         ArgumentOutOfRangeException.ThrowIfLessThan(countInBeats, 0);
@@ -61,7 +61,7 @@ public sealed class TempoSession
 
         Section = section;
         MarkedBpm = markedBpm > 0 ? markedBpm : DefaultMarkedBpm;
-        TempoPercent = Math.Clamp(tempoPercent, MinPercent, MaxPercent);
+        TempoPercent = Math.Clamp(tempoPercent, Math.Min(minPercent, MinPercent), MaxPercent); // a ladder step may be below 50 (R11.1)
         CountInBeats = countInBeats;
         _map = tempoMap is { Count: > 0 } && tempoMap.All(t => t.Bpm > 0 && double.IsFinite(t.Bpm))
             ? [.. tempoMap.OrderBy(t => t.Quarter)]

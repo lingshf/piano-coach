@@ -227,7 +227,7 @@ struct ScoreScreen: View {
                 if let report = practice.endedReport ?? practice.report {
                     ReportView(
                         report: report, newBest: newBest,
-                        completion: reportCompletion { ReportFocus(report: report, scoreEvents: $0, section: $1) })
+                        completion: reportCompletion { ReportFocus(report: report, hands: $0, events: $1) })
                 }
             }
         )
@@ -241,7 +241,7 @@ struct ScoreScreen: View {
                 if let report = tempo.endedReport ?? tempo.liveReport {
                     TempoReportView(
                         report: report, newBest: newBest,
-                        completion: reportCompletion { ReportFocus(report: report, scoreEvents: $0, section: $1) })
+                        completion: reportCompletion { ReportFocus(report: report, hands: $0, events: $1) })
                 }
             })
     }
@@ -1121,15 +1121,15 @@ struct ScoreScreen: View {
 
     /// The report's actions; R10 runs on the whole score's events for the hands the reported session played.
     private func reportCompletion(
-        _ focus: (_ scoreEvents: [ExpectedEvent], _ section: Practice.Section?) -> ReportFocus
+        _ focus: (_ hands: HandSelection, _ events: (HandSelection) -> [ExpectedEvent]) -> ReportFocus
     ) -> ReportCompletion {
         let context = started?.context
         let hands = context?.hands ?? practice.hands
         return ReportCompletion(
-            focus: focus(score?.events(for: hands) ?? [], context?.section),
+            focus: focus(hands) { score?.events(for: $0) ?? [] },
             again: practiseAgain,
             back: { leavingAfterReport = true },
-            practise: { section in practise(section, hands: hands) })
+            practise: { target in practise(target.section, hands: target.hands) })
     }
 
     /// "Practise these measures": a new session on `section` for the reported hands; the rest of the current

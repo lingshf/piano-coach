@@ -135,7 +135,7 @@ in this session; until then History shows the saved counts as they are, and **Pr
 measures** loads the piece first, then starts practice only if its real measures still give a
 section. If none do (for example the score was edited and those measures are gone), History says so
 and stays open; it never falls back to the whole piece. Section and hands are not yet saved per
-piece (backlog AN30).
+piece (backlog AN31).
 
 ## Fingering
 
