@@ -95,7 +95,7 @@ public sealed partial class MainWindow
         {
             _countInTimer = DispatcherQueue.CreateTimer();
             _countInTimer.Interval = TimeSpan.FromMilliseconds(10);
-            _countInTimer.Tick += (_, _) => OnWaitCountInTick();
+            _countInTimer.Tick += (_, _) => _log.Guard("Count-in tick", OnWaitCountInTick, ReportFailure);
         }
 
         if (await _metronome.OpenAsync() is { } problem)
