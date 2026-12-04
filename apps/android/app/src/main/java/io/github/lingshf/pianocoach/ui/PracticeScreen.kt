@@ -229,6 +229,7 @@ internal fun PracticeScreen(
             state.demoPlaying,
             state.demoOnPiano,
             Modifier.weight(1f).padding(horizontal = 8.dp),
+            ladder = state.ladder,
         )
         IconButton(onClick = core::toggleDemo, modifier = Modifier.testTag("demo")) {
             Icon(
