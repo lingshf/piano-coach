@@ -45,6 +45,8 @@ import pianocoach.practice.TempoReport
 fun ReportScreen(
     report: PracticeReport,
     bestBefore: Int?,
+    hotspots: List<MeasureErrors>,
+    canPractiseHotspots: Boolean,
     onAgain: () -> Unit,
     onMeasures: () -> Unit,
     onBack: () -> Unit,
@@ -56,7 +58,7 @@ fun ReportScreen(
             report.finished -> "Practice finished"
             else -> "Practice report"
         }
-    ReportFrame("report", title, Stars.of(report), bestBefore, report.measureErrors, onAgain, onMeasures, onBack, onClose) {
+    ReportFrame("report", title, Stars.of(report), bestBefore, hotspots, canPractiseHotspots, onAgain, onMeasures, onBack, onClose) {
         ReportBody(report)
     }
 }
@@ -66,13 +68,15 @@ fun ReportScreen(
 fun TempoReportScreen(
     report: TempoReport,
     bestBefore: Int?,
+    hotspots: List<MeasureErrors>,
+    canPractiseHotspots: Boolean,
     onAgain: () -> Unit,
     onMeasures: () -> Unit,
     onBack: () -> Unit,
     onClose: () -> Unit,
 ) {
     val title = if (report.finished) "Tempo run finished" else "Tempo report"
-    ReportFrame("tempoReport", title, Stars.of(report), bestBefore, report.measureErrors, onAgain, onMeasures, onBack, onClose) {
+    ReportFrame("tempoReport", title, Stars.of(report), bestBefore, hotspots, canPractiseHotspots, onAgain, onMeasures, onBack, onClose) {
         TempoReportBody(report)
     }
 }
@@ -83,7 +87,8 @@ private fun ReportFrame(
     title: String,
     stars: Int,
     bestBefore: Int?,
-    measureErrors: List<MeasureErrors>,
+    hotspots: List<MeasureErrors>,
+    canPractiseHotspots: Boolean,
     onAgain: () -> Unit,
     onMeasures: () -> Unit,
     onBack: () -> Unit,
@@ -110,13 +115,9 @@ private fun ReportFrame(
                     ) {
                         StarsRow(stars, size = 40, animate = !reduceMotion())
                         BestNote(stars, bestBefore)
-                        val worst = worstMeasures(measureErrors)
-                        if (worst.isNotEmpty()) {
+                        if (hotspots.isNotEmpty()) {
                             Text("Most mistakes", style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                worst.joinToString(" · ") { "m. ${it.measure}: ${it.errors}" },
-                                modifier = Modifier.testTag("worstMeasures"),
-                            )
+                            Text(hotspotsLabel(hotspots), modifier = Modifier.testTag("worstMeasures"))
                         }
                         HorizontalDivider()
                         body()
@@ -130,7 +131,7 @@ private fun ReportFrame(
                 ) {
                     TextButton(onClick = onBack, modifier = Modifier.testTag("reportBack")) { Text("Back") }
                     Spacer(Modifier.weight(1f))
-                    if (worstMeasuresSection(measureErrors) != null) {
+                    if (canPractiseHotspots) {
                         OutlinedButton(onClick = onMeasures, modifier = Modifier.testTag("reportMeasures")) { Text("Practise these measures") }
                     }
                     Button(onClick = onAgain, modifier = Modifier.testTag("reportAgain")) { Text("Again") }
@@ -152,3 +153,6 @@ private fun BestNote(
         else -> Text("Your best: $bestBefore of ${Stars.MAX} stars", modifier = Modifier.testTag("bestNote"))
     }
 }
+
+/** Mistake hotspots in rank order (R10.6): "m. 7 · 3, m. 2 · 1". */
+fun hotspotsLabel(hotspots: List<MeasureErrors>) = hotspots.joinToString(", ") { "m. ${it.measure} · ${it.errors}" }

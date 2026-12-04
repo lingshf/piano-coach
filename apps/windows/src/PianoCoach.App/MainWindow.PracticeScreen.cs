@@ -86,7 +86,7 @@ public sealed partial class MainWindow
             var errors = _ladder is not null ? _ladderPasses.SelectMany(p => p.MeasureErrors) // R11.9: summed over the passes
                 : _session?.Report(Now).MeasureErrors ?? _tempo?.Report(Now).MeasureErrors ?? [];
             var hotspots = HotspotsOf(MistakeHotspots.Of(errors));
-            r = (owner, hotspots, HotspotSection(hotspots));
+            r = (owner, hotspots, HotspotSection(hotspots, ReportedHands));
             _reportHotspots = r;
         }
 
@@ -97,15 +97,17 @@ public sealed partial class MainWindow
     private IReadOnlyList<MeasureMistakes> HotspotsOf(IEnumerable<MeasureMistakes> counts) =>
         _score is null ? [] : MistakeHotspots.Hotspots(counts, _score.Timeline.ExpectedEvents(Hands.Both).Select(e => e.Measure));
 
-    /// <summary>R10.7: the hands (the current ones, or both when a hotspot has none of their notes) and section.</summary>
-    private (Hands Hands, Section Section)? HotspotSection(IReadOnlyList<MeasureMistakes> hotspots)
+    /// <summary>The hands of the reported session, not a change still pending for the next pass.</summary>
+    private Hands ReportedHands => _setup?.Hands switch { "Right" => Hands.Right, "Left" => Hands.Left, null => SelectedHands, _ => Hands.Both };
+
+    /// <summary>R10.7: the hands (<paramref name="hands"/>, or both when a hotspot has none of their notes) and section.</summary>
+    private (Hands Hands, Section Section)? HotspotSection(IReadOnlyList<MeasureMistakes> hotspots, Hands hands)
     {
         if (_score is null || hotspots.Count == 0)
         {
             return null;
         }
 
-        var hands = SelectedHands;
         List<PracticeEvent> events = [.. _score.Timeline.ExpectedEvents(hands).Select(ToPractice)];
         if (hands != Hands.Both && MistakeHotspots.NeedsBothHands(hotspots, events))
         {
@@ -134,9 +136,9 @@ public sealed partial class MainWindow
     }
 
     /// <summary>R10.8: practises <paramref name="hotspots"/> with the current hands, mode, tempo and other settings.</summary>
-    private bool PractiseHotspots(IReadOnlyList<MeasureMistakes> hotspots)
+    private bool PractiseHotspots((Hands Hands, Section Section)? section)
     {
-        if (HotspotSection(hotspots) is not { } s)
+        if (section is not { } s)
         {
             return false;
         }
@@ -153,13 +155,13 @@ public sealed partial class MainWindow
         RecordsHotspotTitle.Text = $"出错最多 · Most mistakes — {entry?.Title}";
         RecordsHotspotList.Text = HotspotText(hotspots);
         RecordsHotspots.Visibility = Shown(hotspots.Count > 0);
-        RecordsMeasures.Visibility = Shown(HotspotSection(hotspots) is not null);
+        RecordsMeasures.Visibility = Shown(HotspotSection(hotspots, SelectedHands) is not null);
     }
 
     private void OnRecordsMeasures(object sender, RoutedEventArgs e)
     {
         if (_selection.CurrentKey is ScoreEntry entry
-            && PractiseHotspots(HotspotsOf(MistakeHotspots.Cumulative(_entries, ScoreIdOf(entry)))))
+            && PractiseHotspots(HotspotSection(HotspotsOf(MistakeHotspots.Cumulative(_entries, ScoreIdOf(entry))), SelectedHands)))
         {
             OpenPractice();
         }
@@ -217,7 +219,7 @@ public sealed partial class MainWindow
     /// <summary>Practises the measures with the most mistakes (R10), keeping the hands, mode and tempo.</summary>
     private void OnReportMeasures(object sender, RoutedEventArgs e)
     {
-        PractiseHotspots(ReportHotspotsAndSection().Hotspots);
+        PractiseHotspots(ReportHotspotsAndSection().Section);
     }
 
     private void SetSection(int from, int to, Hands? hands = null)

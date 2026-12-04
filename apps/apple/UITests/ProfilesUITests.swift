@@ -60,8 +60,7 @@ final class ProfilesUITests: XCTestCase {
         XCTAssertTrue(stars.label.contains("3 of 3 stars"), stars.label)
         XCTAssertTrue(app.descendants(matching: .any)["newBest"].exists, "the first stars are not a new best")
         snapshot("17-report-stars")
-        tap(app.buttons["Close"])
-        tap(app.buttons["practiceBack"])
+        tap(app.buttons["reportBack"])
 
         let entries = app.descendants(matching: .any).matching(identifier: "historyEntry")
         app.openSection("history")

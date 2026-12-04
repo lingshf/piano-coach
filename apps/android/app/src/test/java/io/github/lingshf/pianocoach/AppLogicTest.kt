@@ -9,14 +9,11 @@ import io.github.lingshf.pianocoach.ui.highlightCss
 import io.github.lingshf.pianocoach.ui.keyboardRangeFor
 import io.github.lingshf.pianocoach.ui.next
 import io.github.lingshf.pianocoach.ui.shifted
-import io.github.lingshf.pianocoach.ui.worstMeasures
-import io.github.lingshf.pianocoach.ui.worstMeasuresSection
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import pianocoach.input.KeyEvent
-import pianocoach.practice.MeasureErrors
 import pianocoach.practice.NoteResult
 import pianocoach.practice.Section
 import pianocoach.score.ExpectedEventBuilder
@@ -152,13 +149,5 @@ class AppLogicTest {
                 .next()
                 .next(),
         )
-    }
-
-    @Test
-    fun theWorstMeasuresAreTheThreeWithMostMistakes() {
-        assertNull(worstMeasuresSection(listOf(MeasureErrors(1, 0))))
-        val errors = listOf(MeasureErrors(2, 1), MeasureErrors(4, 3), MeasureErrors(7, 1), MeasureErrors(9, 2), MeasureErrors(10, 0))
-        assertEquals(listOf(4, 9, 2), worstMeasures(errors).map { it.measure })
-        assertEquals(Section(2, 9), worstMeasuresSection(errors))
     }
 }
