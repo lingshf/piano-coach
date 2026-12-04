@@ -1800,15 +1800,17 @@ class AppCore(
         val s = _ui.value
         val info = s.selected ?: return
         val slot = slot ?: return
+        // The run's own settings: edits made while a chunked run was under way wait for the next start (R12.6).
+        val run = waitRun?.takeIf { it.info == info && it.slot === slot }
         val entry =
             PracticeHistory
                 .entry(
                     id = UUID.randomUUID().toString(),
                     scoreId = historyId(info),
                     scoreTitle = info.title,
-                    hands = s.hands,
-                    section = s.section,
-                    goal = s.goal,
+                    hands = run?.hands ?: s.hands,
+                    section = if (run != null) run.section else s.section,
+                    goal = run?.goal ?: s.goal,
                     report = report,
                     finishedAtMs = wallClockMs(),
                 )?.copy(chunks = practice.chunksRecord())
