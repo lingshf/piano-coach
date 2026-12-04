@@ -37,7 +37,7 @@ Flow: Home or Library → Piece detail → Practice → Report → Detail or Hom
 ## Practice settings
 
 The settings card on the detail screen holds: hands (left, right, both), section (all or measure range), mode (wait or
-tempo), tempo presets 50/75/90/100 % and **More** (custom tempo, tempo ladder, practise in chunks, goal, metronome and count-in). The same settings open
+tempo), tempo presets 50/75/90/100 % and **More** (custom tempo, tempo ladder, practise in chunks, hands in turn, goal, metronome and count-in). The same settings open
 from the practice screen's summary chip, which pauses practice first. Changes apply to the next pass.
 
 ## Practice screen
