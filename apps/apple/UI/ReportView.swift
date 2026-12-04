@@ -35,7 +35,7 @@ struct ReportView: View {
                         Label("Goal reached", systemImage: "checkmark.seal.fill").foregroundStyle(.green)
                     }
                 }
-                MostMistakesSection(focus: completion.focus) { section in finish { completion.practise(section) } }
+                MostMistakesSection(focus: completion.focus) { target in finish { completion.practise(target) } }
                 if !report.passes.isEmpty {
                     SwiftUI.Section("Passes") {
                         ForEach(Array(report.passes.enumerated()), id: \.offset) { index, pass in
