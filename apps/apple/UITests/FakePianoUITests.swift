@@ -534,6 +534,11 @@ final class FakePianoUITests: XCTestCase {
         let report = app.navigationBars["Tempo report"]
         XCTAssertTrue(report.waitForExistence(timeout: 60), "tempo practice did not finish: \(status.label)")
         snapshot("6-tempo-report")
+        // E6: the tempo report offers the measure with the wrong note too; it sits above the detail rows.
+        let practise = app.buttons["reportPractiseMeasures"]
+        XCTAssertTrue(practise.waitForExistence(timeout: 5), "the tempo report offers no range")
+        XCTAssertTrue(practise.label.contains("m. 1–2"), practise.label)
+        XCTAssertTrue(textContaining("Measure 1: 1 wrong").exists, "Most mistakes lacks m. 1")
         // The script plays all 16 events on their due times with one wrong note before event 2 (measure 1).
         // On time vs early depends on simulator scheduling within the ±250 ms window, so only the
         // deterministic rows are asserted: nothing late or missed, and the wrong note counted once.
@@ -542,11 +547,6 @@ final class FakePianoUITests: XCTestCase {
         assertReportRow("Wrong notes", "1")
         assertReportRow("Late", "0")
         assertReportRow("Missed", "0")
-        // E6: the tempo report offers the measure with the wrong note too.
-        let practise = app.buttons["reportPractiseMeasures"]
-        XCTAssertTrue(practise.waitForExistence(timeout: 5), "the tempo report offers no range")
-        XCTAssertTrue(practise.label.contains("m. 1–2"), practise.label)
-        XCTAssertTrue(textContaining("Measure 1: 1 wrong").exists, "Most mistakes lacks m. 1")
     }
 
     /// The report's way out (docs/report-completion.md E1, E4, E5): it has no Close and can't be swiped away, a
