@@ -123,7 +123,7 @@ public sealed class MidiInputService : IDisposable
     public static TimeSpan? OpenTimeout(MidiDeviceEntry device) => device.Kind switch
     {
         MidiDeviceKind.Usb or MidiDeviceKind.Bluetooth => TimeSpan.FromSeconds(30),
-        MidiDeviceKind.Fake when device.Id == FakeHangsId => TimeSpan.FromSeconds(3),
+        MidiDeviceKind.Fake when device.Id == FakeHangsId => TimeSpan.FromSeconds(10),
         _ => null,
     };
 

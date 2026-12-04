@@ -610,7 +610,7 @@ try {
     $given = Wait-Until { if ($b.Current.Name -eq 'Connect' -and $b.Current.IsEnabled -and -not (Find 'DisconnectButton').Current.IsEnabled) { $true } } 10 'the wait to be given up'
     Check ($given -eq $true) 'Disconnect gives up the waiting connect and Connect is enabled again for the picked device'
     Click 'ConnectButton'
-    $timedOut = Wait-Until { $t = Text 'DeviceStatus'; if ($t -like 'Could not connect to Fake piano, never answers (test): * did not answer within 3 seconds*') { $t } } 20 'the connect to time out'
+    $timedOut = Wait-Until { $t = Text 'DeviceStatus'; if ($t -like 'Could not connect to Fake piano, never answers (test): * did not answer within 10 seconds*') { $t } } 30 'the connect to time out'
     $again = $b.Current.Name -eq 'Connect' -and $b.Current.IsEnabled -and -not (Find 'DisconnectButton').Current.IsEnabled
     $failed = $script:Window.FindFirst('Descendants', (New-Object $PC ($AE::NameProperty, 'Could not connect to Fake piano, never answers (test)')))
     Check ($null -ne $timedOut -and $again -and $null -ne $failed) "a connect that never finishes times out with an error and Connect is enabled again: $timedOut"
