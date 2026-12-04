@@ -1538,6 +1538,11 @@ public sealed partial class MainWindow : Window
             _log.Info($"Connecting {device}");
             var connected = await _input.ConnectAsync(device);
             _log.Info($"Connect {device}: {(connected ? "connected" : "not connected")}");
+            if (attempt != _connectAttempt)
+            {
+                return; // a later connect replaced this one: the connection, the status and the error are that one's
+            }
+
             ForgetClosedOut(previousOut);
             UpdateKeyMap();
             _connectedDevice = connected ? device : null;
@@ -1567,6 +1572,12 @@ public sealed partial class MainWindow : Window
         }
         catch (Exception ex) when (ex is InvalidOperationException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException or TimeoutException)
         {
+            if (attempt != _connectAttempt)
+            {
+                _log.Info($"Connect {device} (replaced by a later connect) failed: {ex.Message}");
+                return;
+            }
+
             ForgetClosedOut(previousOut);
             _connectedDevice = null;
             var why = ex is TimeoutException
