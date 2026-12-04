@@ -77,7 +77,12 @@ private struct HistoryRow: View {
     private var mode: String {
         switch entry.mode {
         case .wait: String(localized: "Wait mode")
-        case .tempo: String(localized: "In tempo \(entry.tempoPercent ?? 100)%")
+        case .tempo:
+            if let ladder = entry.ladder {
+                String(localized: "Tempo ladder to \(ladder.target)%")
+            } else {
+                String(localized: "In tempo \(entry.tempoPercent ?? 100)%")
+            }
         }
     }
 
@@ -117,7 +122,10 @@ private struct HistoryRow: View {
                 localized:
                     "On time \(t?.onTime ?? 0) · Early \(t?.early ?? 0) · Late \(t?.late ?? 0) · Missed \(t?.missed ?? 0)"
             )
-            return [played, timing, wrong].joined(separator: " · ")
+            guard let ladder = entry.ladder else { return [played, timing, wrong].joined(separator: " · ") }
+            let passes = ladder.steps.reduce(0) { $0 + $1.passes }
+            return [ladder.summary, String(localized: "\(passes) passes"), played, timing, wrong]
+                .joined(separator: " · ")
         }
     }
 }

@@ -549,6 +549,59 @@ final class FakePianoUITests: XCTestCase {
         XCTAssertTrue(textContaining("Measure 1: 1 wrong").exists, "Most mistakes lacks m. 1")
     }
 
+    /// Tempo ladder (R11): turned on under More in tempo mode, it starts at 60 % of the tempo, goes up a step after
+    /// two clean passes, and the report says how far up it got.
+    func testTempoLadderWithFakePiano() {
+        continueAfterFailure = false
+        app = XCUIApplication()
+        app.launchArguments = ["-fakePiano", "YES", "-uiTestFreshData", "YES"]
+        app.launch()
+
+        app.openPiece("C Major Scale")
+        connectOnDetail()
+        tapOnDetail(app.buttons["Right"])
+        tapOnDetail(app.buttons["Tempo"])
+        tapOnDetail(app.buttons["practiceMore"])
+        let ladder = app.switches["tempoLadderToggle"]
+        XCTAssertTrue(ladder.waitForExistence(timeout: 10), "no Tempo ladder in tempo mode")
+        if ladder.value as? String != "1" {
+            // The switch itself sits at the row's trailing edge; tapping the label does not always flip it.
+            ladder.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        }
+        let on = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '1'"), object: ladder)
+        XCTAssertEqual(XCTWaiter.wait(for: [on], timeout: 5), .completed, "the ladder did not turn on")
+        tap(app.buttons["practiceMoreDone"])
+        app.startFromDetail()
+
+        let status = app.staticTexts["tempoStatus"]
+        XCTAssertTrue(status.waitForExistence(timeout: 10), "tempo mode from the detail did not carry over")
+        XCTAssertTrue(ladderStatus("Pass 1 · 60 % · step 1 of 5"), status.label)
+        // Each pass starts at once with its count-in; pause it so the menu stays open, and the script's start
+        // restarts the pass and plays it on the beat.
+        tap(app.buttons["Pause"])
+        playFromMenu("Play this piece in time")
+        XCTAssertTrue(ladderStatus("Pass 2 · 60 % · step 1 of 5", timeout: 60), status.label)
+        tap(app.buttons["Pause"])
+        playFromMenu("Play this piece in time")
+        XCTAssertTrue(ladderStatus("Pass 3 · 70 % · step 2 of 5", timeout: 60), status.label)
+        snapshot("51-tempo-ladder")
+
+        endPractice()
+        XCTAssertTrue(app.navigationBars["Tempo report"].waitForExistence(timeout: 10), "End showed no report")
+        let summary = app.staticTexts["ladderSummary"]
+        XCTAssertTrue(summary.waitForExistence(timeout: 5), "the report has no ladder summary")
+        XCTAssertEqual(summary.label, "Reached 60 % of 100 %")
+        assertReportRow("Events played", "32 of 32")
+        snapshot("52-tempo-ladder-report")
+    }
+
+    private func ladderStatus(_ prefix: String, timeout: TimeInterval = 10) -> Bool {
+        let status = app.staticTexts["tempoStatus"]
+        let predicate = NSPredicate(format: "label BEGINSWITH %@", prefix)
+        return XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: predicate, object: status)], timeout: timeout)
+            == .completed
+    }
+
     /// The report's way out (docs/report-completion.md E1, E4, E5): it has no Close and can't be swiped away, a
     /// clean pass offers no range, and Again starts pass 1 with the same settings without saving the session twice.
     func testReportAgainStartsANewSessionAndSavesOnce() {

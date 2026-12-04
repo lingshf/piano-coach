@@ -11,6 +11,12 @@ public enum PracticeProgress {
         join(["♩=\(Int(bpm.rounded()))"], measure: measure)
     }
 
+    /// The tempo ladder (R11.6): the pass, the step's tempo percent and the step, quietly, then the current
+    /// measure, e.g. "Pass 4 · 68 % · step 4 of 5 · m. 3".
+    public static func ladder(_ session: LadderSession, measure: Int?) -> String {
+        join([session.progress], measure: measure)
+    }
+
     /// The demo and the measure it is playing, e.g. "Demo · m. 8".
     public static func demo(measure: Int?) -> String {
         join(["Demo"], measure: measure)

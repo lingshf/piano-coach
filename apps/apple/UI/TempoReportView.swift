@@ -1,9 +1,12 @@
 import Practice
 import SwiftUI
 
-/// Tempo-mode report (R6): totals, timing stats, each event's grade and the wrong notes.
+/// Tempo-mode report (R6): totals, timing stats, each event's grade and the wrong notes. A tempo-ladder session
+/// (R11) covers its finished passes together and says how far up the ladder it got.
 struct TempoReportView: View {
     let report: TempoReport
+    /// "Reached 68 % of 75 %" for a tempo-ladder session (R11.7), else `nil`.
+    var ladderSummary: String?
     /// These stars beat the profile's best for the piece (R9).
     var newBest = false
     let completion: ReportCompletion
@@ -15,6 +18,11 @@ struct TempoReportView: View {
         NavigationStack {
             List {
                 SwiftUI.Section {
+                    if let ladderSummary {
+                        Text(ladderSummary)
+                            .font(.headline)
+                            .accessibilityIdentifier("ladderSummary")
+                    }
                     LabeledContent("Stars") {
                         StarsView(count: Stars.of(report), size: 18).accessibilityIdentifier("reportStars")
                     }
@@ -51,7 +59,8 @@ struct TempoReportView: View {
                 let notOnTime = report.grades.filter { $0.grade != .onTime }
                 if !notOnTime.isEmpty {
                     SwiftUI.Section("Not on time") {
-                        ForEach(notOnTime, id: \.event) { grade in
+                        // A ladder's passes each grade the same events, so the position identifies a row.
+                        ForEach(Array(notOnTime.enumerated()), id: \.offset) { _, grade in
                             LabeledContent("Measure \(grade.measure), beat \(Self.beat(grade.beat))") {
                                 Text(TempoGradeLabel.text(grade.grade, offsetMs: grade.offsetMs))
                             }

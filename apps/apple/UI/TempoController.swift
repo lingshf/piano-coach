@@ -12,6 +12,8 @@ final class TempoController {
     /// Practice in tempo instead of wait mode.
     var enabled = false
     var tempoPercent = 100
+    /// Run tempo-mode sessions as a tempo ladder (R11).
+    var ladderEnabled = false
     /// Click on every beat while playing, not only during the count-in.
     var metronome = true {
         didSet { if !metronome { releaseClicks() } }
@@ -20,6 +22,9 @@ final class TempoController {
     /// The session behind the queue that feeds it played notes in arrival order.
     private(set) var input: TempoInputQueue?
     var session: TempoSession? { input?.session }
+    /// The tempo ladder of the running session and its finished passes (R11); `nil` without the ladder. Kept after
+    /// it finishes or is ended, for its report.
+    private(set) var ladder: LadderSession?
     private(set) var lastResult: TempoSession.Result?
     private(set) var setupError: String?
     private(set) var pausedForDeviceLoss = false
@@ -32,6 +37,8 @@ final class TempoController {
     @ObservationIgnored var clickOutput: NoteOutput?
     @ObservationIgnored private var clock: Task<Void, Never>?
     @ObservationIgnored private var clicks = MetronomeClicks()
+    /// What every pass of a ladder session plays.
+    @ObservationIgnored private var ladderSetup: (score: LoadedScore, hands: HandSelection, section: Section?)?
     /// Arrival stamps of played notes; expiry never passes a note still queued for grading.
     @ObservationIgnored var timeline = inputTimeline
 
@@ -57,6 +64,18 @@ final class TempoController {
         return session.report(atMs: timeline.watermark().watermark)
     }
 
+    /// The report to show: a ladder's finished passes together, else the ended or live run's.
+    var shownReport: TempoReport? {
+        if let ladder { return ladder.report }
+        return endedReport ?? liveReport
+    }
+
+    /// The tempo percent of the next or running pass: the ladder step's, else the chosen tempo.
+    var runPercent: Int { ladder?.percent ?? tempoPercent }
+
+    /// A ladder session is running and has not finished.
+    var ladderRunning: Bool { isActive && ladder.map { !$0.finished } == true }
+
     /// The score's first marked tempo, or the R6 default.
     static func markedBpm(_ score: LoadedScore) -> Double {
         if let tempo = score.performance?.tempo { return tempo }
@@ -65,10 +84,10 @@ final class TempoController {
 
     /// The session for a score, hands and section; also gives the fake piano's in-time script its due times.
     /// The count-in is the length of the first played measure from the score's measure metadata;
-    /// dues follow the score's tempo map (R8.7).
-    static func plan(score: LoadedScore, hands: HandSelection, section: Section?, tempoPercent: Int) throws
-        -> TempoSession
-    {
+    /// dues follow the score's tempo map (R8.7). A ladder step's percent is not clamped (R11.1).
+    static func plan(
+        score: LoadedScore, hands: HandSelection, section: Section?, tempoPercent: Int, ladderStep: Bool = false
+    ) throws -> TempoSession {
         let events = score.events(for: hands)
         let first = section.map { $0.select(events) }?.first ?? events.first
         let quarters: Double?
@@ -81,14 +100,35 @@ final class TempoController {
         }
         return try TempoSession(
             events: events, section: section, markedBpm: markedBpm(score), tempoMap: score.performance?.tempoMap,
-            tempoPercent: tempoPercent, countInBeats: TempoSession.countIn(measureQuarters: quarters))
+            tempoPercent: tempoPercent, clampsTempo: !ladderStep,
+            countInBeats: TempoSession.countIn(measureQuarters: quarters))
     }
 
-    func start(score: LoadedScore, hands: HandSelection, section: Section?) {
+    /// Starts a session; with the ladder on it is a ladder session from `ladderStartStep` (R11.5).
+    func start(score: LoadedScore, hands: HandSelection, section: Section?, ladderStartStep: Int = 1) {
+        ladder = ladderEnabled ? LadderSession(target: tempoPercent, startStep: ladderStartStep) : nil
+        ladderSetup = ladderEnabled ? (score, hands, section) : nil
+        startRun(score: score, hands: hands, section: section)
+    }
+
+    /// Counts the finished run as a ladder pass and moves (R11.2, R11.3); unless the ladder has finished, the next
+    /// pass starts at once with its own count-in at the current step's tempo. Returns `true` when it started.
+    func finishLadderPass() -> Bool {
+        guard var ladder, let report = liveReport, report.finished else { return false }
+        ladder.finish(report)
+        self.ladder = ladder
+        guard !ladder.finished, let setup = ladderSetup else { return false }
+        startRun(score: setup.score, hands: setup.hands, section: setup.section)
+        return isActive
+    }
+
+    private func startRun(score: LoadedScore, hands: HandSelection, section: Section?) {
         stopClock()
         do {
             input = TempoInputQueue(
-                session: try Self.plan(score: score, hands: hands, section: section, tempoPercent: tempoPercent))
+                session: try Self.plan(
+                    score: score, hands: hands, section: section, tempoPercent: runPercent,
+                    ladderStep: ladder != nil))
             setupError = nil
         } catch {
             input = nil
@@ -161,18 +201,23 @@ final class TempoController {
         pausedForDeviceLoss = true
     }
 
-    /// Ends the session. Returns `true` when there is a report worth showing.
+    /// Ends the session. Returns `true` when there is a report worth showing. A ladder discards the run in
+    /// progress and keeps its finished passes (R11.4).
     @discardableResult
     func end() -> Bool {
         consume()
         let report = liveReport
         stop()
+        if let ladder {
+            return ladder.report != nil
+        }
         endedReport = (report?.grades.isEmpty ?? true) ? nil : report
         return endedReport != nil
     }
 
     func clearEndedReport() {
         endedReport = nil
+        if !isActive { ladder = nil }
     }
 
     func stop() {

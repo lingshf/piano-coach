@@ -38,6 +38,9 @@ public struct HistoryEntry: Sendable, Equatable, Codable, Identifiable {
     public var finishedAtMs: Int64
     /// Practice time without pauses, as in the report.
     public var durationMs: Int64
+    /// A tempo-ladder session's steps and outcome (R11.7); `nil` for other sessions and in older entries. Its
+    /// `tempoPercent` is the ladder's target and the counts are summed over the finished passes.
+    public var ladder: TempoLadder.Record?
 }
 
 /// Practice history rules (R4.4): finished reports only, kept on the device, never uploaded. Free of
@@ -77,9 +80,11 @@ public enum PracticeHistory {
             durationMs: report.elapsedMs)
     }
 
-    /// The entry for a finished tempo-mode report, or `nil` if the session has not finished.
+    /// The entry for a finished tempo-mode report, or `nil` if the session has not finished. A tempo-ladder
+    /// session passes its finished passes together (`TempoReport.combining`) and its `ladder` record.
     public static func entry(
-        id: String, context: Context, tempoPercent: Int, report: TempoReport, finishedAtMs: Int64
+        id: String, context: Context, tempoPercent: Int, report: TempoReport, ladder: TempoLadder.Record? = nil,
+        finishedAtMs: Int64
     ) -> HistoryEntry? {
         guard report.finished else { return nil }
         let t = report.timing
@@ -92,7 +97,13 @@ public enum PracticeHistory {
             totalEvents: report.totalEvents, completedEvents: report.completedEvents,
             firstTryEvents: report.firstTryEvents, accuracy: report.accuracy,
             wrongNotes: report.wrongNoteCount, finishedAtMs: finishedAtMs,
-            durationMs: Int64(report.elapsedMs.rounded()))
+            durationMs: Int64(report.elapsedMs.rounded()), ladder: ladder)
+    }
+
+    /// The step a new tempo-ladder session of `scoreId` starts on: the `endStep` of the latest saved ladder session
+    /// in `entries` (one profile's history), or 1 when there is none (R11.5).
+    public static func ladderStartStep(in entries: [HistoryEntry], scoreId: String) -> Int {
+        newestFirst(entries).first { $0.scoreId == scoreId && $0.ladder != nil }?.ladder?.endStep ?? 1
     }
 
     /// `entries` plus `entry` (replacing one with the same id), newest first; only the newest
