@@ -76,7 +76,7 @@ public sealed partial class MainWindow : Window
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "PianoCoach.ico"));
         _demo = new DemoPlayer(
             async () => MidiInputService.FakePianoEnabled ? new SilentDemoOutput() : await SynthOutput.OpenAsync(),
-            action => DispatcherQueue.TryEnqueue(() => action()));
+            action => OnUi("Demo", action));
         _demo.ActionPlayed += OnDemoAction;
         _demo.Stopped += OnDemoStopped;
         Score.FollowChanged += (_, _) => FollowButton.Visibility = Score.Following ? Visibility.Collapsed : Visibility.Visible;
@@ -84,16 +84,16 @@ public sealed partial class MainWindow : Window
         _ = _demo.WarmUp();
         _tempoTimer = DispatcherQueue.CreateTimer();
         _tempoTimer.Interval = TimeSpan.FromMilliseconds(10);
-        _tempoTimer.Tick += (_, _) => OnTempoTick();
+        _tempoTimer.Tick += (_, _) => _log.Guard("Tempo tick", OnTempoTick, ReportFailure);
         // A note's time is taken when it arrives (tempo mode grades timing). Input is handed out in arrival order
         // before time advances (timer, report, pause, start), so no window closes before a note that arrived in it.
         _played = new InputInbox<QueuedInput>(() => Now);
         _input.NoteReceived += (connection, n) =>
         {
             _played.Add(new QueuedInput(connection, n, n.Pitch));
-            DispatcherQueue.TryEnqueue(() => Advance());
+            OnUi("Input", () => Advance());
         };
-        _input.ConnectionLost += d => DispatcherQueue.TryEnqueue(() => OnDeviceLost(d));
+        _input.ConnectionLost += d => OnUi("Device lost", () => OnDeviceLost(d));
         Keyboard.NotePressed += pitch =>
         {
             _played.Add(new QueuedInput(-1, null, pitch));
@@ -168,8 +168,11 @@ public sealed partial class MainWindow : Window
 
     private sealed record QueuedInput(int Connection, NoteMessage? Midi, int Pitch);
 
-    /// <summary>Handles all input that has arrived, then returns the time practice may be advanced to.</summary>
-    private long Advance() => _played.Drain((time, input) =>
+    /// <summary>
+    /// Handles all input that has arrived, then returns the time practice may be advanced to. A note whose handling fails
+    /// is logged and reported; the notes after it are still handled.
+    /// </summary>
+    private long Advance() => _played.Drain((time, input) => _log.Guard($"Note {input.Pitch}", () =>
     {
         if (input.Midi is { } note)
         {
@@ -179,7 +182,24 @@ public sealed partial class MainWindow : Window
         {
             OnPlayed(input.Pitch, time);
         }
-    });
+    }, ReportFailure));
+
+    private readonly AppLog _log = AppLog.Current;
+
+    /// <summary>Runs <paramref name="action"/> on the UI thread; if it fails, the failure is logged and shown, not fatal.</summary>
+    private bool OnUi(string where, Action action) => DispatcherQueue.TryEnqueue(() => _log.Guard(where, action, ReportFailure));
+
+    /// <summary>Shows a failure that was caught (and logged) so the player knows; the app goes on.</summary>
+    internal void ReportFailure(string where, Exception error)
+    {
+        if (_closed)
+        {
+            return;
+        }
+
+        Show(InfoBarSeverity.Error, "Something went wrong",
+            $"{error.Message} ({where}). Piano Coach keeps running; the details are in {_log.CurrentFile}.");
+    }
 
     // ---- Score ----
 
@@ -550,6 +570,7 @@ public sealed partial class MainWindow : Window
         }
 
         // The current score and its practice stay as they are until the new one has loaded; input and settings wait.
+        _log.Info($"Loading score \"{entry.Title}\" from {entry.Path}");
         try
         {
             var select = _selection.SelectAsync(entry, async () =>
@@ -562,6 +583,7 @@ public sealed partial class MainWindow : Window
             SetLoading(_selection.Loading);
             if (await select == SelectOutcome.Loaded)
             {
+                _log.Info($"Loaded score \"{entry.Title}\"");
                 CommitScore(_selection.Current!);
                 WatchSelected();
             }
@@ -1507,7 +1529,9 @@ public sealed partial class MainWindow : Window
         var previousOut = _connectedOut;
         try
         {
+            _log.Info($"Connecting {device}");
             var connected = await _input.ConnectAsync(device);
+            _log.Info($"Connect {device}: {(connected ? "connected" : "not connected")}");
             ForgetClosedOut(previousOut);
             UpdateKeyMap();
             _connectedDevice = connected ? device : null;
@@ -1523,12 +1547,12 @@ public sealed partial class MainWindow : Window
                 : "It has no MIDI in, so the demo plays on this PC.");
             if (_input.ConnectedKeyboard is { } keys)
             {
-                keys.OctaveChanged += () => DispatcherQueue.TryEnqueue(UpdateKeyMap);
+                keys.OctaveChanged += () => OnUi("Keyboard octave", UpdateKeyMap);
                 Keyboard.Focus(FocusState.Programmatic);
             }
             if (_connectedOut is { } pianoOut)
             {
-                pianoOut.Faulted += ex => DispatcherQueue.TryEnqueue(() => OnPianoOutFaulted(device, pianoOut, ex));
+                pianoOut.Faulted += ex => OnUi("Piano MIDI out", () => OnPianoOutFaulted(device, pianoOut, ex));
             }
             _connectedFake = _input.ConnectedFakePiano;
             _receivedNotes = 0;

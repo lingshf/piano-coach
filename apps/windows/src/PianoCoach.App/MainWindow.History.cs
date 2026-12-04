@@ -8,7 +8,7 @@ namespace PianoCoach.App;
 public sealed partial class MainWindow
 {
     /// <summary>%LOCALAPPDATA%\PianoCoach (the app is unpackaged, so this is its private local folder); in test mode PIANOCOACH_HISTORY_DIR can point it at a scratch folder.</summary>
-    private static string HistoryDir { get; } =
+    internal static string HistoryDir { get; } =
         MidiInputService.FakePianoEnabled && Environment.GetEnvironmentVariable("PIANOCOACH_HISTORY_DIR") is { Length: > 0 } dir
             ? dir
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PianoCoach");

@@ -81,7 +81,7 @@ public sealed partial class MainWindow
         var next = _ladderRun(ladder.Percent);
         _tempo = next;
         _reportHotspots = null;
-        DispatcherQueue.TryEnqueue(() =>
+        OnUi("Next ladder pass", () =>
         {
             if (ReferenceEquals(_tempo, next) && !next.Started)
             {

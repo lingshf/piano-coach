@@ -311,11 +311,11 @@ public sealed partial class ScoreView : UserControl
     public void KeepScroll(double offset, bool following)
     {
         SetFollowing(following);
-        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => AppLog.Current.Guard("Score scroll", () =>
         {
             ScrollTo(offset, disableAnimation: true);
             ShowFollowState();
-        });
+        }));
     }
 
     private double PageTop(int page) => Enumerable.Range(0, page).Sum(PageHeight);

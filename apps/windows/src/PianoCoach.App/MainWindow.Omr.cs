@@ -1034,7 +1034,7 @@ public sealed partial class MainWindow
         try
         {
             _scoreWatch = new ScoreFileWatch(entry.Path, TimeSpan.FromMilliseconds(600));
-            _scoreWatch.Changed += (watch, content) => DispatcherQueue.TryEnqueue(() => _ = ReloadAsync(entry, content));
+            _scoreWatch.Changed += (watch, content) => OnUi("Re-import", () => _ = ReloadAsync(entry, content));
             if (ScoreMeta.Load(entry.Path)?.Export is { } export && Directory.Exists(Path.GetDirectoryName(export)))
             {
                 _exportWatch = new ScoreFileWatch(export, TimeSpan.FromSeconds(1));
@@ -1063,7 +1063,7 @@ public sealed partial class MainWindow
         }
         catch (Exception ex) when (ex is ScoreImportException or IOException or UnauthorizedAccessException)
         {
-            DispatcherQueue.TryEnqueue(() => Show(InfoBarSeverity.Warning, "Could not re-import from Audiveris", ex.Message));
+            OnUi("Re-import", () => Show(InfoBarSeverity.Warning, "Could not re-import from Audiveris", ex.Message));
         }
     }
 

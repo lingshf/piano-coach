@@ -388,6 +388,10 @@ $proc = Start-Process -FilePath $App -PassThru
 try {
     $script:Window = Wait-Until { App-Window } 60 'the app window'
     Wait-Until { (Text 'ProgressText') -like 'Pass 1*' } 60 'the default score to load' | Out-Null
+    # The app log (next to the history; a failure in a UI callback is logged there and shown, not fatal) records the start
+    # and the score being loaded, so a crash inside Verovio still names the score.
+    $appLog = Get-ChildItem (Join-Path $historyDir 'logs') -Filter 'app-*.log' -ErrorAction SilentlyContinue | Get-Content -Raw
+    Check (($appLog -match 'Piano Coach .* starting') -and ($appLog -match 'Loaded score')) "the app log records the start and the score loaded`n$appLog"
 
     # 1. Test mode lists only fake pianos.
     Click 'RefreshButton'
