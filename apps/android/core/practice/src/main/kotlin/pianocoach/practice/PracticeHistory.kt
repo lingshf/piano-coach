@@ -169,7 +169,7 @@ object PracticeHistory {
             passes = done.size,
             cleanPasses = done.count { TempoLadder.clean(it.wrongNoteCount, it.timing.missed) },
             goalReached = ladder.complete,
-            accuracy = if (total == 0) 0.0 else done.sumOf { it.accuracy * it.totalEvents } / total,
+            accuracy = done.sumOf { it.completedEvents }.let { if (it == 0) 1.0 else firstTry.toDouble() / it },
             wrongNotes = done.sumOf { it.wrongNoteCount },
             finishedAtMs = finishedAtMs,
             durationMs = done.sumOf { it.elapsedMs }.roundToLong(),
