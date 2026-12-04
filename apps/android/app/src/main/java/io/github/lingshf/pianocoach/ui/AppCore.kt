@@ -1118,12 +1118,12 @@ class AppCore(
 
     fun setHands(hands: HandSelection) {
         _ui.update { it.copy(hands = hands) }
-        restartPractice()
+        if (!practice.chunksUnderWay) restartPractice()
     }
 
     fun setSection(section: Section?) {
         _ui.update { it.copy(section = section) }
-        restartPractice()
+        if (!practice.chunksUnderWay) restartPractice()
     }
 
     /** Count-in bars for tempo mode (0..[MAX_COUNT_IN_BARS]); applies to the next run. */
@@ -1252,7 +1252,8 @@ class AppCore(
 
     fun setGoal(goal: Int) {
         _ui.update { it.copy(goal = goal.coerceIn(1, 20)) }
-        restartPractice()
+        // A chunked run under way keeps its steps; the edit applies at its next start (R12.6).
+        if (!practice.chunksUnderWay) restartPractice()
     }
 
     /** The expected events of the selected hands and section, in order; empty while nothing is loaded. */
