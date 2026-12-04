@@ -153,6 +153,8 @@ data class AppUiState(
     val demoHighlight: Set<String> = emptySet(),
     val report: PracticeReport? = null,
     val historyError: String? = null,
+    /** Bumped when History's "Practise these measures" starts practice, so History closes. */
+    val historyPractised: Int = 0,
     val mode: PracticeMode = PracticeMode.WAIT,
     /** Tempo mode: percent of the marked tempo (R6.1) and whether the metronome keeps clicking after the count-in. */
     val tempoPercent: Int = 100,
@@ -226,6 +228,9 @@ class AppCore(
     companion object {
         private const val CLOSE_SAVE_MS = 3_000L
 
+        /** History's Practise when the loaded piece's own measures give no hotspot (R10.4). */
+        const val NO_HOTSPOTS = "No mistakes in this version of the piece's measures; nothing to practise."
+
         private const val NEXT_ON_DEVICE = "The next demo plays on this device until the piano is reconnected."
 
         /** How often a tempo run checks the clock for clicks and missed notes. */
@@ -291,6 +296,12 @@ class AppCore(
     val ui: StateFlow<AppUiState> = _ui.asStateFlow()
 
     private var loaded: LoadedScore? = null
+
+    /** Measures of the pieces loaded in this session, by history id, to check History's hotspots (R10.4). */
+    private val pieceMeasures = mutableMapOf<String, List<Int>>()
+
+    /** The loaded piece has no run yet because History's Practise found no hotspots in it. */
+    private var startDeferred = false
 
     /** The score practice and the demo use now, for tests. */
     internal val loadedScore: LoadedScore? get() = loaded
@@ -501,6 +512,7 @@ class AppCore(
         renderJob?.cancel()
         val sel = ++selection
         loaded = null
+        startDeferred = false
         practice.stop()
         stopTempo()
         _ui.update {
@@ -534,11 +546,21 @@ class AppCore(
                     }
                 if (sel != selection) return@launch
                 loaded = score
+                pieceMeasures[historyId(info)] = Hotspots.measures(score.events(HandSelection.BOTH))
                 val hotspotsOf = pendingHotspots?.takeIf { it == historyId(info) }
                 pendingHotspots = null
-                hotspotsOf
-                    ?.let { id -> hotspotTarget(hotspots(Hotspots.cumulative(_history.value, id)), _ui.value.hands) }
-                    ?.let { t -> _ui.update { it.copy(hands = t.hands, section = t.section) } }
+                val target =
+                    hotspotsOf?.let { id -> hotspotTarget(hotspots(Hotspots.cumulative(_history.value, id)), _ui.value.hands) }
+                if (hotspotsOf != null) {
+                    if (target != null) {
+                        _ui.update { it.copy(hands = target.hands, section = target.section, historyPractised = it.historyPractised + 1) }
+                        navigate(Screen.PRACTICE)
+                    } else {
+                        _ui.update { it.copy(historyError = NO_HOTSPOTS) }
+                    }
+                }
+                // No valid hotspots: the piece is shown but no run starts until Practice is opened or restarted.
+                val deferStart = hotspotsOf != null && target == null
                 _ui.update {
                     it.copy(
                         measures = score.measures,
@@ -553,7 +575,7 @@ class AppCore(
                         loading = false,
                     )
                 }
-                restartPractice()
+                if (deferStart) startDeferred = true else restartPractice()
                 viewport?.let(::render)
             }
     }
@@ -908,6 +930,7 @@ class AppCore(
                 detailBack = if (to == Screen.DETAIL && from != Screen.PRACTICE) from else it.detailBack,
             )
         }
+        if (to == Screen.PRACTICE && startDeferred && loaded != null) restartPractice()
     }
 
     /** Back from the practice screen or a piece's detail to where it was opened, else Home. */
@@ -1089,30 +1112,47 @@ class AppCore(
         practiseTarget(target)
     }
 
-    /** A piece's whole-history hotspots (R10.2) for the active profile, by history id. */
+    /**
+     * A piece's whole-history hotspots (R10.2) for the active profile, by history id, among the
+     * piece's measures (R10.4). A piece not loaded in this session has no known measures yet, so its
+     * counts are shown as saved until Practise loads it.
+     */
     fun historyHotspots(scoreId: String): List<MeasureErrors> {
         val counts = Hotspots.cumulative(_history.value, scoreId)
-        val selected = _ui.value.selected
-        return if (selected != null && historyId(selected) == scoreId && loaded != null) {
-            hotspots(counts)
-        } else {
-            Hotspots.rank(counts, counts.map { it.measure })
-        }
+        return Hotspots.rank(counts, pieceMeasures[scoreId] ?: counts.map { it.measure })
     }
 
     /**
-     * History's "Practise these measures": opens the piece (loading it first when needed) on its
-     * whole-history hotspots with the piece's current hands.
+     * Whether History offers "Practise these measures" for [scoreId]: the piece is in the library and,
+     * once its measures are known, its hotspots give a section. A piece not loaded yet gets the button,
+     * and Practise loads it before deciding.
+     */
+    fun canPractiseHistoryHotspots(scoreId: String): Boolean {
+        if (_ui.value.scores.none { historyId(it) == scoreId } || historyHotspots(scoreId).isEmpty()) return false
+        val selected = _ui.value.selected
+        if (selected != null && historyId(selected) == scoreId && loaded != null) {
+            return hotspotTarget(historyHotspots(scoreId), _ui.value.hands) != null
+        }
+        return true
+    }
+
+    /**
+     * History's "Practise these measures": opens the piece on its whole-history hotspots with the
+     * piece's current hands. A piece that is not loaded is loaded first; practice starts only when its
+     * real measures still give a section, else History says so and stays open.
      */
     fun practiseHistoryHotspots(scoreId: String) {
         val info = _ui.value.scores.firstOrNull { historyId(it) == scoreId } ?: return
         if (info == _ui.value.selected && loaded != null) {
-            val target = hotspotTarget(hotspots(Hotspots.cumulative(_history.value, scoreId)), _ui.value.hands) ?: return
+            val target = hotspotTarget(historyHotspots(scoreId), _ui.value.hands) ?: return
             navigate(Screen.PRACTICE)
+            _ui.update { it.copy(historyPractised = it.historyPractised + 1) }
             practiseTarget(target)
+        } else if (info != _ui.value.selected || !_ui.value.loading) {
+            selectScore(info)
+            pendingHotspots = scoreId
         } else {
             pendingHotspots = scoreId
-            practise(info)
         }
     }
 
@@ -1147,6 +1187,7 @@ class AppCore(
         saveStoppedPractice()
         stopDemo()
         val score = loaded ?: return
+        startDeferred = false
         val s = _ui.value
         val events = score.events(s.hands)
         val inSection = sectionEvents()
