@@ -44,6 +44,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import pianocoach.input.KeyEvent
 import pianocoach.practice.HistoryEntry
+import pianocoach.practice.Hotspots
 import pianocoach.practice.MeasureErrors
 import pianocoach.practice.PracticeHistory
 import pianocoach.practice.PracticeReport
@@ -98,19 +99,6 @@ fun HandSelection.next(): HandSelection =
         HandSelection.RIGHT -> HandSelection.LEFT
         HandSelection.LEFT -> HandSelection.BOTH
     }
-
-/** The measures with the most mistakes, most first (up to [count]). */
-fun worstMeasures(
-    errors: List<MeasureErrors>,
-    count: Int = 3,
-): List<MeasureErrors> = errors.filter { it.errors > 0 }.sortedWith(compareByDescending<MeasureErrors> { it.errors }.thenBy { it.measure }).take(count)
-
-/** [worstMeasures] as one section, for the report's "Practise these measures"; null with none. */
-fun worstMeasuresSection(errors: List<MeasureErrors>): Section? {
-    val worst = worstMeasures(errors)
-    if (worst.isEmpty()) return null
-    return Section(worst.minOf { it.measure }, worst.maxOf { it.measure })
-}
 
 data class AppUiState(
     val screen: Screen = Screen.HOME,
@@ -546,6 +534,11 @@ class AppCore(
                     }
                 if (sel != selection) return@launch
                 loaded = score
+                val hotspotsOf = pendingHotspots?.takeIf { it == historyId(info) }
+                pendingHotspots = null
+                hotspotsOf
+                    ?.let { id -> hotspotTarget(hotspots(Hotspots.cumulative(_history.value, id)), _ui.value.hands) }
+                    ?.let { t -> _ui.update { it.copy(hands = t.hands, section = t.section) } }
                 _ui.update {
                     it.copy(
                         measures = score.measures,
@@ -1067,12 +1060,68 @@ class AppCore(
         return true
     }
 
-    /** The report's "Practise these measures": a new run of the measures with the most mistakes. */
+    /** Mistake hotspots (R10) of [counts] among the loaded piece's measures; none while nothing is loaded. */
+    fun hotspots(counts: List<MeasureErrors>): List<MeasureErrors> {
+        val score = loaded ?: return emptyList()
+        return Hotspots.rank(counts, Hotspots.measures(score.events(HandSelection.BOTH)))
+    }
+
+    /** Where "Practise these measures" sends [hotspots] with [hands] (R10.7); null hides the button. */
+    fun hotspotTarget(
+        hotspots: List<MeasureErrors>,
+        hands: HandSelection,
+    ): Hotspots.Target? {
+        val score = loaded ?: return null
+        return Hotspots.section(hotspots, hands, score::events)
+    }
+
+    /** The open report's hotspots: the measures where that session's wrong notes fell. */
+    fun reportHotspots(): List<MeasureErrors> =
+        hotspots((_ui.value.report?.measureErrors ?: _ui.value.tempoReport?.measureErrors).orEmpty())
+
+    /**
+     * The report's "Practise these measures" (R10.7): the report session's hands (both when a hotspot
+     * has none of theirs) and the hotspots' section, as a new session; mode and tempo stay.
+     */
     fun practiseWorstMeasures() {
-        val errors = (_ui.value.report?.measureErrors ?: _ui.value.tempoReport?.measureErrors).orEmpty()
-        val section = worstMeasuresSection(errors) ?: return
+        val target = hotspotTarget(reportHotspots(), _ui.value.hands) ?: return
         dismissReport()
-        setSection(section)
+        practiseTarget(target)
+    }
+
+    /** A piece's whole-history hotspots (R10.2) for the active profile, by history id. */
+    fun historyHotspots(scoreId: String): List<MeasureErrors> {
+        val counts = Hotspots.cumulative(_history.value, scoreId)
+        val selected = _ui.value.selected
+        return if (selected != null && historyId(selected) == scoreId && loaded != null) {
+            hotspots(counts)
+        } else {
+            Hotspots.rank(counts, counts.map { it.measure })
+        }
+    }
+
+    /**
+     * History's "Practise these measures": opens the piece (loading it first when needed) on its
+     * whole-history hotspots with the piece's current hands.
+     */
+    fun practiseHistoryHotspots(scoreId: String) {
+        val info = _ui.value.scores.firstOrNull { historyId(it) == scoreId } ?: return
+        if (info == _ui.value.selected && loaded != null) {
+            val target = hotspotTarget(hotspots(Hotspots.cumulative(_history.value, scoreId)), _ui.value.hands) ?: return
+            navigate(Screen.PRACTICE)
+            practiseTarget(target)
+        } else {
+            pendingHotspots = scoreId
+            practise(info)
+        }
+    }
+
+    /** History's Practise waiting for its piece to load. */
+    private var pendingHotspots: String? = null
+
+    private fun practiseTarget(target: Hotspots.Target) {
+        _ui.update { it.copy(hands = target.hands, section = target.section) }
+        restartPractice()
     }
 
     /** The report's Back: leaves practice for where it was opened (docs/ux.md flow Report → Detail or Home). */

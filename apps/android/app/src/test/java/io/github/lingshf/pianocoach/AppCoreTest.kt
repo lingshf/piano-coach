@@ -1,5 +1,7 @@
 package io.github.lingshf.pianocoach
 
+import io.github.lingshf.pianocoach.history.HistoryStore
+import io.github.lingshf.pianocoach.history.MemoryHistoryStore
 import io.github.lingshf.pianocoach.playback.Synth
 import io.github.lingshf.pianocoach.score.FingeringStore
 import io.github.lingshf.pianocoach.score.FingeringView
@@ -29,6 +31,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import pianocoach.input.KeyEvent
+import pianocoach.practice.HistoryEntry
+import pianocoach.practice.MeasureErrors
 import pianocoach.practice.Section
 import pianocoach.score.Bilingual
 import pianocoach.score.ExpectedEventBuilder
@@ -203,6 +207,7 @@ class AppCoreTest {
         demoContext: CoroutineContext = EmptyCoroutineContext,
         val fingering: MemoryFingeringStore = MemoryFingeringStore(),
         readGate: CompletableDeferred<Unit>? = null,
+        history: HistoryStore = MemoryHistoryStore(),
     ) {
         val keys = MutableSharedFlow<KeyEvent>(extraBufferCapacity = 64)
         val core =
@@ -212,6 +217,7 @@ class AppCoreTest {
                 synth,
                 keys,
                 clockMs = clock,
+                historyStore = history,
                 demoContext = demoContext,
                 fingeringStore =
                     readGate?.let { GatedFingeringStore(fingering, it) } ?: fingering,
@@ -230,8 +236,9 @@ class AppCoreTest {
         clock: () -> Long = { 1000 },
         fingering: MemoryFingeringStore = MemoryFingeringStore(),
         readGate: CompletableDeferred<Unit>? = null,
+        history: HistoryStore = MemoryHistoryStore(),
     ): Harness {
-        val h = Harness(this, FakeBackend(scores.toList()), synth, clock, fingering = fingering, readGate = readGate)
+        val h = Harness(this, FakeBackend(scores.toList()), synth, clock, fingering = fingering, readGate = readGate, history = history)
         runCurrent()
         return h
     }
@@ -1178,9 +1185,16 @@ class AppCoreTest {
                 h.core.ui.value.report!!
                     .measureErrors
             assertEquals(listOf(1, 3), errors.filter { it.errors > 0 }.map { it.measure })
+            assertEquals(listOf(MeasureErrors(3, 2), MeasureErrors(1, 1)), h.core.reportHotspots())
             h.core.practiseWorstMeasures()
             assertNull(h.core.ui.value.report)
-            assertEquals(Section(1, 3), h.core.ui.value.section)
+            assertEquals("the hotspots with one measure of context (R10.7)", Section(1, 4), h.core.ui.value.section)
+            assertEquals(
+                "a new session at the section start",
+                0,
+                h.core.practice.view.value!!
+                    .cursor,
+            )
             assertEquals(Screen.PRACTICE, h.core.ui.value.screen)
 
             h.core.showReport()
@@ -1284,6 +1298,43 @@ class AppCoreTest {
                 FingeredNote(2, "E4", null),
                 h.core.ui.value.fingerPick!!
                     .note,
+            )
+        }
+
+    @Test
+    fun historyPractisesAPiecesHotspotsOnceItHasLoaded() =
+        runTest(UnconfinedTestDispatcher()) {
+            val piece = AppCore.historyId(twinkle.info)
+
+            fun entry(
+                id: String,
+                mistakes: List<MeasureErrors>?,
+            ) = HistoryEntry(id, piece, "twinkle", HandSelection.BOTH, null, 1, 1, 0, false, 0.9, 1, 1000, 1000, measureMistakes = mistakes)
+            val saved =
+                listOf(
+                    entry("a", listOf(MeasureErrors(2, 2), MeasureErrors(4, 1))),
+                    entry("b", listOf(MeasureErrors(4, 2))),
+                    entry("c", null),
+                )
+            val h = harness(cMajor, twinkle, history = MemoryHistoryStore(saved))
+            h.backend.finishLoad(cMajor)
+            runCurrent()
+            h.core.setHands(HandSelection.RIGHT)
+            assertEquals(listOf(MeasureErrors(4, 3), MeasureErrors(2, 2)), h.core.historyHotspots(piece))
+
+            h.core.practiseHistoryHotspots(piece)
+            runCurrent()
+            assertEquals(Screen.PRACTICE, h.core.ui.value.screen)
+            assertNull("nothing applied before the piece loads", h.core.ui.value.section)
+            h.backend.finishLoad(twinkle)
+            runCurrent()
+            assertEquals(twinkle.info, h.core.ui.value.selected)
+            assertEquals(Section(1, 5), h.core.ui.value.section)
+            assertEquals("the piece's current hands", HandSelection.RIGHT, h.core.ui.value.hands)
+            assertEquals(
+                1,
+                h.core.practice.view.value!!
+                    .current.measure,
             )
         }
 }
