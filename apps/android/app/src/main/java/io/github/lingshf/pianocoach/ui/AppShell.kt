@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -39,6 +40,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
@@ -54,6 +56,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -539,6 +542,8 @@ fun SettingsScreen(
     profiles: @Composable () -> Unit,
     onLicenses: () -> Unit,
     modifier: Modifier = Modifier,
+    showFingering: Boolean = true,
+    onShowFingering: (Boolean) -> Unit = {},
     developer: (@Composable () -> Unit)? = null,
 ) {
     Column(
@@ -552,6 +557,22 @@ fun SettingsScreen(
                 "Light or dark follows the system setting. Zoom the score with pinch or the zoom buttons while practising.",
                 style = MaterialTheme.typography.bodyMedium,
             )
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .toggleable(showFingering, role = Role.Switch, onValueChange = onShowFingering)
+                    .testTag("fingeringSwitch"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Fingering", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        "Your fingers, else the score's, else suggested ones in grey. Tap a note while practising to set its finger.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Switch(checked = showFingering, onCheckedChange = null)
+            }
         }
         SettingsSection("About") {
             Text("Piano Coach · ${versionText()} · $COPYRIGHT", style = MaterialTheme.typography.bodyMedium)

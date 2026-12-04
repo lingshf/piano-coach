@@ -81,6 +81,20 @@ class PageLayoutTest {
     }
 
     @Test
+    fun aTapPicksTheNearestNoteheadWithinAStaffSpace() {
+        val layout = PageLayout.parse(File(fixtures, "verovio/twinkle.page1.svg").readText())
+        val pitched = layout.noteIds.filter { it in layout.noteHeads }
+        assertTrue(pitched.size >= 20)
+        for (id in pitched) {
+            val b = layout.noteHeads.getValue(id)
+            assertTrue("$id head is not on its staves", layout.systems.any { s -> b.top >= s.box.top - 0.05f && b.bottom <= s.box.bottom + 0.05f })
+            assertEquals(id, layout.noteAt((b.left + b.right) / 2, (b.top + b.bottom) / 2))
+            assertEquals(id, layout.noteAt(b.right + (b.right - b.left) / 4, (b.top + b.bottom) / 2))
+        }
+        assertEquals(null, layout.noteAt(0.001f, 0.999f))
+    }
+
+    @Test
     fun anythingButAVerovioPageSaysWhyItCannotBeFollowed() {
         fun reason(svg: String) = assertThrows(IllegalArgumentException::class.java) { PageLayout.parse(svg) }.message!!
         assertTrue(reason("not svg").startsWith("the page is not readable SVG"))

@@ -21,7 +21,10 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -33,6 +36,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -199,6 +203,8 @@ internal fun PracticeScreen(
             onReport = core::showReport,
             onHistory = { selected?.let(onHistory) },
             onPiano = { sheet = PracticeSheet.PIANO },
+            showFingering = state.showFingering,
+            onFingering = { core.setShowFingering(!state.showFingering) },
         )
     }
     val transport: @Composable RowScope.() -> Unit = {
@@ -281,6 +287,7 @@ internal fun PracticeScreen(
                 zoom = state.zoom,
                 onZoom = core::setZoom,
                 showZoom = false,
+                onNoteTap = if (state.showFingering && !state.demoPlaying) core::onNoteTapped else null,
             )
             if (state.loading) CircularProgressIndicator(Modifier.align(Alignment.Center))
             selected?.attribution?.let {
@@ -361,6 +368,8 @@ private fun PracticeMenu(
     onReport: () -> Unit,
     onHistory: () -> Unit,
     onPiano: () -> Unit,
+    showFingering: Boolean,
+    onFingering: () -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
     Box {
@@ -380,6 +389,15 @@ private fun PracticeMenu(
                 open = false
                 onPiano()
             }, modifier = Modifier.testTag("practicePiano"))
+            DropdownMenuItem(
+                text = { Text("Fingering") },
+                onClick = {
+                    open = false
+                    onFingering()
+                },
+                trailingIcon = { Checkbox(checked = showFingering, onCheckedChange = null) },
+                modifier = Modifier.testTag("practiceFingering"),
+            )
         }
     }
 }
@@ -424,6 +442,41 @@ private fun PracticeBanners(
     state.pianoStuckNotes?.let { Banner(it, "Dismiss", core::dismissStuckNotes, tag = "piano-stuck-notes", actionTag = "piano-stuck-dismiss") }
     state.error?.let { Banner(it, tag = "practice-error") }
     state.importError?.let { Banner(it, "OK", core::dismissImportError, tag = "importError") }
+    state.fingeringError?.let { Banner(it, "OK", core::dismissFingeringError, tag = "fingeringError") }
+    state.fingerPick?.let { FingerPicker(it, core::setFinger, core::dismissFingerPick) }
+}
+
+/** The finger for a tapped note (docs/fingering.md): 1–5, none, or back to the score's or the suggested one. */
+@Composable
+private fun FingerPicker(
+    pick: FingerPick,
+    onFinger: (Int?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Finger for ${pick.note.pitch}") },
+        text = {
+            Column {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    for (f in 1..5) {
+                        val shown = pick.note.shown == f
+                        if (shown) {
+                            Button(onClick = { onFinger(f) }, modifier = Modifier.testTag("finger-$f")) { Text("$f") }
+                        } else {
+                            OutlinedButton(onClick = { onFinger(f) }, modifier = Modifier.testTag("finger-$f")) { Text("$f") }
+                        }
+                    }
+                }
+                TextButton(onClick = { onFinger(0) }, modifier = Modifier.testTag("fingerNone")) { Text("No finger") }
+                TextButton(onClick = { onFinger(null) }, enabled = pick.marked, modifier = Modifier.testTag("fingerReset")) {
+                    Text("Use the score's or suggested finger")
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss, modifier = Modifier.testTag("fingerCancel")) { Text("Cancel") } },
+        modifier = Modifier.testTag("fingerPicker"),
+    )
 }
 
 /** A one-line notice with an optional action; the text node carries [tag]. */
