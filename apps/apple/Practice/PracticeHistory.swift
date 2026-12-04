@@ -38,6 +38,37 @@ public struct HistoryEntry: Sendable, Equatable, Codable, Identifiable {
     public var finishedAtMs: Int64
     /// Practice time without pauses, as in the report.
     public var durationMs: Int64
+    /// Every wrong note counted per written measure (R10.2), ascending by measure; empty for a clean session and
+    /// for entries saved before mistake hotspots, which count nothing.
+    @EmptyWhenMissing public var measureMistakes: [MeasureErrors]
+}
+
+/// A list field added after entries were first saved: older entries without it decode as empty.
+@propertyWrapper
+public struct EmptyWhenMissing<Element: Codable & Sendable & Equatable>: Codable, Sendable, Equatable {
+    public var wrappedValue: [Element]
+
+    public init(wrappedValue: [Element]) {
+        self.wrappedValue = wrappedValue
+    }
+
+    public init(from decoder: Decoder) throws {
+        wrappedValue = try decoder.singleValueContainer().decode([Element].self)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(wrappedValue)
+    }
+}
+
+extension KeyedDecodingContainer {
+    /// Used by the synthesized decoders: a missing key is an empty list rather than an error.
+    func decode<Element>(
+        _ type: EmptyWhenMissing<Element>.Type, forKey key: Key
+    ) throws -> EmptyWhenMissing<Element> {
+        try decodeIfPresent(type, forKey: key) ?? EmptyWhenMissing(wrappedValue: [])
+    }
 }
 
 /// Practice history rules (R4.4): finished reports only, kept on the device, never uploaded. Free of
@@ -74,7 +105,7 @@ public enum PracticeHistory {
             timing: nil, totalEvents: report.totalEvents, completedEvents: report.completedEvents,
             firstTryEvents: report.firstTryEvents, accuracy: report.accuracy, wrongNotes: report.wrongNoteCount,
             finishedAtMs: finishedAtMs,
-            durationMs: report.elapsedMs)
+            durationMs: report.elapsedMs, measureMistakes: measureMistakes(report.measureErrors))
     }
 
     /// The entry for a finished tempo-mode report, or `nil` if the session has not finished.
@@ -92,7 +123,18 @@ public enum PracticeHistory {
             totalEvents: report.totalEvents, completedEvents: report.completedEvents,
             firstTryEvents: report.firstTryEvents, accuracy: report.accuracy,
             wrongNotes: report.wrongNoteCount, finishedAtMs: finishedAtMs,
-            durationMs: Int64(report.elapsedMs.rounded()))
+            durationMs: Int64(report.elapsedMs.rounded()), measureMistakes: measureMistakes(report.measureErrors))
+    }
+
+    /// R10.2: all of a session's counts, ascending by measure; measures without a wrong note are left out.
+    static func measureMistakes(_ measureErrors: [MeasureErrors]) -> [MeasureErrors] {
+        measureErrors.filter { $0.errors > 0 }.sorted { $0.measure < $1.measure }
+    }
+
+    /// R10.3 cumulative view: the counts of every saved session of `scoreId` in `entries` (one profile's history),
+    /// with any hands, section or mode. An entry saved without counts adds nothing.
+    public static func measureMistakes(_ entries: [HistoryEntry], scoreId: String) -> [[MeasureErrors]] {
+        entries.filter { $0.scoreId == scoreId }.map(\.measureMistakes)
     }
 
     /// `entries` plus `entry` (replacing one with the same id), newest first; only the newest

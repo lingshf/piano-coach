@@ -95,6 +95,8 @@ struct ScoreScreen: View {
     @State private var settingsApplied = false
     /// The launch (start a pass, play the demo) has run once the score was first laid out.
     @State private var launched = false
+    /// The reported session's hotspot measures (MEI ids), tinted beside its report until practice starts (R10.6).
+    @State private var hotspotTint: Set<String> = []
 
     /// How long a demo notice stays before it hides itself.
     private static let noticeDuration = Duration.seconds(12)
@@ -156,6 +158,10 @@ struct ScoreScreen: View {
                 saveWaitHistory()
                 startPractice()
             }
+        }
+        .onChange(of: showReport || showTempoReport) { _, showing in
+            // Every way out of a report starts practice or leaves the screen: the tint goes with the report.
+            if showing { tintHotspots() } else { hotspotTint = [] }
         }
         .onChange(of: pianoOutput?.failure) { _, error in
             // The piano's output failed mid-demo (not because it went away, handled below): that demo
@@ -365,6 +371,7 @@ struct ScoreScreen: View {
                         matched: mode == .practice && !tempo.isActive ? practice.matchedNoteIDs : [],
                         currentMeasureID: mode == .practice ? nil : demo.currentMeasureID,
                         restingMeasure: sessionMeasure ?? practice.section?.from,
+                        tintedMeasures: hotspotTint,
                         following: $following,
                         onPinch: { setZoom(ScoreZoom.clamp(Double(zoom) * $0)) },
                         followRequest: followRequest,
@@ -1159,6 +1166,7 @@ struct ScoreScreen: View {
     private func startPractice() {
         guard let score else { return }
         following = true
+        hotspotTint = []
         started = (
             PracticeHistory.Context(
                 scoreId: file.id, scoreTitle: score.title, hands: practice.hands, section: practice.section),
@@ -1202,6 +1210,18 @@ struct ScoreScreen: View {
         apply(currentSettings.practising(section, hands: hands))
         startPractice()
         followRequest += 1
+    }
+
+    /// R10.6: the report's hotspots are tinted on the score beside it; starting practice clears them.
+    private func tintHotspots() {
+        guard let score else { return }
+        let counts =
+            showTempoReport
+            ? (tempo.endedReport ?? tempo.liveReport)?.measureErrors
+            : (practice.endedReport ?? practice.report)?.measureErrors
+        let piece = Set(score.events(for: .both).map(\.measure))
+        let hotspots = Hotspots.ranked([counts ?? []], pieceMeasures: piece)
+        hotspotTint = score.measureIDs(numbered: Set(hotspots.map(\.measure)))
     }
 
     /// Back on the report closes the practice screen once the report has gone.

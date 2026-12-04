@@ -1,5 +1,5 @@
-/// The report's "Most mistakes" and the section "Practise these measures" offers (R10, latest view). It only reads
-/// the report; grading, stars and the saved report never change.
+/// "Most mistakes" and the section "Practise these measures" offers (R10): the report's latest view, or History's
+/// cumulative view of a piece. It only reads wrong-note counts; grading, stars and saved reports never change.
 public struct ReportFocus: Sendable, Equatable {
     /// The hotspots in rank order with their counts (R10.5).
     public var mostMistakes: [MeasureErrors]
@@ -12,15 +12,22 @@ public struct ReportFocus: Sendable, Equatable {
     }
 
     /// - Parameters:
-    ///   - measureErrors: every wrong note counted per written measure (R5, R6.8).
-    ///   - hands: the reported session's hands.
+    ///   - sessions: each session's wrong notes counted per written measure (R5, R6.8): one session for the latest
+    ///     view, every saved session of the piece for the cumulative view (R10.3).
+    ///   - hands: the reported session's hands, or the piece's current hands for the cumulative view (R10.7).
     ///   - events: the whole score's expected events for the given hands, in performance order.
+    public init(
+        sessions: [[MeasureErrors]], hands: HandSelection, events: (HandSelection) -> [ExpectedEvent]
+    ) {
+        let piece = Set(events(.both).map(\.measure))
+        mostMistakes = Hotspots.ranked(sessions, pieceMeasures: piece)
+        target = Hotspots.target(mostMistakes, hands: hands, events: events)
+    }
+
     public init(
         measureErrors: [MeasureErrors], hands: HandSelection, events: (HandSelection) -> [ExpectedEvent]
     ) {
-        let piece = Set(events(.both).map(\.measure))
-        mostMistakes = Hotspots.ranked([measureErrors], pieceMeasures: piece)
-        target = Hotspots.target(mostMistakes, hands: hands, events: events)
+        self.init(sessions: [measureErrors], hands: hands, events: events)
     }
 
     public init(report: PracticeReport, hands: HandSelection, events: (HandSelection) -> [ExpectedEvent]) {

@@ -268,6 +268,10 @@ deletes its history in every profile (any profile it could not be cleared from i
 profile deletes its history, and if that file cannot be removed it is reported and removed at the next
 launch, never brought back as a profile.
 
+Each saved session also keeps its wrong notes per measure (`measureMistakes`, R10; older entries count none). A
+piece's detail sums them over the profile's saved sessions as **Most mistakes** (tinted on its score preview) with
+**Practise these measures** (`ReportFocus`, `Practice/Hotspots.swift`); the report tints its own hotspots too.
+
 ## Your own scores
 
 Under *My scores*, tap *Import from Files…* and pick MusicXML (`.musicxml`, `.xml`) or compressed
