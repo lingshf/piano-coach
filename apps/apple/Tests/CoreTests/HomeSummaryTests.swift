@@ -29,6 +29,17 @@ struct HomeSummaryTests {
         #expect(ids == ["twinkle", "ode"])
     }
 
+    @Test func durationsKeepTheHour() {
+        #expect(ClockText.of(seconds: 0) == "0:00")
+        #expect(ClockText.of(seconds: 65) == "1:05")
+        #expect(ClockText.of(seconds: 59 * 60 + 59) == "59:59")
+        #expect(ClockText.of(seconds: 3600) == "1:00:00")
+        #expect(ClockText.of(ms: (67 * 60 + 22) * 1000 + 999) == "1:07:22")
+        #expect(ClockText.of(seconds: 10 * 3600 + 5 * 60 + 9) == "10:05:09")
+        #expect(ClockText.of(ms: 125 * 3_600_000) == "125:00:00")
+        #expect(ClockText.of(seconds: -3) == "0:00")
+    }
+
     @Test func todaysTimeAgainstTheDailyGoal() {
         #expect(HomeSummary.minutes(0) == 0)
         #expect(HomeSummary.minutes(59_999) == 0)

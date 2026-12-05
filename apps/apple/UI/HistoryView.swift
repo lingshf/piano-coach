@@ -114,7 +114,7 @@ private struct HistoryRow: View {
     }
 
     private var duration: String {
-        Duration.milliseconds(entry.durationMs).formatted(.time(pattern: .minuteSecond))
+        ClockText.of(ms: entry.durationMs)
     }
 
     private var results: String {
