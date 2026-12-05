@@ -19,6 +19,28 @@ public struct FingeredNote: Sendable, Equatable {
     public var scoreFinger: Int?
     /// The suggested finger (docs/fingering.md "Suggested fingering"), if the note gets one.
     public var suggestion: Int?
+    /// Whether the suggestion is also shown with Key notes (`SparseFingering.keyNotes`).
+    public var isKeyNote = false
+}
+
+/// How many finger numbers the score shows (docs/fingering.md "Sources and display").
+public enum FingeringDisplayMode: String, Sendable, Equatable, CaseIterable {
+    /// No finger numbers.
+    case off
+    /// The score's and the player's own, and suggestions on key notes only (the default).
+    case keyNotes
+    /// The score's and the player's own, and every suggestion.
+    case all
+
+    public static let defaultMode = FingeringDisplayMode.keyNotes
+
+    /// The saved setting: `stored` (a raw value) if it is one, else the former on/off switch (on → Key notes,
+    /// off → Off), else the default.
+    public static func saved(_ stored: String?, legacyShow: Bool?) -> FingeringDisplayMode {
+        if let stored, let mode = FingeringDisplayMode(rawValue: stored) { return mode }
+        if let legacyShow { return legacyShow ? .keyNotes : .off }
+        return defaultMode
+    }
 }
 
 /// A finger the player set on a note, with the pitch it was set on; finger 0 shows no finger there.
@@ -32,15 +54,18 @@ public struct FingerMark: Sendable, Equatable, Codable {
     }
 }
 
-/// What a score shows: whether finger numbers are on, and the player's marks on this piece by note index.
+/// What a score shows: which finger numbers, and the player's marks on this piece by note index.
 public struct FingerDisplay: Sendable, Equatable {
-    public var show: Bool
+    public var mode: FingeringDisplayMode
     public var marks: [Int: FingerMark]
 
-    public init(show: Bool, marks: [Int: FingerMark] = [:]) {
-        self.show = show
+    public init(mode: FingeringDisplayMode, marks: [Int: FingerMark] = [:]) {
+        self.mode = mode
         self.marks = marks
     }
+
+    /// Whether any finger numbers are shown.
+    public var show: Bool { mode != .off }
 }
 
 /// Where a shown finger comes from (docs/fingering.md "Sources and display").
@@ -112,11 +137,11 @@ public struct ScoreFingering: Sendable {
     }
 
     /// The finger shown on each note: the player's mark (if its pitch still matches; 0 shows none), else the
-    /// score's own, else the suggestion. Empty when finger numbers are off.
+    /// score's own, else the suggestion (with Key notes, only on a key note). Empty when finger numbers are off.
     public func shown(_ display: FingerDisplay) -> [ShownFinger] {
         guard display.show else { return [] }
         return notes.compactMap { note in
-            var finger = note.suggestion
+            var finger = display.mode == .all || note.isKeyNote ? note.suggestion : nil
             var source = FingerSource.suggestion
             if let mark = display.marks[note.index], mark.pitch == note.pitch {
                 finger = mark.finger
@@ -201,6 +226,76 @@ public struct ScoreFingering: Sendable {
     }
 }
 
+// MARK: - Key notes
+
+/// The suggestions shown with Key notes (docs/fingering.md "Sources and display"): per hand, over the events that
+/// have a suggestion, one number on an event that starts the part, follows a rest or starts a new hand position.
+public enum SparseFingering {
+    /// A suggested note of an event.
+    public struct Note: Sendable, Equatable {
+        public var index: Int
+        /// The diatonic number `octave × 7 + step` (docs/fingering.md "Diatonic position"), not mirrored.
+        public var diatonic: Int
+        /// The MIDI key, to tell apart notes with the same diatonic number (C4 and C#4).
+        public var midi: Int
+        public var finger: Int
+
+        public init(index: Int, diatonic: Int, midi: Int, finger: Int) {
+            self.index = index
+            self.diatonic = diatonic
+            self.midi = midi
+            self.finger = finger
+        }
+    }
+
+    /// The notes of one hand that start together (docs/fingering.md "Events").
+    public struct Event: Sendable, Equatable {
+        /// The onset in divisions.
+        public var onset: Int
+        /// When the last of the hand's sounding notes starting at `onset` ends (tied continuations included).
+        public var end: Int
+        /// The notes with a suggestion; empty for an event that only sounds (a tied continuation).
+        public var notes: [Note]
+
+        public init(onset: Int, end: Int, notes: [Note]) {
+            self.onset = onset
+            self.end = end
+            self.notes = notes
+        }
+    }
+
+    /// The note indices whose suggestion is shown with Key notes. An event with suggestions is a key event when
+    /// - it is the hand's first one;
+    /// - nothing of the hand sounds between the end of the earlier events and its onset (a rest);
+    /// - its hand position differs from the previous one's: the thumb's mirrored diatonic number
+    ///   `T = d − (finger − 1)` of its lowest mirrored note (docs/fingering.md "Hand position"), which changes
+    ///   exactly where the rules start a new position, pass the thumb under or cross over.
+    /// A key event shows one number: its top note for the right hand, its bottom note for the left.
+    public static func keyNotes(hand: FingerHand, events: [Event]) -> Set<Int> {
+        let sign = hand == .left ? -1 : 1
+        /// Mirrored order: the thumb end first; equal pitches by note order.
+        func mirroredBefore(_ a: Note, _ b: Note) -> Bool {
+            (sign * a.diatonic, sign * a.midi, -a.index) < (sign * b.diatonic, sign * b.midi, -b.index)
+        }
+        var keys = Set<Int>()
+        var soundsUntil: Int?
+        var previousThumb: Int?
+        for event in events.sorted(by: { $0.onset < $1.onset }) {
+            let afterRest = soundsUntil.map { $0 < event.onset } ?? true
+            soundsUntil = max(soundsUntil ?? event.end, event.end)
+            guard let thumbNote = event.notes.min(by: mirroredBefore),
+                let shownNote = event.notes.max(by: mirroredBefore)
+            else { continue }
+            let thumb = sign * thumbNote.diatonic - (thumbNote.finger - 1)
+            if afterRest || thumb != previousThumb {
+                keys.insert(shownNote.index)
+            }
+            previousThumb = thumb
+        }
+        return keys
+    }
+}
+
 // MARK: - Suggested fingering
 
 /// Reads the parts of a score and suggests fingers (docs/fingering.md, mirroring fixtures/tools/gen_fingering.py).
@@ -212,10 +307,13 @@ private struct Analysis {
     private static let steps = Array("CDEFGAB")
     private static let risingCycle = [1, 2, 3, 1, 2, 3, 4]
 
-    /// A pitched note waiting for its suggestion: where it is in `notes` and its diatonic number.
+    private static let semitones = [0, 2, 4, 5, 7, 9, 11]
+
+    /// A pitched note waiting for its suggestion: where it is in `notes`, its diatonic number and MIDI key.
     private struct Pending {
         var slot: Int
         var diatonic: Int
+        var midi: Int
     }
 
     init(ids: [String], position: [ObjectIdentifier: Int]) {
@@ -227,6 +325,8 @@ private struct Analysis {
         let staves = part.descendants("staves").map { Int($0.text) ?? 1 }.max() ?? 1
         var clefF = false
         var events: [FingerHand: [Int: [Pending]]] = [.right: [:], .left: [:]]
+        /// When the hand's played notes starting at each onset stop sounding.
+        var soundsUntil: [FingerHand: [Int: Int]] = [.right: [:], .left: [:]]
         var furthest = 0
         for measure in part.children where measure.name == "measure" {
             let start = furthest
@@ -257,7 +357,7 @@ private struct Analysis {
                         }
                     }
                     furthest = max(furthest, start + pos)
-                    guard let pitch = element.child("pitch"), let (name, diatonic) = Self.pitch(pitch),
+                    guard let pitch = element.child("pitch"), let (name, diatonic, midi) = Self.pitch(pitch),
                         let index = position[ObjectIdentifier(element)]
                     else { continue }
                     let hand: FingerHand =
@@ -268,9 +368,13 @@ private struct Analysis {
                         FingeredNote(
                             index: index, id: ids[index], pitch: name, hand: hand,
                             scoreFinger: Self.scoreFinger(element)))
+                    if element.child("grace") == nil, element.child("cue") == nil {
+                        let end = onset + Self.duration(element)
+                        soundsUntil[hand, default: [:]][onset] = max(soundsUntil[hand]?[onset] ?? end, end)
+                    }
                     if Self.fingerable(element) {
                         events[hand, default: [:]][onset, default: []].append(
-                            Pending(slot: notes.count - 1, diatonic: diatonic))
+                            Pending(slot: notes.count - 1, diatonic: diatonic, midi: midi))
                     }
                 default:
                     break
@@ -280,6 +384,29 @@ private struct Analysis {
         for hand in [FingerHand.right, .left] {
             let byOnset = events[hand] ?? [:]
             suggest(sign: hand == .left ? -1 : 1, events: byOnset.keys.sorted().map { byOnset[$0]! })
+            markKeyNotes(hand: hand, events: byOnset, soundsUntil: soundsUntil[hand] ?? [:])
+        }
+    }
+
+    /// Sets `isKeyNote` on the suggestions `SparseFingering` picks for `hand`.
+    private mutating func markKeyNotes(hand: FingerHand, events: [Int: [Pending]], soundsUntil: [Int: Int]) {
+        let onsets = Set(events.keys).union(soundsUntil.keys)
+        let sparse = onsets.map { onset in
+            SparseFingering.Event(
+                onset: onset, end: soundsUntil[onset] ?? onset,
+                notes: (events[onset] ?? []).compactMap { pending in
+                    notes[pending.slot].suggestion.map {
+                        SparseFingering.Note(
+                            index: notes[pending.slot].index, diatonic: pending.diatonic, midi: pending.midi, finger: $0
+                        )
+                    }
+                })
+        }
+        let keys = SparseFingering.keyNotes(hand: hand, events: sparse)
+        for event in events.values {
+            for pending in event where keys.contains(notes[pending.slot].index) {
+                notes[pending.slot].isKeyNote = true
+            }
         }
     }
 
@@ -385,15 +512,15 @@ private struct Analysis {
         Int(element.child("duration")?.text ?? "") ?? 0
     }
 
-    /// The pitch name (`F#4`) and diatonic number, or `nil` for a pitch without a usable step and octave.
-    private static func pitch(_ pitch: XMLNode) -> (String, Int)? {
+    /// The pitch name (`F#4`), diatonic number and MIDI key, or `nil` for a pitch without a usable step and octave.
+    private static func pitch(_ pitch: XMLNode) -> (String, Int, Int)? {
         guard let stepText = pitch.child("step")?.text, stepText.count == 1,
             let step = steps.firstIndex(of: Character(stepText)), let octaveText = pitch.child("octave")?.text,
             let octave = Int(octaveText)
         else { return nil }
         let alter = max(-2, min(2, Int(Double(pitch.child("alter")?.text ?? "0") ?? 0)))
         let accidental = alter > 0 ? String(repeating: "#", count: alter) : String(repeating: "b", count: -alter)
-        return ("\(stepText)\(accidental)\(octaveText)", octave * 7 + step)
+        return ("\(stepText)\(accidental)\(octaveText)", octave * 7 + step, (octave + 1) * 12 + semitones[step] + alter)
     }
 
     /// The first finger 1–5 written in the note's `<fingering>` ("1", or "2-1" for a substitution).

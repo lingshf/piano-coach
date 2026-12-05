@@ -113,7 +113,8 @@ the practice screen on top, which gets the whole width. `AppNavigation` holds th
   sheet; the outputs follow the connected piano), Profiles (add, rename and delete inline; the editor is
   `ProfileEditor`, presented from `RootView` through `ProfileModel.editing`), Score tools (import from Files),
   the private scores folder, Display (theme System/Light/Dark under the `appearance` key, `UI/Appearance.swift`,
-  and the score zoom per profile, `ScoreZoomPreference`) and About.
+  and the score zoom per profile, `ScoreZoomPreference`, and finger numbers Off / Key notes / All under the
+  `fingering.display` key, `UI/FingerNumbersToggle.swift`, migrated from the old `fingering.show` switch) and About.
 - **Report** top (`UI/ReportSummary.swift`): stars, the best-ever note (`Practice/ReportBest.swift`,
   `ReportBestTests`), time and accuracy.
 

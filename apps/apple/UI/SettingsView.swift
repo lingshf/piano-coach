@@ -207,7 +207,8 @@ struct SettingsView: View {
         } footer: {
             Text(
                 "The score zoom is kept for each profile; the practice screen starts with it. "
-                    + "Suggested fingers are drawn lighter; tap a note on the score to set your own. "
+                    + "Key notes suggests fingers only at a phrase start, after a rest and where the hand moves; "
+                    + "suggestions are drawn lighter. Tap a note on the score to set your own. "
                     + "Fingers are never graded."
             )
         }
