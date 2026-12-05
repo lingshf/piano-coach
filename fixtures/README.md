@@ -27,6 +27,7 @@ Every platform's unit tests read these files directly.
 | `hands/hands.json` | Hands in turn (rule R13): the right-hand, left-hand and both-hands stages and per finished pass the stage and the move after it, with the saved record, including a section through a D.S., resets, goal 1, a section or score with one hand silent and the pass limit | `tools/gen_hands.py`, hand-written cases checked against a reference implementation |
 | `metronome/metronome.json` | Count-in and metronome (rule R14): count-in length, beat length and the click schedule with song times and accents, including tempo changes, 75 % and 50 %, a section mid-piece, a pickup, a section of just the pickup, 3/8 and a hand that starts later | `tools/gen_metronome.py`, hand-written cases checked against a reference implementation |
 | `fingering/*.json`, `fingering/scores/*.musicxml` | Suggested fingering ([fingering.md](../docs/fingering.md)) for each built-in score and a hand-written CC0 score with chords, leaps and scales: per note `index`, `pitch`, `hand` and `finger` 1–5 | `tools/gen_fingering.py`, from the MusicXML |
+| `fingering/outer/*.json`, `fingering/outer/*.musicxml` | The outer note that shows a key event's number ([fingering.md](../docs/fingering.md)) in a CC0 score where chord notes share the outer letter (C4 and C#4), in both note orders and both hands: per event `hand`, `notes`, `outer` note index and its `pitch` | `tools/gen_fingering.py`, from the MusicXML |
 
 ## Score provenance
 
