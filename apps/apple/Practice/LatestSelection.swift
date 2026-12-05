@@ -8,7 +8,7 @@ public final class LatestSelection {
     public init() {}
 
     /// Runs `prepare`, then reports whether this is still the latest choice, which may then be committed.
-    public func choose(_ prepare: () async -> Void) async -> Bool {
+    public func choose(_ prepare: @MainActor () async -> Void) async -> Bool {
         latest += 1
         let mine = latest
         await prepare()

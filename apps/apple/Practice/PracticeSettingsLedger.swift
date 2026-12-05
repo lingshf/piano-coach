@@ -124,7 +124,7 @@ public final class PracticeSettingsLedger {
     /// Deletes a profile with `delete`: its file is not written from now on, while `delete` runs (a write
     /// already under way finishes first). If `delete` throws, the profile keeps its settings and is read and written again as before; if it
     /// succeeds, its settings are dropped and its file is never written again.
-    public func deleting<T>(profileId: String, _ delete: () async throws -> T) async throws -> T {
+    public func deleting<T: Sendable>(profileId: String, _ delete: @MainActor () async throws -> T) async throws -> T {
         let wasRetired = forgotten.contains(profileId)
         forgotten.insert(profileId)
         await lastWrite?.value

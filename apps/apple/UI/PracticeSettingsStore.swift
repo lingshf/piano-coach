@@ -40,7 +40,7 @@ final class PracticeSettingsStore {
 
     /// Deletes a profile with `delete`; its settings are kept and written again if `delete` throws
     /// (`PracticeSettingsLedger.deleting`).
-    func deleting<T>(profileId: String, _ delete: () async throws -> T) async throws -> T {
+    func deleting<T: Sendable>(profileId: String, _ delete: @MainActor () async throws -> T) async throws -> T {
         try await ledger.deleting(profileId: profileId, delete)
     }
 
