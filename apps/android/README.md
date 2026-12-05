@@ -27,7 +27,9 @@ The calm Material 3 theme follows the system light/dark setting.
 Tapping a piece in the Library or under recent pieces opens its **detail**: titles, composer,
 level, best stars, a score preview and the practice settings card (hands, section, wait or tempo
 mode, tempo presets 50/75/90/100 %, and **More settings** for a custom tempo, the clean-pass goal
-and the metronome). **Start** opens practice; **Listen** opens it playing the demo. The ⋯ menu holds
+and the metronome). Each profile's settings of each piece (section, hands, tempo %, tempo ladder,
+chunks, hands in turn and metronome) are kept across launches and come back when the piece opens;
+a piece without any opens with the defaults. Mode and goal are not per piece. **Start** opens practice; **Listen** opens it playing the demo. The ⋯ menu holds
 practice history and, for imported pieces, Edit details and Remove. **Continue practising** on Home
 skips the detail and goes straight to practice.
 
@@ -127,8 +129,8 @@ lists the session's **Most mistakes** ("m. 7 · 3", up to three, most first), an
 same for the piece summed over the active profile's saved sessions. **Practise these measures**
 sets the section to the hotspots with one measure of context (the worst measure only when that
 would pass eight measures) and the hands to the report's hands, or the piece's current hands from
-History, switching to both hands when a hotspot has no notes for them. Mode, tempo and the other
-settings stay; a new session starts at the section start. The report and History cover the whole
+History, switching to both hands when a hotspot has no notes for them. That section and those hands are kept in
+the piece's settings (R10.8). Mode, tempo and the other settings stay; a new session starts at the section start. The report and History cover the whole
 screen on Android, so the score is never tinted beside the list.
 
 History counts only measures of the piece (R10.4). A piece's measures are known once it has loaded
@@ -323,6 +325,12 @@ while cleaning up after another profile's score deletion is reported then and wh
 next chosen. Each profile's history stays in memory from its first selection, so switching back never
 re-reads its file over a save still in progress, and a deleted profile or score is never written
 back by a late read.
+
+Each profile's practice settings of each piece (AN31) are in `settings-<id>.json`, by history id,
+written the same way (a temporary file replaces the old one; an unreadable file is set aside as
+`.unreadable` and new settings start). A piece entry that cannot be read opens with the defaults, a
+saved section the piece no longer has is dropped, and settings equal to the defaults are not stored.
+The file goes with its profile.
 
 ## Fake piano (debug builds)
 
