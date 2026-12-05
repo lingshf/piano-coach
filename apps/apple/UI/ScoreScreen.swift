@@ -6,7 +6,7 @@ import ScoreCore
 import SwiftUI
 
 /// One piece, focused on the score (docs/ux.md "Practice screen"): a slim top bar (back, title, the settings
-/// chip, the piano dot), the score with transient banners over it, the optional on-screen keyboard and a slim
+/// chip, the piano dot), the score with transient banners above it, the optional on-screen keyboard and a slim
 /// transport (play/pause, restart, progress, demo, keyboard, ⋯). Eight persistent controls; the rest sits in
 /// ⋯, the chip or hardware keyboard shortcuts.
 struct ScoreScreen: View {
@@ -369,39 +369,42 @@ struct ScoreScreen: View {
     // MARK: - Score
 
     private var scoreArea: some View {
-        GeometryReader { geometry in
-            Group {
-                if let score {
-                    ScoreView(
-                        score: score,
-                        highlighted: mode == .practice ? practiceHighlight : demo.highlighted,
-                        matched: mode == .practice && !tempo.isActive ? practice.matchedNoteIDs : [],
-                        currentMeasureID: mode == .practice ? nil : demo.currentMeasureID,
-                        restingMeasure: sessionMeasure ?? practice.section?.from,
-                        tintedMeasures: hotspotTint,
-                        following: $following,
-                        onPinch: { setZoom(ScoreZoom.clamp(Double(zoom) * $0)) },
-                        followRequest: followRequest,
-                        onNoteTap: noteTap
-                    )
-                    .padding(.horizontal, 8)
-                } else if let loadError {
-                    ContentUnavailableView(
-                        "Can't show this score", systemImage: "exclamationmark.triangle",
-                        description: Text(loadError))
-                } else {
-                    ProgressView()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // The banners sit above the score, never over it, so no note is hidden while they show.
+        VStack(spacing: 0) {
+            banners
+            GeometryReader { geometry in
+                Group {
+                    if let score {
+                        ScoreView(
+                            score: score,
+                            highlighted: mode == .practice ? practiceHighlight : demo.highlighted,
+                            matched: mode == .practice && !tempo.isActive ? practice.matchedNoteIDs : [],
+                            currentMeasureID: mode == .practice ? nil : demo.currentMeasureID,
+                            restingMeasure: sessionMeasure ?? practice.section?.from,
+                            tintedMeasures: hotspotTint,
+                            following: $following,
+                            onPinch: { setZoom(ScoreZoom.clamp(Double(zoom) * $0)) },
+                            followRequest: followRequest,
+                            onNoteTap: noteTap
+                        )
+                        .padding(.horizontal, 8)
+                    } else if let loadError {
+                        ContentUnavailableView(
+                            "Can't show this score", systemImage: "exclamationmark.triangle",
+                            description: Text(loadError))
+                    } else {
+                        ProgressView()
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                }
+                .task(id: ScoreZoom.layoutWidth(forViewWidth: geometry.size.width, percent: zoom)) {
+                    await load(viewWidth: geometry.size.width)
+                }
+                .task(id: FingerKey(display: fingering.display(for: file.id), layoutWidth: layoutWidth)) {
+                    await redrawFingers()
                 }
             }
-            .task(id: ScoreZoom.layoutWidth(forViewWidth: geometry.size.width, percent: zoom)) {
-                await load(viewWidth: geometry.size.width)
-            }
-            .task(id: FingerKey(display: fingering.display(for: file.id), layoutWidth: layoutWidth)) {
-                await redrawFingers()
-            }
         }
-        .overlay(alignment: .top) { banners }
         .confirmationDialog(
             fingerNote.map { String(localized: "Finger for \($0.pitch)") } ?? "",
             isPresented: Binding(get: { fingerNote != nil }, set: { if !$0 { fingerNote = nil } }),
@@ -457,7 +460,7 @@ struct ScoreScreen: View {
 
     // MARK: - Banners
 
-    /// Errors and notices over the top of the score: they come and go with what they are about, never a
+    /// Errors and notices above the score: they come and go with what they are about, never a
     /// permanent panel.
     private var banners: some View {
         VStack(spacing: 8) {
@@ -528,8 +531,17 @@ struct ScoreScreen: View {
         }
         .frame(maxWidth: 600)
         .padding(.horizontal, 12)
-        .padding(.top, 8)
+        .padding(.vertical, hasBanners ? 8 : 0)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: bannerSignature)
+    }
+
+    /// Whether any banner shows; with none the strip above the score takes no room.
+    private var hasBanners: Bool {
+        disconnectNotice != nil
+            || (mode == .practice && (tempo.enabled ? tempo.setupError : practice.setupError) != nil)
+            || (mode == .practice && clickAudioError != nil) || fingering.warning != nil || renderError != nil
+            || (mode == .demo && demoNotice.map { $0.text != dismissedNotice } == true)
+            || !midi.health.unreleased.isEmpty || !midi.health.cleanupFailures.isEmpty
     }
 
     private var bannerTransition: AnyTransition {
@@ -1472,7 +1484,7 @@ extension Practice.Section {
     }
 }
 
-/// A transient notice over the score: an icon, the text and its actions, e.g. Reconnect.
+/// A transient notice above the score: an icon, the text and its actions, e.g. Reconnect.
 private struct PracticeBanner<Actions: View>: View {
     let text: String
     let systemImage: String
@@ -1501,7 +1513,7 @@ private struct PracticeBanner<Actions: View>: View {
     }
 }
 
-/// The banners' card: material over the score, edged in the banner's colour.
+/// The banners' card: material above the score, edged in the banner's colour.
 private struct BannerBackground: ViewModifier {
     let tint: Color
 

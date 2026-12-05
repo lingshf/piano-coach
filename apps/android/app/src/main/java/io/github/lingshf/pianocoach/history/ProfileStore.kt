@@ -18,7 +18,10 @@ interface ProfileStore {
     /** The history of one profile; no other profile reads or writes it. */
     fun history(id: String): HistoryStore
 
-    /** Removes the history of a deleted profile. */
+    /** The practice settings of one profile's pieces (AN31); no other profile reads or writes them. */
+    fun settings(id: String): PieceSettingsStore
+
+    /** Removes the history and the practice settings of a deleted profile. */
     suspend fun deleteHistory(id: String)
 }
 
@@ -37,8 +40,13 @@ class MemoryProfileStore(
 
     override fun history(id: String) = histories.getOrPut(id) { MemoryHistoryStore() }
 
+    val settings = mutableMapOf<String, MemoryPieceSettingsStore>()
+
+    override fun settings(id: String) = settings.getOrPut(id) { MemoryPieceSettingsStore() }
+
     override suspend fun deleteHistory(id: String) {
         histories.remove(id)
+        settings.remove(id)
     }
 }
 
@@ -50,6 +58,7 @@ class MemoryProfileStore(
  * - A list that cannot be read is set aside (`profiles.json.unreadable…`) and rebuilt from the
  *   history files on disk, so every profile's history stays reachable. A missing list with
  *   history files on disk (a rebuild whose write failed) is rebuilt the same way.
+ * - Each profile's practice settings are in `settings-<id>.json`, removed with its history.
  * - A history file is never removed because its profile is not listed; a deleted profile's file
  *   goes after the list without it is saved, so a failed save never loses a listed history.
  */
@@ -129,10 +138,16 @@ class FileProfileStore(
 
     override fun history(id: String): HistoryStore = FileHistoryStore(historyFile(id), io)
 
+    override fun settings(id: String): PieceSettingsStore = FilePieceSettingsStore(settingsFile(id), io)
+
+    private fun settingsFile(id: String) = File(dir, "settings-${historyFile(id).name.removePrefix("history-")}")
+
     override suspend fun deleteHistory(id: String) {
         withContext(io) {
             val f = historyFile(id)
             if (f.exists() && !f.delete()) throw IOException("Could not delete the profile's history")
+            // Settings are only conveniences: one left behind is harmless and never read by another profile.
+            settingsFile(id).delete()
         }
     }
 }

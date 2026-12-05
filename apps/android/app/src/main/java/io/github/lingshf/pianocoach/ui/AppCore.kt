@@ -51,6 +51,7 @@ import pianocoach.practice.LadderRecord
 import pianocoach.practice.MeasureErrors
 import pianocoach.practice.Metronome
 import pianocoach.practice.MetronomePlan
+import pianocoach.practice.PieceSettings
 import pianocoach.practice.PracticeHistory
 import pianocoach.practice.PracticeReport
 import pianocoach.practice.PracticeSession
@@ -414,6 +415,17 @@ class AppCore(
         val removedScores = mutableSetOf<String>()
         val removedEntries = mutableSetOf<String>()
 
+        /** The profile's practice settings of each piece, by history id (AN31); [settingsRead] says whether they may be written. */
+        val settingsStore = profileStore.settings(profileId)
+        var settings: Map<String, PieceSettings> = emptyMap()
+        var settingsRead = CompletableDeferred<Boolean>()
+
+        /** The read failed without setting the file aside: it is read again when the profile is next chosen. */
+        var settingsFailed = false
+
+        /** Pieces changed while the settings were not read: those changes win over the file. */
+        val settingsEditedEarly = mutableSetOf<String>()
+
         fun publish() {
             if (slot !== this) return
             _history.value = entries
@@ -423,6 +435,12 @@ class AppCore(
 
     private var slot: Slot? = null
     private val slots = mutableMapOf<String, Slot>()
+
+    /**
+     * The profile and piece whose saved settings the practice settings now show (AN31). Only then
+     * is a change remembered, so a piece never takes the settings of the piece or profile before it.
+     */
+    private var settingsFor: Pair<Slot, String>? = null
 
     /** The wait-mode practice under way and where its report belongs, kept until it is left (R4.4). */
     private class WaitRun(
@@ -603,6 +621,7 @@ class AppCore(
         renderJob?.cancel()
         val sel = ++selection
         loaded = null
+        settingsFor = null
         ladderRun = null
         lastLadder = null
         startDeferred = false
@@ -639,8 +658,16 @@ class AppCore(
                         return@launch
                     }
                 if (sel != selection) return@launch
+                // The active profile's settings of this piece (AN31); another profile chosen meanwhile is waited for too.
+                while (true) {
+                    val s = slot ?: break
+                    s.settingsRead.await()
+                    if (slot === s) break
+                }
+                if (sel != selection) return@launch
                 loaded = score
                 pieceMeasures[historyId(info)] = Hotspots.measures(score.events(HandSelection.BOTH))
+                restoreSettings(info, score)
                 val hotspotsOf = pendingHotspots?.takeIf { it == historyId(info) }
                 pendingHotspots = null
                 val target =
@@ -648,6 +675,8 @@ class AppCore(
                 if (hotspotsOf != null) {
                     if (target != null) {
                         _ui.update { it.copy(hands = target.hands, section = target.section, historyPractised = it.historyPractised + 1) }
+                        // Kept in the piece's settings, with the rest of them as they were (R10.8).
+                        rememberSettings()
                         navigate(Screen.PRACTICE)
                     } else {
                         _ui.update { it.copy(historyError = NO_HOTSPOTS) }
@@ -1136,11 +1165,13 @@ class AppCore(
 
     fun setHands(hands: HandSelection) {
         _ui.update { it.copy(hands = hands) }
+        rememberSettings()
         if (!practice.stepsUnderWay) restartPractice()
     }
 
     fun setSection(section: Section?) {
         _ui.update { it.copy(section = section) }
+        rememberSettings()
         if (!practice.stepsUnderWay) restartPractice()
     }
 
@@ -1262,6 +1293,7 @@ class AppCore(
 
     private fun practiseTarget(target: Hotspots.Target) {
         _ui.update { it.copy(hands = target.hands, section = target.section) }
+        rememberSettings()
         restartPractice()
     }
 
@@ -1504,18 +1536,21 @@ class AppCore(
     /** The tempo ladder setting (R11): a run already under way (even paused) keeps going as it is. */
     fun setTempoLadder(on: Boolean) {
         _ui.update { it.copy(tempoLadder = on) }
+        rememberSettings()
         if (_ui.value.mode == PracticeMode.TEMPO && tempo.view.value?.started != true) restartPractice()
     }
 
     /** Practise in chunks (R12): applies at the next start, so only a run with no note played yet restarts. */
     fun setChunks(on: Boolean) {
         _ui.update { it.copy(chunks = on, handsInTurn = it.handsInTurn && !on) }
+        rememberSettings()
         if (_ui.value.mode == PracticeMode.WAIT && practice.view.value?.started != true) restartPractice()
     }
 
     /** Hands in turn (R13.2): turning it on turns chunks off; applies at the next start like [setChunks]. */
     fun setHandsInTurn(on: Boolean) {
         _ui.update { it.copy(handsInTurn = on, chunks = it.chunks && !on) }
+        rememberSettings()
         if (_ui.value.mode == PracticeMode.WAIT && practice.view.value?.started != true) restartPractice()
     }
 
@@ -1524,12 +1559,14 @@ class AppCore(
 
     fun setTempoPercent(percent: Int) {
         _ui.update { it.copy(tempoPercent = percent.coerceIn(TempoSession.MIN_PERCENT, TempoSession.MAX_PERCENT)) }
+        rememberSettings()
         if (_ui.value.mode == PracticeMode.TEMPO) restartPractice()
     }
 
     /** The metronome setting (R14); it applies at the next start or the next count-in of a ladder. */
     fun setMetronome(on: Boolean) {
         _ui.update { it.copy(metronome = on) }
+        rememberSettings()
     }
 
     /**
@@ -2050,6 +2087,7 @@ class AppCore(
         val kept = slots[id]
         val next = kept ?: Slot(id, profileStore.history(id)).also { slots[id] = it }
         slot = next
+        settingsFor = null
         _history.value = next.entries
         _profiles.update { it.copy(list = Profiles.select(list, id), managing = false) }
         _ui.update {
@@ -2067,8 +2105,110 @@ class AppCore(
             )
         }
         applyViewport()
-        if (kept == null) loadHistory(next)
+        if (kept == null) {
+            loadHistory(next)
+            loadSettings(next)
+        } else if (next.settingsFailed) {
+            next.settingsFailed = false
+            next.settingsRead = CompletableDeferred()
+            loadSettings(next)
+        }
+        val info = _ui.value.selected
+        val score = loaded
+        if (info != null && score != null) {
+            // Until this profile's settings are read the piece shows the defaults, then its own (AN31).
+            restoreSettings(info, score)
+            val read = next.settingsRead
+            if (!read.isCompleted) {
+                scope.launch {
+                    read.await()
+                    // A change made meanwhile is kept, not replaced by the file.
+                    if (slot !== next || loaded !== score || historyId(info) in next.settingsEditedEarly) return@launch
+                    restoreSettings(info, score)
+                    restartPractice()
+                }
+            }
+        }
         restartPractice()
+    }
+
+    /**
+     * Shows the active profile's saved settings of [info] (AN31, R10.8, R14.7), or the defaults when
+     * it has none or no profile is active. A saved section the piece no longer has is dropped.
+     */
+    private fun restoreSettings(
+        info: ScoreInfo,
+        score: LoadedScore,
+    ) {
+        val s = slot
+        val id = historyId(info)
+        val saved = s?.settings?.get(id) ?: PieceSettings()
+        val section = saved.section?.takeIf { it.select(score.events(HandSelection.BOTH)).isNotEmpty() }
+        _ui.update {
+            it.copy(
+                hands = saved.hands,
+                section = section,
+                tempoPercent = saved.tempoPercent,
+                tempoLadder = saved.tempoLadder,
+                chunks = saved.chunks,
+                handsInTurn = saved.handsInTurn,
+                metronome = saved.metronome,
+            )
+        }
+        settingsFor = s?.let { it to id }
+    }
+
+    /** Keeps the practice settings shown now as the active profile's settings of the piece (AN31). */
+    private fun rememberSettings() {
+        val (s, id) = settingsFor ?: return
+        if (s !== slot) return
+        val u = _ui.value
+        val now = PieceSettings(u.hands, u.section, u.tempoPercent, u.tempoLadder, u.chunks, u.handsInTurn, u.metronome)
+        if ((s.settings[id] ?: PieceSettings()) == now) return
+        if (!s.settingsRead.isCompleted || s.settingsFailed) s.settingsEditedEarly += id
+        s.settings = if (now == PieceSettings()) s.settings - id else s.settings + (id to now)
+        saveSettings(s)
+    }
+
+    private fun loadSettings(slot: Slot) {
+        scope.launch {
+            val read = slot.settingsRead
+            val writable =
+                try {
+                    val saved = slot.settingsStore.load()
+                    val early = slot.settingsEditedEarly
+                    slot.settings = saved.filterKeys { it !in early } + slot.settings.filterKeys { it in early }
+                    true
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (this@AppCore.slot === slot) _ui.update { it.copy(historyError = e.message ?: "The practice settings could not be read") }
+                    val setAside = e is UnreadableHistoryException && e.setAside
+                    slot.settingsFailed = !setAside
+                    setAside
+                }
+            read.complete(writable)
+            // Changes made before the read are written now that the file may be.
+            if (writable && slot.settingsEditedEarly.isNotEmpty()) saveSettings(slot)
+        }
+    }
+
+    private fun saveSettings(slot: Slot) {
+        scope.launch {
+            if (!slot.settingsRead.await()) return@launch
+            historyWrites.withLock {
+                if (slot.retired) return@withLock
+                try {
+                    slot.settingsStore.save(slot.settings)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (this@AppCore.slot === slot) {
+                        _ui.update { it.copy(historyError = "Could not save the practice settings: ${e.message ?: "unknown error"}") }
+                    }
+                }
+            }
+        }
     }
 
     /** Back to the picker: no profile is active and none of their history is shown. */
