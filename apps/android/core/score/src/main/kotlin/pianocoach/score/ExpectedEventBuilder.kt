@@ -46,7 +46,22 @@ object ExpectedEventBuilder {
         val measureOrder: List<String> = emptyList(),
         val together: Map<String, List<String>> = emptyMap(),
         val pitches: Map<String, Int> = emptyMap(),
-    )
+    ) {
+        /**
+         * The pitch of the timemap note [id]. Repeat expansion copies a note as `<id>-rend<N>`, once per
+         * level (Verovio's `ExpansionMap`), and the copy keeps the pitch; the nearest written id wins, so a
+         * written `foo-rend1` is never read as `foo`. Null when no written note matches.
+         */
+        fun pitchOf(id: String): Int? {
+            var key = id
+            while (true) {
+                pitches[key]?.let { return it }
+                key = EXPANDED_COPY.find(key)?.let { key.substring(0, it.range.first) } ?: return null
+            }
+        }
+    }
+
+    private val EXPANDED_COPY = Regex("-rend\\d+$")
 
     fun build(
         timemapJson: String,

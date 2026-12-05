@@ -587,8 +587,7 @@ class ScoreEngine(
             // Read from the MEI in one pass (AN35); Verovio's own lookup searches the whole score per note.
             val pitches =
                 timemap.asSequence().flatMap { it.on }.distinct().associateWith { id ->
-                    // Repeat expansion copies a note as <id>-rend<N> (Verovio's ExpansionMap); the copy keeps the pitch.
-                    mei.pitches[id] ?: mei.pitches[id.replace(expandedCopy, "")] ?: Json
+                    mei.pitchOf(id) ?: Json
                         .parseToJsonElement(tk.getMidiValuesForElement(id))
                         .jsonObject
                         .getValue("pitch")
@@ -596,8 +595,6 @@ class ScoreEngine(
                 }
             LoadedScore(info, timemap, mei, pitches, performance).also { current = it }
         }
-
-    private val expandedCopy = Regex("(-rend\\d+)+$")
 
     /** Verovio's own pitch for each of [ids] in the loaded score; tests check the MEI pitches against it. */
     internal suspend fun verovioPitches(ids: Collection<String>): Map<String, Int> =
