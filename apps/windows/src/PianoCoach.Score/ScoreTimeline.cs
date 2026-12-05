@@ -455,7 +455,12 @@ public sealed class ScoreTimeline
         // Written notes by measure: onset and end (of the whole tie chain) in quarters from the measure start. A note a
         // tie carries in from another measure is kept apart with the measure of its tie start: it sounds on its own only
         // when that measure is not the one played just before (a jump or repeat skipped the start of the tie).
-        var tieStartOf = _tieStartToEnd.ToDictionary(t => t.Value, t => t.Key);
+        // Two ties can end on the same note (Clair de lune has them); the first tie start is kept.
+        var tieStartOf = new Dictionary<string, string>();
+        foreach (var (start, end) in _tieStartToEnd)
+        {
+            tieStartOf.TryAdd(end, start);
+        }
         var byMeasure = new Dictionary<int, List<(double Offset, double End, int Pitch, int Staff, List<string> Ids)>>();
         var carried = new Dictionary<int, List<(double Offset, double End, int Pitch, int Staff, List<string> Ids, int From)>>();
         foreach (var (id, (q, measure)) in onQ)
