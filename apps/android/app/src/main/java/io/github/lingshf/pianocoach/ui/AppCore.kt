@@ -64,6 +64,7 @@ import pianocoach.profile.ScoreZoom
 import pianocoach.score.ExpectedEvent
 import pianocoach.score.FingerMarks
 import pianocoach.score.FingeredNote
+import pianocoach.score.FingeringDisplay
 import pianocoach.score.HandSelection
 import pianocoach.score.ImportDetails
 import pianocoach.score.LibraryCatalog
@@ -179,13 +180,15 @@ data class AppUiState(
     val ladderReport: LadderSummary? = null,
     /** The profile's best stars on this score before the session in [report] was saved (R9.4), to say when it beats them. */
     val bestBefore: Int? = null,
-    /** Fingering is drawn on the score (docs/fingering.md); the user's own, else the score's, else suggested. */
-    val showFingering: Boolean = true,
+    /** The fingering drawn on the score (docs/fingering.md): the user's own, else the score's, else suggested ones. */
+    val fingering: FingeringDisplay = FingeringDisplay.KEY_NOTES,
     /** The note the user tapped to set its finger, while the finger picker is open. */
     val fingerPick: FingerPick? = null,
     /** The user's fingering could not be read or saved. */
     val fingeringError: String? = null,
-)
+) {
+    val showFingering: Boolean get() = fingering != FingeringDisplay.OFF
+}
 
 /** A running ladder session's progress text (R11.6): the pass being played, its tempo and step. */
 data class LadderStatus(
@@ -459,7 +462,7 @@ class AppCore(
     private val fingeringWrites = Mutex()
 
     /** Fingering as drawn on [info] now. */
-    private fun fingeringView(info: ScoreInfo): FingeringView = FingeringView(_ui.value.showFingering, marks.of(historyId(info)))
+    private fun fingeringView(info: ScoreInfo): FingeringView = FingeringView(_ui.value.fingering, marks.of(historyId(info)))
 
     init {
         _ui.update { it.copy(audioError = synth.start()) }
@@ -795,7 +798,7 @@ class AppCore(
     private suspend fun readFingering() {
         try {
             val before = loaded?.let { fingeringView(it.info) }
-            val show = runCatching { fingeringStore.readShow() }.getOrDefault(true)
+            val display = runCatching { fingeringStore.readDisplay() }.getOrDefault(FingeringDisplay.KEY_NOTES)
             val error =
                 try {
                     marks = fingeringStore.readMarks()
@@ -807,22 +810,22 @@ class AppCore(
                     marksWritable = e is UnreadableFingeringException && e.setAside
                     "${e.message ?: "Your fingering could not be read"}. The score's own and suggested fingers are shown."
                 }
-            _ui.update { it.copy(showFingering = show, fingeringError = error ?: it.fingeringError) }
+            _ui.update { it.copy(fingering = display, fingeringError = error ?: it.fingeringError) }
             if (loaded?.let { fingeringView(it.info) } != before) viewport?.let(::render)
         } finally {
             fingeringRead.complete(Unit)
         }
     }
 
-    /** Shows or hides fingering on the score; practice and its place stay as they are. */
-    fun setShowFingering(show: Boolean) {
-        if (show == _ui.value.showFingering) return
+    /** Chooses the fingering drawn on the score; practice and its place stay as they are. */
+    fun setFingering(display: FingeringDisplay) {
+        if (display == _ui.value.fingering) return
         tapToken++
-        _ui.update { it.copy(showFingering = show, fingerPick = null) }
+        _ui.update { it.copy(fingering = display, fingerPick = null) }
         viewport?.let(::render)
         scope.launch {
             try {
-                fingeringWrites.withLock { fingeringStore.writeShow(show) }
+                fingeringWrites.withLock { fingeringStore.writeDisplay(display) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

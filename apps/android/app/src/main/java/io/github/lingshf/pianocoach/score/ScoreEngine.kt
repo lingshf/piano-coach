@@ -17,6 +17,7 @@ import pianocoach.score.ExpectedEventBuilder
 import pianocoach.score.FingerMark
 import pianocoach.score.FingeredNote
 import pianocoach.score.Fingering
+import pianocoach.score.FingeringDisplay
 import pianocoach.score.HandSelection
 import pianocoach.score.ImportDetails
 import pianocoach.score.LibraryCatalog
@@ -234,13 +235,15 @@ data class PrivateFolderState(
     val error: String? = null,
 )
 
-/** The fingering drawn on a score (docs/fingering.md): whether it is shown and the user's [marks] by note index. */
+/** The fingering drawn on a score (docs/fingering.md): which is shown and the user's [marks] by note index. */
 data class FingeringView(
-    val show: Boolean,
+    val display: FingeringDisplay,
     val marks: Map<Int, FingerMark> = emptyMap(),
 ) {
+    val show: Boolean get() = display != FingeringDisplay.OFF
+
     companion object {
-        val OFF = FingeringView(false)
+        val OFF = FingeringView(FingeringDisplay.OFF)
     }
 }
 
@@ -538,7 +541,7 @@ class ScoreEngine(
         fingering: FingeringView,
     ): String {
         drawnCache?.let { (x, f, d) -> if (x === xml && f == fingering) return d }
-        val d = runCatching { Fingering.decorate(xml, fingering.marks, fingering.show) }.getOrDefault(xml)
+        val d = runCatching { Fingering.decorate(xml, fingering.marks, fingering.display) }.getOrDefault(xml)
         drawnCache = Triple(xml, fingering, d)
         return d
     }

@@ -206,8 +206,8 @@ fun PianoCoachScreen(
                                             profiles = { ProfilesSettings(profiles, core::showProfilePicker, core::openProfiles) },
                                             onLicenses = { showLicenses = true },
                                             modifier = body,
-                                            showFingering = state.showFingering,
-                                            onShowFingering = core::setShowFingering,
+                                            fingering = state.fingering,
+                                            onFingering = core::setFingering,
                                             developer = fakePiano?.let { f -> { FakePianoPanel(f, core, Modifier.fillMaxWidth()) } },
                                         )
                                     else ->
