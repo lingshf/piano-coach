@@ -1163,6 +1163,9 @@ try {
     Check (@($pieces | ForEach-Object { $_.PSObject.Properties.Value } | Where-Object { $_.mode -eq 'Tempo' -and $_.tempoPercent -eq 80 }).Count -ge 1) 'the piece settings are saved in piece-settings.json'
     $reopened = Wait-Until { $t = Text 'ProgressText'; if ($t -like 'Tempo*(80% of*ready*') { $t } } 30 'the piece to open with its saved settings'
     Check ([bool]$reopened) "after a restart the piece opens with its saved settings: $reopened"
+    # The steps below practise in wait mode (with a goal), so Me goes back to it; that is saved for the piece too.
+    Select-Item 'ModeBox' 'Wait'
+    Wait-Until { (Text 'ProgressText') -notlike 'Tempo*' } 15 'wait mode again' | Out-Null
     Click 'ClearHistoryButton'
     Click 'PrimaryButton'
     Wait-Until { (Text 'HistoryStatus') -like 'No finished sessions*' } 15 'the history to be cleared' | Out-Null
