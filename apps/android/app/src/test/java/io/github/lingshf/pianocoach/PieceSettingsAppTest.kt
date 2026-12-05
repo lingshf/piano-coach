@@ -1,11 +1,15 @@
 package io.github.lingshf.pianocoach
 
 import io.github.lingshf.pianocoach.history.FileProfileStore
+import io.github.lingshf.pianocoach.history.MemoryPieceSettingsStore
 import io.github.lingshf.pianocoach.history.MemoryProfileStore
+import io.github.lingshf.pianocoach.history.PieceSettingsStore
+import io.github.lingshf.pianocoach.history.ProfileStore
 import io.github.lingshf.pianocoach.score.LoadedScore
 import io.github.lingshf.pianocoach.score.ScoreBackend
 import io.github.lingshf.pianocoach.score.ScoreInfo
 import io.github.lingshf.pianocoach.ui.AppCore
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.TestScope
@@ -26,6 +30,7 @@ import pianocoach.profile.ProfileList
 import pianocoach.profile.Profiles
 import pianocoach.score.HandSelection
 import java.io.File
+import java.io.IOException
 
 /** AN31: each profile keeps its practice settings of each piece across launches (R10.8, R14.7). */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -47,7 +52,7 @@ class PieceSettingsAppTest {
             ) = load(info)
         }
 
-    private fun TestScope.core(store: io.github.lingshf.pianocoach.history.ProfileStore) =
+    private fun TestScope.core(store: ProfileStore) =
         AppCore(backgroundScope, backend(), SilentSynth(), MutableSharedFlow(), profileStore = store).also { runCurrent() }
 
     private fun AppCore.shown() =
@@ -140,6 +145,90 @@ class PieceSettingsAppTest {
             val core = core(FileProfileStore(dir, UnconfinedTestDispatcher(testScheduler)))
             assertNull(core.ui.value.section)
             assertEquals(PieceSettings(HandSelection.LEFT, metronome = true), core.shown())
+            core.close()
+        }
+
+    /** A profile's settings store whose reads wait for [gate] and fail while [failures] remain. */
+    private class SlowSettings(
+        val base: PieceSettingsStore,
+    ) : PieceSettingsStore {
+        var gate: CompletableDeferred<Unit>? = null
+        var failures = 0
+        var reads = 0
+
+        override suspend fun load(): Map<String, PieceSettings> {
+            reads++
+            gate?.await()
+            if (failures > 0) {
+                failures--
+                throw IOException("disk busy")
+            }
+            return base.load()
+        }
+
+        override suspend fun save(pieces: Map<String, PieceSettings>) = base.save(pieces)
+    }
+
+    private fun twoPlayers(slow: SlowSettings): Pair<MemoryProfileStore, ProfileStore> {
+        var list = ProfileList(listOf(Profiles.legacyDefault()), null)
+        list = Profiles.add(list, "k1", "Mia", "cat")
+        val base = MemoryProfileStore(list = list)
+        return base to
+            object : ProfileStore by base {
+                override fun settings(id: String) = if (id == "k1") slow else base.settings(id)
+            }
+    }
+
+    @Test
+    fun aChangeMadeBeforeTheProfilesSettingsAreReadIsKept() =
+        runTest(UnconfinedTestDispatcher()) {
+            val piece = AppCore.historyId(twinkle.info)
+            val (base, store) = twoPlayers(SlowSettings(MemoryPieceSettingsStore()))
+            val slow = store.settings("k1") as SlowSettings
+            slow.base.save(mapOf(piece to PieceSettings(HandSelection.LEFT, tempoPercent = 70)))
+            slow.gate = CompletableDeferred()
+            val core = core(store)
+            core.selectProfile("p1")
+            runCurrent()
+
+            core.selectProfile("k1")
+            runCurrent()
+            core.setMetronome(true)
+            slow.gate!!.complete(Unit)
+            runCurrent()
+            assertEquals("the change is not replaced by the late read", PieceSettings(metronome = true), core.shown())
+            assertEquals(mapOf(piece to PieceSettings(metronome = true)), slow.base.load())
+            assertTrue(base.settings("p1").pieces.isEmpty())
+            core.close()
+        }
+
+    @Test
+    fun settingsThatCouldNotBeReadAreReadAgainWhenTheProfileIsChosen() =
+        runTest(UnconfinedTestDispatcher()) {
+            val piece = AppCore.historyId(twinkle.info)
+            val (_, store) = twoPlayers(SlowSettings(MemoryPieceSettingsStore()))
+            val slow = store.settings("k1") as SlowSettings
+            slow.base.save(mapOf(piece to PieceSettings(HandSelection.LEFT, tempoPercent = 70)))
+            slow.failures = 1
+            val core = core(store)
+            core.selectProfile("k1")
+            runCurrent()
+            assertEquals(PieceSettings(), core.shown())
+            core.setMetronome(true)
+            runCurrent()
+            assertEquals(
+                "nothing is written over settings that could not be read",
+                PieceSettings(HandSelection.LEFT, tempoPercent = 70),
+                slow.base.load()[piece],
+            )
+
+            core.selectProfile("p1")
+            runCurrent()
+            core.selectProfile("k1")
+            runCurrent()
+            assertEquals(2, slow.reads)
+            assertEquals("the change made meanwhile is kept and written", PieceSettings(metronome = true), core.shown())
+            assertEquals(PieceSettings(metronome = true), slow.base.load()[piece])
             core.close()
         }
 }
