@@ -11,21 +11,26 @@ public readonly record struct FakeStep(int DelayMs, FakeStepKind Kind, int Pitch
 /// </summary>
 public sealed record FakeOrigin(Func<long> Clock, long At);
 
-/// <summary>A fake piano's script, timed from <paramref name="Origin"/> if given, else from when it starts playing.</summary>
-public sealed record FakePianoScript(IReadOnlyList<FakeStep> Steps, FakeOrigin? Origin = null);
+/// <summary>
+/// A fake piano's script, timed from <paramref name="Origin"/> if given, else from when it starts playing. With a
+/// <paramref name="Gate"/> it is closed-loop: each key press first waits for the gate (the app listening for notes), and the
+/// time spent waiting moves the rest of the script later, so a paused practice never loses notes the piano played meanwhile.
+/// </summary>
+public sealed record FakePianoScript(IReadOnlyList<FakeStep> Steps, FakeOrigin? Origin = null, Func<CancellationToken, Task>? Gate = null);
 
 /// <summary>
 /// A simulated piano for tests and demos without hardware. It plays a script as raw MIDI 1.0 bytes (the same bytes a
 /// USB or BLE piano delivers, so they go through <see cref="MidiParser"/>), can drop its connection, and records every
 /// message the app sends to it. Thread-safe.
 /// </summary>
-public sealed class FakePiano(IReadOnlyList<FakeStep> script, Func<int, CancellationToken, Task>? delay = null, FakeOrigin? origin = null)
+public sealed class FakePiano(
+    IReadOnlyList<FakeStep> script, Func<int, CancellationToken, Task>? delay = null, FakeOrigin? origin = null, Func<CancellationToken, Task>? gate = null)
 {
     private readonly Func<int, CancellationToken, Task> _delay = delay ?? ((ms, token) => Task.Delay(ms, token));
     private readonly bool _injectedDelay = delay is not null;
 
     public FakePiano(FakePianoScript script, Func<int, CancellationToken, Task>? delay = null)
-        : this((script ?? throw new ArgumentNullException(nameof(script))).Steps, delay, script.Origin)
+        : this((script ?? throw new ArgumentNullException(nameof(script))).Steps, delay, script.Origin, script.Gate)
     {
     }
     private readonly List<byte[]> _received = [];
@@ -68,6 +73,13 @@ public sealed class FakePiano(IReadOnlyList<FakeStep> script, Func<int, Cancella
             }
 
             token.ThrowIfCancellationRequested();
+            if (gate is not null && step.Kind == FakeStepKind.NoteOn)
+            {
+                var before = Elapsed();
+                await gate(token).ConfigureAwait(false);
+                at += Elapsed() - before;
+            }
+
             switch (step.Kind)
             {
                 case FakeStepKind.NoteOn:
