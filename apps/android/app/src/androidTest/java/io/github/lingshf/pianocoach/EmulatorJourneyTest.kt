@@ -1030,6 +1030,73 @@ class EmulatorJourneyTest {
     }
 
     /**
+     * Listen on long pieces never crashes (Windows crashed on Clair de lune): the transport's Listen
+     * tapped while the piece loads, Listen the instant it has loaded (then rapid stop/start), and the
+     * piece page's Listen as soon as it is enabled. Each plays with the cursor following.
+     */
+    @Test
+    fun listenOnLongPiecesDuringAndRightAfterLoading() {
+        waitFor("bundled scores listed") {
+            vm.ui.value.scores
+                .isNotEmpty()
+        }
+        val scores = vm.ui.value.scores
+        val twinkle = scores.first { it.asset.contains("twinkle") }
+
+        fun loaded(info: io.github.lingshf.pianocoach.score.ScoreInfo?) =
+            vm.ui.value.let {
+                it.selected == info &&
+                    !it.loading &&
+                    vm.core.loadedScore?.info == info
+            }
+
+        fun reset() {
+            onUi { vm.core.practise(twinkle) }
+            waitFor("Twinkle loaded", 60_000) { loaded(twinkle) }
+        }
+
+        fun playing(label: String) {
+            waitFor("$label playing") { vm.ui.value.let { it.demoPlaying || it.error != null || it.audioError != null } }
+            assertEquals("$label error", null, vm.ui.value.error)
+            assertEquals("$label audio", null, vm.ui.value.audioError)
+            SystemClock.sleep(2_000)
+            compose.waitForIdle()
+            assertTrue("$label still playing", vm.ui.value.demoPlaying)
+            onUi { vm.core.toggleDemo() }
+            waitFor("$label stopped") { !vm.ui.value.demoPlaying }
+        }
+        for (id in listOf("debussy-clair-de-lune", "beethoven-moonlight-3")) {
+            val piece = scores.first { it.piece?.id == id }
+            reset()
+            onUi { vm.core.practise(piece) }
+            assertTrue("$id is still loading when Listen is tapped", vm.ui.value.loading)
+            compose.onNodeWithTag("demo").performClick()
+            waitFor("$id loaded", 300_000) { loaded(piece) || vm.ui.value.error != null }
+            playing("$id (tapped while loading)")
+
+            reset()
+            onUi { vm.core.practise(piece) }
+            val end = SystemClock.uptimeMillis() + 300_000
+            while (!loaded(piece) && vm.ui.value.error == null) {
+                if (SystemClock.uptimeMillis() > end) throw AssertionError("$id did not load")
+                SystemClock.sleep(5)
+            }
+            onUi { vm.core.toggleDemo() }
+            waitFor("$id playing right after loading") { vm.ui.value.demoPlaying || vm.ui.value.error != null }
+            repeat(6) { onUi { vm.core.toggleDemo() } }
+            playing("$id (right after loading)")
+
+            reset()
+            onUi { vm.core.openPiece(piece) }
+            waitFor("$id piece page Listen", 300_000) {
+                loaded(piece) && compose.onAllNodesWithTag("detail-listen").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("detail-listen").performClick()
+            playing("$id (piece page)")
+        }
+    }
+
+    /**
      * Every note of every library piece links to its engraved note, for each hand choice: this covers
      * cross-staff notes (K545, Moonlight III, Clair de lune, Arabesque 1, Liebestraum 3, the C# minor
      * Nocturne), principal notes after graces and cadenza runs (Apple #67's cases).

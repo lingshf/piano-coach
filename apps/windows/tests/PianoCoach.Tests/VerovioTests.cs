@@ -301,6 +301,32 @@ public class VerovioTests
         Assert.Equal(["on60", "off60", "on62", "off62", "on60", "off60", "on62", "off62"], output.Commands);
     }
 
+    /// <summary>
+    /// The b583 crash: two ties ending on one note in Clair de lune made planning its demo throw, and WinUI closed the
+    /// app. Every library score builds a demo plan for each hand selection.
+    /// </summary>
+    [Fact]
+    public void EveryLibraryScorePlansADemo()
+    {
+        if (!Init.Value)
+        {
+            return;
+        }
+
+        using var tk = new VerovioToolkit(Path.Combine(Dir!, "data"));
+        foreach (var path in Directory.GetFiles(Path.Combine(FixtureTests.FixturesDir, "library", "scores"), "*.musicxml"))
+        {
+            var timeline = ScoreDocument.Load(tk, File.ReadAllText(path)).Timeline;
+            var notes = timeline.PerformancePlaybackNotes();
+            Assert.NotEmpty(notes);
+            foreach (var hands in new[] { Hands.Both, Hands.Right, Hands.Left })
+            {
+                var plan = new Playback.DemoPlan(notes, hands: hands, measures: timeline.PerformanceMeasureMarks());
+                Assert.True(plan.DurationMs > 0, Path.GetFileName(path));
+            }
+        }
+    }
+
     private static string Whole(string step, string tie) =>
         $"<note><pitch><step>{step}</step><octave>4</octave></pitch><duration>4</duration>{tie[..Math.Max(0, tie.IndexOf("<notations>", StringComparison.Ordinal))]}<type>whole</type><staff>1</staff>{(tie.Contains("<notations>", StringComparison.Ordinal) ? tie[tie.IndexOf("<notations>", StringComparison.Ordinal)..] : "")}</note>";
 

@@ -1400,7 +1400,19 @@ public sealed partial class MainWindow : Window
                 $"{connected} is connected, but {problem}. The demo plays on this PC instead; reconnect the piano to try again.");
         }
         var speed = SpeedBox.SelectedIndex switch { 0 => 0.5, 1 => 0.75, _ => 1.0 };
-        var plan = new DemoPlan(_score.Timeline.PerformancePlaybackNotes(), speed, SelectedHands, _score.Timeline.PerformanceMeasureMarks());
+        // An exception escaping this async handler would end the app (WinUI fails fast), so a score the demo cannot
+        // plan is reported and the app goes on.
+        DemoPlan plan;
+        try
+        {
+            plan = new DemoPlan(_score.Timeline.PerformancePlaybackNotes(), speed, SelectedHands, _score.Timeline.PerformanceMeasureMarks());
+        }
+        catch (Exception ex)
+        {
+            _log.Error("Demo plan", ex);
+            ReportFailure("Demo", ex);
+            return;
+        }
         _demoStoppedBy = "end";
         _demoPlayed = 0;
         _demoLengthMs = (int)Math.Round(plan.DurationMs);
@@ -1431,6 +1443,11 @@ public sealed partial class MainWindow : Window
         catch (Exception ex) when (ex is InvalidOperationException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
         {
             Show(InfoBarSeverity.Error, "Demo unavailable", ex.Message);
+        }
+        catch (Exception ex)
+        {
+            _log.Error("Demo start", ex);
+            ReportFailure("Demo", ex);
         }
     }
 

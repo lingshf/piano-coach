@@ -1091,6 +1091,27 @@ try {
     Check ($controls.Count -eq 6 -and $open.Count -eq 0 -and -not ($early -and $early.Current.Name)) "no practice setting can change while a piece loads ($($controls.Count) found, enabled: $($open -join ', '))"
     Wait-Until { Text 'ScoreAttribution' } 60 'the slow piece to load' | Out-Null
     Check ((Find 'MetronomeCheck').Current.IsEnabled) 'the settings can change again once it has loaded'
+    # The b583 crash: planning Clair de lune's demo threw (two ties end on one note) and WinUI closed the app. Its demo
+    # plays right after loading, stops, plays again and stops, and the app keeps answering.
+    Set-Text 'LibrarySearch' 'clair'
+    $row = Wait-Until { $r = @(Library-Rows); if ($r.Count -eq 1) { $r[0] } } 10 "'clair' to leave one piece"
+    $row.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    Click 'LibraryOpen'
+    Wait-Until { Find-Once 'DetailStart' } 60 'the Clair de lune detail page' | Out-Null
+    Click 'DetailStart'
+    $credit = Wait-Until { $t = Text 'ScoreAttribution'; if ($t -like 'Debussy, Suite bergamasque III, Clair de lune*') { $t } } 120 'Clair de lune to load'
+    Check ([bool]$credit) "Clair de lune opens for practice: $credit"
+    foreach ($round in 1, 2) {
+        Click 'DemoButton'
+        $playing = Wait-Until { if ((Text 'DemoButton') -match 'Stop demo') { $true } } 30 "Clair de lune's demo to play ($round)"
+        Start-Sleep -Seconds 2
+        $proc.Refresh(); $alive = -not $proc.HasExited -and $proc.Responding
+        Check ($playing -eq $true -and $alive -and (Text 'LastResultText') -like 'Demo playing*') "Clair de lune's demo plays and the app answers ($round)"
+        Click 'DemoButton'
+        $stopped = Wait-Until { if ((Text 'DemoButton') -eq 'Demo') { $true } } 15 "Clair de lune's demo to stop ($round)"
+        Check ($stopped -eq $true) "Clair de lune's demo stops ($round)"
+    }
+    Set-Text 'LibrarySearch' ''
     Select-Item 'ScoreBox' $current
     Wait-Until { -not (Text 'ScoreAttribution') } 60 'the attribution to go with the piece' | Out-Null
     Wait-Until { (Text 'ProgressText') -like 'Pass 1*' } 30 "'$current' to load again" | Out-Null
