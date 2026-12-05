@@ -81,6 +81,13 @@ final class MetronomeUITests: XCTestCase {
         XCTAssertTrue(banner.waitForExistence(timeout: 10), "no click-audio banner with the demo on the piano")
         XCTAssertTrue(banner.label.contains("test audio failure"), banner.label)
         XCTAssertFalse(app.staticTexts["waitCountIn"].exists, "wait mode counted in without sound")
+        // The banner sits above the score and never covers the current system's notation, also after a rotation
+        // lays the score out again (A24/D10).
+        assertBannerClearsTheCurrentSystem(banner)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        assertBannerClearsTheCurrentSystem(banner)
+        XCUIDevice.shared.orientation = .portrait
+        assertBannerClearsTheCurrentSystem(banner)
         snapshot("72-click-audio-failure-wait")
         // The connected piano hides the on-screen keyboard; show it to play.
         tap(app.buttons["keyboardToggle"])
@@ -115,6 +122,24 @@ final class MetronomeUITests: XCTestCase {
         sleep(1)
         XCTAssertFalse(app.staticTexts["clickAudioError"].exists, "the banner outlived the failed run")
         XCTAssertFalse(app.staticTexts["waitCountIn"].exists, "wait mode counted in with the metronome off")
+    }
+
+    /// The drawn current system (clef, time signature, stems and the current note) starts below the banner and
+    /// inside the score's view, once the layout settles.
+    private func assertBannerClearsTheCurrentSystem(
+        _ banner: XCUIElement, file: StaticString = #filePath, line: UInt = #line
+    ) {
+        let system = app.descendants(matching: .any)["currentSystem"].firstMatch
+        XCTAssertTrue(system.waitForExistence(timeout: 10), "no current system", file: file, line: line)
+        let score = app.scrollViews["scoreScroll"].firstMatch
+        var clear = false
+        for _ in 0..<20 where !clear {
+            clear = banner.exists && system.frame.minY >= banner.frame.maxY && system.frame.minY >= score.frame.minY - 1
+            if !clear { usleep(500_000) }
+        }
+        XCTAssertTrue(
+            clear, "the banner \(banner.frame) covers the current system \(system.frame) in \(score.frame)",
+            file: file, line: line)
     }
 
     /// Opens More on the detail, sets the Metronome switch and closes it.
