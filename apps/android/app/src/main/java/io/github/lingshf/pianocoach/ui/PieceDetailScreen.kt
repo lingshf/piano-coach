@@ -216,10 +216,23 @@ fun PracticeSettingsCard(
             Text("Practice settings", style = MaterialTheme.typography.titleMedium)
             Text("Hands", style = MaterialTheme.typography.labelLarge)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                // While hands in turn is on the choice is kept but shown as "In turn" (R13.2).
+                val inTurn = !tempoMode && state.handsInTurn
+                if (inTurn) {
+                    FilterChip(
+                        selected = true,
+                        onClick = { core.setHandsInTurn(false) },
+                        label = { Text("In turn") },
+                        modifier = Modifier.testTag("$tagPrefix-hands-in-turn"),
+                    )
+                }
                 HandSelection.entries.forEach { h ->
                     FilterChip(
-                        selected = state.hands == h,
-                        onClick = { core.setHands(h) },
+                        selected = !inTurn && state.hands == h,
+                        onClick = {
+                            if (inTurn) core.setHandsInTurn(false)
+                            core.setHands(h)
+                        },
                         label = {
                             Text(
                                 when (h) {
@@ -283,6 +296,18 @@ fun PracticeSettingsCard(
                         Text("Clean passes to finish", Modifier.weight(1f))
                         Stepper("", state.goal, 1..20, tag = "$tagPrefix-goal", onChange = core::setGoal)
                     }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Practise in chunks", Modifier.weight(1f))
+                        Switch(checked = state.chunks, onCheckedChange = core::setChunks, modifier = Modifier.testTag("$tagPrefix-chunks"))
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Hands in turn", Modifier.weight(1f))
+                        Switch(
+                            checked = state.handsInTurn,
+                            onCheckedChange = core::setHandsInTurn,
+                            modifier = Modifier.testTag("$tagPrefix-hands-in-turn-switch"),
+                        )
+                    }
                 }
                 if (tempoMode) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -309,6 +334,10 @@ fun PracticeSettingsCard(
                                 modifier = Modifier.testTag("$tagPrefix-countin-$bars"),
                             )
                         }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Tempo ladder", Modifier.weight(1f))
+                        Switch(checked = state.tempoLadder, onCheckedChange = core::setTempoLadder, modifier = Modifier.testTag("$tagPrefix-ladder"))
                     }
                 }
             }

@@ -534,6 +534,11 @@ final class FakePianoUITests: XCTestCase {
         let report = app.navigationBars["Tempo report"]
         XCTAssertTrue(report.waitForExistence(timeout: 60), "tempo practice did not finish: \(status.label)")
         snapshot("6-tempo-report")
+        // E6: the tempo report offers the measure with the wrong note too; it sits above the detail rows.
+        let practise = app.buttons["reportPractiseMeasures"]
+        XCTAssertTrue(practise.waitForExistence(timeout: 5), "the tempo report offers no range")
+        XCTAssertTrue(practise.label.contains("m. 1–2"), practise.label)
+        XCTAssertTrue(textContaining("Measure 1: 1 wrong").exists, "Most mistakes lacks m. 1")
         // The script plays all 16 events on their due times with one wrong note before event 2 (measure 1).
         // On time vs early depends on simulator scheduling within the ±250 ms window, so only the
         // deterministic rows are asserted: nothing late or missed, and the wrong note counted once.
@@ -542,11 +547,6 @@ final class FakePianoUITests: XCTestCase {
         assertReportRow("Wrong notes", "1")
         assertReportRow("Late", "0")
         assertReportRow("Missed", "0")
-        // E6: the tempo report offers the measure with the wrong note too.
-        let practise = app.buttons["reportPractiseMeasures"]
-        XCTAssertTrue(practise.waitForExistence(timeout: 5), "the tempo report offers no range")
-        XCTAssertTrue(practise.label.contains("m. 1–2"), practise.label)
-        XCTAssertTrue(textContaining("Measure 1: 1 wrong").exists, "Most mistakes lacks m. 1")
     }
 
     /// Tempo ladder (R11): turned on under More in tempo mode, it starts at 60 % of the tempo, goes up a step after
@@ -608,6 +608,11 @@ final class FakePianoUITests: XCTestCase {
         snapshot("52-tempo-ladder-report")
         // The report counts both finished passes together (4 events each); the pass ended early is not counted.
         let played = textContaining("8 of 8")
+        // The Details rows sit below the summary and may need the list scrolled up to exist.
+        for _ in 0..<4 where !played.exists {
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -200)))
+        }
         let texts = app.staticTexts.allElementsBoundByIndex.map(\.label).filter { !$0.isEmpty }.prefix(20)
         XCTAssertTrue(played.waitForExistence(timeout: 5), "Events played is not 8 of 8: \(Array(texts))")
     }
@@ -693,6 +698,42 @@ final class FakePianoUITests: XCTestCase {
         let summary = app.staticTexts["detailSummary"]
         app.reveal(summary)
         XCTAssertEqual(summary.label, "Right · Wait · m. 1–2")
+    }
+
+    /// History's mistake hotspots (R10.3, R10.7): a saved session's wrong note shows under Most mistakes on the
+    /// piece detail, and Practise these measures starts pass 1 on that range with the piece's hands.
+    func testPieceDetailShowsSavedMistakesAndPractisesThem() {
+        continueAfterFailure = false
+        app = XCUIApplication()
+        app.launchArguments = ["-fakePiano", "YES", "-uiTestFreshData", "YES"]
+        app.launch()
+
+        app.openPiece("C Major Scale")
+        connectOnDetail()
+        tapOnDetail(app.buttons["Right"])
+        app.startFromDetail()
+        XCTAssertTrue(progress("Pass 1 · Clean 0/3").waitForExistence(timeout: 10))
+        // The wrong note comes before the second event, in measure 1; ending after the pass saves the session.
+        playFromMenu("Play this piece (1 wrong note)")
+        XCTAssertTrue(progress("Pass 2 · Clean 0/3").waitForExistence(timeout: 30))
+        endPractice()
+        tap(app.buttons["reportBack"])
+        XCTAssertTrue(app.buttons["detailStart"].waitForExistence(timeout: 10), "Back did not return to the detail")
+
+        let mistake = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier == 'historyMostMistakes' AND label == 'Measure 1: 1 wrong'")
+        ).firstMatch
+        app.reveal(mistake)
+        XCTAssertTrue(mistake.waitForExistence(timeout: 10), "the detail's Most mistakes lacks m. 1")
+        let practise = app.buttons["historyPractiseMeasures"]
+        app.reveal(practise)
+        XCTAssertTrue(practise.label.contains("m. 1–2"), practise.label)
+        snapshot("51-detail-most-mistakes")
+
+        tap(practise)
+        XCTAssertTrue(progress("Pass 1 · Clean 0/3").waitForExistence(timeout: 15), "no session on the range")
+        let chip = app.buttons["settingsChip"]
+        XCTAssertTrue(chip.label.contains("m. 1–2"), chip.label)
     }
 
     /// Practice history (R4.4): a finished wait-mode session is listed with its score, mode and results,

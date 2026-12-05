@@ -106,10 +106,11 @@ fun practiceShortcut(event: KeyEvent): PracticeShortcut? {
 /** "Right · 75 % · m. 5–12": the practice settings in one line, for the practice screen's summary chip. */
 fun settingsSummary(state: AppUiState): String {
     val hands =
-        when (state.hands) {
-            HandSelection.RIGHT -> "Right"
-            HandSelection.LEFT -> "Left"
-            HandSelection.BOTH -> "Both"
+        when {
+            state.mode == PracticeMode.WAIT && state.handsInTurn -> "In turn"
+            state.hands == HandSelection.RIGHT -> "Right"
+            state.hands == HandSelection.LEFT -> "Left"
+            else -> "Both"
         }
     val mode = if (state.mode == PracticeMode.TEMPO) "${state.tempoPercent} %" else "Wait"
     val section = state.section?.let { "m. ${it.from}–${it.to}" } ?: "All"
@@ -229,6 +230,7 @@ internal fun PracticeScreen(
             state.demoPlaying,
             state.demoOnPiano,
             Modifier.weight(1f).padding(horizontal = 8.dp),
+            ladder = state.ladder,
         )
         IconButton(onClick = core::toggleDemo, modifier = Modifier.testTag("demo")) {
             Icon(

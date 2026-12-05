@@ -4,6 +4,7 @@ import SwiftUI
 /// Finished practice sessions, newest first (R4.4): delete one by swiping, or clear all.
 struct HistoryView: View {
     @Environment(HistoryModel.self) private var history
+    @Environment(ProfileModel.self) private var profiles
     @State private var confirmClear = false
 
     var body: some View {
@@ -16,6 +17,13 @@ struct HistoryView: View {
                     for id in offsets.map({ history.entries[$0].id }) {
                         history.delete(id: id)
                     }
+                }
+            } header: {
+                // Only the current profile's sessions are ever listed (D11).
+                if let profile = profiles.current, !history.entries.isEmpty {
+                    Text("\(profile.nickname)'s sessions")
+                        .textCase(nil)
+                        .accessibilityIdentifier("historyProfile")
                 }
             } footer: {
                 if !history.entries.isEmpty {
@@ -38,8 +46,13 @@ struct HistoryView: View {
                     .disabled(history.entries.isEmpty)
             }
         }
-        .confirmationDialog("Delete all practice history?", isPresented: $confirmClear, titleVisibility: .visible) {
+        .confirmationDialog(
+            "Delete all of \(profiles.current?.nickname ?? "")'s practice history?", isPresented: $confirmClear,
+            titleVisibility: .visible
+        ) {
             Button("Delete All", role: .destructive, action: history.clearAll)
+        } message: {
+            Text("Other profiles' history is kept.")
         }
         .alert(
             "Practice history",

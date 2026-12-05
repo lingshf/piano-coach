@@ -83,10 +83,15 @@ its toggle hides it (≥ 75 %).
    The score waits until the whole event is played. The report (accuracy, passes, errors by measure, last wrong
    notes) updates as you play. **Pause**/**Resume** stops the clock; **Restart** starts the section again.
 4. **Tempo mode** (Practice panel, Mode: Tempo) plays along instead of waiting: pick 50–120% of the score's marked tempo, press
-   **Start**, and after a count-in of one measure (metronome clicks; **Metronome** keeps clicking while you play)
-   each event is graded on time (±100 ms), early or late (up to ±250 ms) or missed. A chord counts at its last note,
+   **Start**, and after a count-in of one bar (spec R14: the first played measure's beats, the next measure's after a
+   pickup, at least 2) each event is graded on time (±100 ms), early or late (up to ±250 ms) or missed. A chord counts at its last note,
    an arpeggiated chord at its first matched note; due times follow the score's tempo changes scaled by your percent,
    and the count-in uses the tempo at the start.
+   **Metronome** (spec R14, off by default, in the practice settings) adds a quiet woodblock click on every quarter of
+   the played measures, accented on each measure's first, following the tempo changes; it is silent while paused and
+   stops when the run ends. In wait mode it gives a one-bar count-in at the Tempo % before the first pass and after a
+   **Restart** only; the cursor is ready and a note played during it ends it. Clicks sound through the computer's
+   built-in synthesizer, never through the piano, and are never graded. A change applies at the next start.
    The report adds the timing line (on time, early, late, missed; mean offset) and lists the events that were not
    on time. **Pause** freezes the song clock.
    **Tempo ladder** (spec R11, tempo mode only) plays passes one after another at 60, 70, 80, 90 and 100 % of the chosen
@@ -95,6 +100,14 @@ its toggle hides it (≥ 75 %).
    "Pass 4 · 68 % · step 4 of 5"; the report says "Reached 68 % of 75 %". The session is saved as one History entry
    (its finished passes; stopping drops the pass in progress), and the next ladder session on the piece starts on the
    step this one ended on.
+   **Practise in chunks** (spec R12, wait mode only) learns the section two played measures at a time: chunk 1, then
+   each next chunk alone and joined to all before it, the last step being the whole section. A step moves on quietly
+   after min(2, goal) clean passes in a row; the whole section needs the goal. The progress text shows
+   "Chunk 3 of 5 · m. 1–4 · Pass 6 …"; the report, stars and hotspots cover every pass, and History saves the steps reached.
+   **Hands in turn** (spec R13, wait mode only; it turns Practise in chunks off and vice versa) learns the section with
+   the right hand, then the left, then both. A one-hand stage moves on quietly after min(2, goal) clean passes in a row
+   and the other hand is not played; both hands need the goal. While it is on, Hands shows "In turn" and keeps the choice.
+   The progress text shows "Right hand · 1 of 3 · Pass 2 …"; the session is saved with both hands and the stages reached.
 5. **Demo** plays the selected hands at the chosen speed and highlights notes in orange. It never counts as a pass;
    practice input is ignored while it plays. With a piano connected the demo plays on the piano itself
    (USB MIDI out, or a write to the Bluetooth MIDI characteristic) and the PC stays silent; with none it plays on the
@@ -202,6 +215,8 @@ pressed note by note; the metronome only counts its clicks.
   after the tempo start (the fake schedules from the shared `FakeOrigin`, not its own clock). InputInbox tests check that input waiting for
   the UI thread is graded before a timer tick or report closes its window, and that concurrent input is never older
   than a drain's time.
+- `ClickTrackTests` run every `fixtures/metronome` case (R14) through `ClickTrack.Plan`: count-in length, count-in
+  and metronome click times within 1e-6, and the tempo session's first due time after the same count-in.
 - `FakePianoTests` (CI) drive the same `InputConnections`/`FakePianoLink` code the app uses: the practice fixtures,
   a score to the goal with a drop, a reconnect where a late note of the old connection is not graded, demo routing to the piano with All Notes Off at
   the end, on Stop, on Disconnect and on loss, held-note tracking, and BLE-MIDI packet encoding.

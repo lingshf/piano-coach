@@ -66,4 +66,58 @@ public sealed class LadderTests
         Assert.Equal(2, ladder.ToRecord()!.EndStep);
         Assert.Null(new TempoLadder(80).ToRecord());
     }
+
+    private static readonly DateTimeOffset T0 = new(2026, 12, 1, 10, 0, 0, TimeSpan.Zero);
+
+    private static HistoryEntry Saved(string id, int endStep, int minutes, string scoreId = "s") =>
+        new(id, scoreId, "S", PracticeMode.Tempo, "Both", null, null, 80, 2, 0, false, 0, 0, null, 1000, T0.AddMinutes(minutes),
+            Ladder: new LadderRecord(80, [new LadderStep(endStep, 64, 2, 0)], null, false, endStep));
+
+    [Fact]
+    public void APendingSaveCountsUntilItIsSettledThenOnlyTheHistory()
+    {
+        var store = new object();
+        var ends = new LadderEnds();
+        var entry = Saved("a", 2, 1);
+        ends.Saving(store, entry);
+        Assert.Equal(2, ends.StartStep(store, "s", [])); // restart before the save is written
+        Assert.Equal(1, ends.StartStep(new object(), "s", [])); // another profile
+        Assert.Equal(1, ends.StartStep(store, "t", [])); // another piece
+
+        ends.Settled(store, entry);
+        Assert.Equal(2, ends.StartStep(store, "s", [entry])); // written and re-read
+        Assert.Equal(1, ends.StartStep(store, "s", [])); // cleared
+    }
+
+    [Fact]
+    public void DeletingTheLatestSessionFallsBackToTheOlderOne()
+    {
+        var store = new object();
+        var ends = new LadderEnds();
+        var older = Saved("old", 4, 1);
+        var latest = Saved("new", 2, 5);
+        ends.Saving(store, latest);
+        ends.Settled(store, latest);
+        Assert.Equal(2, ends.StartStep(store, "s", [older, latest]));
+        Assert.Equal(4, ends.StartStep(store, "s", [older]));
+    }
+
+    [Fact]
+    public void AFailedSaveNoLongerCountsAndAnOlderSettleKeepsTheNewerPendingOne()
+    {
+        var store = new object();
+        var ends = new LadderEnds();
+        var older = Saved("old", 4, 1);
+        var failed = Saved("f", 2, 5);
+        ends.Saving(store, failed);
+        ends.Settled(store, failed);
+        Assert.Equal(4, ends.StartStep(store, "s", [older]));
+
+        var first = Saved("1", 3, 6);
+        var second = Saved("2", 5, 7);
+        ends.Saving(store, first);
+        ends.Saving(store, second);
+        ends.Settled(store, first);
+        Assert.Equal(5, ends.StartStep(store, "s", [older, first]));
+    }
 }

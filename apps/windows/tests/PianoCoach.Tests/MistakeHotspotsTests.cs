@@ -20,7 +20,7 @@ public sealed class MistakeHotspotsTests
     private static MeasureMistakes[] Parse(JsonNode? list) =>
         [.. list!.AsArray().Select(m => new MeasureMistakes(m!["measure"]!.GetValue<int>(), m["count"]!.GetValue<int>()))];
 
-    private static PracticeEvent[] Events(JsonNode score, string hands) =>
+    internal static PracticeEvent[] Events(JsonNode score, string hands) =>
         [.. score[hands]!.AsArray().Select(e => new PracticeEvent(
             e!["measure"]!.GetValue<int>(),
             e["beat"]!.GetValue<double>(),

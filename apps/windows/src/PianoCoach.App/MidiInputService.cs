@@ -112,20 +112,35 @@ public sealed class MidiInputService : IDisposable
             MidiDeviceKind.Usb => OpenUsbAsync(link),
             _ => OpenBluetoothAsync(link),
         },
-        link => link.Fake?.Start());
+        link => link.Fake?.Start(),
+        OpenTimeout(device));
+
+    /// <summary>
+    /// How long opening <paramref name="device"/> may take (looking up the piano, its MIDI service, pairing, turning on
+    /// notifications) before it is given up and reported, so a call Windows never completes cannot leave Connect waiting
+    /// for ever. The fake piano that never answers gives up sooner, for the tests.
+    /// </summary>
+    public static TimeSpan? OpenTimeout(MidiDeviceEntry device) => device.Kind switch
+    {
+        MidiDeviceKind.Usb or MidiDeviceKind.Bluetooth => TimeSpan.FromSeconds(30),
+        MidiDeviceKind.Fake when device.Id == FakeHangsId => TimeSpan.FromSeconds(10),
+        _ => null,
+    };
 
     /// <summary>The fake piano is offered only when the environment variable PIANOCOACH_FAKE_PIANO is 1 (testing without hardware).</summary>
     public static bool FakePianoEnabled => Environment.GetEnvironmentVariable("PIANOCOACH_FAKE_PIANO") == "1";
 
     /// <summary>
-    /// Fake pianos for testing: one that stays connected, one that drops the connection after playing, and one that, like
-    /// an unpaired FP-10, refuses MIDI from this PC (the demo then plays on the PC).
+    /// Fake pianos for testing: one that stays connected, one that drops the connection after playing, one that, like
+    /// an unpaired FP-10, refuses MIDI from this PC (the demo then plays on the PC), and one that never answers, like a
+    /// Bluetooth piano whose connection Windows never completes.
     /// </summary>
     public static IReadOnlyList<MidiDeviceEntry> FakeDevices() =>
     [
         new(MidiDeviceKind.Fake, FakeId, "Fake piano"),
         new(MidiDeviceKind.Fake, FakeDropsId, "Fake piano, drops after playing"),
         new(MidiDeviceKind.Fake, FakeRefusesId, "Fake piano, refuses MIDI from this PC"),
+        new(MidiDeviceKind.Fake, FakeHangsId, "Fake piano, never answers"),
     ];
 
     /// <summary>The computer keyboard as a piano (W17); always offered, next to the MIDI devices.</summary>
@@ -137,6 +152,7 @@ public sealed class MidiInputService : IDisposable
     private const string FakeId = "fake";
     private const string FakeDropsId = "fake-drops";
     private const string FakeRefusesId = "fake-refuses";
+    private const string FakeHangsId = "fake-hangs";
 
     /// <summary>The script a fake piano plays when connected; the argument tells whether it should drop the connection at the end.</summary>
     public Func<bool, FakePianoScript>? FakeScript { get; set; }
@@ -155,6 +171,10 @@ public sealed class MidiInputService : IDisposable
 
     private Task OpenFake(Link link)
     {
+        if (link.Device.Id == FakeHangsId)
+        {
+            return new TaskCompletionSource().Task;
+        }
         if (link.Device.Id == FakeRefusesId)
         {
             link.Fake = new FakePianoLink(new FakePiano(new FakePianoScript([])), link.Attempt);
@@ -334,8 +354,6 @@ public sealed class MidiInputService : IDisposable
     /// <summary>The resources and callbacks of one connection; released together, at most once.</summary>
     private sealed class Link(MidiDeviceEntry device, InputAttempt attempt) : IDisposable
     {
-        private bool _disposed;
-
         public MidiDeviceEntry Device { get; } = device;
         public InputAttempt Attempt { get; } = attempt;
         public MidiInPort? UsbPort { get; set; }
@@ -358,17 +376,19 @@ public sealed class MidiInputService : IDisposable
 
         public PianoOut? Out => FakeRefuses ? null : Fake?.Out ?? UsbOut ?? BleOut;
 
+        /// <summary>
+        /// Releases what the link holds. It can run again: an open that was given up on (timed out or replaced) may still
+        /// finish and set more resources, which the next call releases.
+        /// </summary>
         public void Dispose()
         {
-            if (_disposed)
-            {
-                return;
-            }
-            _disposed = true;
             // First, while the device is still open: release the piano's notes and send All Notes Off.
             UsbOut?.Dispose();
+            UsbOut = null;
             BleOut?.Dispose();
+            BleOut = null;
             Fake?.Dispose();
+            Fake = null;
             Keys?.ReleaseAll();
             if (UsbWatcher is not null)
             {
@@ -384,6 +404,7 @@ public sealed class MidiInputService : IDisposable
                 {
                     UsbWatcher.Stop();
                 }
+                UsbWatcher = null;
             }
             if (UsbPort is not null)
             {
@@ -392,6 +413,7 @@ public sealed class MidiInputService : IDisposable
                     UsbPort.MessageReceived -= UsbMessage;
                 }
                 UsbPort.Dispose();
+                UsbPort = null;
             }
             if (BleCharacteristic is not null && BleValueChanged is not null)
             {
@@ -402,13 +424,16 @@ public sealed class MidiInputService : IDisposable
             {
                 BleDevice.ConnectionStatusChanged -= BleStatusChanged;
             }
+            BleStatusChanged = null;
             foreach (var service in BleServices)
             {
                 service.Dispose();
             }
             BleServices.Clear();
             BleSession?.Dispose();
+            BleSession = null;
             BleDevice?.Dispose();
+            BleDevice = null;
         }
     }
 }

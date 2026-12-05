@@ -110,8 +110,17 @@ the practice screen on top, which gets the whole width. `AppNavigation` holds th
   section, Esc back. The progress text and the shortcut keys are `Practice/PracticeScreen.swift`
   (`PracticeScreenTests`).
 - **History** (`UI/HistoryView.swift`): see History below.
-- **Settings** (`UI/SettingsView.swift`): the piano, switching and managing profiles, the private scores
-  folder and About.
+- **Settings** (`UI/SettingsView.swift`): Piano (input, output and demo output, each opening the connection
+  sheet; the outputs follow the connected piano), Profiles (add, rename and delete inline; the editor is
+  `ProfileEditor`, presented from `RootView` through `ProfileModel.editing`), Score tools (import from Files),
+  the private scores folder, Display (theme System/Light/Dark under the `appearance` key, `UI/Appearance.swift`,
+  and the score zoom per profile, `ScoreZoomPreference`) and About.
+- **Report** top (`UI/ReportSummary.swift`): stars, the best-ever note (`Practice/ReportBest.swift`,
+  `ReportBestTests`), time and accuracy.
+
+`UITests/ScreenshotUITests.swift` captures Home, Library, Detail, Practice, Report and Settings with the launch
+argument `-appearance light` and `-appearance dark`; the attachments are named `light-<n>-<screen>` and
+`dark-<n>-<screen>` in the E2E screenshot artifact.
 
 `UITests/HomeUITests.swift` checks that a launch continues the last piece in one tap (the launch argument
 `-uiTestLastPiece <score id>` saves one five-minute session of that piece first) and that the piano status
@@ -249,7 +258,7 @@ the last one ended on.
 
 Everyone who plays on the device can have a profile (up to 6; nickname and picture), each with their own
 history and stars; tap the initials at the top right to switch, and add, rename or delete profiles under
-**Profiles** in Settings. Every user gets the same library and practice screen. Every saved session earns
+**Profiles** in Settings (deleting asks again and names the profile's history and stars). Every user gets the same library and practice screen. Every saved session earns
 0–3 stars (shared rule R9; best stars show on each piece). Each profile keeps its practice days and a daily goal
 (20 minutes for new profiles). Profiles saved by earlier versions with a kid or adult mode or hidden levels
 still load; those settings are dropped.
@@ -267,6 +276,10 @@ new one starts; a file that cannot be read at all is left alone and reported. De
 deletes its history in every profile (any profile it could not be cleared from is named); deleting a
 profile deletes its history, and if that file cannot be removed it is reported and removed at the next
 launch, never brought back as a profile.
+
+Each saved session also keeps its wrong notes per measure (`measureMistakes`, R10; older entries count none). A
+piece's detail sums them over the profile's saved sessions as **Most mistakes** (tinted on its score preview) with
+**Practise these measures** (`ReportFocus`, `Practice/Hotspots.swift`); the report tints its own hotspots too.
 
 ## Your own scores
 

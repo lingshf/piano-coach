@@ -21,6 +21,8 @@ struct PieceDetailView: View {
     @State private var deleteError: String?
     /// The piece was deleted, but clearing its history failed: going back once that is said.
     @State private var deleted = false
+    /// "Most mistakes" over this profile's saved sessions of the piece (R10.3), once the preview has its events.
+    @State private var hotspots: ReportFocus?
 
     /// The preview is laid out for a view this wide and scaled to the width it gets.
     private static let previewViewWidth = 560.0
@@ -38,6 +40,12 @@ struct PieceDetailView: View {
                         .foregroundStyle(.secondary)
                         .accessibilityIdentifier("attribution")
                 }
+            }
+            if let hotspots {
+                MostMistakesSection(
+                    focus: hotspots, practise: practise, identifierPrefix: "history",
+                    footer: String(
+                        localized: "From \(profiles.current?.nickname ?? "")'s saved sessions of this piece."))
             }
             if case .none = midi.connection {
                 SwiftUI.Section {
@@ -84,6 +92,9 @@ struct PieceDetailView: View {
         .task {
             await loadPreview()
         }
+        .onChange(of: hotspotKey, initial: true) { _, key in
+            updateHotspots(key)
+        }
     }
 
     // MARK: - Content
@@ -123,8 +134,11 @@ struct PieceDetailView: View {
     @ViewBuilder
     private var previewContent: some View {
         if let preview, !preview.pages.isEmpty {
-            ScorePreview(score: preview, systems: 1)
-                .padding(.vertical, 4)
+            ScorePreview(
+                score: preview, systems: 1,
+                tintedMeasures: preview.measureIDs(numbered: Set(hotspots?.mostMistakes.map(\.measure) ?? []))
+            )
+            .padding(.vertical, 4)
         } else if preview != nil {
             Text("This score has no pages to show.")
                 .foregroundStyle(.secondary)
@@ -197,6 +211,35 @@ struct PieceDetailView: View {
     }
 
     // MARK: - Actions
+
+    /// What History's hotspots of this piece depend on: the saved counts, the current hands and the laid-out score.
+    private struct HotspotKey: Equatable {
+        var sessions: [[MeasureErrors]]
+        var hands: HandSelection
+        var layoutWidth: Int?
+    }
+
+    private var hotspotKey: HotspotKey {
+        HotspotKey(
+            sessions: PracticeHistory.measureMistakes(history.entries, scoreId: file.id),
+            hands: settings.wrappedValue.hands, layoutWidth: preview?.layoutWidth)
+    }
+
+    /// R10.3, R10.7: the cumulative hotspots, and their section for the piece's current hands.
+    private func updateHotspots(_ key: HotspotKey) {
+        guard let preview else {
+            hotspots = nil
+            return
+        }
+        hotspots = ReportFocus(sessions: key.sessions, hands: key.hands) { preview.events(for: $0) }
+    }
+
+    /// "Practise these measures" (R10.8): stores the section and hands in this profile's settings for the piece,
+    /// keeping mode, tempo, goal and metronome, and starts pass 1 there.
+    private func practise(_ target: Hotspots.Target) {
+        settings.wrappedValue = settings.wrappedValue.practising(target.section, hands: target.hands)
+        navigation.path.append(.practice(file, .start))
+    }
 
     private func loadPreview() async {
         guard preview == nil else { return }

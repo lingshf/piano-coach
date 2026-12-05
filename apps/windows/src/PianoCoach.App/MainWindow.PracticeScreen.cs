@@ -42,7 +42,7 @@ public sealed partial class MainWindow
         var section = SectionCheck.IsChecked == true && !double.IsNaN(FromBox.Value) && !double.IsNaN(ToBox.Value)
             ? $"第 {FromBox.Value:0}–{ToBox.Value:0} 小节" : "整首";
         var mode = ModeBox.SelectedIndex == 1 ? $"跟拍 {(double.IsNaN(TempoBox.Value) ? 100 : TempoBox.Value):0}%" : "等待";
-        return $"{HandsName(HandsBox.SelectedItem as string)} · {section} · {mode}";
+        return $"{(HandsInTurnOn ? "左右手轮流" : HandsName(HandsBox.SelectedItem as string))} · {section} · {mode}";
     }
 
     private bool PracticeRunning => !_demo.Active && !PracticePaused && (_session is { Finished: false } || _tempo is { Started: true, Finished: false });
@@ -337,7 +337,7 @@ public sealed partial class MainWindow
             VirtualKey.Space => TogglePlay(),
             VirtualKey.R => Run(RestartButton, () => OnRestart(this, new RoutedEventArgs())),
             VirtualKey.D => Run(DemoButton, () => OnDemo(this, new RoutedEventArgs())),
-            VirtualKey.H => Run(HandsBox, () => HandsBox.SelectedIndex = (HandsBox.SelectedIndex + 1) % 3),
+            VirtualKey.H => !HandsInTurnOn && Run(HandsBox, () => HandsBox.SelectedIndex = (HandsBox.SelectedIndex + 1) % 3),
             (VirtualKey)219 => SectionEdge(start: true),
             (VirtualKey)221 => SectionEdge(start: false),
             VirtualKey.Escape => Run(PracticeBack, GoBack),
