@@ -444,7 +444,9 @@ together: turning one on turns the other off.
 6. **Settings.** The section, hands, goal and the setting itself apply to the next start, as every setting does.
    Practise these measures (R10) uses the section it sets; with chunks on, that section is chunked like any other.
 7. **Display.** The progress text shows the step quietly, for example "Chunk 3 of 7 · m. 1–4 · Pass 2", where the
-   measures are the written measures of the step's first and last event. Moving on shows no banner and plays no
+   measures are the written measures of the step's first and last event. "Pass *N*" counts the passes of the
+   current step only: it is 1 for the step's first pass and starts again at 1 on each new step; it is not the
+   session's pass count (which R12.5 limits). Moving on shows no banner and plays no
    sound; the cursor and the score view go to the new step's first event (R8.11).
 8. **Report and History.** The report (R5) covers every pass of the session: `totalEvents` is the section's,
    the other counts and `measureErrors` are summed over all passes of all steps, so stars (R9, wait mode) and
