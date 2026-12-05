@@ -90,7 +90,7 @@ public sealed partial class MainWindow
         SaveDisplay();
     }
 
-    /// <summary>Saves the theme and whether fingering is shown to display.json.</summary>
+    /// <summary>Saves the theme and which fingering is shown to display.json.</summary>
     private void SaveDisplay()
     {
         var temp = DisplayFile + ".tmp";
@@ -98,7 +98,7 @@ public sealed partial class MainWindow
         {
             Directory.CreateDirectory(HistoryDir);
             var theme = ThemeNames[Math.Max(0, ThemeBox.SelectedIndex)];
-            File.WriteAllText(temp, JsonSerializer.Serialize(new Dictionary<string, object> { ["theme"] = theme, ["fingering"] = _showFingering }));
+            File.WriteAllText(temp, JsonSerializer.Serialize(new Dictionary<string, object> { ["theme"] = theme, ["fingering"] = FingeringNames[(int)_fingering] }));
             File.Move(temp, DisplayFile, overwrite: true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

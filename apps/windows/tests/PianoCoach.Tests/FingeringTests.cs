@@ -43,7 +43,7 @@ public sealed class FingeringTests
     [Fact]
     public void TheUserMarkThenTheScoreThenASuggestionIsShown()
     {
-        var notes = Notes(Fingering.Decorate(Piece, null, show: true));
+        var notes = Notes(Fingering.Decorate(Piece, null, FingeringDisplay.All));
         Assert.Equal(("1", "above", Fingering.SuggestionColor), FingerOf(notes[0]));
         Assert.Equal(("2", "above", null), FingerOf(notes[1])); // the score's own fingering
         Assert.Equal(("5", "above", Fingering.SuggestionColor), FingerOf(notes[2]));
@@ -56,7 +56,7 @@ public sealed class FingeringTests
             [1] = new("E4", 0), // no finger at all
             [2] = new("A4", 4), // the score changed under the mark: ignored
         };
-        notes = Notes(Fingering.Decorate(Piece, marks, show: true));
+        notes = Notes(Fingering.Decorate(Piece, marks, FingeringDisplay.All));
         Assert.Equal(("2", "above", null), FingerOf(notes[0]));
         Assert.Equal((null, null, null), FingerOf(notes[1]));
         Assert.Null(notes[1].Element("notations"));
@@ -66,8 +66,8 @@ public sealed class FingeringTests
     [Fact]
     public void TurnedOffNoFingeringIsLeftAndIdsStayTheSame()
     {
-        var on = Fingering.Decorate(Piece, null, show: true);
-        var off = Fingering.Decorate(Piece, null, show: false);
+        var on = Fingering.Decorate(Piece, null, FingeringDisplay.All);
+        var off = Fingering.Decorate(Piece, null, FingeringDisplay.Off);
         Assert.Empty(XDocument.Parse(off).Descendants("fingering"));
         var ids = Notes(on).Select(n => (string?)n.Attribute("id")).ToList();
         Assert.Equal(["pcn1", "pcn2", "pcn3", "pcn4"], ids);
@@ -77,6 +77,74 @@ public sealed class FingeringTests
         Assert.NotNull(Fingering.NoteOf(on, "pcn3")?.Shown);
         Assert.Null(Fingering.NoteOf(off, "pcn3")?.Shown);
         Assert.Null(Fingering.NoteOf(on, "nope"));
+    }
+
+    private static string Measures(string body) => $"""
+        <score-partwise version="4.0"><part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list>
+        <part id="P1"><measure number="1"><attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time><staves>2</staves></attributes>
+        {body}
+        </measure></part></score-partwise>
+        """;
+
+    private static string N(string step, int octave, int staff = 1, string extra = "") =>
+        $"<note><pitch><step>{step}</step><octave>{octave}</octave></pitch><duration>1</duration><staff>{staff}</staff>{extra}</note>";
+
+    private static string Chord(string step, int octave) =>
+        $"<note><chord/><pitch><step>{step}</step><octave>{octave}</octave></pitch><duration>1</duration><staff>2</staff></note>";
+
+    private static List<string?> Shown(string xml) => [.. Notes(xml).Select(n => FingerOf(n).Finger)];
+
+    [Fact]
+    public void KeyNotesSuggestOnlyAtAHandsStartAfterARestAndWhereItMoves()
+    {
+        // Right hand: C D (rest) E, then a leap to C6; left hand: one C-E-G chord.
+        var xml = Measures(N("C", 4) + N("D", 4) + "<note><rest/><duration>1</duration><staff>1</staff></note>" + N("E", 4)
+            + "</measure><measure number=\"2\">" + N("C", 6)
+            + "<backup><duration>1</duration></backup>"
+            + N("C", 3, 2) + Chord("E", 3) + Chord("G", 3));
+        Assert.Equal(["1", "2", null, "3", "1", "5", "3", "1"], Shown(Fingering.Decorate(xml, null, FingeringDisplay.All)));
+        // C4 starts the hand, D4 stays under the hand, E4 follows a rest, C6 is a shift; the chord shows only its bottom.
+        Assert.Equal(["1", null, null, "3", "1", "5", null, null], Shown(Fingering.Decorate(xml, null, FingeringDisplay.KeyNotes)));
+        Assert.All(Shown(Fingering.Decorate(xml, null, FingeringDisplay.Off)), Assert.Null);
+    }
+
+    [Fact]
+    public void KeyNotesInAScaleAreWhereTheThumbPassesUnder()
+    {
+        var xml = Measures(string.Concat("CDEF".Select(s => N(s.ToString(), 4)))
+            + "</measure><measure number=\"2\">" + string.Concat("GAB".Select(s => N(s.ToString(), 4))) + N("C", 5));
+        Assert.Equal(["1", "2", "3", "1", "2", "3", "4", "5"], Shown(Fingering.Decorate(xml, null, FingeringDisplay.All)));
+        Assert.Equal(["1", null, null, "1", null, null, null, null], Shown(Fingering.Decorate(xml, null, FingeringDisplay.KeyNotes)));
+    }
+
+    [Fact]
+    public void KeyNotesAlsoStartAtASlurAndRestsGraceAndCueNotesAreSilent()
+    {
+        // C4 D4 E4 F4 lie in one hand position; the slur starting on E4 makes it a phrase start.
+        var slur = Measures(N("C", 4) + N("D", 4) + N("E", 4, extra: "<notations><slur type=\"start\"/></notations>") + N("F", 4));
+        Assert.Equal(["1", null, "3", null], Shown(Fingering.Decorate(slur, null, FingeringDisplay.KeyNotes)));
+
+        // E4 follows a cue note and F4 a rest and a grace note: none of them sounds, so both start again.
+        var silent = Measures(N("C", 4)
+            + "<note><cue/><pitch><step>D</step><octave>4</octave></pitch><duration>1</duration><staff>1</staff></note>"
+            + N("E", 4) + "<note><rest/><duration>1</duration><staff>1</staff></note>"
+            + "</measure><measure number=\"2\">"
+            + "<note><grace/><pitch><step>G</step><octave>4</octave></pitch><staff>1</staff></note>" + N("F", 4));
+        Assert.Equal(["1", null, "3", null, null, "4"], Shown(Fingering.Decorate(silent, null, FingeringDisplay.KeyNotes)));
+    }
+
+    [Fact]
+    public void TheScoresAndTheUsersFingersShowOnEveryNoteAndOnlyOnce()
+    {
+        // The score fingers the second note twice (a substitution written as two marks); the user marks the third.
+        var xml = Measures(N("C", 4) + N("D", 4, 1, "<notations><technical><fingering>2</fingering><fingering>1</fingering></technical></notations>")
+            + N("E", 4) + N("F", 4));
+        var marks = new Dictionary<int, FingerMark> { [2] = new("E4", 4) };
+        var notes = Notes(Fingering.Decorate(xml, marks, FingeringDisplay.KeyNotes));
+        Assert.Equal(["1", "2", "4", null], notes.Select(n => FingerOf(n).Finger));
+        Assert.All(notes, n => Assert.True(n.Descendants("fingering").Count() <= 1));
+        Assert.Null(FingerOf(notes[1]).Color);
+        Assert.Null(FingerOf(notes[2]).Color);
     }
 
     [Fact]
