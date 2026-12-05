@@ -49,6 +49,8 @@ import pianocoach.practice.HistoryEntry
 import pianocoach.practice.Hotspots
 import pianocoach.practice.LadderRecord
 import pianocoach.practice.MeasureErrors
+import pianocoach.practice.Metronome
+import pianocoach.practice.MetronomePlan
 import pianocoach.practice.PracticeHistory
 import pianocoach.practice.PracticeReport
 import pianocoach.practice.PracticeSession
@@ -162,11 +164,15 @@ data class AppUiState(
     /** Bumped when History's "Practise these measures" starts practice, so History closes. */
     val historyPractised: Int = 0,
     val mode: PracticeMode = PracticeMode.WAIT,
-    /** Tempo mode: percent of the marked tempo (R6.1) and whether the metronome keeps clicking after the count-in. */
+    /** Tempo mode: percent of the marked tempo (R6.1). */
     val tempoPercent: Int = 100,
-    val metronome: Boolean = true,
-    /** Tempo mode: bars of count-in clicks before the first note, 0 for none (docs/ux.md "Practice settings"). */
-    val countInBars: Int = 1,
+    /**
+     * Metronome (R14), off by default: clicks through a tempo run, and a count-in before a wait-mode
+     * session's first pass. It applies at the next start.
+     */
+    val metronome: Boolean = false,
+    /** A wait-mode count-in under way: "Count-in 2/4" (R14.5). */
+    val countIn: String? = null,
     val tempoReport: TempoReport? = null,
     /** Tempo mode: the tempo ladder setting (R11), off by default; it applies at the next start. */
     val tempoLadder: Boolean = false,
@@ -274,11 +280,9 @@ class AppCore(
         /** How often a tempo run checks the clock for clicks and missed notes. */
         const val TEMPO_TICK_MS = 10L
 
-        /** Metronome clicks: high, short notes on the synth (accented first beat). */
+        /** Metronome clicks: high, short, quiet notes on the synth (accented first beat, R14.6). */
         const val CLICK_ACCENT = 96
         const val CLICK = 89
-
-        const val MAX_COUNT_IN_BARS = 2
 
         /** The score a history entry belongs to: bundled, imported and private pieces never share an id. */
         fun historyId(info: ScoreInfo) =
@@ -369,8 +373,12 @@ class AppCore(
     private var selection = 0
     private var viewport: Triple<Int, Int, Int>? = null
 
-    /** Beats in a bar of the prepared tempo run, for the metronome's accents. */
-    private var tempoBarBeats = 4
+    /** The count-in and metronome clicks of the prepared tempo run (R14). */
+    private var tempoPlan: MetronomePlan? = null
+
+    /** A wait-mode count-in is due before the session's first pass (R14.5), once the practice screen shows. */
+    private var waitCountInPending = false
+    private var waitCountInJob: Job? = null
 
     // The view's size and its Verovio scale at 100%; [viewport] is that at the current zoom.
     private var baseViewport: Triple<Int, Int, Int>? = null
@@ -1017,6 +1025,7 @@ class AppCore(
             )
         }
         if (to == Screen.PRACTICE && startDeferred && loaded != null) restartPractice()
+        if (to == Screen.PRACTICE) startWaitCountIn()
     }
 
     /** Back from the practice screen or a piece's detail to where it was opened, else Home. */
@@ -1057,6 +1066,9 @@ class AppCore(
     }
 
     private fun leavePractice() {
+        // A count-in cut short by leaving plays again on return, until a note is played.
+        if (waitCountInJob?.isActive == true) waitCountInPending = true
+        stopWaitCountIn()
         tapToken++
         _ui.update { it.copy(fingerPick = null) }
         pausedForPiano = false
@@ -1130,13 +1142,6 @@ class AppCore(
     fun setSection(section: Section?) {
         _ui.update { it.copy(section = section) }
         if (!practice.stepsUnderWay) restartPractice()
-    }
-
-    /** Count-in bars for tempo mode (0..[MAX_COUNT_IN_BARS]); applies to the next run. */
-    fun setCountIn(bars: Int) {
-        _ui.update { it.copy(countInBars = bars.coerceIn(0, MAX_COUNT_IN_BARS)) }
-        // A run already under way (even paused) keeps its count-in; the next run gets the new one.
-        if (_ui.value.mode == PracticeMode.TEMPO && tempo.view.value?.started != true) restartPractice()
     }
 
     /** A practice-screen shortcut; false when it does nothing now (so the key is not consumed). */
@@ -1281,6 +1286,8 @@ class AppCore(
     }
 
     fun restartPractice() {
+        stopWaitCountIn()
+        waitCountInPending = false
         saveStoppedPractice()
         stopDemo()
         ladderRun = null
@@ -1313,8 +1320,44 @@ class AppCore(
             val plan = if (s.handsInTurn) HandsPlan.of(score::events, s.section, s.goal) else null
             practice.start(events, s.section, s.goal, chunked = s.chunks, hands = plan)
             waitRun = s.selected?.let { info -> slot?.let { WaitRun(info, hands, s.section, s.goal, it) } }
+            waitCountInPending = s.metronome
         }
         follow(practiceEvent())
+        startWaitCountIn()
+    }
+
+    /**
+     * The wait-mode count-in (R14.5): one bar of clicks at the tempo setting before the session's first
+     * pass, on the practice screen. The cursor is ready meanwhile; a played note ends it.
+     */
+    private fun startWaitCountIn() {
+        val s = _ui.value
+        if (!waitCountInPending || s.screen != Screen.PRACTICE || s.mode != PracticeMode.WAIT || s.demoPlaying) return
+        val score = loaded ?: return
+        val events = sectionEvents().takeIf { it.isNotEmpty() } ?: return
+        if (practice.view.value == null) return
+        waitCountInPending = false
+        val plan = Metronome.plan(events, score.playedMeasures, score.tempoMap, s.tempoPercent)
+        _ui.update { it.copy(audioError = synth.start()) }
+        stopWaitCountIn()
+        waitCountInJob =
+            scope.launch {
+                try {
+                    plan.countIn.forEachIndexed { k, c ->
+                        _ui.update { it.copy(countIn = "Count-in ${k + 1}/${plan.countInBeats}") }
+                        click(accent = c.accent)
+                        delay(plan.beatMs.toLong())
+                    }
+                } finally {
+                    _ui.update { it.copy(countIn = null) }
+                }
+            }
+    }
+
+    private fun stopWaitCountIn() {
+        waitCountInJob?.cancel()
+        waitCountInJob = null
+        _ui.update { it.copy(countIn = null) }
     }
 
     fun setMode(mode: PracticeMode) {
@@ -1330,22 +1373,20 @@ class AppCore(
         first: ExpectedEvent,
         keepPrevious: Boolean = false,
     ) {
-        // Clicks per bar of the section's first measure: the count-in is whole bars of them and they set the accents.
-        val bar =
-            score.measureQuartersAt(first)?.let(TempoSession::countInFromQuarters)
-                ?: TempoSession.defaultCountIn(score.events(HandSelection.BOTH), first.measure)
-        tempoBarBeats = bar
+        val all = score.events(s.hands)
+        val inSection = s.section?.select(all)?.takeIf { it.isNotEmpty() } ?: all.dropWhile { it.quarter < first.quarter - 1e-9 }.ifEmpty { listOf(first) }
         val ladder = ladderRun?.ladder
         tempo.prepare(
-            score.events(s.hands),
+            all,
             s.section,
             score.tempoMap.first().bpm,
             ladder?.percent ?: s.tempoPercent,
-            bar * s.countInBars,
+            Metronome.countInBeats(inSection, score.playedMeasures),
             score.tempoMap,
             minPercent = if (ladder != null) 1 else TempoSession.MIN_PERCENT,
             keepPrevious = keepPrevious,
         )
+        tempoPlan = tempo.view.value?.let { Metronome.plan(inSection, score.playedMeasures, score.tempoMap, it.tempoPercent) }
         _ui.update { it.copy(ladder = ladder?.let { l -> LadderStatus(l.passes + 1, l.percent, l.step) }) }
     }
 
@@ -1486,21 +1527,25 @@ class AppCore(
         if (_ui.value.mode == PracticeMode.TEMPO) restartPractice()
     }
 
+    /** The metronome setting (R14); it applies at the next start or the next count-in of a ladder. */
     fun setMetronome(on: Boolean) {
         _ui.update { it.copy(metronome = on) }
     }
 
     /**
-     * Starts the prepared tempo run: count-in clicks, then the metronome if it is on, all through
-     * the synth. Clicks never affect grading (R6.3). A synth that cannot start is shown, but the run
-     * still starts so it can be played with the visual count-in.
+     * Starts the prepared tempo run: one bar of count-in clicks, then the metronome if it is on, all
+     * through the synth (R14.3, R14.4). Clicks never affect grading. A synth that cannot start is shown,
+     * but the run still starts so it can be played with the visual count-in.
      */
     fun startTempo() {
         val s = _ui.value
         if (s.mode != PracticeMode.TEMPO || s.demoPlaying) return
         val v = tempo.view.value ?: return
         if (v.started) return
-        val bar = tempoBarBeats.coerceAtLeast(1)
+        val plan = tempoPlan
+        val clicks =
+            plan?.countIn.orEmpty().map { it.timeMs to it.accent } +
+                (if (s.metronome) plan?.clicks.orEmpty().map { it.timeMs to it.accent } else emptyList())
         _ui.update { it.copy(audioError = synth.start(), tempoReport = null) }
         tempo.begin()
         stopTempoTicker()
@@ -1517,12 +1562,9 @@ class AppCore(
                         val now = tempo.view.value ?: break
                         if (now.finished) break
                         val song = tempo.songTime() ?: break
-                        while (click * v.beatMs <= song) {
+                        while (click < clicks.size && clicks[click].first <= song) {
                             // A click more than a moment late (the app was busy) is skipped, not played late.
-                            if ((click < v.countInBeats || _ui.value.metronome) && song - click * v.beatMs < 60) {
-                                // The first beat of each bar, counted from the count-in's first click.
-                                click(accent = (click - v.countInBeats).mod(bar) == 0)
-                            }
+                            if (song - clicks[click].first < 60) click(accent = clicks[click].second)
                             click++
                         }
                         delay(TEMPO_TICK_MS)
@@ -1540,7 +1582,8 @@ class AppCore(
 
     private fun click(accent: Boolean) {
         val pitch = if (accent) CLICK_ACCENT else CLICK
-        synth.noteOn(pitch, if (accent) 110 else 75)
+        // Clearly softer than the piano (R14.6).
+        synth.noteOn(pitch, if (accent) 64 else 44)
         scope.launch {
             delay(40)
             synth.noteOff(pitch)
@@ -1597,7 +1640,16 @@ class AppCore(
 
     private fun onKey(key: KeyEvent) {
         if (_ui.value.demoPlaying) return
-        if (_ui.value.mode == PracticeMode.TEMPO) tempo.onKey(key) else practice.onKey(key)
+        if (_ui.value.mode == PracticeMode.TEMPO) {
+            tempo.onKey(key)
+        } else {
+            // A played note ends the count-in and is graded as usual (R14.5).
+            if (key is KeyEvent.Played) {
+                waitCountInPending = false
+                stopWaitCountIn()
+            }
+            practice.onKey(key)
+        }
     }
 
     fun setDemoTempo(factor: Double) {
@@ -1643,6 +1695,7 @@ class AppCore(
         }
         // A tempo run cannot wait for the demo: it is set back to its start.
         if (s.mode == PracticeMode.TEMPO && tempo.view.value?.started == true) restartPractice()
+        stopWaitCountIn()
         val token = ++demoToken
         demoWasPaused = practice.view.value?.paused == true
         practice.pause()
