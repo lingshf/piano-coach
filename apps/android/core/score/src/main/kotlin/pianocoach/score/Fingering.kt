@@ -264,7 +264,7 @@ object Fingering {
                                 }
                             val info = NoteInfo(el, index.getValue(el), pitchName(pitch), hand, diatonic(pitch), isFingerable(el))
                             all += info
-                            if (el.kid("grace") == null) sounding.getValue(hand) += longArrayOf(onset, onset + duration(el))
+                            if (el.kid("grace") == null && el.kid("cue") == null) sounding.getValue(hand) += longArrayOf(onset, onset + duration(el))
                             if (info.fingerable) {
                                 val ev = events.getValue(hand).getOrPut(onset) { HandEvent(onset) }
                                 ev.notes += info
