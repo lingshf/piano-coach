@@ -351,71 +351,74 @@ private struct PageCanvas: View, Equatable {
 
     var body: some View {
         let height = page.viewBox.height * scale
-        Canvas { context, _ in
-            context.scaleBy(x: scale, y: scale)
-            for item in page.items {
-                let color: Color
-                if let id = item.noteID, matched.contains(id) {
-                    color = .green
-                } else if let id = item.noteID, highlighted.contains(id) {
-                    color = highlightColor
-                } else if let id = item.fingeringID, FingeringMEI.isSuggestion(id) {
-                    // A suggested finger is drawn lighter than the score's own or the player's.
-                    color = .secondary
-                } else {
-                    color = .primary
+        // The page is drawn once; only the coloured notes are drawn again over it when the highlight moves, so
+        // a fast demo does not redraw thousands of shapes for every note.
+        PageInk(page: page, scale: scale)
+            .equatable()
+            .overlay {
+                if !highlighted.isEmpty || !matched.isEmpty {
+                    Canvas { context, _ in
+                        context.scaleBy(x: scale, y: scale)
+                        for item in page.items {
+                            guard let id = item.noteID else { continue }
+                            if matched.contains(id) {
+                                PageInk.draw(item, in: &context, color: .green)
+                            } else if highlighted.contains(id) {
+                                PageInk.draw(item, in: &context, color: highlightColor)
+                            }
+                        }
+                    }
+                    .allowsHitTesting(false)
                 }
-                draw(item, in: &context, color: color)
             }
-        }
-        .frame(width: width, height: height)
-        .accessibilityHidden(true)
-        .modifier(NoteTaps(page: page, scale: scale, system: follow?.system, onNoteTap: onNoteTap))
-        .background(alignment: .topLeading) {
-            // The current system's whole extent (everything above and below its staves), for UI tests.
-            if let follow {
-                Rectangle()
-                    .fill(highlightColor.opacity(0.001))
-                    .frame(width: follow.system.width * scale, height: follow.system.height * scale)
-                    .offset(x: follow.system.minX * scale, y: follow.system.minY * scale)
-                    .accessibilityElement()
-                    .accessibilityLabel("Current system")
-                    .accessibilityIdentifier("currentSystem")
+            .frame(width: width, height: height)
+            .accessibilityHidden(true)
+            .modifier(NoteTaps(page: page, scale: scale, system: follow?.system, onNoteTap: onNoteTap))
+            .background(alignment: .topLeading) {
+                // The current system's whole extent (everything above and below its staves), for UI tests.
+                if let follow {
+                    Rectangle()
+                        .fill(highlightColor.opacity(0.001))
+                        .frame(width: follow.system.width * scale, height: follow.system.height * scale)
+                        .offset(x: follow.system.minX * scale, y: follow.system.minY * scale)
+                        .accessibilityElement()
+                        .accessibilityLabel("Current system")
+                        .accessibilityIdentifier("currentSystem")
+                }
             }
-        }
-        .background(alignment: .topLeading) {
-            if let follow {
-                RoundedRectangle(cornerRadius: 6)
-                    .fill(highlightColor.opacity(0.07))
-                    .stroke(highlightColor.opacity(0.35), lineWidth: 1)
-                    .frame(width: follow.highlight.width * scale + 8, height: follow.highlight.height * scale + 8)
-                    .offset(x: follow.highlight.minX * scale - 4, y: follow.highlight.minY * scale - 4)
-                    .accessibilityElement()
-                    .accessibilityIdentifier("currentMeasure")
-                    .accessibilityLabel("\(measureNumber.map { "Measure \($0)" } ?? "Measure"), page \(pageNumber)")
-                    .accessibilityValue(following ? "Following" : "Not following")
+            .background(alignment: .topLeading) {
+                if let follow {
+                    RoundedRectangle(cornerRadius: 6)
+                        .fill(highlightColor.opacity(0.07))
+                        .stroke(highlightColor.opacity(0.35), lineWidth: 1)
+                        .frame(width: follow.highlight.width * scale + 8, height: follow.highlight.height * scale + 8)
+                        .offset(x: follow.highlight.minX * scale - 4, y: follow.highlight.minY * scale - 4)
+                        .accessibilityElement()
+                        .accessibilityIdentifier("currentMeasure")
+                        .accessibilityLabel("\(measureNumber.map { "Measure \($0)" } ?? "Measure"), page \(pageNumber)")
+                        .accessibilityValue(following ? "Following" : "Not following")
+                }
             }
-        }
-        .background(alignment: .topLeading) {
-            ForEach(Array(tintedBoxes.enumerated()), id: \.offset) { _, box in
-                RoundedRectangle(cornerRadius: 6)
-                    .fill(Self.hotspotColor.opacity(0.14))
-                    .frame(width: box.width * scale + 8, height: box.height * scale + 8)
-                    .offset(x: box.minX * scale - 4, y: box.minY * scale - 4)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
+            .background(alignment: .topLeading) {
+                ForEach(Array(tintedBoxes.enumerated()), id: \.offset) { _, box in
+                    RoundedRectangle(cornerRadius: 6)
+                        .fill(Self.hotspotColor.opacity(0.14))
+                        .frame(width: box.width * scale + 8, height: box.height * scale + 8)
+                        .offset(x: box.minX * scale - 4, y: box.minY * scale - 4)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
             }
-        }
-        .overlay(alignment: .topLeading) {
-            if let cursor = cursorRect {
-                RoundedRectangle(cornerRadius: 4)
-                    .fill(highlightColor.opacity(0.15))
-                    .frame(width: cursor.width * scale + 12, height: cursor.height * scale + 12)
-                    .offset(x: cursor.minX * scale - 6, y: cursor.minY * scale - 6)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
+            .overlay(alignment: .topLeading) {
+                if let cursor = cursorRect {
+                    RoundedRectangle(cornerRadius: 4)
+                        .fill(highlightColor.opacity(0.15))
+                        .frame(width: cursor.width * scale + 12, height: cursor.height * scale + 12)
+                        .offset(x: cursor.minX * scale - 6, y: cursor.minY * scale - 6)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
             }
-        }
     }
 
     private var cursorRect: Rect? {
@@ -426,7 +429,29 @@ private struct PageCanvas: View, Equatable {
         }
         return result
     }
-    private func draw(_ item: DisplayItem, in context: inout GraphicsContext, color: Color) {
+}
+
+/// A page's notation in its plain colours. Equal for the same page and size, so it is drawn once.
+private struct PageInk: View, Equatable {
+    let page: ScorePage
+    let scale: Double
+
+    nonisolated static func == (a: PageInk, b: PageInk) -> Bool {
+        a.page.id == b.page.id && a.scale == b.scale
+    }
+
+    var body: some View {
+        Canvas { context, _ in
+            context.scaleBy(x: scale, y: scale)
+            for item in page.items {
+                // A suggested finger is drawn lighter than the score's own or the player's.
+                let suggestion = item.fingeringID.map(FingeringMEI.isSuggestion) ?? false
+                Self.draw(item, in: &context, color: suggestion ? .secondary : .primary)
+            }
+        }
+    }
+
+    static func draw(_ item: DisplayItem, in context: inout GraphicsContext, color: Color) {
         switch item.content {
         case .shape(let elements, let fill, let strokeWidth):
             let path = Path(elements)
