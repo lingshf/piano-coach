@@ -11,6 +11,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import pianocoach.score.ExpectedEvent
 import pianocoach.score.HandSelection
 import pianocoach.score.PlayedMeasure
 import pianocoach.score.TempoPoint
@@ -74,5 +75,14 @@ class MetronomeFixtureTest {
                 assertEquals("$id clicks[$k]", w.getValue("accent").jsonPrimitive.boolean, c.accent)
             }
         }
+    }
+
+    @Test
+    fun aSectionOfOnlyThePickupDoesNotBorrowTheNextBar() {
+        // R14.1/R14.2: the next measure stands in for a pickup only inside the section's played range.
+        val measures = listOf(PlayedMeasure(0, 1, 0.0, 1.0), PlayedMeasure(1, 1, 1.0, 3.0))
+        val pickup = listOf(ExpectedEvent(0, 1.0, listOf(67), quarter = 0.0))
+        assertEquals(2, Metronome.countInBeats(pickup, measures))
+        assertEquals(3, Metronome.countInBeats(pickup + ExpectedEvent(1, 1.0, listOf(72), quarter = 1.0), measures))
     }
 }
