@@ -22,7 +22,8 @@ Display and the practice ⋯ menu) has three choices:
   (below).
 - **All:** the user's and the score's fingers, and a suggestion on every other note that gets one.
 
-An app that stored the former on/off switch reads on as Key notes and off as Off. A note shows at most one finger: the
+The user's own marks and the score's own fingering show with Key notes and All, never with Off. An app that stored
+the former on/off switch reads "on" as Key notes and "off" as Off. A note shows at most one finger: the
 score's own fingering is drawn once, not again beside the app's.
 
 **Key notes** are a display filter over the suggestions; the rules below do not change. Per hand, over the hand's
@@ -30,15 +31,16 @@ events (below) that have a suggestion, in onset order, an event is a key event w
 
 1. it is the first such event of the hand in its part;
 2. it starts a phrase: one of its notes starts a slur (`<notations><slur type="start"/>`);
-3. it follows a rest: no note of the hand sounds between the end of the hand's earlier notes (tied continuations
-   included) and its onset. Rests, grace notes and cue notes are silent: they never count as sounding;
-4. it starts a new hand position: its thumb position differs from the previous such event's. The thumb position is
+3. it follows a rest: the latest end of the hand's earlier sounding notes (tied continuations included) is earlier
+   than its onset. Rests, grace notes and cue notes (pitched or not) never sound;
+4. it starts a new hand position: its thumb anchor moves (a thumb under, a crossover or a shift), that is, its thumb
+   position differs from the previous such event's. The thumb position is
    `T = d − (finger − 1)` of the event's lowest note in mirrored `d` (the thumb end of a chord). It changes exactly
    where the rules start a new position, where a scale run passes the thumb under or crosses over, and where a
    chord lies elsewhere.
 
-A key event shows one suggestion: its top note for the right hand, its bottom note for the left hand (with equal
-pitches, the first in note order), never every chord tone.
+A key event shows one suggestion, on its outer note: the top note for the right hand, the bottom note for the left
+hand (with equal pitches, the first in note order), never every chord tone.
 
 ## Note index and pitch
 
