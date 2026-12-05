@@ -19,7 +19,7 @@ struct ReportSummarySection: View {
                     bestNote(best)
                 }
                 HStack(spacing: 0) {
-                    metric("Time", Duration.milliseconds(elapsedMs).formatted(.time(pattern: .minuteSecond)))
+                    metric("Time", ClockText.of(ms: elapsedMs))
                         .accessibilityIdentifier("reportTime")
                     Divider().frame(height: 36)
                     metric("Accuracy", accuracy.formatted(.percent.precision(.fractionLength(0))))
