@@ -8,8 +8,10 @@ import Testing
 @Suite("R12 chunk session")
 struct ChunkSessionTests {
     /// Four measures of two single-note events each (pitches 60–67): two chunks, three steps.
-    static let events = (0..<8).map {
-        ExpectedEvent(quarter: Double($0), measure: $0 / 2 + 1, beat: Double($0 % 2 * 2 + 1), pitches: [UInt8(60 + $0)])
+    static let events: [ExpectedEvent] = (0..<8).map { (index: Int) -> ExpectedEvent in
+        let beat = Double(index % 2 * 2 + 1)
+        let pitch = UInt8(60 + index)
+        return ExpectedEvent(quarter: Double(index), measure: index / 2 + 1, beat: beat, pitches: [pitch])
     }
     static let wrongPitch: UInt8 = 100
 
@@ -54,7 +56,8 @@ struct ChunkSessionTests {
     /// event (R12.3–4, R12.7). The report covers every pass of every step (R12.8).
     @Test func aSessionPlaysThroughItsStepsAndReportsEveryPass() throws {
         var session = try ChunkSession(events: Self.events, goal: 1)
-        #expect(session.plan.steps.count == 3 && session.plan.steps.map(\.needed) == [1, 1, 1])
+        let needed: [Int] = session.plan.steps.map { $0.needed }
+        #expect(needed == [1, 1, 1])
         #expect(PracticeProgress.chunks(session) == "Chunk 1 of 3 · m. 1–2 · Pass 1")
         #expect(session.step.events == Array(Self.events[0...3]))
         var time: Int64 = 1_000
@@ -76,7 +79,8 @@ struct ChunkSessionTests {
         #expect(report.totalEvents == 8 && report.completedEvents == 4 + 4 + 4 + 8)
         #expect(report.firstTryEvents == 19 && report.wrongNoteCount == 1)
         #expect(report.goalReached && report.finished && report.streak == 1)
-        #expect(report.passes.map(\.clean) == [true, false, true, true])
+        let clean: [Bool] = report.passes.map { $0.clean }
+        #expect(clean == [true, false, true, true])
         // The wrong note was on session pass 2, the section's event 4 (the first of measure 3).
         #expect(report.wrongNotes.map { [$0.pass, $0.event, $0.measure] } == [[2, 4, 3]])
         #expect(report.measureErrors == [MeasureErrors(measure: 3, errors: 1)])
@@ -121,7 +125,8 @@ struct ChunkSessionTests {
         session.restart()
         #expect(PracticeProgress.chunks(session) == "Chunk 1 of 3 · m. 1–2 · Pass 1")
         #expect(session.report(atMs: time).passes.isEmpty && session.report(atMs: time).completedEvents == 0)
-        #expect(session.record.steps == [.init(step: 1, from: 1, to: 2, passes: 0, cleanPasses: 0)])
+        let first = ChunkProgress.StepRecord(step: 1, from: 1, to: 2, passes: 0, cleanPasses: 0)
+        #expect(session.record.steps == [first])
     }
 
     @Test func aSessionNeedsNotesAndAGoal() {
