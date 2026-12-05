@@ -240,11 +240,15 @@ exactly the R1 events (checked against every `fixtures/expected` file); R8 adds 
    sounds at a performance quarter, a note of another voice on the same staff, at the same quarter and the same MIDI
    pitch, is part of the held note and not struck when either:
    - it has `print-object="no"` or `<notehead>none</notehead>`; or
-   - it is drawn on the tie end's notehead: both notes have `default-x` and the values differ by at most 0.5, or
-     neither has `default-x`.
+   - it is drawn on the tie end's notehead: its effective x, `default-x` + `relative-x` (each 0 when absent), is
+     within 0.5 tenths of the tie end's.
 
-   Otherwise, including when only one of the two has `default-x`, it is a separate notehead and is struck. The rule
-   only removes that note: the onset's other notes still form the event.
+   When neither note has `default-x`, both effective x values are usually 0 and the note is not struck. This is a
+   product fallback, not layout evidence: when the layout is unknown, wait mode should not block on re-striking a
+   held key.
+
+   Otherwise it is a separate notehead and is struck, for example when `relative-x` moves either head more than
+   0.5 tenths from the other. The rule only removes that note: the onset's other notes still form the event.
 5. **Measures list.** `measures` lists the played measures in performance order: `{measure, occurrence, quarter,
    length}`. Platforms use it for following and page turning (R8.11).
 6. Quarters and beats compare within 1e-6.
@@ -281,7 +285,7 @@ Fixtures: `fixtures/complex/` (see its README). `expected/` from the hand-writte
 trill, grace note, tie, arpeggio, left-hand mordent, pedal; `synthetic-single-staff`: one-staff piano among three
 parts, pickup, `times="3"` repeat, D.C. al Fine) and public-domain scores; `synthetic-nested-repeats`: a repeat nested in a repeat with a volta, a repeat
 with no forward mark, a grace chord, a piano part that changes from one staff to two before a two-staff organ part)
-and public-domain scores; `ties/` (R8.4 shared tie ends: hidden, same `default-x`, no `default-x`, and two separate noteheads that stay struck); `rejected/` (R8.3 step 4: each score must be rejected; `rejected.json` lists the
+and public-domain scores; `ties/` (R8.4 shared tie ends: hidden, same `default-x`, no `default-x`, and separate noteheads that stay struck, including one moved by `relative-x`); `rejected/` (R8.3 step 4: each score must be rejected; `rejected.json` lists the
 reference reason, wording not compared); `practice/` (R8.8, R8.10) and `tempo/` (R8.9). Each practice and tempo file names its `score` and `hands`; `expected` is the full event list for that
 selection and the optional `section` selects from it.
 
