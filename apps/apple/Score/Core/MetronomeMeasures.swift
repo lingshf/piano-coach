@@ -13,7 +13,7 @@ extension PerformanceScore {
 extension ExpectedEventBuilder {
     /// A plain score's measures for the count-in and metronome (R14.1), one occurrence each: where each
     /// measure starts in the timemap and how long it is, to the next measure's start or, for the last one,
-    /// its written meter (as `measureQuarters`). Measures of unknown length are left out.
+    /// its written meter. Measures of unknown length are left out.
     public static func metronomeMeasures(timemap: [TimemapEntry], mei: MEIIndex) -> [MetronomePlan.Measure] {
         var seen: Set<Int> = []
         var starts: [(measure: Int, quarter: Double)] = []

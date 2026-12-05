@@ -28,10 +28,12 @@ public struct PracticeSettings: Sendable, Equatable, Codable {
     public var metronome: Bool
     /// Wait mode's goal: clean passes in a row, within `goalRange`.
     public var goal: Int
+    /// Tempo mode builds the section up to the tempo in steps (R11); no effect in wait mode.
+    public var tempoLadder: Bool
 
     public init(
         hands: HandSelection = .both, section: Section? = nil, mode: Mode = .wait, tempoPercent: Int = 100,
-        metronome: Bool = false, goal: Int = PracticeSession.defaultGoal
+        metronome: Bool = false, goal: Int = PracticeSession.defaultGoal, tempoLadder: Bool = false
     ) {
         self.hands = hands
         self.section = section
@@ -39,23 +41,7 @@ public struct PracticeSettings: Sendable, Equatable, Codable {
         self.tempoPercent = tempoPercent
         self.metronome = metronome
         self.goal = goal
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case hands, section, mode, tempoPercent, metronome, goal
-    }
-
-    /// Settings stored before R14 decode with the metronome off; other unknown keys, such as an old count-in
-    /// choice, are ignored.
-    public init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.init(
-            hands: try container.decode(HandSelection.self, forKey: .hands),
-            section: try container.decodeIfPresent(Section.self, forKey: .section),
-            mode: try container.decode(Mode.self, forKey: .mode),
-            tempoPercent: try container.decode(Int.self, forKey: .tempoPercent),
-            metronome: try container.decodeIfPresent(Bool.self, forKey: .metronome) ?? false,
-            goal: try container.decode(Int.self, forKey: .goal))
+        self.tempoLadder = tempoLadder
     }
 
     /// The tempo preset in use, or `nil` for a custom tempo.
@@ -63,10 +49,16 @@ public struct PracticeSettings: Sendable, Equatable, Codable {
         Self.tempoPresets.contains(tempoPercent) ? tempoPercent : nil
     }
 
-    /// The settings in a few words, e.g. "Right · 75 % · m. 5–12" (tempo mode) or "Both · Wait" (wait mode,
-    /// whole piece). The practice screen's summary chip shows the same text.
+    /// The tempo ladder runs: it is on and the mode is tempo (R11).
+    public var laddering: Bool { mode == .tempo && tempoLadder }
+
+    /// The settings in a few words, e.g. "Right · 75 % · m. 5–12" (tempo mode), "Right · 75 % · Ladder" (tempo
+    /// ladder) or "Both · Wait" (wait mode, whole piece). The practice screen's summary chip shows the same text.
     public var summary: String {
         var parts = [Self.handsTitle(hands), mode == .tempo ? "\(tempoPercent) %" : "Wait"]
+        if laddering {
+            parts.append("Ladder")
+        }
         if let section {
             parts.append(Self.measuresTitle(section))
         }
@@ -102,6 +94,26 @@ public struct PracticeSettings: Sendable, Equatable, Codable {
 
     private static func clamp(_ value: Int, to range: ClosedRange<Int>) -> Int {
         min(range.upperBound, max(range.lowerBound, value))
+    }
+}
+
+extension PracticeSettings {
+    enum CodingKeys: String, CodingKey {
+        case hands, section, mode, tempoPercent, metronome, goal, tempoLadder
+    }
+
+    /// Settings stored before the tempo ladder (R11) have no `tempoLadder`: it is off. Those stored before R14 have
+    /// no `metronome`: it is off too. Other unknown keys, such as an old count-in choice, are ignored.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            hands: try container.decode(HandSelection.self, forKey: .hands),
+            section: try container.decodeIfPresent(Section.self, forKey: .section),
+            mode: try container.decode(Mode.self, forKey: .mode),
+            tempoPercent: try container.decode(Int.self, forKey: .tempoPercent),
+            metronome: try container.decodeIfPresent(Bool.self, forKey: .metronome) ?? false,
+            goal: try container.decode(Int.self, forKey: .goal),
+            tempoLadder: try container.decodeIfPresent(Bool.self, forKey: .tempoLadder) ?? false)
     }
 }
 

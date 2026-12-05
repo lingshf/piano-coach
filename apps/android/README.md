@@ -79,7 +79,8 @@ D.C./D.S. al Fine/Coda are expanded, so a repeated measure is played (and graded
 round. A section runs from measure **from** at the chosen **pass** (shown when that measure is
 played more than once; 1 = its first time) to the first **to** after it, so a section can cross a
 repeat. Grace notes and ornaments are never required; an arpeggiated chord is one event whose
-notes may come in any order. The tempo follows every tempo change in the score (a tempo map), and
+notes may come in any order. A tied note is held, not struck again, and so is another voice's note
+hidden under or drawn on its tie end (R8.4); a separate notehead at that pitch is struck. The tempo follows every tempo change in the score (a tempo map), and
 the demo plays silent measures and trailing rests to the end of the section.
 
 The expected notes, measures and tempo are read from the MusicXML itself; Verovio only engraves
@@ -144,7 +145,13 @@ hand below, per [docs/fingering.md](../../docs/fingering.md). Each note shows, i
 precedence: your own mark, the score's `<fingering>`, or a suggestion from the shared rules
 (drawn in grey). Fingering is guidance only and never graded.
 
-- It is shown by default; switch it in **Settings › Display › Fingering** or the practice ⋯ menu.
+- **Display fingering** (Settings › Display, or the practice ⋯ menu) is **Off**, **Key notes**
+  (default) or **All**. Your marks and the score's own fingering show unless it is Off. With Key
+  notes a grey suggestion is drawn only at the hand's first note, the first note after a rest (a
+  gap in that hand; unplayed cue notes count as silence) or at
+  a slur start, and where the hand position moves (thumb-under, crossover, shift). A chord gets
+  one number, on its outer note. All puts a suggestion on every note. The earlier on/off switch
+  reads as Off, or Key notes when it was on.
   The switch survives restarts and changing it keeps practice where it is.
 - On the practice screen, tap a note head (outside the demo) to open **Finger for …**: pick 1–5,
   **No finger** to hide it, or **Use the score's or suggested finger** to remove your mark.

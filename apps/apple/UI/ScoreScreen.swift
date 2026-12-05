@@ -193,10 +193,15 @@ struct ScoreScreen: View {
                     ?? String(localized: "The piano disconnected. Demo paused; Play continues on this device."))
         }
         .onChange(of: tempo.session?.isFinished) { _, finished in
-            if finished == true {
+            guard finished == true else { return }
+            if tempo.ladder != nil {
+                // The next pass starts at once (R11.2); the session is saved when the ladder finishes.
+                guard !tempo.finishLadderPass() else { return }
+                saveLadderHistory()
+            } else {
                 saveTempoHistory()
-                showTempoReport = true
             }
+            showTempoReport = true
         }
         .onChange(of: midi.connection) { _, connection in
             // A script belongs to the input it was started on.
@@ -221,6 +226,7 @@ struct ScoreScreen: View {
         .onDisappear {
             fakePiano.stop()
             demo.stop()
+            saveRunningLadder()
             tempo.stop()
             midi.onNotes = nil
             midi.onDelivered = nil
@@ -248,9 +254,9 @@ struct ScoreScreen: View {
                 leaveAfterReport()
             },
             content: {
-                if let report = tempo.endedReport ?? tempo.liveReport {
+                if let report = tempo.shownReport {
                     TempoReportView(
-                        report: report, best: reportBest,
+                        report: report, ladderSummary: tempo.ladder?.record?.summary, best: reportBest,
                         completion: reportCompletion { ReportFocus(report: report, hands: $0, events: $1) })
                 }
             })
@@ -664,6 +670,9 @@ struct ScoreScreen: View {
             return PracticeProgress.demo(measure: demo.currentMeasureID.flatMap { score?.mei.measureNumberByID[$0] })
         }
         if let session = tempo.session {
+            if let ladder = tempo.ladder {
+                return PracticeProgress.ladder(ladder)
+            }
             return PracticeProgress.tempo(bpm: session.bpm, measure: tempo.currentEvent?.measure)
         }
         if let session = practice.session {
@@ -926,7 +935,8 @@ struct ScoreScreen: View {
                 Button("Play this piece (1 wrong note)") { playFakePiece(wrongNote: true) }
                 Button("Play this piece") { playFakePiece(wrongNote: false) }
                 if tempo.enabled {
-                    Button("Play this piece in time (1 wrong note)") { playFakePieceInTime() }
+                    Button("Play this piece in time (1 wrong note)") { playFakePieceInTime(wrongNote: true) }
+                    Button("Play this piece in time") { playFakePieceInTime(wrongNote: false) }
                 }
                 // Repeated, so it is still playing however long the next steps take (A14b).
                 Button("Play this piece slowly") { playFakePiece(wrongNote: false, gapMs: 1500, repeats: 8) }
@@ -1013,21 +1023,33 @@ struct ScoreScreen: View {
                 wrongBefore: wrongNote ? min(1, chords.count - 1) : nil))
     }
 
-    /// Starts tempo practice from the script's `start` step and plays every event at its due time.
-    private func playFakePieceInTime() {
+    /// Starts tempo practice from the script's `start` step and plays every event at its due time. In a running
+    /// ladder session the `start` restarts the current pass, so the script plays it at the step's tempo.
+    private func playFakePieceInTime(wrongNote: Bool) {
+        let ladderStep = tempo.ladderRunning || tempo.ladderEnabled
+        let percent =
+            tempo.ladderRunning
+            ? tempo.runPercent
+            : tempo.ladderEnabled
+                ? LadderSession(target: tempo.tempoPercent, startStep: ladderStartStep).percent : tempo.tempoPercent
         guard let score,
             let plan = try? TempoController.plan(
-                score: score, hands: practice.hands, section: practice.section, tempoPercent: tempo.tempoPercent)
+                score: score, hands: practice.hands, section: practice.section, tempoPercent: percent,
+                ladderStep: ladderStep)
         else { return }
         let chords = plan.events.map(\.pitches)
         fakePiano.play(
-            .inTime(name: "this piece in time", chords: chords, dueMs: plan.due, wrongBefore: min(1, chords.count - 1)))
+            .inTime(
+                name: "this piece in time", chords: chords, dueMs: plan.due,
+                wrongBefore: wrongNote ? min(1, chords.count - 1) : nil))
     }
 
     private func handleFakeControl(_ action: FakePianoScript.Action) {
         switch action {
         case .start:
-            if tempo.enabled || practice.session == nil {
+            if tempo.ladderRunning {
+                tempo.restart()
+            } else if tempo.enabled || practice.session == nil {
                 startPractice()
             }
         case .pause:
@@ -1061,6 +1083,7 @@ struct ScoreScreen: View {
         practice.goal = settings.goal
         tempo.enabled = settings.mode == .tempo
         tempo.tempoPercent = settings.tempoPercent
+        tempo.ladderEnabled = settings.tempoLadder
         tempo.metronome = settings.metronome
     }
 
@@ -1068,7 +1091,8 @@ struct ScoreScreen: View {
     private var currentSettings: PracticeSettings {
         PracticeSettings(
             hands: practice.hands, section: practice.section, mode: tempo.enabled ? .tempo : .wait,
-            tempoPercent: tempo.tempoPercent, metronome: tempo.metronome, goal: practice.goal)
+            tempoPercent: tempo.tempoPercent, metronome: tempo.metronome, goal: practice.goal,
+            tempoLadder: tempo.ladderEnabled)
     }
 
     /// The chip's card edits the settings of the next pass.
@@ -1091,9 +1115,10 @@ struct ScoreScreen: View {
         showSettings = true
     }
 
-    /// Restart begins the pass again; with changed settings it starts a new session with them.
+    /// Restart begins the pass again; with changed settings, or after a finished tempo ladder, it starts a new
+    /// session.
     private func restartPractice() {
-        if settingsChanged {
+        if settingsChanged || tempo.ladder?.finished == true {
             startPractice()
         } else if tempo.isActive {
             tempo.restart()
@@ -1171,6 +1196,8 @@ struct ScoreScreen: View {
     /// `countsIn` is false (a later pass, R14.5).
     private func startPractice(countsIn: Bool = true) {
         guard let score else { return }
+        // A ladder session being replaced keeps its finished passes (R11.4).
+        saveRunningLadder()
         following = true
         hotspotTint = []
         started = (
@@ -1182,9 +1209,11 @@ struct ScoreScreen: View {
         if tempo.enabled {
             practice.stop()
             tempo.clickOutput = sampler
-            tempo.start(score: score, hands: practice.hands, section: practice.section)
+            tempo.start(
+                score: score, hands: practice.hands, section: practice.section, ladderStartStep: ladderStartStep)
         } else {
             tempo.stop()
+            tempo.clearEndedReport()
             practice.clickOutput = sampler
             practice.start(score: score, countIn: countsIn ? waitCountIn() : nil)
         }
@@ -1245,10 +1274,15 @@ struct ScoreScreen: View {
         dismiss()
     }
 
-    /// Ends a running session; one ended after at least one pass is saved (R9.1) and shows its report.
+    /// Ends a running session; one ended after at least one pass is saved (R9.1) and shows its report. A tempo
+    /// ladder discards the pass in progress and keeps the finished ones (R11.4).
     private func endPractice() {
         if tempo.isActive {
+            let laddering = tempo.ladder != nil
             showTempoReport = tempo.end()
+            if laddering, showTempoReport {
+                saveLadderHistory()
+            }
             return
         }
         let running = practice.session.map { !$0.isFinished } ?? false
@@ -1281,6 +1315,28 @@ struct ScoreScreen: View {
     private func save(_ entry: HistoryEntry) {
         reportBest = ReportBest(stars: Stars.of(entry), earlier: history.entries, scoreId: entry.scoreId)
         history.add(entry)
+    }
+
+    /// A tempo-ladder session with at least one finished pass, summed over its passes with its `ladder` (R11.7).
+    private func saveLadderHistory() {
+        reportBest = nil
+        guard let started, let ladder = tempo.ladder, let report = ladder.report,
+            let entry = PracticeHistory.entry(
+                id: UUID().uuidString, context: started.context, tempoPercent: started.tempoPercent, report: report,
+                ladder: ladder.record, finishedAtMs: Self.nowMs())
+        else { return }
+        save(entry)
+    }
+
+    /// Saves a ladder session left while running (a new start, leaving the screen): its finished passes are kept.
+    private func saveRunningLadder() {
+        guard tempo.ladderRunning else { return }
+        saveLadderHistory()
+    }
+
+    /// The step a new ladder session of this piece starts on: the latest saved ladder's end step (R11.5).
+    private var ladderStartStep: Int {
+        PracticeHistory.ladderStartStep(in: history.entries, scoreId: file.id)
     }
 
     private static func nowMs() -> Int64 { Int64((Date().timeIntervalSince1970 * 1000).rounded()) }

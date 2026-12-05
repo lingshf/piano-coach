@@ -124,17 +124,17 @@ struct TempoFixtureTests {
 
 @Suite("R6 tempo setup")
 struct TempoSetupTests {
-    @Test func clampsTempoAndDerivesCountInFromFirstMeasure() throws {
-        // 3/4: the first measure holds three quarters.
+    @Test func clampsTempoAndCountsInFourWithoutMeasures() throws {
+        // The R14.2 count-in needs the score's measures (`MetronomePlan`); without them it is 4 quarters.
         let events = [
             ExpectedEvent(quarter: 0, measure: 1, beat: 1, pitches: [60]),
             ExpectedEvent(quarter: 3, measure: 2, beat: 1, pitches: [62]),
         ]
         let slow = try TempoSession(events: events, markedBpm: 100, tempoPercent: 10)
-        #expect(slow.tempoPercent == 50 && slow.bpm == 50 && slow.countInBeats == 3)
-        #expect(slow.due == [3600.0, 7200.0])
-        #expect(slow.countInClicks == [0, 1200, 2400])
+        #expect(slow.tempoPercent == 50 && slow.bpm == 50 && slow.countInBeats == 4)
+        #expect(slow.due == [4800.0, 8400.0])
         #expect(try TempoSession(events: events, tempoPercent: 500).tempoPercent == 120)
+        #expect(try TempoSession(events: events, countInBeats: 3).countInBeats == 3)
     }
 
     @Test func updateMissesExpiredEventsAndAdvancesTheCursor() throws {
@@ -182,30 +182,6 @@ struct TempoSetupTests {
         #expect(throws: TempoSession.SetupError.invalidTempo) {
             try TempoSession(events: events, markedBpm: 0)
         }
-    }
-
-    @Test func countInFollowsTheSelectedMeasureOfTheWholeScore() throws {
-        // 3/4 with a lone first event per measure: a one-measure section must still count three.
-        let events = [
-            ExpectedEvent(quarter: 0, measure: 1, beat: 1, pitches: [60]),
-            ExpectedEvent(quarter: 3, measure: 2, beat: 1, pitches: [62]),
-        ]
-        let session = try TempoSession(events: events, section: Section(from: 1, to: 1), markedBpm: 120)
-        #expect(session.countInBeats == 3 && session.due == [1500.0])
-        let last = try TempoSession(events: events, section: Section(from: 2, to: 2), markedBpm: 120)
-        #expect(last.countInBeats == 4)
-        #expect(TempoSession.countIn(measureQuarters: 3) == 3)
-        #expect(TempoSession.countIn(measureQuarters: 1.5) == 2)
-        #expect(TempoSession.countIn(measureQuarters: nil) == 4)
-        #expect(TempoSession.countIn(measureQuarters: 0) == 4)
-    }
-
-    @Test func measureQuartersComeFromTheScoreIncludingTheLastMeasure() throws {
-        let minuet = try Fixtures.verovio("minuet-in-g")
-        #expect(ExpectedEventBuilder.measureQuarters(1, timemap: minuet.timemap, mei: minuet.mei) == 3)
-        #expect(ExpectedEventBuilder.measureQuarters(4, timemap: minuet.timemap, mei: minuet.mei) == 3)
-        #expect(ExpectedEventBuilder.measureQuarters(8, timemap: minuet.timemap, mei: minuet.mei) == 3)
-        #expect(ExpectedEventBuilder.measureQuarters(99, timemap: minuet.timemap, mei: minuet.mei) == nil)
     }
 }
 

@@ -7,9 +7,11 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import pianocoach.score.FingerMarks
+import pianocoach.score.FingeringDisplay
 import java.io.File
 import java.io.IOException
 
@@ -23,10 +25,10 @@ interface FingeringStore {
 
     suspend fun writeMarks(marks: FingerMarks)
 
-    /** Whether fingering is shown; on unless the user turned it off. */
-    suspend fun readShow(): Boolean
+    /** Which fingering is shown; [FingeringDisplay.KEY_NOTES] unless the user chose otherwise. */
+    suspend fun readDisplay(): FingeringDisplay
 
-    suspend fun writeShow(show: Boolean)
+    suspend fun writeDisplay(display: FingeringDisplay)
 }
 
 /** The saved fingering is not a fingering file. If [setAside], it was moved away and a new one may be written. */
@@ -39,7 +41,7 @@ class UnreadableFingeringException(
 /** Keeps nothing on disk; for tests. */
 class MemoryFingeringStore(
     var marks: String? = null,
-    var show: Boolean = true,
+    var display: FingeringDisplay = FingeringDisplay.KEY_NOTES,
 ) : FingeringStore {
     override suspend fun readMarks(): FingerMarks =
         marks?.let {
@@ -54,15 +56,16 @@ class MemoryFingeringStore(
         this.marks = marks.encode()
     }
 
-    override suspend fun readShow() = show
+    override suspend fun readDisplay() = display
 
-    override suspend fun writeShow(show: Boolean) {
-        this.show = show
+    override suspend fun writeDisplay(display: FingeringDisplay) {
+        this.display = display
     }
 }
 
 /**
- * `fingering.json` (the marks) and `display.json` (`{"fingering": false}` when hidden) in [dir].
+ * `fingering.json` (the marks) and `display.json` (`{"fingering": "off" | "key" | "all"}`) in [dir]; the
+ * earlier `{"fingering": false}` reads as off and `true` as key notes.
  * Writes replace the old file through a temporary one. Marks that cannot be read are moved aside to
  * `fingering.json.unreadable` (or `.unreadable-N`), never overwritten silently.
  */
@@ -91,19 +94,20 @@ class FileFingeringStore(
 
     override suspend fun writeMarks(marks: FingerMarks) = withContext(io) { write(marksFile, marks.encode()) }
 
-    override suspend fun readShow(): Boolean =
+    override suspend fun readDisplay(): FingeringDisplay =
         withContext(io) {
             runCatching {
-                Json
-                    .parseToJsonElement(displayFile.readText())
-                    .jsonObject["fingering"]
-                    ?.jsonPrimitive
-                    ?.booleanOrNull
-            }.getOrNull() ?: true
+                val value = Json.parseToJsonElement(displayFile.readText()).jsonObject["fingering"]?.jsonPrimitive
+                when {
+                    value?.booleanOrNull == false -> FingeringDisplay.OFF
+                    value?.isString == true -> DISPLAY_NAMES.entries.firstOrNull { it.value == value.contentOrNull }?.key
+                    else -> null
+                }
+            }.getOrNull() ?: FingeringDisplay.KEY_NOTES
         }
 
-    override suspend fun writeShow(show: Boolean) =
-        withContext(io) { write(displayFile, JsonObject(mapOf("fingering" to JsonPrimitive(show))).toString()) }
+    override suspend fun writeDisplay(display: FingeringDisplay) =
+        withContext(io) { write(displayFile, JsonObject(mapOf("fingering" to JsonPrimitive(DISPLAY_NAMES.getValue(display)))).toString()) }
 
     private fun write(
         file: File,
@@ -119,3 +123,5 @@ class FileFingeringStore(
         }
     }
 }
+
+private val DISPLAY_NAMES = mapOf(FingeringDisplay.OFF to "off", FingeringDisplay.KEY_NOTES to "key", FingeringDisplay.ALL to "all")

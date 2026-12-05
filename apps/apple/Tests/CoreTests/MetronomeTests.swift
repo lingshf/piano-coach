@@ -1,7 +1,5 @@
 import Foundation
-
 import ScoreCore
-
 import Testing
 
 /// A `fixtures/metronome/metronome.json` case (R14).

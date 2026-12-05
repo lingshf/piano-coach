@@ -3,8 +3,8 @@ package io.github.lingshf.pianocoach
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsOff
-import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -89,13 +89,14 @@ class FingeringUiTest {
     fun settingsTurnFingeringOff() {
         val backend = FingeringBackend()
         val rig = FakePianoRig(compose, backend, screen = Screen.SETTINGS).also { it.settle() }
+        compose.onNodeWithTag("fingering-KEY_NOTES").performScrollTo().assertIsSelected()
         compose
-            .onNodeWithTag("fingeringSwitch")
+            .onNodeWithTag("fingering-OFF")
             .performScrollTo()
-            .assertIsOn()
+            .assertIsNotSelected()
             .performClick()
         rig.settle()
-        compose.onNodeWithTag("fingeringSwitch").assertIsOff()
+        compose.onNodeWithTag("fingering-OFF").assertIsSelected()
         assertEquals(false, backend.view.show)
         rig.core.navigate(Screen.PRACTICE)
         rig.settle()

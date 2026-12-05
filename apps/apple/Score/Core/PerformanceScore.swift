@@ -52,7 +52,7 @@ public struct PerformanceScore: Sendable {
     public let partStaves: [Int]
 
     private let twoStaves: Bool
-    private let notes: [(quarter: Fraction, play: Int, note: Note)]
+    let notes: [(quarter: Fraction, play: Int, note: Note)]
 
     /// Whether any measure is played more than once.
     public var hasRepeats: Bool { measures.contains { $0.occurrence > 1 } }
@@ -157,11 +157,6 @@ public struct PerformanceScore: Sendable {
         }
     }
 
-    /// The played measure holding `event` (its measure and pass).
-    public func playedMeasure(of event: ExpectedEvent) -> PlayedMeasure? {
-        measures.first { $0.measure == event.measure && $0.occurrence == event.occurrence }
-    }
-
     // MARK: - Reading (R8.1, R8.2)
 
     struct Note: Sendable {
@@ -172,6 +167,8 @@ public struct PerformanceScore: Sendable {
         var tieStop: Bool
         var ornament: Bool
         var arpeggio: Bool
+        var voice = ""
+        var tieStart = false
     }
 
     struct WrittenMeasure: Sendable {
@@ -306,7 +303,9 @@ public struct PerformanceScore: Sendable {
             grace: grace,
             tieStop: c.children.contains { $0.name == "tie" && $0.attributes["type"] == "stop" },
             ornament: ornaments.contains(where: ornamentNames.contains),
-            arpeggio: !c.descendants("arpeggiate").isEmpty
+            arpeggio: !c.descendants("arpeggiate").isEmpty,
+            voice: c.child("voice")?.text.trimmingCharacters(in: .whitespaces) ?? "",
+            tieStart: c.children.contains { $0.name == "tie" && $0.attributes["type"] == "start" }
         )
     }
 
