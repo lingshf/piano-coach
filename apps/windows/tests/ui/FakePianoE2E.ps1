@@ -489,7 +489,7 @@ try {
     [void](Menu-Fingering 'FingeringOffItem')
     $off = Saved-Fingering 'off'
     Shot 'fingering-off' 1500
-    $boxOff = (Find 'FingeringBox').GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern).GetCurrentSelection() | ForEach-Object { $_.Current.Name }
+    $boxOff = (Find 'FingeringBox').GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection()[0].Current.Name
     Check ($off -and $boxOff -eq '关 · Off') "the ⋯ menu turns fingering off, saves it and Settings › Display shows it ($boxOff)"
     Select-Item 'FingeringBox' '全部 · All'
     $all = Saved-Fingering 'all'
