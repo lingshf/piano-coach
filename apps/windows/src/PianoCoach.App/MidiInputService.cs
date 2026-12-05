@@ -109,8 +109,10 @@ public sealed class MidiInputService : IDisposable
         {
             MidiDeviceKind.Fake => OpenFake(link),
             MidiDeviceKind.ComputerKeyboard => OpenKeys(link),
-            MidiDeviceKind.Usb => OpenUsbAsync(link),
-            _ => OpenBluetoothAsync(link),
+            // Off the UI thread: a Windows MIDI or Bluetooth call that blocks (seen with the FP-10's Windows BLE MIDI
+            // port) must not freeze the window, and the timeout and Disconnect must still work.
+            MidiDeviceKind.Usb => Task.Run(() => OpenUsbAsync(link)),
+            _ => Task.Run(() => OpenBluetoothAsync(link)),
         },
         link => link.Fake?.Start(),
         OpenTimeout(device));
