@@ -1158,6 +1158,11 @@ try {
     Wait-Until { (History-Items).Count } 30 'the history after a restart' | Out-Null
     $kept = History-Items
     Check ($kept.Count -eq 4 -and @($kept | Where-Object { $_ -like '* · Wait · *' }).Count -eq 2 -and @($kept | Where-Object { $_ -like '* · Wait, in chunks · *' }).Count -eq 1 -and @($kept | Where-Object { $_ -like '* · Wait, hands in turn · *' }).Count -eq 1) "after a restart the history still holds the four wait sessions: $kept"
+    # W33 (R10.8, R14.7): the piece opens after a restart with this profile's last settings for it (tempo mode at 80 %).
+    $pieces = (Get-Content (Join-Path $historyDir 'piece-settings.json') -Raw | ConvertFrom-Json).profiles.PSObject.Properties.Value
+    Check (@($pieces | ForEach-Object { $_.PSObject.Properties.Value } | Where-Object { $_.mode -eq 'Tempo' -and $_.tempoPercent -eq 80 }).Count -ge 1) 'the piece settings are saved in piece-settings.json'
+    $reopened = Wait-Until { $t = Text 'ProgressText'; if ($t -like 'Tempo*(80% of*ready*') { $t } } 30 'the piece to open with its saved settings'
+    Check ([bool]$reopened) "after a restart the piece opens with its saved settings: $reopened"
     Click 'ClearHistoryButton'
     Click 'PrimaryButton'
     Wait-Until { (Text 'HistoryStatus') -like 'No finished sessions*' } 15 'the history to be cleared' | Out-Null

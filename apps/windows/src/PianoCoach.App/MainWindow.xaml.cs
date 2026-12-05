@@ -615,22 +615,35 @@ public sealed partial class MainWindow : Window
         var all = _score.Timeline.ExpectedEvents(Hands.Both);
         var last = all.Max(ev => ev.Measure);
         var first = Math.Min(1, all.Min(ev => ev.Measure)); // a pickup is measure 0 (R10.7 may start a section there)
-        FromBox.Minimum = ToBox.Minimum = first;
-        FromBox.Maximum = ToBox.Maximum = last;
-        ToBox.Value = last;
-        FromBox.Value = 1;
         var times = all.Max(ev => ev.Occurrence);
-        FromPassBox.Maximum = times;
-        FromPassBox.Value = 1;
-        _fromPassNeeded = times > 1;
-        FromPassBox.Visibility = _fromPassNeeded ? Visibility.Visible : Visibility.Collapsed;
-        if (place?.Clamp(last, times) is { } kept)
+        _batchSettings = true; // the new piece's ranges are not the user's changes
+        try
         {
-            SectionCheck.IsChecked = kept.Section;
-            FromBox.Value = kept.From;
-            ToBox.Value = kept.To;
-            FromPassBox.Value = kept.FromPass;
-            Score.KeepScroll(kept.ScrollOffset, kept.Following);
+            FromBox.Minimum = ToBox.Minimum = first;
+            FromBox.Maximum = ToBox.Maximum = last;
+            ToBox.Value = last;
+            FromBox.Value = 1;
+            FromPassBox.Maximum = times;
+            FromPassBox.Value = 1;
+            _fromPassNeeded = times > 1;
+            FromPassBox.Visibility = _fromPassNeeded ? Visibility.Visible : Visibility.Collapsed;
+            if (place?.Clamp(last, times) is { } kept)
+            {
+                SectionCheck.IsChecked = kept.Section;
+                FromBox.Value = kept.From;
+                ToBox.Value = kept.To;
+                FromPassBox.Value = kept.FromPass;
+                Score.KeepScroll(kept.ScrollOffset, kept.Following);
+            }
+        }
+        finally
+        {
+            _batchSettings = false;
+        }
+
+        if (place is null)
+        {
+            ApplyPieceSettings(); // R10.8, R14.7: the piece opens with this profile's settings for it
         }
 
         NewSession();
@@ -691,6 +704,8 @@ public sealed partial class MainWindow : Window
         {
             return;
         }
+
+        RememberPieceSettings();
 
         // R12.6, R13.5: a chunked or hands-in-turn session keeps its goal; a change waits for the next start like any other setting.
         if (ReferenceEquals(sender, GoalBox) && _session is { Finished: false, ChunkSteps: null, HandStages: null } && !_pendingSetup)
