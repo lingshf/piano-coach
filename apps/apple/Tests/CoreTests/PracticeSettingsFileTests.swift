@@ -128,8 +128,8 @@ struct PracticeSettingsLedgerTests {
         }
     }
 
-    private let saved = PracticeSettings(hands: .left, mode: .tempo, tempoPercent: 75, metronome: true)
-    private let edit = PracticeSettings(hands: .right, mode: .wait, goal: 5)
+    private let saved = PracticeSettings(hands: .left, tempoPercent: 75, metronome: true)
+    private let edit = PracticeSettings(hands: .right, tempoPercent: 90)
 
     @Test func anEditDuringASlowReadIsNotOverwrittenByIt() async {
         let disk = Disk(["twinkle": saved, "ode": saved])
@@ -212,5 +212,27 @@ struct PracticeSettingsLedgerTests {
         #expect(ledger.settings(profileId: "mia", scoreId: "twinkle") == running, "the late restore changed the run")
         #expect(await disk.pieces == ["twinkle": running], "the run's settings were not saved")
         #expect(changes == 2)
+    }
+
+    @Test func modeAndGoalAreSharedByEveryPieceAndNotSavedWithOne() async {
+        let disk = Disk(["twinkle": PracticeSettings(hands: .left, mode: .tempo, goal: 7)])
+        let ledger = PracticeSettingsLedger(
+            read: { _ in try await disk.read() }, write: { _, pieces in await disk.write(pieces) })
+        await ledger.load("mia")
+        // A mode and goal in the file are not the piece's.
+        #expect(ledger.settings(profileId: "mia", scoreId: "twinkle") == PracticeSettings(hands: .left))
+
+        var chosen = ledger.settings(profileId: "mia", scoreId: "ode")
+        chosen.mode = .tempo
+        chosen.goal = 5
+        chosen.metronome = true
+        ledger.set(chosen, profileId: "mia", scoreId: "ode")
+        await ledger.settle()
+        #expect(ledger.settings(profileId: "mia", scoreId: "ode") == chosen)
+        #expect(
+            ledger.settings(profileId: "mia", scoreId: "twinkle")
+                == PracticeSettings(hands: .left, mode: .tempo, goal: 5), "mode and goal are not shared")
+        #expect(ledger.settings(profileId: "leo", scoreId: "ode") == PracticeSettings(mode: .tempo, goal: 5))
+        #expect(await disk.pieces["ode"] == PracticeSettings(metronome: true), "mode and goal saved with the piece")
     }
 }

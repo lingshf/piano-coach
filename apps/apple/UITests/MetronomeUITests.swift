@@ -124,7 +124,8 @@ final class MetronomeUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["waitCountIn"].exists, "wait mode counted in with the metronome off")
     }
 
-    /// A32 (R10.8, R14.7): the profile's settings for a piece, metronome included, are still there after a restart.
+    /// A32 (R10.8, R14.7): the profile's settings for a piece, metronome included, are still there after a restart;
+    /// the mode is not one of them (as Android AN31) and starts as Wait.
     func testPieceSettingsAreKeptAcrossARestart() {
         continueAfterFailure = false
         // The data folder is kept across the relaunch.
@@ -148,6 +149,8 @@ final class MetronomeUITests: XCTestCase {
         app.terminate()
         app.launch()
         app.openPiece("C Major Scale")
+        XCTAssertTrue(app.buttons["Wait"].isSelected, "the mode was kept with the piece")
+        tapOnDetail(app.buttons["Tempo"])
         let restored = app.staticTexts["detailSummary"]
         app.reveal(restored)
         XCTAssertEqual(restored.label, chosen, "the piece's settings were not kept")

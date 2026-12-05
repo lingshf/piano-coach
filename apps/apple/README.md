@@ -98,8 +98,8 @@ the practice screen on top, which gets the whole width. `AppNavigation` holds th
   off by default; there is no count-in setting, R14). The settings and their summary text ("Right · 75 % · m. 5–12", also the practice screen's settings chip) are
   `Practice/PracticeSettings.swift` (`PracticeSettingsTests`).
   `UI/PracticeSettingsStore.swift` keeps them per profile and piece across launches (A32, R10.8, R14.7) in
-  `settings-<id>.json` (`Practice/PracticeSettingsFile.swift`, `PracticeSettingsFileTests`); the piece opens with
-  them, History's *Practise these measures* keeps the rest, and the practice screen reads them when it opens and writes back changes made there, so they apply to the next pass.
+  `settings-<id>.json` (`Practice/PracticeSettingsFile.swift`, `PracticeSettingsFileTests`); mode and goal are not kept
+  per piece (as Android AN31) but shared while the app runs. The piece opens with them, History's *Practise these measures* keeps the rest, and the practice screen reads them when it opens and writes back changes made there, so they apply to the next pass.
 - **Practice screen** (`UI/ScoreScreen.swift`, docs/ux.md "Practice screen"): a top bar (back, title, the
   settings chip, the piano dot), the score, the optional on-screen keyboard and a transport (play/pause,
   restart, progress such as "Pass 2 · Clean 1/3 · m. 8", Demo, keyboard, ⋯ with zoom, the demo speed and

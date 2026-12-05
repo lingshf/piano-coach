@@ -3,6 +3,9 @@ import Foundation
 /// Each profile's practice settings for each piece in memory, read from and written to the profile's settings
 /// file (A32, R10.8, R14.7). Reads and writes run off the main actor; writes one at a time, in order.
 ///
+/// Mode and goal are not kept per piece (as Android AN31): they are the same for every piece and profile while
+/// the app runs, and a piece's saved entry holds their defaults, which are ignored when read.
+///
 /// Two rules keep a change from being lost:
 /// - An edit made while the profile's file is still being read wins over what the read brings back.
 /// - A read that fails is tried again (on the next `load` or edit). Until one succeeds, edits are kept in memory
@@ -31,6 +34,8 @@ public final class PracticeSettingsLedger {
     }
 
     private var settings: [Key: PracticeSettings] = [:]
+    private var mode = PracticeSettings().mode
+    private var goal = PracticeSettings().goal
     private var loaded: Set<String> = []
     private var reading: [String: Task<Void, Never>] = [:]
     /// Profiles with edits not yet written because their file has not been read.
@@ -57,15 +62,31 @@ public final class PracticeSettingsLedger {
 
     /// The settings for this profile and piece, or the defaults.
     public func settings(profileId: String?, scoreId: String) -> PracticeSettings {
-        guard let profileId else { return PracticeSettings() }
-        return settings[Key(profileId: profileId, scoreId: scoreId)] ?? PracticeSettings()
+        var value = profileId.flatMap { settings[Key(profileId: $0, scoreId: scoreId)] } ?? PracticeSettings()
+        value.mode = mode
+        value.goal = goal
+        return value
+    }
+
+    /// `value` without the settings shared by every piece.
+    private static func pieceOnly(_ value: PracticeSettings) -> PracticeSettings {
+        var piece = value
+        piece.mode = PracticeSettings().mode
+        piece.goal = PracticeSettings().goal
+        return piece
     }
 
     public func set(_ value: PracticeSettings, profileId: String?, scoreId: String) {
+        if value.mode != mode || value.goal != goal {
+            mode = value.mode
+            goal = value.goal
+            onChange?()
+        }
         guard let profileId, !forgotten.contains(profileId) else { return }
         let key = Key(profileId: profileId, scoreId: scoreId)
-        guard settings[key] != value else { return }
-        settings[key] = value
+        let piece = Self.pieceOnly(value)
+        guard settings[key] != piece else { return }
+        settings[key] = piece
         onChange?()
         if loaded.contains(profileId) {
             save(profileId)
@@ -137,7 +158,7 @@ public final class PracticeSettingsLedger {
             let key = Key(profileId: profileId, scoreId: scoreId)
             // An edit made while the file was read wins over the saved value.
             if settings[key] == nil {
-                settings[key] = value
+                settings[key] = Self.pieceOnly(value)
             }
         }
         onChange?()
