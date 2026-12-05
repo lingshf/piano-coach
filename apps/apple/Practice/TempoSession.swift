@@ -42,6 +42,8 @@ public struct TempoSession: Sendable {
     /// Tempo changes at 100 % in performance order; one point at `markedBpm` without changes.
     public let tempoMap: [TempoPoint]
     public let tempoPercent: Int
+    /// `tempoPercent` was kept inside `tempoPercentRange` (R6.1); a tempo-ladder step may be below it (R11.1).
+    public let clampsTempo: Bool
     public let countInBeats: Int
     /// Quarter notes per minute at the first event after applying `tempoPercent`.
     public let bpm: Double
@@ -76,7 +78,9 @@ public struct TempoSession: Sendable {
     ///   - section: Measures to practise; `nil` means the whole score.
     ///   - markedBpm: The score's first marked tempo in quarter notes per minute.
     ///   - tempoMap: The score's tempo changes (R8.9); `nil` = `markedBpm` throughout.
-    ///   - tempoPercent: Clamped to 50–120.
+    ///   - tempoPercent: Clamped to 50–120 unless `clampsTempo` is false.
+    ///   - clampsTempo: False for a tempo-ladder step (R11.1), whose percent may be below 50; it must be
+    ///     positive and at most 120.
     ///   - countInBeats: Quarter clicks before the first event; `nil` = the length in quarters of the
     ///     first selected event's measure, measured to the next measure of the whole score (4 when the
     ///     score has no later measure). Callers with the score's measure metadata should pass it.
@@ -86,6 +90,7 @@ public struct TempoSession: Sendable {
         markedBpm: Double = defaultMarkedBpm,
         tempoMap: [TempoPoint]? = nil,
         tempoPercent: Int = 100,
+        clampsTempo: Bool = true,
         countInBeats: Int? = nil
     ) throws(SetupError) {
         let selected = section.map { $0.select(events) } ?? events
@@ -101,7 +106,10 @@ public struct TempoSession: Sendable {
         self.section = section
         self.markedBpm = markedBpm
         self.tempoMap = map
-        self.tempoPercent = min(max(tempoPercent, Self.tempoPercentRange.lowerBound), Self.tempoPercentRange.upperBound)
+        let lowest = clampsTempo ? Self.tempoPercentRange.lowerBound : 1
+        guard clampsTempo || tempoPercent >= lowest else { throw .invalidTempo }
+        self.tempoPercent = min(max(tempoPercent, lowest), Self.tempoPercentRange.upperBound)
+        self.clampsTempo = clampsTempo
         self.countInBeats = countIn
         let scale = Double(self.tempoPercent) / 100
         bpm = map.bpm(atQuarter: first.quarter) * scale
@@ -234,7 +242,7 @@ public struct TempoSession: Sendable {
     public mutating func restart() {
         self = try! TempoSession(
             events: events, section: section, markedBpm: markedBpm, tempoMap: tempoMap,
-            tempoPercent: tempoPercent, countInBeats: countInBeats)
+            tempoPercent: tempoPercent, clampsTempo: clampsTempo, countInBeats: countInBeats)
     }
 
     public mutating func report(atMs time: Int64) -> TempoReport {

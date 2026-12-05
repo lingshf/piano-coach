@@ -46,8 +46,8 @@ app declares it; it is not used to play in the background: on backgrounding the 
 practice, releases all notes and stops audio. `UITests/FakePianoUITests.swift` drives practice,
 disconnect and reconnect, the exact demo note-on/off sequence through the fake piano, stop and background
 release, demo-mode input exclusion, the final report, and scripts stopping on navigation; with
-*In tempo* on, "Play this piece in time" plays every note at its due time (one wrong note) to drive the
-tempo-mode test.
+*In tempo* on, "Play this piece in time" plays every note at its due time (also with one wrong note) to drive the
+tempo-mode and tempo-ladder tests; in a running ladder session it plays the current pass at the step's tempo.
 
 ## Built-in scores and following
 
@@ -93,7 +93,8 @@ the practice screen on top, which gets the whole width. `AppNavigation` holds th
   attribution, the practice settings card, **Listen** (opens practice playing the demo) and **Start** (opens
   practice and starts the first pass). The ⋯ menu holds Delete for imported pieces.
 - **Practice settings card** (`UI/PracticeSettingsCard.swift`): hands, section (whole piece or a measure range),
-  wait or tempo mode, tempo presets 50/75/90/100 % and **More** (custom tempo, metronome, goal). Count-in is
+  wait or tempo mode, tempo presets 50/75/90/100 % and **More** (custom tempo, metronome, goal, and in tempo mode
+  the **Tempo ladder**, off by default). Count-in is
   always one measure in tempo mode. The settings and their summary text ("Right · 75 % · m. 5–12", also the
   practice screen's settings chip) are `Practice/PracticeSettings.swift` (`PracticeSettingsTests`).
   `UI/PracticeSettingsStore.swift` keeps them per profile and piece in memory for the app session; the
@@ -109,8 +110,17 @@ the practice screen on top, which gets the whole width. `AppNavigation` holds th
   section, Esc back. The progress text and the shortcut keys are `Practice/PracticeScreen.swift`
   (`PracticeScreenTests`).
 - **History** (`UI/HistoryView.swift`): see History below.
-- **Settings** (`UI/SettingsView.swift`): the piano, switching and managing profiles, the private scores
-  folder and About.
+- **Settings** (`UI/SettingsView.swift`): Piano (input, output and demo output, each opening the connection
+  sheet; the outputs follow the connected piano), Profiles (add, rename and delete inline; the editor is
+  `ProfileEditor`, presented from `RootView` through `ProfileModel.editing`), Score tools (import from Files),
+  the private scores folder, Display (theme System/Light/Dark under the `appearance` key, `UI/Appearance.swift`,
+  and the score zoom per profile, `ScoreZoomPreference`) and About.
+- **Report** top (`UI/ReportSummary.swift`): stars, the best-ever note (`Practice/ReportBest.swift`,
+  `ReportBestTests`), time and accuracy.
+
+`UITests/ScreenshotUITests.swift` captures Home, Library, Detail, Practice, Report and Settings with the launch
+argument `-appearance light` and `-appearance dark`; the attachments are named `light-<n>-<screen>` and
+`dark-<n>-<screen>` in the E2E screenshot artifact.
 
 `UITests/HomeUITests.swift` checks that a launch continues the last piece in one tap (the launch argument
 `-uiTestLastPiece <score id>` saves one five-minute session of that piece first) and that the piano status
@@ -236,11 +246,19 @@ missed, a chord by its latest note. Each click is a short note that stops when p
 the metronome is switched off. The report adds the grade counts and your mean (signed and absolute)
 timing offset. Wait mode is unchanged.
 
+With **Tempo ladder** on (More, tempo mode only; rule R11, `Practice/TempoLadder.swift`, `Practice/LadderSession.swift`)
+a session is a series of tempo-mode passes on the same section, each with its own count-in. It starts at 60 % of the
+chosen tempo, goes up a step (70, 80, 90, 100 %) after 2 clean passes (no wrong note, no missed event) and down
+after 2 with mistakes, and finishes after 2 clean passes at the target or 100 passes. The progress line shows the
+step ("Pass 4 · 68 % · step 4 of 5"); the report counts all finished passes together and says how far it got
+("Reached 68 % of 75 %"). History saves the steps, and the next ladder session of the piece starts on the step
+the last one ended on.
+
 ### Profiles and stars
 
 Everyone who plays on the device can have a profile (up to 6; nickname and picture), each with their own
 history and stars; tap the initials at the top right to switch, and add, rename or delete profiles under
-**Profiles** in Settings. Every user gets the same library and practice screen. Every saved session earns
+**Profiles** in Settings (deleting asks again and names the profile's history and stars). Every user gets the same library and practice screen. Every saved session earns
 0–3 stars (shared rule R9; best stars show on each piece). Each profile keeps its practice days and a daily goal
 (20 minutes for new profiles). Profiles saved by earlier versions with a kid or adult mode or hidden levels
 still load; those settings are dropped.
@@ -258,6 +276,10 @@ new one starts; a file that cannot be read at all is left alone and reported. De
 deletes its history in every profile (any profile it could not be cleared from is named); deleting a
 profile deletes its history, and if that file cannot be removed it is reported and removed at the next
 launch, never brought back as a profile.
+
+Each saved session also keeps its wrong notes per measure (`measureMistakes`, R10; older entries count none). A
+piece's detail sums them over the profile's saved sessions as **Most mistakes** (tinted on its score preview) with
+**Practise these measures** (`ReportFocus`, `Practice/Hotspots.swift`); the report tints its own hotspots too.
 
 ## Your own scores
 

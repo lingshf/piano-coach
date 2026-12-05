@@ -37,6 +37,8 @@ public struct MEIIndex: Sendable {
     public private(set) var measureIDs: [String] = []
     /// Staff numbers of the first `scoreDef`, in order (Verovio numbers staves across all parts).
     public private(set) var staffOrder: [Int] = []
+    /// 0-based position of each note's `<measure>` among all `<measure>` elements of the MEI.
+    public private(set) var measureOrdinalOfNote: [String: Int] = [:]
 
     public init(mei: Data) throws {
         let delegate = Delegate()
@@ -57,6 +59,8 @@ public struct MEIIndex: Sendable {
         private var chordStaff: Int?
         private var chordGrace = false
         private var measure: Int?
+        /// `<measure>` elements started so far.
+        private var measures = 0
         private var meterQuarters: Double?
         private var scoreDefs = 0
         private var inFirstScoreDef = false
@@ -71,6 +75,7 @@ public struct MEIIndex: Sendable {
             let id = attributes["xml:id"]
             switch name {
             case "measure":
+                measures += 1
                 measure = attributes["n"].flatMap(Int.init)
                 if let id {
                     index.measureIDs.append(id)
@@ -98,6 +103,7 @@ public struct MEIIndex: Sendable {
                 if let id {
                     index.staffOfNote[id] = attributes["staff"].flatMap(Int.init) ?? chordStaff ?? staff
                     index.measureOfNote[id] = measure
+                    if measures > 0 { index.measureOrdinalOfNote[id] = measures - 1 }
                     if chordGrace || attributes["grace"] != nil { index.graceNotes.insert(id) }
                 }
             case "tie":

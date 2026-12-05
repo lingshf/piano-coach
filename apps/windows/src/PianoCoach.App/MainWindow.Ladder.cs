@@ -15,22 +15,26 @@ public sealed partial class MainWindow
     private readonly List<TempoReport> _ladderPasses = [];
     private Func<int, TempoSession>? _ladderRun;
 
-    /// <summary>The end step of a ladder session saved in this run, which may not be in the loaded history yet.</summary>
-    private readonly Dictionary<(HistoryStore Store, string ScoreId), (DateTimeOffset At, int EndStep)> _ladderEnds = [];
+    /// <summary>Ladder sessions being saved, which may not be in the loaded history yet.</summary>
+    private readonly LadderEnds _ladderEnds = new();
 
     private bool LadderOn => TempoMode && LadderCheck.IsChecked == true;
 
     /// <summary>R11.5: the end step of this profile's latest saved ladder session on the piece, otherwise step 1.</summary>
-    private int LadderStartStep(string scoreId)
-    {
-        var saved = _entries.Where(e => e.ScoreId == scoreId && e.Ladder is not null).MaxBy(e => e.FinishedAt);
-        (DateTimeOffset At, int EndStep)? latest = saved is null ? null : (saved.FinishedAt, saved.Ladder!.EndStep);
-        if (CurrentStore is { } store && _ladderEnds.TryGetValue((store, scoreId), out var mine) && (latest is null || mine.At >= latest.Value.At))
-        {
-            latest = mine;
-        }
+    private int LadderStartStep(string scoreId) => _ladderEnds.StartStep(CurrentStore, scoreId, _entries);
 
-        return latest?.EndStep ?? 1;
+    /// <summary>
+    /// Once the history is read (after a profile switch) or changed (a save settled, a delete, clear all), a ladder session
+    /// that has not started yet starts again at the step the history now gives (R11.5).
+    /// </summary>
+    private void RefreshLadderStart()
+    {
+        if (_ladder is { Passes: 0 } ladder && _ladderRun is { } run && _tempo is { Started: false } && _setup is { } s
+            && s.Store == CurrentStore && LadderStartStep(s.ScoreId) != ladder.Step)
+        {
+            _tempo = StartLadder(ladder.Target, run);
+            ResetPracticeView();
+        }
     }
 
     /// <summary>Sets up a ladder session whose passes are made by <paramref name="run"/>; returns its first pass.</summary>
@@ -77,7 +81,7 @@ public sealed partial class MainWindow
         var next = _ladderRun(ladder.Percent);
         _tempo = next;
         _reportHotspots = null;
-        DispatcherQueue.TryEnqueue(() =>
+        OnUi("Next ladder pass", () =>
         {
             if (ReferenceEquals(_tempo, next) && !next.Started)
             {
@@ -95,9 +99,9 @@ public sealed partial class MainWindow
 
     private void RememberLadderEnd(SessionSetup s, HistoryEntry entry)
     {
-        if (s.Store is { } store && entry.Ladder is { } l)
+        if (s.Store is { } store)
         {
-            _ladderEnds[(store, s.ScoreId)] = (entry.FinishedAt, l.EndStep);
+            _ladderEnds.Saving(store, entry);
         }
     }
 

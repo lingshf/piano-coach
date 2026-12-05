@@ -8,7 +8,7 @@ namespace PianoCoach.App;
 public sealed partial class MainWindow
 {
     /// <summary>%LOCALAPPDATA%\PianoCoach (the app is unpackaged, so this is its private local folder); in test mode PIANOCOACH_HISTORY_DIR can point it at a scratch folder.</summary>
-    private static string HistoryDir { get; } =
+    internal static string HistoryDir { get; } =
         MidiInputService.FakePianoEnabled && Environment.GetEnvironmentVariable("PIANOCOACH_HISTORY_DIR") is { Length: > 0 } dir
             ? dir
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PianoCoach");
@@ -36,8 +36,12 @@ public sealed partial class MainWindow
                 ? (l.Reached is { } r ? $"reached {r}% of {l.Target}%" : "not yet reached the first step") + $" in {e.Passes} passes{(l.Complete ? ", complete" : "")}"
                 : e.Mode == PracticeMode.Tempo && e.Timing is { } t
                 ? $"{t.OnTime} on time, {t.Early} early, {t.Late} late, {t.Missed} missed"
+                : e.Chunks is { Completed: false } c
+                ? $"stopped at step {c.Steps.Count} after {e.Passes} passes, {e.CleanPasses} clean"
+                : e.HandsInTurn is { Completed: false, Stages: [.., var last] }
+                ? $"stopped at the {(last.Hands == HandsInTurn.Both ? "both hands" : $"{last.Hands} hand")} stage after {e.Passes} passes, {e.CleanPasses} clean"
                 : e.GoalReached ? $"goal reached ({e.CleanPasses} of {e.Passes} passes clean)" : $"stopped after {e.Passes} passes, {e.CleanPasses} clean";
-            var mode = e.Ladder is not null ? $"Tempo ladder {e.TempoPercent}%" : e.Mode == PracticeMode.Tempo ? $"Tempo {e.TempoPercent}%" : "Wait";
+            var mode = e.Ladder is not null ? $"Tempo ladder {e.TempoPercent}%" : e.Mode == PracticeMode.Tempo ? $"Tempo {e.TempoPercent}%" : e.Chunks is not null ? "Wait, in chunks" : e.HandsInTurn is not null ? "Wait, hands in turn" : "Wait";
             var part = (e.Section is { } s ? $"m{s.From}–{s.To}" : "whole score") + (e.Hands == "Both" ? "" : $", {e.Hands.ToLowerInvariant()} hand");
             return $"{e.FinishedAt.ToLocalTime():yyyy-MM-dd HH:mm} · {e.ScoreTitle} ({part}) · {mode} · {result} · " +
                 $"{e.Accuracy:P0}, {e.WrongNotes} wrong, {(int)time.TotalMinutes}:{time.Seconds:00} · {Stars.Text(Stars.For(e))}";
@@ -48,7 +52,7 @@ public sealed partial class MainWindow
     {
         _historySaved = false;
         _setup = _selection.CurrentKey is ScoreEntry entry
-            ? new SessionSetup(CurrentStore, ScoreIdOf(entry), entry.Title, HandsBox.SelectedItem as string ?? "Both", section, goal,
+            ? new SessionSetup(CurrentStore, ScoreIdOf(entry), entry.Title, HandsInTurnOn ? "Both" : HandsBox.SelectedItem as string ?? "Both", section, goal,
                 double.IsNaN(TempoBox.Value) ? 100 : (int)Math.Round(TempoBox.Value))
             : null;
     }
@@ -66,7 +70,8 @@ public sealed partial class MainWindow
             : _tempo is { } tempo
             ? PracticeHistory.FromTempo(id, s.ScoreId, s.ScoreTitle, s.Hands, s.Section, tempo.TempoPercent, tempo.Report(_played.Watermark), DateTimeOffset.Now)
             : _session is { } session
-                ? PracticeHistory.FromWait(id, s.ScoreId, s.ScoreTitle, s.Hands, s.Section, s.Goal, session.Report(_played.Watermark), DateTimeOffset.Now)
+                ? PracticeHistory.FromWait(id, s.ScoreId, s.ScoreTitle, s.Hands, s.Section, s.Goal, session.Report(_played.Watermark), DateTimeOffset.Now,
+                    chunks: session.ChunksRecord(), handsInTurn: session.HandsRecord())
                 : null;
         if (entry is null)
         {
@@ -111,14 +116,25 @@ public sealed partial class MainWindow
             return;
         }
 
+        if (outcome == SaveOutcome.Saved && save.Store == CurrentStore)
+        {
+            await LoadHistoryAsync();
+        }
+
+        // Saved (and re-read) or failed: from now on the history alone says where the ladder starts (R11.5).
+        _ladderEnds.Settled(save.Store, save.Entry);
+        if (_closed)
+        {
+            return;
+        }
+
+        RefreshLadderStart();
         if (outcome == SaveOutcome.Saved)
         {
-            if (save.Store == CurrentStore)
-            {
-                await LoadHistoryAsync();
-            }
+            return;
         }
-        else if (save.Store == CurrentStore)
+
+        if (save.Store == CurrentStore)
         {
             Show(InfoBarSeverity.Error, failure, save.Error ?? "");
         }
@@ -141,7 +157,7 @@ public sealed partial class MainWindow
         var entry = _ladder is not null ? LadderEntry(s)
             : _tempo is null && _session is { Finished: false } session
                 ? PracticeHistory.FromWait(Guid.NewGuid().ToString("N"), s.ScoreId, s.ScoreTitle, s.Hands, s.Section, s.Goal,
-                    session.Report(_played.Watermark), DateTimeOffset.Now, stopped: true)
+                    session.Report(_played.Watermark), DateTimeOffset.Now, stopped: true, chunks: session.ChunksRecord(), handsInTurn: session.HandsRecord())
                 : null;
         if (entry is null || s.Store is not { } store)
         {
@@ -175,6 +191,7 @@ public sealed partial class MainWindow
             _entries = state.Entries;
             ShowHistory(state.Entries);
             RefreshToday();
+            RefreshLadderStart();
             if (state.SetAsideAs is { } aside)
             {
                 Show(InfoBarSeverity.Warning, "The practice history could not be read", $"It was kept as {aside} in {HistoryDir} and a new history was started.");

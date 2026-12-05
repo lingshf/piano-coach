@@ -16,6 +16,8 @@ struct PianoCoachApp: App {
     @State private var library = ScoreLibrary()
     /// Each profile's practice settings per piece, kept while the app runs (across profile switches).
     @State private var practiceSettings = PracticeSettingsStore()
+    /// Finger numbers on the score and the player's marks on each piece (A25).
+    @State private var fingering = FingeringModel()
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
@@ -27,6 +29,7 @@ struct PianoCoachApp: App {
                 .environment(profiles)
                 .environment(library)
                 .environment(practiceSettings)
+                .environment(fingering)
                 .task(id: settings.fakePianoEnabled) {
                     fakePiano.onTopologyChange = midi.refresh
                     midi.outputRefusal = { [fakePiano] id in fakePiano.refusal(for: id) }
@@ -63,6 +66,7 @@ final class AppSettings {
 /// Opens the profile picker or the app's navigation shell, with the current profile's history.
 struct RootView: View {
     @Environment(ProfileModel.self) private var profiles
+    @AppStorage(Appearance.key) private var appearance = Appearance.system
 
     var body: some View {
         @Bindable var profiles = profiles
@@ -78,8 +82,12 @@ struct RootView: View {
             }
         }
         .tint(Style.accent)
+        .preferredColorScheme(appearance.colorScheme)
         .sheet(isPresented: $profiles.showProfiles) {
             ProfilesView()
+        }
+        .sheet(item: $profiles.editing) { target in
+            ProfileEditor(target: target)
         }
         .alert(
             "Profiles",

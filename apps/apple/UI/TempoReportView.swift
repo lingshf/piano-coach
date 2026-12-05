@@ -1,11 +1,14 @@
 import Practice
 import SwiftUI
 
-/// Tempo-mode report (R6): totals, timing stats, each event's grade and the wrong notes.
+/// Tempo-mode report (R6): totals, timing stats, each event's grade and the wrong notes. A tempo-ladder session
+/// (R11) covers its finished passes together and says how far up the ladder it got.
 struct TempoReportView: View {
     let report: TempoReport
-    /// These stars beat the profile's best for the piece (R9).
-    var newBest = false
+    /// "Reached 68 % of 75 %" for a tempo-ladder session (R11.7), else `nil`.
+    var ladderSummary: String?
+    /// How these stars compare with the profile's best for the piece (R9); `nil` when nothing was saved.
+    var best: ReportBest?
     let completion: ReportCompletion
     @Environment(\.dismiss) private var dismiss
     /// An action was taken: the sheet is going, so a second tap does nothing.
@@ -14,24 +17,22 @@ struct TempoReportView: View {
     var body: some View {
         NavigationStack {
             List {
-                SwiftUI.Section {
-                    LabeledContent("Stars") {
-                        StarsView(count: Stars.of(report), size: 18).accessibilityIdentifier("reportStars")
+                if let ladderSummary {
+                    SwiftUI.Section {
+                        Text(ladderSummary)
+                            .font(.headline)
+                            .accessibilityIdentifier("ladderSummary")
                     }
-                    if newBest {
-                        Label("New best!", systemImage: "sparkles")
-                            .foregroundStyle(Style.accent)
-                            .accessibilityIdentifier("newBest")
-                    }
-                    LabeledContent("Accuracy", value: report.accuracy.formatted(.percent.precision(.fractionLength(0))))
+                }
+                ReportSummarySection(
+                    stars: Stars.of(report), best: best, elapsedMs: Int64(report.elapsedMs),
+                    accuracy: report.accuracy)
+                MostMistakesSection(focus: completion.focus) { target in finish { completion.practise(target) } }
+                SwiftUI.Section("Details") {
                     LabeledContent("Events played", value: "\(report.completedEvents) of \(report.totalEvents)")
                     LabeledContent("Right first time", value: "\(report.firstTryEvents)")
                     LabeledContent("Wrong notes", value: "\(report.wrongNoteCount)")
-                    LabeledContent(
-                        "Practice time",
-                        value: Duration.milliseconds(Int64(report.elapsedMs)).formatted(.time(pattern: .minuteSecond)))
                 }
-                MostMistakesSection(focus: completion.focus) { target in finish { completion.practise(target) } }
                 SwiftUI.Section("Timing") {
                     LabeledContent("On time", value: "\(report.timing.onTime)")
                     LabeledContent("Early", value: "\(report.timing.early)")
@@ -51,7 +52,8 @@ struct TempoReportView: View {
                 let notOnTime = report.grades.filter { $0.grade != .onTime }
                 if !notOnTime.isEmpty {
                     SwiftUI.Section("Not on time") {
-                        ForEach(notOnTime, id: \.event) { grade in
+                        // A ladder's passes each grade the same events, so the position identifies a row.
+                        ForEach(Array(notOnTime.enumerated()), id: \.offset) { _, grade in
                             LabeledContent("Measure \(grade.measure), beat \(Self.beat(grade.beat))") {
                                 Text(TempoGradeLabel.text(grade.grade, offsetMs: grade.offsetMs))
                             }

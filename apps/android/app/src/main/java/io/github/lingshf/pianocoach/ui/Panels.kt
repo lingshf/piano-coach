@@ -97,9 +97,12 @@ fun TransportStatus(
     demoPlaying: Boolean,
     demoOnPiano: Boolean,
     modifier: Modifier = Modifier,
+    ladder: LadderStatus? = null,
 ) {
-    val (progress, feedback) =
+    val (status, feedback) =
         if (tempoMode) tempoStatus(tempoView, demoPlaying, demoOnPiano) else practiceStatus(view, demoPlaying, demoOnPiano)
+    // A ladder session shows its pass, tempo and step quietly instead (R11.6).
+    val progress = if (tempoMode && ladder != null) ladder.text else status
     Column(modifier.testTag("status"), verticalArrangement = Arrangement.Center) {
         Text(
             progress,
@@ -129,9 +132,11 @@ private fun practiceStatus(
 ): Pair<String, Pair<String, Color>> {
     if (view == null) return "Loading…" to ("" to Color.Unspecified)
     val e = view.current
-    val progress = "Pass ${view.passNumber} · Clean ${view.streak}/${view.goal} · Note ${view.cursor + 1}/${view.totalEvents} · m. ${e.measure} b. ${beatText(
-        e.beat,
-    )}"
+    val progress =
+        view.chunk?.let { "$it · Pass ${view.passNumber}" }
+            ?: "Pass ${view.passNumber} · Clean ${view.streak}/${view.goal} · Note ${view.cursor + 1}/${view.totalEvents} · m. ${e.measure} b. ${beatText(
+                e.beat,
+            )}"
     val feedback =
         when {
             demoPlaying -> demoText(demoOnPiano)

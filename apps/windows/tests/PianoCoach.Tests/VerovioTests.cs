@@ -9,8 +9,8 @@ namespace PianoCoach.Tests;
 /// </summary>
 public class VerovioTests
 {
-    private static readonly string? Dir = Environment.GetEnvironmentVariable("VEROVIO_DIR");
-    private static readonly Lazy<bool> Init = new(() =>
+    internal static readonly string? Dir = Environment.GetEnvironmentVariable("VEROVIO_DIR");
+    internal static readonly Lazy<bool> Init = new(() =>
     {
         if (Dir is null)
         {

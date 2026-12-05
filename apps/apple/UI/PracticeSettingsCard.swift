@@ -95,7 +95,10 @@ struct PracticeSettingsCard: View {
             return String(localized: "Goal \(settings.goal)")
         case .tempo:
             let tempo = settings.tempoPreset == nil ? "\(settings.tempoPercent) % · " : ""
-            return tempo + (settings.metronome ? String(localized: "Metronome on") : String(localized: "Metronome off"))
+            let ladder = settings.tempoLadder ? String(localized: " · Ladder") : ""
+            return tempo
+                + (settings.metronome ? String(localized: "Metronome on") : String(localized: "Metronome off"))
+                + ladder
         }
     }
 }
@@ -117,10 +120,18 @@ struct PracticeMoreSettings: View {
                     .accessibilityIdentifier("tempoStepper")
                     Toggle("Metronome", isOn: $settings.metronome)
                         .accessibilityIdentifier("metronomeToggle")
+                    // R11: tempo mode only; in wait mode nothing about it is shown.
+                    if settings.mode == .tempo {
+                        Toggle("Tempo ladder", isOn: $settings.tempoLadder)
+                            .accessibilityIdentifier("tempoLadderToggle")
+                    }
                 } header: {
                     Text("Tempo mode")
                 } footer: {
-                    Text("Tempo mode counts in for one measure.")
+                    Text(
+                        settings.laddering
+                            ? "Tempo mode counts in for one measure. The ladder starts at 60 % of the tempo and goes up a step after 2 clean passes, down after 2 with mistakes."
+                            : "Tempo mode counts in for one measure.")
                 }
                 SwiftUI.Section("Wait mode") {
                     Stepper(

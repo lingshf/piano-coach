@@ -30,9 +30,10 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Fixture tools (ruff, complex, fingering, hotspot, ladder, chunk and hands fixtures regenerate without diff)
+      - name: Fixture tools (ruff, complex, fingering, practice fixtures regenerate without diff)
         working-directory: .
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           python -m pip install -q "ruff==0.17.*"
           python -m ruff format --check fixtures/tools
           python -m ruff check fixtures/tools
@@ -42,7 +43,8 @@ jobs:
           python fixtures/tools/gen_ladder.py
           python fixtures/tools/gen_chunks.py
           python fixtures/tools/gen_hands.py
-          git diff --exit-code -- fixtures/complex fixtures/fingering fixtures/hotspots fixtures/ladder fixtures/chunks fixtures/hands
+          python fixtures/tools/gen_metronome.py
+          git diff --exit-code -- fixtures/complex fixtures/fingering fixtures/hotspots fixtures/ladder fixtures/chunks fixtures/hands fixtures/metronome
 
       # Audiveris (AGPL) is only used by the tests here, as the external program users install; it is never shipped.
       - name: Cache Audiveris (OMR integration tests)
@@ -64,6 +66,7 @@ jobs:
       - name: OMR wrapper (ruff, unit tests with a fake Audiveris, round trip with the real one)
         working-directory: .
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           python -m ruff format --check --config fixtures/tools/ruff.toml tools/omr
           python -m ruff check --config fixtures/tools/ruff.toml tools/omr
           $env:AUDIVERIS = Join-Path $env:RUNNER_TEMP 'audiveris\Audiveris'
@@ -86,7 +89,9 @@ jobs:
         run: ./native/build-verovio.ps1
 
       - name: Format and analyzer gate (braces, style, recommended analyzers as errors)
+        # Every command must pass: pwsh otherwise only fails the step on the last one's exit code.
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           dotnet format tests/PianoCoach.Tests/PianoCoach.Tests.csproj --verify-no-changes --verbosity minimal
           dotnet format src/PianoCoach.App/PianoCoach.App.csproj --verify-no-changes --verbosity minimal
           dotnet build tests/PianoCoach.Tests -c Release

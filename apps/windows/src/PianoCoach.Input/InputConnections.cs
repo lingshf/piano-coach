@@ -51,6 +51,7 @@ public sealed class InputConnections<TDevice, TLink> : IDisposable
     private TDevice? _device;
     private TLink? _link;
     private int _connection;
+    private CancellationTokenSource? _opening;
     private bool _disposed;
 
     /// <summary>A note and the connection it arrived on. Raised on the device's thread.</summary>
@@ -88,23 +89,48 @@ public sealed class InputConnections<TDevice, TLink> : IDisposable
     /// later connect, a disconnect or disposal replaced this attempt while it was opening; the link is then released.
     /// If opening fails, the link is released and the exception rethrown. <paramref name="connected"/> runs once the
     /// link is current, before any other connect can replace it.
+    /// An open still waiting is given up on at once when a later connect, a disconnect or disposal replaces it, and after
+    /// <paramref name="timeout"/> (then <see cref="TimeoutException"/> is thrown and nothing is connected). Its link is
+    /// released then and again once the open finishes, if it ever does.
     /// </summary>
-    public async Task<bool> ConnectAsync(TDevice device, Func<InputAttempt, TLink> create, Func<TLink, Task> open, Action<TLink>? connected = null)
+    public async Task<bool> ConnectAsync(TDevice device, Func<InputAttempt, TLink> create, Func<TLink, Task> open, Action<TLink>? connected = null,
+        TimeSpan? timeout = null)
     {
         ArgumentNullException.ThrowIfNull(device);
         ArgumentNullException.ThrowIfNull(create);
         ArgumentNullException.ThrowIfNull(open);
         int connection;
+        CancellationTokenSource waiting;
         lock (_lock)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             CloseCurrent();
             connection = _gate.Connect();
+            _opening = waiting = new CancellationTokenSource();
         }
         var link = create(new InputAttempt(connection, Emit, Lost, _gate.IsCurrent));
+        var opening = Task.CompletedTask;
         try
         {
-            await open(link).ConfigureAwait(false);
+            opening = open(link);
+            await opening.WaitAsync(timeout ?? Timeout.InfiniteTimeSpan, waiting.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (waiting.IsCancellationRequested)
+        {
+            GiveUp(link, opening);
+            return false;
+        }
+        catch (TimeoutException) when (!opening.IsCompleted)
+        {
+            lock (_lock)
+            {
+                if (_gate.IsCurrent(connection))
+                {
+                    _gate.Close();
+                }
+            }
+            GiveUp(link, opening);
+            throw new TimeoutException($"No answer within {timeout!.Value.TotalSeconds:0} seconds.");
         }
         catch (OperationCanceledException)
         {
@@ -180,8 +206,21 @@ public sealed class InputConnections<TDevice, TLink> : IDisposable
         ConnectionLost?.Invoke(device);
     }
 
+    /// <summary>Releases the link of an open that is no longer waited for, now and again once the open finishes.</summary>
+    private static void GiveUp(TLink link, Task opening)
+    {
+        link.Dispose();
+        _ = opening.ContinueWith(t =>
+        {
+            _ = t.Exception; // observed: nobody waits for it any more
+            link.Dispose();
+        }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+    }
+
     private void CloseCurrent()
     {
+        _opening?.Cancel();
+        _opening = null;
         _gate.Close();
         _link?.Dispose();
         _link = null;

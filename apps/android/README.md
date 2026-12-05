@@ -79,7 +79,8 @@ D.C./D.S. al Fine/Coda are expanded, so a repeated measure is played (and graded
 round. A section runs from measure **from** at the chosen **pass** (shown when that measure is
 played more than once; 1 = its first time) to the first **to** after it, so a section can cross a
 repeat. Grace notes and ornaments are never required; an arpeggiated chord is one event whose
-notes may come in any order. The tempo follows every tempo change in the score (a tempo map), and
+notes may come in any order. A tied note is held, not struck again, and so is another voice's note
+hidden under or drawn on its tie end (R8.4); a separate notehead at that pitch is struck. The tempo follows every tempo change in the score (a tempo map), and
 the demo plays silent measures and trailing rests to the end of the section.
 
 The expected notes, measures and tempo are read from the MusicXML itself; Verovio only engraves
@@ -130,6 +131,13 @@ History, switching to both hands when a hotspot has no notes for them. Mode, tem
 settings stay; a new session starts at the section start. The report and History cover the whole
 screen on Android, so the score is never tinted beside the list.
 
+History counts only measures of the piece (R10.4). A piece's measures are known once it has loaded
+in this session; until then History shows the saved counts as they are, and **Practise these
+measures** loads the piece first, then starts practice only if its real measures still give a
+section. If none do (for example the score was edited and those measures are gone), History says so
+and stays open; it never falls back to the whole piece. Section and hands are not yet saved per
+piece (backlog AN31).
+
 ## Fingering
 
 Finger numbers 1–5 are engraved on the score by Verovio, right hand above the notes and left
@@ -137,7 +145,13 @@ hand below, per [docs/fingering.md](../../docs/fingering.md). Each note shows, i
 precedence: your own mark, the score's `<fingering>`, or a suggestion from the shared rules
 (drawn in grey). Fingering is guidance only and never graded.
 
-- It is shown by default; switch it in **Settings › Display › Fingering** or the practice ⋯ menu.
+- **Display fingering** (Settings › Display, or the practice ⋯ menu) is **Off**, **Key notes**
+  (default) or **All**. Your marks and the score's own fingering show unless it is Off. With Key
+  notes a grey suggestion is drawn only at the hand's first note, the first note after a rest (a
+  gap in that hand; unplayed cue notes count as silence) or at
+  a slur start, and where the hand position moves (thumb-under, crossover, shift). A chord gets
+  one number, on its outer note. All puts a suggestion on every note. The earlier on/off switch
+  reads as Off, or Key notes when it was on.
   The switch survives restarts and changing it keeps practice where it is.
 - On the practice screen, tap a note head (outside the demo) to open **Finger for …**: pick 1–5,
   **No finger** to hide it, or **Use the score's or suggested finger** to remove your mark.
@@ -190,6 +204,55 @@ waiting for each note (R6):
   (negative = early) and mean absolute offset, accuracy, and each note's grade.
 
 A finished tempo run is saved in the practice history with its stars, speed and on-time/early/late/missed counts; a late regrade while its report is open updates the saved entry.
+
+### Tempo ladder
+
+**Tempo ladder** (under More, tempo mode only, off by default) builds the section up to the chosen
+speed in five steps at 60, 70, 80, 90 and 100 % of it (R11); a step may be slower than 50 %. Each
+finished run (a pass) starts the next at once with its own count-in. A pass is clean with no wrong
+note and nothing missed. Two clean passes in a row go up a step (on the last step they complete the
+ladder), two unclean ones go down a step (never below the first); a session also ends after 100
+passes. The status line shows "Pass 4 · 68 % · step 4 of 5". Stopping (Restart, changing a setting,
+leaving the piece) discards the pass under way.
+
+The finished passes are one history entry, saved after every pass, with each step's visits, the
+highest step reached and the step it ended on; the next ladder session of the piece (and **Practise
+these measures**) starts on that step. A completed ladder opens the report: "Reached 68 % of 75 %"
+(or "Not yet reached the first step"), stars over all passes, mistake hotspots summed over them, and
+the last pass's timing. Turning the setting on or off applies at the next start; a run under way
+keeps going as it is.
+
+Before the first pass, the start step follows the piece's history as it is read or changed (a
+deleted session no longer sets it). A note that reaches the app late is graded by its own time stamp
+even after the next pass has begun: the earlier pass, its move, the saved entry and the report are
+corrected, and a next pass already started at a tempo the corrected move no longer gives starts again
+at the right one (or ends, if the ladder is now complete). Every late note of that pass corrects it
+the same way, however often its move has changed already. History's accuracy for a ladder session is
+first-try over completed events of all its passes.
+
+### Practise in chunks
+
+**Practise in chunks** (under More, wait mode only, off by default) splits the section into chunks
+of two played measures, in performance order (an odd last measure joins the last chunk; three or
+fewer measures are one chunk) (R12). The steps are chunk 1, then each next chunk alone and chunks
+1 to it together. A step moves on after min(2, goal) clean passes in a row, the last step (the whole
+section) after the goal; it never moves back. A session ends after 100 passes. The status line shows
+"Chunk 3 of 7 · m. 1–4 · Pass 2" (passes per step); moving on shows only the finished pass. Restart
+goes back to step 1. The report and stars cover every pass of the session, and History saves each
+step's visits. Turning the setting on or off, or changing the section, hands or goal, applies at the
+next start; a run already played keeps going as it is.
+
+### Hands in turn
+
+**Hands in turn** (under More, wait mode only, off by default) practises the section right hand,
+then left hand, then both hands (R13). Each one-hand stage covers the same span of beats as the
+both-hands section and moves on after min(2, goal) clean passes in a row; the both-hands stage needs
+the goal. The other hand is not played. If either hand has no notes in the span, there is a single
+both-hands stage and no stage text. Turning it on turns Practise in chunks off, and the other way
+round. The hands chips show "In turn" while it is on; the chosen hand is kept for when it is turned
+off. The status line shows "Right hand · 1 of 3 · Pass 2". The session is saved with both hands;
+the report and stars cover every pass, and History saves each stage's visits. Restart, the 100-pass
+limit and "applies at the next start" work as for chunks.
 
 ## Your own scores
 

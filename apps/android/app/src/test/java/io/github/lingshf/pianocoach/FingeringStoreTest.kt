@@ -5,7 +5,6 @@ import io.github.lingshf.pianocoach.score.UnreadableFingeringException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -13,6 +12,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import pianocoach.score.FingerMark
 import pianocoach.score.FingerMarks
+import pianocoach.score.FingeringDisplay
 import java.io.File
 
 class FingeringStoreTest {
@@ -20,18 +20,24 @@ class FingeringStoreTest {
     val dir = TemporaryFolder()
 
     @Test
-    fun marksAndTheSwitchSurviveARestart() =
+    fun marksAndTheDisplaySurviveARestart() =
         runTest {
             val store = FileFingeringStore(dir.root, Dispatchers.Unconfined)
-            assertTrue("shown until turned off", store.readShow())
+            assertEquals("key notes until changed", FingeringDisplay.KEY_NOTES, store.readDisplay())
             assertTrue(store.readMarks().of("bundled:a").isEmpty())
             store.writeMarks(FingerMarks.empty().apply { set("bundled:a", 3, "E4", 2) })
-            store.writeShow(false)
+            store.writeDisplay(FingeringDisplay.ALL)
 
             val again = FileFingeringStore(dir.root, Dispatchers.Unconfined)
             assertEquals(mapOf(3 to FingerMark("E4", 2)), again.readMarks().of("bundled:a"))
-            assertFalse(again.readShow())
-            assertEquals("""{"fingering":false}""", File(dir.root, "display.json").readText())
+            assertEquals(FingeringDisplay.ALL, again.readDisplay())
+            assertEquals("""{"fingering":"all"}""", File(dir.root, "display.json").readText())
+
+            // The earlier on/off switch: off stays off, on becomes the new default.
+            File(dir.root, "display.json").writeText("""{"fingering":false}""")
+            assertEquals(FingeringDisplay.OFF, again.readDisplay())
+            File(dir.root, "display.json").writeText("""{"fingering":true}""")
+            assertEquals(FingeringDisplay.KEY_NOTES, again.readDisplay())
         }
 
     @Test

@@ -12,6 +12,7 @@ Every platform's unit tests read these files directly.
 | `tempo/*.json` | Tempo-mode cases: tempo, count-in, expected events with onsets, timed input with the expected result per note, and the report with timing grades (rule R6) | `tools/gen_tempo.py`, from hand-written cases checked against a reference grader |
 | `complex/scores/*.musicxml` | Complex scores for rule R8: three hand-written CC0 test scores (`synthetic-*`) and public-domain pieces; sources and licences in `complex/SOURCES.md` | Written by hand / downloaded |
 | `complex/expected/*.expected-events.json` | Performance-order expected events (`occurrence`, `graces`, `ornaments`, `arpeggio`), `measures` and `tempoMap` per hand selection (R8.1–R8.7) | `tools/gen_complex.py`, from the MusicXML, independently of Verovio |
+| `complex/ties/*.musicxml`, `*.expected-events.json` | A hand-written CC0 score whose tie ends share a notehead with another voice, and the expected events per hand selection (R8.4 shared tie ends); kept apart from `complex/scores/` | Written by hand; expected from `tools/gen_complex.py` |
 | `complex/rejected/*.musicxml`, `rejected.json` | Hand-written CC0 scores whose structure R8.3 step 4 rejects; `rejected.json` maps each to the reference reason (wording not compared) | Written by hand; `rejected.json` from `tools/gen_complex.py` |
 | `complex/practice/*.json` | Wait-mode cases on a complex score (`score`, `hands`, optional `section` with `fromOccurrence`), R8.8 and R8.10 | `tools/gen_complex.py`, hand-written cases checked against a reference grader |
 | `stars/stars.json` | Star cases for rule R9: report counts, passes or finished, and the expected 0–3 stars, including the 60/80/95 % edges | Written by hand, checked against a reference implementation of R9 |
@@ -24,6 +25,7 @@ Every platform's unit tests read these files directly.
 | `ladder/ladder.json` | Tempo ladder (rule R11): per finished pass the step, tempo percent, whether it was clean and the move after it, and the saved ladder record, including rounding, the lowest and highest target, dropping back, the first step, missed events and the pass limit | `tools/gen_ladder.py`, hand-written cases checked against a reference implementation |
 | `chunks/chunks.json` | Practise in chunks (rule R12): played measures, chunks, steps and per finished pass the step and the move after it, with the saved record, including an odd section, a short section, resets, goal 1, repeats and jumps, a measure repeated in a row and the pass limit | `tools/gen_chunks.py`, hand-written cases checked against a reference implementation |
 | `hands/hands.json` | Hands in turn (rule R13): the right-hand, left-hand and both-hands stages and per finished pass the stage and the move after it, with the saved record, including a section through a D.S., resets, goal 1, a section or score with one hand silent and the pass limit | `tools/gen_hands.py`, hand-written cases checked against a reference implementation |
+| `metronome/metronome.json` | Count-in and metronome (rule R14): count-in length, beat length and the click schedule with song times and accents, including tempo changes, 75 % and 50 %, a section mid-piece, a pickup, 3/8 and a hand that starts later | `tools/gen_metronome.py`, hand-written cases checked against a reference implementation |
 | `fingering/*.json`, `fingering/scores/*.musicxml` | Suggested fingering ([fingering.md](../docs/fingering.md)) for each built-in score and a hand-written CC0 score with chords, leaps and scales: per note `index`, `pitch`, `hand` and `finger` 1–5 | `tools/gen_fingering.py`, from the MusicXML |
 
 ## Score provenance
@@ -90,11 +92,12 @@ Regenerate the complex-score fixtures after changing a score in `complex/scores/
 python fixtures/tools/gen_complex.py
 ```
 
-Regenerate the hotspot, ladder, chunk and hands fixtures after changing a case in `gen_hotspots.py`, `gen_ladder.py`, `gen_chunks.py` or `gen_hands.py`, or a score they use:
+Regenerate the hotspot, ladder, chunk, hands and metronome fixtures after changing a case in `gen_hotspots.py`, `gen_ladder.py`, `gen_chunks.py`, `gen_hands.py` or `gen_metronome.py`, or a score they use:
 
 ```powershell
 python fixtures/tools/gen_hotspots.py
 python fixtures/tools/gen_ladder.py
 python fixtures/tools/gen_chunks.py
 python fixtures/tools/gen_hands.py
+python fixtures/tools/gen_metronome.py
 ```

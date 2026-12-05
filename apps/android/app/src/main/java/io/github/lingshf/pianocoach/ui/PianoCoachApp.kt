@@ -72,6 +72,13 @@ fun PianoCoachScreen(
     var showLicenses by rememberSaveable { mutableStateOf(false) }
     var historyScore by rememberSaveable { mutableStateOf<String?>(null) }
     var historyTitle by rememberSaveable { mutableStateOf("") }
+    var historyPractisedSeen by rememberSaveable { mutableStateOf(0) }
+    LaunchedEffect(state.historyPractised) {
+        if (state.historyPractised != historyPractisedSeen) {
+            historyPractisedSeen = state.historyPractised
+            historyScore = null
+        }
+    }
 
     val inputPanel = @Composable { m: Modifier ->
         InputSourcePanel(
@@ -199,8 +206,8 @@ fun PianoCoachScreen(
                                             profiles = { ProfilesSettings(profiles, core::showProfilePicker, core::openProfiles) },
                                             onLicenses = { showLicenses = true },
                                             modifier = body,
-                                            showFingering = state.showFingering,
-                                            onShowFingering = core::setShowFingering,
+                                            fingering = state.fingering,
+                                            onFingering = core::setFingering,
                                             developer = fakePiano?.let { f -> { FakePianoPanel(f, core, Modifier.fillMaxWidth()) } },
                                         )
                                     else ->
@@ -229,11 +236,9 @@ fun PianoCoachScreen(
                     history,
                     state.historyError,
                     hotspots = remember(history, scoreId, state.measures) { core.historyHotspots(scoreId) },
-                    canPractiseHotspots = state.scores.any { AppCore.historyId(it) == scoreId },
-                    onPractiseHotspots = {
-                        historyScore = null
-                        core.practiseHistoryHotspots(scoreId)
-                    },
+                    canPractiseHotspots =
+                        remember(history, scoreId, state.measures, state.scores, state.hands) { core.canPractiseHistoryHotspots(scoreId) },
+                    onPractiseHotspots = { core.practiseHistoryHotspots(scoreId) },
                     onDelete = core::deleteHistoryEntry,
                     onClearAll = { core.clearHistory(scoreId) },
                     onDismissError = core::dismissHistoryError,
@@ -256,7 +261,7 @@ fun PianoCoachScreen(
             }
             if (state.report != null || state.tempoReport != null) {
                 val hotspots = remember(state.report, state.tempoReport, state.measures) { core.reportHotspots() }
-                val canPractise = remember(hotspots, state.hands) { core.hotspotTarget(hotspots, state.hands) != null }
+                val canPractise = remember(hotspots, state.report, state.hands, state.handsInTurn) { core.hotspotTarget(hotspots, core.reportHands()) != null }
                 state.report?.let { r ->
                     ReportScreen(
                         r,
@@ -272,6 +277,7 @@ fun PianoCoachScreen(
                 state.tempoReport?.let { r ->
                     TempoReportScreen(
                         r,
+                        state.ladderReport,
                         state.bestBefore,
                         hotspots,
                         canPractise,

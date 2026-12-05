@@ -24,7 +24,6 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -37,6 +36,7 @@ import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -78,6 +78,7 @@ import io.github.lingshf.pianocoach.score.LibraryAssets
 import io.github.lingshf.pianocoach.score.ScoreInfo
 import pianocoach.practice.NoteResult
 import pianocoach.practice.TempoResult
+import pianocoach.score.FingeringDisplay
 import pianocoach.score.HandSelection
 
 /** The sheets the practice screen opens over the score. */
@@ -106,10 +107,11 @@ fun practiceShortcut(event: KeyEvent): PracticeShortcut? {
 /** "Right · 75 % · m. 5–12": the practice settings in one line, for the practice screen's summary chip. */
 fun settingsSummary(state: AppUiState): String {
     val hands =
-        when (state.hands) {
-            HandSelection.RIGHT -> "Right"
-            HandSelection.LEFT -> "Left"
-            HandSelection.BOTH -> "Both"
+        when {
+            state.mode == PracticeMode.WAIT && state.handsInTurn -> "In turn"
+            state.hands == HandSelection.RIGHT -> "Right"
+            state.hands == HandSelection.LEFT -> "Left"
+            else -> "Both"
         }
     val mode = if (state.mode == PracticeMode.TEMPO) "${state.tempoPercent} %" else "Wait"
     val section = state.section?.let { "m. ${it.from}–${it.to}" } ?: "All"
@@ -203,8 +205,8 @@ internal fun PracticeScreen(
             onReport = core::showReport,
             onHistory = { selected?.let(onHistory) },
             onPiano = { sheet = PracticeSheet.PIANO },
-            showFingering = state.showFingering,
-            onFingering = { core.setShowFingering(!state.showFingering) },
+            fingering = state.fingering,
+            onFingering = core::setFingering,
         )
     }
     val transport: @Composable RowScope.() -> Unit = {
@@ -229,6 +231,7 @@ internal fun PracticeScreen(
             state.demoPlaying,
             state.demoOnPiano,
             Modifier.weight(1f).padding(horizontal = 8.dp),
+            ladder = state.ladder,
         )
         IconButton(onClick = core::toggleDemo, modifier = Modifier.testTag("demo")) {
             Icon(
@@ -368,8 +371,8 @@ private fun PracticeMenu(
     onReport: () -> Unit,
     onHistory: () -> Unit,
     onPiano: () -> Unit,
-    showFingering: Boolean,
-    onFingering: () -> Unit,
+    fingering: FingeringDisplay,
+    onFingering: (FingeringDisplay) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
     Box {
@@ -389,15 +392,17 @@ private fun PracticeMenu(
                 open = false
                 onPiano()
             }, modifier = Modifier.testTag("practicePiano"))
-            DropdownMenuItem(
-                text = { Text("Fingering") },
-                onClick = {
-                    open = false
-                    onFingering()
-                },
-                trailingIcon = { Checkbox(checked = showFingering, onCheckedChange = null) },
-                modifier = Modifier.testTag("practiceFingering"),
-            )
+            for (choice in FingeringDisplay.entries) {
+                DropdownMenuItem(
+                    text = { Text("Fingering: ${choice.label}") },
+                    onClick = {
+                        open = false
+                        onFingering(choice)
+                    },
+                    trailingIcon = { RadioButton(selected = choice == fingering, onClick = null) },
+                    modifier = Modifier.testTag("practiceFingering-${choice.name}"),
+                )
+            }
         }
     }
 }

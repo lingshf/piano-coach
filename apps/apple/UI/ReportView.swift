@@ -4,8 +4,8 @@ import SwiftUI
 /// Wrong-note report (R5): totals, passes, wrong notes and the measures with most errors.
 struct ReportView: View {
     let report: PracticeReport
-    /// These stars beat the profile's best for the piece (R9).
-    var newBest = false
+    /// How these stars compare with the profile's best for the piece (R9); `nil` when nothing was saved.
+    var best: ReportBest?
     let completion: ReportCompletion
     @Environment(\.dismiss) private var dismiss
     /// An action was taken: the sheet is going, so a second tap does nothing.
@@ -14,28 +14,18 @@ struct ReportView: View {
     var body: some View {
         NavigationStack {
             List {
-                SwiftUI.Section {
-                    LabeledContent("Stars") {
-                        StarsView(count: Stars.of(report), size: 18).accessibilityIdentifier("reportStars")
-                    }
-                    if newBest {
-                        Label("New best!", systemImage: "sparkles")
-                            .foregroundStyle(Style.accent)
-                            .accessibilityIdentifier("newBest")
-                    }
-                    LabeledContent("Accuracy", value: report.accuracy.formatted(.percent.precision(.fractionLength(0))))
+                ReportSummarySection(
+                    stars: Stars.of(report), best: best, elapsedMs: report.elapsedMs, accuracy: report.accuracy)
+                MostMistakesSection(focus: completion.focus) { target in finish { completion.practise(target) } }
+                SwiftUI.Section("Details") {
                     LabeledContent("Events completed", value: "\(report.completedEvents)")
                     LabeledContent("Right first time", value: "\(report.firstTryEvents)")
                     LabeledContent("Wrong notes", value: "\(report.wrongNoteCount)")
-                    LabeledContent(
-                        "Practice time",
-                        value: Duration.milliseconds(report.elapsedMs).formatted(.time(pattern: .minuteSecond)))
                     LabeledContent("Clean passes in a row", value: "\(report.streak)")
                     if report.goalReached {
                         Label("Goal reached", systemImage: "checkmark.seal.fill").foregroundStyle(.green)
                     }
                 }
-                MostMistakesSection(focus: completion.focus) { target in finish { completion.practise(target) } }
                 if !report.passes.isEmpty {
                     SwiftUI.Section("Passes") {
                         ForEach(Array(report.passes.enumerated()), id: \.offset) { index, pass in

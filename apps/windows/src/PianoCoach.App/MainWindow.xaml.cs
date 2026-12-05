@@ -33,7 +33,9 @@ public sealed partial class MainWindow : Window
     private FakePiano? _connectedFake;
     private PianoOut? _connectedOut;
     private MidiDeviceEntry? _connectedDevice;
-    private bool _connecting;
+    /// <summary>The device a connect is waiting for, if any; another pick can still be connected, and Disconnect gives up the wait.</summary>
+    private MidiDeviceEntry? _connectingDevice;
+    private int _connectAttempt;
     // Why the connected piano's MIDI out stopped working (the demo then plays on the PC), else null.
     private string? _connectedOutFault;
 
@@ -76,7 +78,7 @@ public sealed partial class MainWindow : Window
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "PianoCoach.ico"));
         _demo = new DemoPlayer(
             async () => MidiInputService.FakePianoEnabled ? new SilentDemoOutput() : await SynthOutput.OpenAsync(),
-            action => DispatcherQueue.TryEnqueue(() => action()));
+            action => OnUi("Demo", action));
         _demo.ActionPlayed += OnDemoAction;
         _demo.Stopped += OnDemoStopped;
         Score.FollowChanged += (_, _) => FollowButton.Visibility = Score.Following ? Visibility.Collapsed : Visibility.Visible;
@@ -84,16 +86,16 @@ public sealed partial class MainWindow : Window
         _ = _demo.WarmUp();
         _tempoTimer = DispatcherQueue.CreateTimer();
         _tempoTimer.Interval = TimeSpan.FromMilliseconds(10);
-        _tempoTimer.Tick += (_, _) => OnTempoTick();
+        _tempoTimer.Tick += (_, _) => _log.Guard("Tempo tick", OnTempoTick, ReportFailure);
         // A note's time is taken when it arrives (tempo mode grades timing). Input is handed out in arrival order
         // before time advances (timer, report, pause, start), so no window closes before a note that arrived in it.
         _played = new InputInbox<QueuedInput>(() => Now);
         _input.NoteReceived += (connection, n) =>
         {
             _played.Add(new QueuedInput(connection, n, n.Pitch));
-            DispatcherQueue.TryEnqueue(() => Advance());
+            OnUi("Input", () => Advance());
         };
-        _input.ConnectionLost += d => DispatcherQueue.TryEnqueue(() => OnDeviceLost(d));
+        _input.ConnectionLost += d => OnUi("Device lost", () => OnDeviceLost(d));
         Keyboard.NotePressed += pitch =>
         {
             _played.Add(new QueuedInput(-1, null, pitch));
@@ -147,6 +149,7 @@ public sealed partial class MainWindow : Window
             (_quickFixSound as IDisposable)?.Dispose();
             _closed = true;
             _tempoTimer.Stop();
+            StopWaitCountIn();
             _selection.Close();
             _demo.Dispose();
             _input.Dispose();
@@ -167,8 +170,11 @@ public sealed partial class MainWindow : Window
 
     private sealed record QueuedInput(int Connection, NoteMessage? Midi, int Pitch);
 
-    /// <summary>Handles all input that has arrived, then returns the time practice may be advanced to.</summary>
-    private long Advance() => _played.Drain((time, input) =>
+    /// <summary>
+    /// Handles all input that has arrived, then returns the time practice may be advanced to. A note whose handling fails
+    /// is logged and reported; the notes after it are still handled.
+    /// </summary>
+    private long Advance() => _played.Drain((time, input) => _log.Guard($"Note {input.Pitch}", () =>
     {
         if (input.Midi is { } note)
         {
@@ -178,7 +184,24 @@ public sealed partial class MainWindow : Window
         {
             OnPlayed(input.Pitch, time);
         }
-    });
+    }, ReportFailure));
+
+    private readonly AppLog _log = AppLog.Current;
+
+    /// <summary>Runs <paramref name="action"/> on the UI thread; if it fails, the failure is logged and shown, not fatal.</summary>
+    private bool OnUi(string where, Action action) => DispatcherQueue.TryEnqueue(() => _log.Guard(where, action, ReportFailure));
+
+    /// <summary>Shows a failure that was caught (and logged) so the player knows; the app goes on.</summary>
+    internal void ReportFailure(string where, Exception error)
+    {
+        if (_closed)
+        {
+            return;
+        }
+
+        Show(InfoBarSeverity.Error, "Something went wrong",
+            $"{error.Message} ({where}). Piano Coach keeps running; the details are in {_log.CurrentFile}.");
+    }
 
     // ---- Score ----
 
@@ -549,6 +572,7 @@ public sealed partial class MainWindow : Window
         }
 
         // The current score and its practice stay as they are until the new one has loaded; input and settings wait.
+        _log.Info($"Loading score \"{entry.Title}\" from {entry.Path}");
         try
         {
             var select = _selection.SelectAsync(entry, async () =>
@@ -561,6 +585,7 @@ public sealed partial class MainWindow : Window
             SetLoading(_selection.Loading);
             if (await select == SelectOutcome.Loaded)
             {
+                _log.Info($"Loaded score \"{entry.Title}\"");
                 CommitScore(_selection.Current!);
                 WatchSelected();
             }
@@ -633,7 +658,31 @@ public sealed partial class MainWindow : Window
     }
     // ---- Practice ----
 
-    private Hands SelectedHands => HandsBox.SelectedIndex switch { 1 => Hands.Right, 2 => Hands.Left, _ => Hands.Both };
+    /// <summary>The hands practised: both while hands in turn is on (R13.2), otherwise the hands choice.</summary>
+    private Hands SelectedHands => HandsInTurnOn ? Hands.Both : HandsBox.SelectedIndex switch { 1 => Hands.Right, 2 => Hands.Left, _ => Hands.Both };
+
+    /// <summary>Hands in turn (R13) applies in wait mode only.</summary>
+    private bool HandsInTurnOn => !TempoMode && HandsInTurnCheck.IsChecked == true;
+
+    /// <summary>R13: hands in turn and practise in chunks are never on together; turning one on turns the other off.</summary>
+    private void OnPractiseKindClick(object sender, RoutedEventArgs e)
+    {
+        var other = ReferenceEquals(sender, ChunksCheck) ? HandsInTurnCheck : ChunksCheck;
+        if (sender is CheckBox { IsChecked: true })
+        {
+            other.IsChecked = false;
+        }
+
+        SyncHandsInTurn();
+        OnSettingsChanged(sender, e);
+    }
+
+    private void SyncHandsInTurn()
+    {
+        HandsInTurnCheck.Visibility = ChunksCheck.Visibility;
+        HandsBox.Visibility = HandsInTurnOn ? Visibility.Collapsed : Visibility.Visible;
+        HandsInTurnBox.Visibility = HandsInTurnOn ? Visibility.Visible : Visibility.Collapsed;
+    }
 
     private void OnSettingsChanged(object sender, object e)
     {
@@ -642,7 +691,8 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        if (ReferenceEquals(sender, GoalBox) && _session is { Finished: false } && !_pendingSetup)
+        // R12.6, R13.5: a chunked or hands-in-turn session keeps its goal; a change waits for the next start like any other setting.
+        if (ReferenceEquals(sender, GoalBox) && _session is { Finished: false, ChunkSteps: null, HandStages: null } && !_pendingSetup)
         {
             // The goal is checked when a pass ends, so it changes without losing the pass in progress.
             _session.SetGoal(double.IsNaN(GoalBox.Value) ? PracticeSession.DefaultGoal : (int)GoalBox.Value);
@@ -690,6 +740,7 @@ public sealed partial class MainWindow : Window
         }
 
         _tempoTimer.Stop();
+        StopWaitCountIn();
         Advance(); // input that arrived before the change belongs to the old practice
         SaveStoppedSession();
         _session = null;
@@ -709,25 +760,28 @@ public sealed partial class MainWindow : Window
             : null;
         var goal = double.IsNaN(GoalBox.Value) ? PracticeSession.DefaultGoal : (int)GoalBox.Value;
         RememberSetup(section, goal);
+        ReadClickTrack();
         Score.ResumeFollow(jump: false); // R8.11: a new (section) practice jumps to its start
         try
         {
             if (TempoMode)
             {
                 var percent = double.IsNaN(TempoBox.Value) ? 100 : (int)Math.Round(TempoBox.Value);
-                // R8.9: count-in follows the section's first measure (that time through) and the score's tempo map.
-                var selected = section is null ? events : section.Select(events);
-                var first = selected.Count > 0 ? selected[0] : null;
-                var countIn = first is null ? 1 : TempoSession.DefaultCountIn(_score.Timeline.MeasureQuarters(first.Measure, first.Occurrence));
+                // R14.2: one bar of the section's first played measure (the next one after a pickup), at least 2 beats.
+                var countIn = CountInBeats(section is null ? events : section.Select(events));
                 TempoPoint[] map = [.. _score.Timeline.TempoMap.Select(t => new TempoPoint(t.Quarter, t.Bpm))];
                 var bpm = _score.Timeline.Tempo;
                 _tempo = LadderOn
                     ? StartLadder(percent, p => new TempoSession(events, section, bpm, p, countIn, map, minPercent: 1))
                     : new TempoSession(events, section, bpm, percent, countIn, map);
             }
+            else if (HandsInTurnOn)
+            {
+                _session = PracticeSession.InTurn(events, HandEvents(Hands.Right), HandEvents(Hands.Left), section, goal);
+            }
             else
             {
-                _session = new PracticeSession(events, section, goal);
+                _session = new PracticeSession(events, section, goal, chunked: ChunksCheck.IsChecked == true);
             }
 
             if (Notice.Title == NothingToPractice)
@@ -740,8 +794,9 @@ public sealed partial class MainWindow : Window
             Show(InfoBarSeverity.Warning, NothingToPractice, ex.Message);
         }
 
-        GoalBox.Visibility = TempoMode ? Visibility.Collapsed : Visibility.Visible;
-        MetronomeCheck.Visibility = TempoBox.Visibility = TempoMode ? Visibility.Visible : Visibility.Collapsed;
+        GoalBox.Visibility = ChunksCheck.Visibility = TempoMode ? Visibility.Collapsed : Visibility.Visible;
+        SyncHandsInTurn();
+        SyncTempoBox();
         SyncLadderVisibility();
         ResetPracticeView();
     }
@@ -776,6 +831,7 @@ public sealed partial class MainWindow : Window
         HoldForDemo();
         HoldForSettings();
         Refresh();
+        StartWaitCountIn(); // R14.5: before the first pass and after a restart
     }
 
     private bool HasPractice => _session is not null || _tempo is not null;
@@ -881,11 +937,18 @@ public sealed partial class MainWindow : Window
             return;
         }
 
+        StopWaitCountIn(); // R14.5: a note ends the count-in and is graded as usual
+        var step = _session.Step?.Step;
+        var stage = _session.Stage?.Stage;
         var result = _session.Play(pitch, time);
         _lastWrong = result == GradeResult.Wrong ? pitch : null;
         LastResultText.Text = result switch
         {
             GradeResult.Wrong => $"Wrong note: {NoteName(pitch)}",
+            // R12.7: moving on to the next chunk step is quiet: no banner, no sound.
+            GradeResult.PassCompleted when _session.Step is { } s => s.Step != step ? $"Pass done. Next: {ChunkMeasures(s)}." : "Pass done. Back to the start of the chunk.",
+            // R13.6: moving on to the next hands stage is quiet too.
+            GradeResult.PassCompleted when _session.Stage is { } s && s.Stage != stage => $"Pass done. Next: {StageName(s).ToLowerInvariant()}.",
             GradeResult.PassCompleted => "Pass done. Back to the start of the section.",
             GradeResult.GoalReached => $"Goal reached: {_session.Goal} clean passes in a row!",
             GradeResult.PassLimitReached => $"Stopped after {PracticeSession.PassLimit} passes.",
@@ -934,12 +997,37 @@ public sealed partial class MainWindow : Window
             ReportText.Text = "";
             return;
         }
+
+        RefreshWaitClicks();
         var cur = _session.Finished ? null : _session.CurrentEvent;
-        ProgressText.Text = (cur is null ? $"Finished · clean streak {_session.Streak}/{_session.Goal}" : $"Pass {_session.Pass} in progress · clean streak {_session.Streak}/{_session.Goal}") +
+        ProgressText.Text = (_session.Step is { } step ? $"Chunk {step.Step} of {_session.ChunkSteps!.Count} · {ChunkMeasures(step)} · " : "") +
+            (_session is { Stage: { } stage, HandStages.Count: > 1 } ? $"{StageName(stage)} · {stage.Stage} of {_session.HandStages!.Count} · " : "") +
+            (cur is null ? $"Finished · clean streak {_session.Streak}/{_session.Needed}" : $"Pass {_session.Pass} in progress · clean streak {_session.Streak}/{_session.Needed}") +
             (cur is null ? "" : $" · {MeasureLabel(cur)}, beat {cur.Beat:0.##}: {string.Join(" ", cur.Pitches.Select(NoteName))}") +
             (_session.Paused ? " · paused" : "");
         ReportText.Text = FormatReport(_session.Report(Now));
     }
+
+    /// <summary>R13.6: "Right hand", "Left hand" or "Both hands".</summary>
+    private static string StageName(HandStage stage) =>
+        stage.Hands switch { HandsInTurn.Right => "Right hand", HandsInTurn.Left => "Left hand", _ => "Both hands" };
+
+    /// <summary>The expected events of one hand, drawn like the practised ones (R13.1).</summary>
+    private List<PracticeEvent> HandEvents(Hands hands)
+    {
+        var events = new List<PracticeEvent>();
+        foreach (var ev in _score!.Timeline.ExpectedEvents(hands))
+        {
+            var pe = ToPractice(ev);
+            _drawn[pe] = ev;
+            events.Add(pe);
+        }
+
+        return events;
+    }
+
+    /// <summary>R12.7: "m. 1–4", the written measures of the step's first and last event.</summary>
+    private static string ChunkMeasures(ChunkStep step) => step.From == step.To ? $"m. {step.From}" : $"m. {step.From}–{step.To}";
 
     private void UpdateHighlights()
     {
@@ -1067,16 +1155,15 @@ public sealed partial class MainWindow : Window
 
     private void StartTempo(TempoSession tempo)
     {
+        PlanTempoClicks(tempo);
         tempo.Start(Advance());
-        _nextClick = 0;
-        _metronome.ResetCount();
         StartButton.IsEnabled = false;
         LastResultText.Text = "Count-in…";
         _tempoTimer.Start();
         OnTempoTick();
     }
 
-    /// <summary>Gives count-in and metronome clicks on the beat grid of song time and closes missed windows.</summary>
+    /// <summary>Gives the count-in and metronome clicks due by song time (R14.3–R14.4) and closes missed windows.</summary>
     private void OnTempoTick()
     {
         var now = Advance();
@@ -1087,22 +1174,8 @@ public sealed partial class MainWindow : Window
         }
 
         var song = tempo.SongTime(now);
-        var changed = false;
-        if (song - (_nextClick * tempo.BeatMs) > tempo.BeatMs)
-        {
-            _nextClick = (int)Math.Floor(song / tempo.BeatMs); // the UI thread was held up: skip late clicks rather than burst them
-        }
-
-        while (_nextClick * tempo.BeatMs <= song)
-        {
-            if (_nextClick < tempo.CountInBeats || MetronomeCheck.IsChecked == true)
-            {
-                _metronome.Click(accent: _nextClick % tempo.CountInBeats == 0);
-            }
-
-            _nextClick++;
-            changed = true;
-        }
+        // Song time stands still while paused, so no click sounds then; a click held up by the UI thread is left out.
+        var changed = GiveClicks(_clicks, ref _nextClick, song, tempo.BeatMs);
 
         if (tempo.Update(now) && tempo.LastGrade is { Grade: TempoGrade.Missed } missed)
         {
@@ -1172,7 +1245,7 @@ public sealed partial class MainWindow : Window
         var countIn = tempo.CountInBeats * tempo.BeatMs;
         var state = !tempo.Started ? $"ready, press Start for a {tempo.CountInBeats}-beat count-in"
             : tempo.Finished ? "finished"
-            : song < countIn ? $"count-in {Math.Clamp(_nextClick, 1, tempo.CountInBeats)}/{tempo.CountInBeats}"
+            : song < countIn ? $"count-in {Math.Max(CountInGiven, 1)}/{tempo.CountInBeats}"
             : "playing";
         var next = tempo.Finished ? -1 : tempo.NextEvent;
         ProgressText.Text = LadderProgress() + $"Tempo ♩ = {tempo.StartBpm * tempo.TempoPercent / 100:0.#} ({tempo.TempoPercent}% of {tempo.StartBpm:0.#}{(tempo.FollowsTempoMap ? ", follows the score's tempo changes" : "")}) · {state}" +
@@ -1418,7 +1491,8 @@ public sealed partial class MainWindow : Window
             }
             else if (_input.Connected is null)
             {
-                DeviceStatus.Text = $"{found.Count - 1} MIDI device(s) found. Pick one and press Connect.";
+                DeviceStatus.Text = $"{found.Count - 1} MIDI device(s) found. Pick one and press Connect."
+                    + (_connectingDevice is { } waiting ? $" Still connecting to {waiting}; Disconnect stops that." : "");
             }
         }
         finally
@@ -1428,19 +1502,21 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Connect is only offered for a picked device that is not the connected one; while the picked device is connected
-    /// the button says so (and names it) and Disconnect is the action.
+    /// Connect is offered for any picked device that is not connected and not being connected; while the picked device is
+    /// connected the button says so (and names it) and Disconnect is the action. While a connect waits, Disconnect gives
+    /// it up and picking another device lets Connect switch to it.
     /// </summary>
     private void UpdateConnectButton()
     {
         var picked = DeviceBox.SelectedItem as MidiDeviceEntry;
         var isConnected = picked is not null && picked == _connectedDevice;
-        ConnectButton.Content = isConnected ? "Connected ✓" : "Connect";
-        ConnectButton.IsEnabled = !_connecting && picked is not null && !isConnected;
+        var isConnecting = picked is not null && picked == _connectingDevice;
+        ConnectButton.Content = isConnected ? "Connected ✓" : isConnecting ? "Connecting…" : "Connect";
+        ConnectButton.IsEnabled = picked is not null && !isConnected && !isConnecting;
         var name = _connectedDevice is { } d ? $"Connected to {d}" : "Not connected";
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(ConnectButton, name);
         ToolTipService.SetToolTip(ConnectButton, isConnected ? name : _connectedDevice is null ? "Connect to the picked device" : $"{name}; Connect switches to the picked device");
-        DisconnectButton.IsEnabled = _connectedDevice is not null;
+        DisconnectButton.IsEnabled = _connectedDevice is not null || _connectingDevice is not null;
         UpdateDevicePill();
     }
 
@@ -1451,14 +1527,22 @@ public sealed partial class MainWindow : Window
             DeviceStatus.Text = "Pick a device first.";
             return;
         }
-        _connecting = true;
+        var attempt = ++_connectAttempt;
+        _connectingDevice = device;
         UpdateConnectButton();
         DeviceStatus.Text = $"Connecting to {device}…";
         StopDemoOnPiano("switching device");
         var previousOut = _connectedOut;
         try
         {
+            _log.Info($"Connecting {device}");
             var connected = await _input.ConnectAsync(device);
+            _log.Info($"Connect {device}: {(connected ? "connected" : "not connected")}");
+            if (attempt != _connectAttempt)
+            {
+                return; // a later connect replaced this one: the connection, the status and the error are that one's
+            }
+
             ForgetClosedOut(previousOut);
             UpdateKeyMap();
             _connectedDevice = connected ? device : null;
@@ -1474,27 +1558,40 @@ public sealed partial class MainWindow : Window
                 : "It has no MIDI in, so the demo plays on this PC.");
             if (_input.ConnectedKeyboard is { } keys)
             {
-                keys.OctaveChanged += () => DispatcherQueue.TryEnqueue(UpdateKeyMap);
+                keys.OctaveChanged += () => OnUi("Keyboard octave", UpdateKeyMap);
                 Keyboard.Focus(FocusState.Programmatic);
             }
             if (_connectedOut is { } pianoOut)
             {
-                pianoOut.Faulted += ex => DispatcherQueue.TryEnqueue(() => OnPianoOutFaulted(device, pianoOut, ex));
+                pianoOut.Faulted += ex => OnUi("Piano MIDI out", () => OnPianoOutFaulted(device, pianoOut, ex));
             }
             _connectedFake = _input.ConnectedFakePiano;
             _receivedNotes = 0;
             MidiActivity.Text = device.Kind == MidiDeviceKind.ComputerKeyboard ? "Waiting for notes… press a letter key." : "Waiting for notes… play a key on the piano.";
             Notice.IsOpen = false;
         }
-        catch (Exception ex) when (ex is InvalidOperationException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
+        catch (Exception ex) when (ex is InvalidOperationException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException or TimeoutException)
         {
+            if (attempt != _connectAttempt)
+            {
+                _log.Info($"Connect {device} (replaced by a later connect) failed: {ex.Message}");
+                return;
+            }
+
             ForgetClosedOut(previousOut);
             _connectedDevice = null;
-            DeviceStatus.Text = "Could not connect: " + ex.Message;
+            var why = ex is TimeoutException
+                ? $"{device} did not answer within {MidiInputService.OpenTimeout(device)?.TotalSeconds:0} seconds. Check that the piano is on and near this PC, turn its Bluetooth off and on, then press Find devices and try again."
+                : ex.Message;
+            DeviceStatus.Text = $"Could not connect to {device}: {why}";
+            Show(InfoBarSeverity.Error, $"Could not connect to {device}", why);
         }
         finally
         {
-            _connecting = false;
+            if (attempt == _connectAttempt)
+            {
+                _connectingDevice = null;
+            }
             UpdateConnectButton();
         }
     }

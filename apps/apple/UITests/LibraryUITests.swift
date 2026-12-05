@@ -33,7 +33,7 @@ final class LibraryUITests: XCTestCase {
 
         // About is in Settings, which every top-level screen opens from its toolbar.
         app.openSettings()
-        app.descendants(matching: .any)["settingsAbout"].firstMatch.tap()
+        app.settingsRow("settingsAbout").tap()
         let copyright = app.staticTexts["aboutCopyright"]
         XCTAssertTrue(copyright.waitForExistence(timeout: 10), "About has no publisher line")
         XCTAssertEqual(copyright.label, "© 2026 lingshf. All rights reserved.")

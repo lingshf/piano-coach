@@ -235,6 +235,16 @@ exactly the R1 events (checked against every `fixtures/expected` file); R8 adds 
      `inverted-turn`, `delayed-inverted-turn`, `vertical-turn`, `inverted-vertical-turn`, `shake` or `haydn`;
      omitted when empty;
    - `arpeggio: true` if any struck note has `<arpeggiate>`; omitted otherwise.
+
+   *Shared tie ends.* A held note can share its notehead with another voice. When a note with `<tie type="stop"/>`
+   sounds at a performance quarter, a note of another voice on the same staff, at the same quarter and the same MIDI
+   pitch, is part of the held note and not struck when either:
+   - it has `print-object="no"` or `<notehead>none</notehead>`; or
+   - it is drawn on the tie end's notehead: both notes have `default-x` and the values differ by at most 0.5, or
+     neither has `default-x`.
+
+   Otherwise, including when only one of the two has `default-x`, it is a separate notehead and is struck. The rule
+   only removes that note: the onset's other notes still form the event.
 5. **Measures list.** `measures` lists the played measures in performance order: `{measure, occurrence, quarter,
    length}`. Platforms use it for following and page turning (R8.11).
 6. Quarters and beats compare within 1e-6.
@@ -271,7 +281,7 @@ Fixtures: `fixtures/complex/` (see its README). `expected/` from the hand-writte
 trill, grace note, tie, arpeggio, left-hand mordent, pedal; `synthetic-single-staff`: one-staff piano among three
 parts, pickup, `times="3"` repeat, D.C. al Fine) and public-domain scores; `synthetic-nested-repeats`: a repeat nested in a repeat with a volta, a repeat
 with no forward mark, a grace chord, a piano part that changes from one staff to two before a two-staff organ part)
-and public-domain scores; `rejected/` (R8.3 step 4: each score must be rejected; `rejected.json` lists the
+and public-domain scores; `ties/` (R8.4 shared tie ends: hidden, same `default-x`, no `default-x`, and two separate noteheads that stay struck); `rejected/` (R8.3 step 4: each score must be rejected; `rejected.json` lists the
 reference reason, wording not compared); `practice/` (R8.8, R8.10) and `tempo/` (R8.9). Each practice and tempo file names its `score` and `hands`; `expected` is the full event list for that
 selection and the optional `section` selects from it.
 
@@ -343,7 +353,7 @@ into a section. They are read from wrong-note counts only and never change gradi
      R8.10 runs from `from`'s first occurrence through the first run of `to` in performance order.
 8. **Starting.** **Practise these measures** stores the section and the hands of step 7 in the piece's settings for
    the active profile and starts a new session at the section's first event (pass 1, streak 0; D10 jumps there).
-   Mode, tempo, goal, metronome and count-in are the current settings; the action never lowers the tempo by itself.
+   Mode, tempo, goal and metronome are the current settings; the action never lowers the tempo by itself.
    A setting changed during the run applies to this new session, as for any next start. The new session is graded
    as usual and saved under R4.4.
 
@@ -480,3 +490,39 @@ Fixture: `fixtures/hands/hands.json`. Each case names a `score` (a path under `f
 `stages` (`hands`, the whole-score event indices `firstEvent` and `lastEvent` in that hand's list, the number of
 `events`, and the clean passes `needed`), per pass the `stage`, `clean` and the `move` after it (`stay`, `next`,
 `goalReached`, `passLimitReached`), the session `result`, and the saved `record`.
+
+## R14. Count-in and metronome (Practice)
+
+Tempo mode always counts in one bar; the metronome adds a quiet click through the music. There is one setting,
+**Metronome** (on or off, default off), under **More** in the practice settings. The count-in has no setting of its
+own; an app that offered a count-in choice removes it and ignores a stored value. Clicks are never graded and never
+change a grade, a report or stars.
+
+1. **Played measures.** The section's measures are the R8.5 entries in performance order from the one containing
+   the first expected event's quarter to the one containing the last expected event's quarter, for the chosen hands
+   (R8.4, R8.10). Plain scores are read the same way with one occurrence per measure.
+2. **Count-in length.** `countInBeats` is the first played measure's length in quarters, rounded up; when that
+   measure is shorter than the next played measure (a pickup), the next one's length is used instead. It is at least
+   2. This replaces the default in R6.3. A 4/4 section counts 4, 3/4 counts 3, 6/8 counts 3, 3/8 counts 2, and a
+   one-quarter pickup before 3/4 counts 3.
+3. **Count-in.** In tempo mode, the count-in plays before every run, as R6.3 and R8.9 describe: `countInBeats`
+   quarter clicks at `k × beatMs(start)`, the first accented, and the first event is due at
+   `countInBeats × beatMs(start)`. With the tempo ladder (R11), each pass counts in at its step's tempo.
+4. **Metronome in tempo mode.** With the metronome on, each played measure clicks on its quarters: at the measure's
+   start quarter plus *k* for *k* = 0 … ⌈length⌉ − 1, the click at *k* = 0 accented. A click before the first event's
+   quarter is left out. A click at quarter *q* sounds at song time
+   `countInBeats × beatMs(start) + (T(q) − T(quarter(first))) × 100 / tempoPercent`, the R8.9 `due` formula, so it
+   follows every tempo change. Clicks stop when the run finishes (R6.7) and are silent while paused.
+5. **Metronome in wait mode.** Wait mode has no beat, so the metronome only counts in: one bar of `countInBeats`
+   clicks at the tempo setting (`beatMs(start)` as above) before the session's first pass and after a restart, not
+   before later passes. The cursor is ready during the count-in; a note played during it ends the count-in and is
+   graded as usual. With the metronome off, wait mode starts at once.
+6. **Sound.** Clicks are short and quiet, a woodblock or similar, clearly softer than the piano; the accent is a
+   little louder or higher. They go to the app's own audio output, never to a connected MIDI instrument (R7).
+7. **Settings and profiles.** The setting belongs to the piece's practice settings for the active profile and, like
+   every setting, a change applies to the next start (or the next count-in in a running tempo ladder).
+
+Fixture: `fixtures/metronome/metronome.json`. Each case names a `score` (a path under `fixtures/`, with `measures`
+and `tempoMap`), `hands`, an optional `section` (`from`, `to`, occurrence 1) and the `tempoPercent`. `expected` holds
+`countInBeats`, `beatMs`, `firstEventMs`, the `countIn` clicks (`timeMs`, `accent`) and the metronome `clicks`
+(`measure`, `occurrence`, `quarter`, song time `timeMs`, `accent`). Times compare within 1e-6.

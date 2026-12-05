@@ -40,6 +40,8 @@ struct ReportFocusTests {
                 let focus = ReportFocus(measureErrors: sessions[0], hands: hands, events: events)
                 #expect(focus.mostMistakes == expectedHotspots && focus.target == section, "\(id) latest")
             }
+            let cumulative = ReportFocus(sessions: sessions, hands: hands, events: events)
+            #expect(cumulative.mostMistakes == expectedHotspots && cumulative.target == section, "\(id) cumulative")
         }
     }
 
