@@ -746,10 +746,10 @@ try {
     $chip = (Find 'PracticeChip').Current.Name
     Check ($chip -like '*左右手轮流*') "the settings chip says hands in turn: $chip"
     Type-Keys 'ASDFGHJKKJHGFDSA'
-    $left = Wait-Until { $t = Text 'ProgressText'; if ($t -like 'Left hand · 2 of 3 · Pass 2 in progress · clean streak 0/1 · measure 1, beat 1: C3') { $t } } 15 'the left-hand stage'
+    $left = Wait-Until { $t = Text 'ProgressText'; if ($t -like 'Left hand · 2 of 3 · Pass 1 in progress · clean streak 0/1 · measure 1, beat 1: C3') { $t } } 15 'the left-hand stage'
     Check ([bool]$left) "a clean right-hand pass moves on quietly to the left hand, the cursor on its first note: $left / $(Text 'LastResultText')"
     Type-Keys 'ZZKGFGKXX'
-    $both = Wait-Until { $t = Text 'ProgressText'; if ($t -like 'Both hands · 3 of 3 · Pass 3 in progress · clean streak 0/1 · measure 1, beat 1: C3 C4') { $t } } 15 'the both-hands stage'
+    $both = Wait-Until { $t = Text 'ProgressText'; if ($t -like 'Both hands · 3 of 3 · Pass 1 in progress · clean streak 0/1 · measure 1, beat 1: C3 C4') { $t } } 15 'the both-hands stage'
     Check ([bool]$both) "then both hands: $both"
     Shot 'p5-hands-in-turn' -Settle 500
     (Find 'HandsInTurnCheck').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()

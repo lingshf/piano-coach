@@ -63,6 +63,8 @@ public sealed class HandsInTurnTests
             Assert.False(s.Finished);
             var stage = s.Stage!;
             Assert.Equal((0, stage.Events), (s.CurrentIndex, s.Events));
+            // R13.6: "Pass N" counts the passes of the current stage from 1.
+            Assert.Equal(Enumerable.Range(0, k).Count(j => I(want[j]!["stage"]) == stage.Stage) + 1, s.StepPass);
             var result = PlayPass(s, I(passes[k]!["wrongNotes"]), ref t);
             var move = result switch
             {
@@ -97,10 +99,10 @@ public sealed class HandsInTurnTests
         var s = Session(score, new Section(1, 4), 1);
         long t = 0;
         PlayPass(s, 0, ref t);
-        Assert.Equal(HandsInTurn.Left, s.Stage!.Hands);
+        Assert.Equal((HandsInTurn.Left, 2, 1), (s.Stage!.Hands, s.Pass, s.StepPass));
 
         s.Restart();
-        Assert.Equal((HandsInTurn.Right, 0, 0), (s.Stage!.Hands, s.CurrentIndex, s.Streak));
+        Assert.Equal((HandsInTurn.Right, 0, 0, 1), (s.Stage!.Hands, s.CurrentIndex, s.Streak, s.StepPass));
         Assert.Same(s.HandStages![0].Events, s.Events);
         Assert.Equal([new HandStageRecord(1, HandsInTurn.Right, 0, 0)], s.HandsRecord()!.Stages);
     }
