@@ -483,8 +483,10 @@ turns the other off.
    `passLimitReached`, even when that pass would have moved on. Restart returns to the first stage. Stopping saves a
    partial report under R4.4.
 5. **Settings.** The section, goal and the setting itself apply to the next start, as every setting does.
-6. **Display.** The progress text names the stage quietly, for example "Right hand · 1 of 3 · Pass 2". Moving on shows
-   no banner and plays no sound; the cursor and score view go to the new stage's first event (R8.11).
+6. **Display.** The progress text names the stage quietly, for example "Right hand · 1 of 3 · Pass 2". "Pass *N*"
+   counts the passes of the current stage only: it is 1 for the stage's first pass and starts again at 1 on each new
+   stage, as in R12.7. It is not the session's pass count; the 100-pass limit (R13.4) and the report (R13.7) still
+   count every pass of the session. Moving on shows no banner and plays no sound; the cursor and score view go to the new stage's first event (R8.11).
 7. **Report and History.** The session is saved with both hands. The report (R5) covers every pass: `totalEvents` is
    the both-hands section's, and the other counts and `measureErrors` are summed over all passes of all stages, so
    stars (R9, wait mode) and mistake hotspots (R10) need nothing extra; Practise these measures from this report uses
