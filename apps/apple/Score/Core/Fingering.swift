@@ -17,6 +17,8 @@ public struct FingeredNote: Sendable, Equatable {
     public var hand: FingerHand
     /// The first finger 1–5 of the score's own `<technical><fingering>`, if any.
     public var scoreFinger: Int?
+    /// Whether the note starts a slur (`<notations><slur type="start"/>`): a phrase starts here.
+    public var startsSlur = false
     /// The suggested finger (docs/fingering.md "Suggested fingering"), if the note gets one.
     public var suggestion: Int?
     /// Whether the suggestion is also shown with Key notes (`SparseFingering.keyNotes`).
@@ -229,7 +231,8 @@ public struct ScoreFingering: Sendable {
 // MARK: - Key notes
 
 /// The suggestions shown with Key notes (docs/fingering.md "Sources and display"): per hand, over the events that
-/// have a suggestion, one number on an event that starts the part, follows a rest or starts a new hand position.
+/// have a suggestion, one number on an event that starts the part, starts a slur, follows a rest or starts a new
+/// hand position.
 public enum SparseFingering {
     /// A suggested note of an event.
     public struct Note: Sendable, Equatable {
@@ -239,12 +242,15 @@ public enum SparseFingering {
         /// The MIDI key, to tell apart notes with the same diatonic number (C4 and C#4).
         public var midi: Int
         public var finger: Int
+        /// Whether the note starts a slur (a phrase).
+        public var startsSlur: Bool
 
-        public init(index: Int, diatonic: Int, midi: Int, finger: Int) {
+        public init(index: Int, diatonic: Int, midi: Int, finger: Int, startsSlur: Bool = false) {
             self.index = index
             self.diatonic = diatonic
             self.midi = midi
             self.finger = finger
+            self.startsSlur = startsSlur
         }
     }
 
@@ -252,7 +258,8 @@ public enum SparseFingering {
     public struct Event: Sendable, Equatable {
         /// The onset in divisions.
         public var onset: Int
-        /// When the last of the hand's sounding notes starting at `onset` ends (tied continuations included).
+        /// When the last of the hand's sounding notes starting at `onset` ends (tied continuations included; rests,
+        /// grace and cue notes are silent and never count).
         public var end: Int
         /// The notes with a suggestion; empty for an event that only sounds (a tied continuation).
         public var notes: [Note]
@@ -266,6 +273,7 @@ public enum SparseFingering {
 
     /// The note indices whose suggestion is shown with Key notes. An event with suggestions is a key event when
     /// - it is the hand's first one;
+    /// - one of its notes starts a slur (a phrase);
     /// - nothing of the hand sounds between the end of the earlier events and its onset (a rest);
     /// - its hand position differs from the previous one's: the thumb's mirrored diatonic number
     ///   `T = d − (finger − 1)` of its lowest mirrored note (docs/fingering.md "Hand position"), which changes
@@ -287,7 +295,8 @@ public enum SparseFingering {
                 let shownNote = event.notes.max(by: mirroredBefore)
             else { continue }
             let thumb = sign * thumbNote.diatonic - (thumbNote.finger - 1)
-            if afterRest || thumb != previousThumb {
+            let startsPhrase = event.notes.contains { $0.startsSlur }
+            if afterRest || startsPhrase || thumb != previousThumb {
                 keys.insert(shownNote.index)
             }
             previousThumb = thumb
@@ -367,7 +376,8 @@ private struct Analysis {
                     notes.append(
                         FingeredNote(
                             index: index, id: ids[index], pitch: name, hand: hand,
-                            scoreFinger: Self.scoreFinger(element)))
+                            scoreFinger: Self.scoreFinger(element), startsSlur: Self.startsSlur(element)))
+                    // Rests, grace and cue notes are silent: they never count as sounding.
                     if element.child("grace") == nil, element.child("cue") == nil {
                         let end = onset + Self.duration(element)
                         soundsUntil[hand, default: [:]][onset] = max(soundsUntil[hand]?[onset] ?? end, end)
@@ -395,10 +405,11 @@ private struct Analysis {
             SparseFingering.Event(
                 onset: onset, end: soundsUntil[onset] ?? onset,
                 notes: (events[onset] ?? []).compactMap { pending in
-                    notes[pending.slot].suggestion.map {
+                    let note = notes[pending.slot]
+                    return note.suggestion.map {
                         SparseFingering.Note(
-                            index: notes[pending.slot].index, diatonic: pending.diatonic, midi: pending.midi, finger: $0
-                        )
+                            index: note.index, diatonic: pending.diatonic, midi: pending.midi, finger: $0,
+                            startsSlur: note.startsSlur)
                     }
                 })
         }
@@ -521,6 +532,14 @@ private struct Analysis {
         let alter = max(-2, min(2, Int(Double(pitch.child("alter")?.text ?? "0") ?? 0)))
         let accidental = alter > 0 ? String(repeating: "#", count: alter) : String(repeating: "b", count: -alter)
         return ("\(stepText)\(accidental)\(octaveText)", octave * 7 + step, (octave + 1) * 12 + semitones[step] + alter)
+    }
+
+    /// Whether the note's `<notations>` start a slur.
+    private static func startsSlur(_ note: XMLNode) -> Bool {
+        note.children.contains { notations in
+            notations.name == "notations"
+                && notations.children.contains { $0.name == "slur" && $0.attributes["type"] == "start" }
+        }
     }
 
     /// The first finger 1–5 written in the note's `<fingering>` ("1", or "2-1" for a substitution).

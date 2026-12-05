@@ -121,6 +121,40 @@ struct FingeringTests {
         #expect(SparseFingering.keyNotes(hand: .right, events: tied) == [0])
     }
 
+    @Test func aKeyNoteStartsEverySlur() {
+        // C D E F in one position; a slur starts on E: E is a phrase start, F is not.
+        let events = [28, 29, 30, 31].enumerated().map { k, d in
+            Event(
+                onset: k, end: k + 1,
+                notes: [Note(index: k, diatonic: d, midi: 60 + k, finger: k + 1, startsSlur: k == 2)])
+        }
+        #expect(SparseFingering.keyNotes(hand: .right, events: events) == [0, 2])
+    }
+
+    @Test func restsGracesAndCuesAreSilentInAScore() throws {
+        // C D E(slur) D C D in one position (fingers 1 2 3 2 1 2) with a rest then a grace note before the first
+        // D, a cue note before the second C, and a slur stop on the last D.
+        func note(_ step: String, _ extra: String = "") -> String {
+            "<note><pitch><step>\(step)</step><octave>4</octave></pitch><duration>1</duration>\(extra)</note>"
+        }
+        let text = """
+            <score-partwise><part-list/><part id="P1"><measure number="1">
+            <attributes><divisions>1</divisions><clef><sign>G</sign><line>2</line></clef></attributes>
+            \(note("C"))\(note("D"))\(note("E", #"<notations><slur type="start"/></notations>"#))
+            <note><rest/><duration>1</duration></note>
+            <note><grace/><pitch><step>G</step><octave>4</octave></pitch></note>
+            \(note("D"))<note><cue/><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration></note>
+            \(note("C"))\(note("D", #"<notations><slur type="stop"/></notations>"#))
+            </measure></part></score-partwise>
+            """
+        let fingering = try #require(ScoreFingering(musicXML: text))
+        #expect(fingering.suggestions.map { $0.suggestion! } == [1, 2, 3, 2, 1, 2])
+        #expect(fingering.notes.filter(\.startsSlur).map(\.index) == [2])
+        // C starts the part, E the slur, D follows the rest (the grace is silent), C follows the cue (silent too).
+        #expect(fingering.notes.filter(\.isKeyNote).map(\.index) == [0, 2, 5, 7])
+        #expect(fingering.shown(FingerDisplay(mode: .keyNotes)).map(\.index) == [0, 2, 5, 7])
+    }
+
     @Test func aKeyChordShowsOneNumberAtTheOuterEdge() {
         // C4 E4 G4 (1 3 5), the same chord again, then F4 A4 C5: right hand shows the top note.
         func triad(_ first: Int, _ low: Int, at onset: Int) -> Event {
