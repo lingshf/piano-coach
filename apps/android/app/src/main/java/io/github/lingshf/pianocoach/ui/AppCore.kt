@@ -369,6 +369,9 @@ class AppCore(
     /** The loaded piece has no run yet because History's Practise found no hotspots in it. */
     private var startDeferred = false
 
+    /** The selection whose Listen was tapped while it loaded: its demo starts once it has loaded (P2). */
+    private var pendingListen: Int? = null
+
     /** The score practice and the demo use now, for tests. */
     internal val loadedScore: LoadedScore? get() = loaded
     private var selection = 0
@@ -699,6 +702,10 @@ class AppCore(
                     )
                 }
                 if (deferStart) startDeferred = true else restartPractice()
+                if (pendingListen == sel) {
+                    pendingListen = null
+                    if (_ui.value.screen == Screen.PRACTICE && !_ui.value.demoPlaying) toggleDemo()
+                }
                 viewport?.let(::render)
             }
     }
@@ -1073,10 +1080,18 @@ class AppCore(
         navigate(Screen.DETAIL)
     }
 
-    /** Listen: the practice screen playing the demo of the selected section. */
+    /**
+     * Listen (P2, D8/R7): the practice screen playing the selected hands and section with the
+     * cursor following. Tapped while the piece loads, it plays once the piece has loaded.
+     */
     fun listen() {
         navigate(Screen.PRACTICE)
-        if (!_ui.value.demoPlaying && !_ui.value.loading) toggleDemo()
+        if (_ui.value.demoPlaying) return
+        if (loaded == null) {
+            if (_ui.value.loading) pendingListen = selection
+            return
+        }
+        toggleDemo()
     }
 
     /**
@@ -1095,6 +1110,7 @@ class AppCore(
     }
 
     private fun leavePractice() {
+        pendingListen = null
         // A count-in cut short by leaving plays again on return, until a note is played.
         if (waitCountInJob?.isActive == true) waitCountInPending = true
         stopWaitCountIn()

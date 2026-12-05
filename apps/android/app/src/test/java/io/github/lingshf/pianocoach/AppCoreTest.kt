@@ -456,6 +456,60 @@ class AppCoreTest {
             assertEquals(Screen.HOME, h.core.ui.value.screen)
         }
 
+    /** P2 Listen first (D8/R7): one tap plays the selected hands and section while the cursor follows. */
+    @Test
+    fun listenPlaysTheSelectedHandsAndSectionWithTheCursorFollowing() =
+        runTest(UnconfinedTestDispatcher()) {
+            fun measure(n: Int) =
+                twinkle.mei.notes.values
+                    .first { it.measureNumber == n }
+                    .measureId
+            val h = harness(twinkle)
+            h.core.openPiece(twinkle.info)
+            h.core.listen()
+            assertEquals(Screen.PRACTICE, h.core.ui.value.screen)
+            assertFalse("nothing plays before the piece has loaded", h.core.ui.value.demoPlaying)
+            h.backend.finishLoad(twinkle)
+            runCurrent()
+            assertTrue("Listen tapped while the piece loads plays once it has loaded", h.core.ui.value.demoPlaying)
+            h.core.toggleDemo()
+
+            h.core.setHands(HandSelection.RIGHT)
+            h.core.setSection(Section(9, 12))
+            val events = h.core.sectionEvents()
+            val pitches = events.flatMap { it.pitches }.toSet()
+            val steps = h.core.demoSteps()
+            assertEquals("the selected hand of the section, nothing else", pitches, steps.flatMap { it.on }.toSet())
+            assertEquals(measure(9), steps.firstNotNullOf { it.measure })
+            assertEquals(measure(12), steps.last { it.measure != null }.measure)
+
+            val followed = mutableListOf<String>()
+            h.core.followListener = { followed += it }
+            h.synth.on.clear()
+            h.core.listen()
+            assertTrue("Listen from practice is one tap", h.core.ui.value.demoPlaying)
+            repeat(200) { if (followed.distinct().size < 2) advanceTimeBy(100) }
+            runCurrent()
+            assertEquals("the cursor follows from the section start", listOf(measure(9), measure(10)), followed.distinct().take(2))
+            assertTrue(h.synth.on.isNotEmpty())
+            assertTrue("only the right hand's notes of the section sound", h.synth.on.all { it in pitches })
+            h.core.toggleDemo()
+        }
+
+    @Test
+    fun listenTappedWhileLoadingIsDroppedWhenPracticeIsLeft() =
+        runTest(UnconfinedTestDispatcher()) {
+            val h = harness(twinkle)
+            h.core.openPiece(twinkle.info)
+            h.core.listen()
+            h.core.back()
+            h.backend.finishLoad(twinkle)
+            runCurrent()
+            assertFalse(h.core.ui.value.demoPlaying)
+            h.core.navigate(Screen.PRACTICE)
+            assertFalse("returning to practice does not start it either", h.core.ui.value.demoPlaying)
+        }
+
     @Test
     fun aStaleLoadNeverOverwritesTheNewSelection() =
         runTest(UnconfinedTestDispatcher()) {

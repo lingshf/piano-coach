@@ -73,8 +73,10 @@ The app never opens a device by itself; you pick it under **Settings ▸ Piano**
 Pick a score, choose hands and a measure range, then play. The current notes are blue, notes
 already played in a chord turn green, a wrong note flashes red on the keyboard. After each pass
 the cursor goes back to the section start; reaching the clean-pass goal ends the session and
-shows the report (accuracy, mistakes by measure, the wrong notes). **Play demo** plays the
-section with highlighting at the chosen tempo; it never counts as a pass.
+shows the report (accuracy, mistakes by measure, the wrong notes). **Listen** (on the piece's
+page and in practice, one tap) plays the selected hands and section with highlighting at the
+chosen tempo while the score cursor follows; tapped while the piece loads, it plays once loaded.
+It never counts as a pass.
 
 Scores are practised and played in performance order (R8): repeats, first/second endings,
 D.C./D.S. al Fine/Coda are expanded, so a repeated measure is played (and graded) each time
@@ -99,7 +101,7 @@ Where the demo sounds:
 - With no piano connected, it plays on this device (phone or tablet).
 - If the piano is disconnected or unplugged mid-demo, its notes are released (all notes off) and
   the demo carries on on this device.
-- **Stop demo**, leaving the app (home, another app) and closing it release every note on the
+- **Stop listening**, leaving the app (home, another app) and closing it release every note on the
   piano: a note-off for each sounding note, then CC123 (All Notes Off). Closing the connection
   does the same.
 - If the piano's MIDI in cannot be opened (busy, or it fails), or a Bluetooth piano fails the
@@ -203,7 +205,7 @@ waiting for each note (R6):
   arrives late (slow USB/Bluetooth delivery) is still graded at its own time, even if its beat had
   already been marked missed; an open report updates with it.
 - **Pause** freezes the clock (nothing is missed while paused); **Restart**, changing speed,
-  hands or section, and **Play demo** set the run back to the start.
+  hands or section, and **Listen** set the run back to the start.
 - When the last note is graded the report opens: on time / early / late / missed, mean offset
   (negative = early) and mean absolute offset, accuracy, and each note's grade.
 
