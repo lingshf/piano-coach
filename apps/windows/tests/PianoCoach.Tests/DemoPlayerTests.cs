@@ -36,9 +36,13 @@ public class DemoPlayerTests
 
     private static DemoPlan Plan(int pitch, double offMs) => new([new PlaybackNote(0, offMs, pitch, 1, [$"n{pitch}"])]);
 
+    // These tests check order, not latency: Stopped arrives after thread-pool hops (the run's release, then Stop's
+    // continuation), which a loaded CI runner running the suite in parallel can delay by seconds.
+    private const int TimeoutMs = 30_000;
+
     private static void WaitUntil(Func<bool> condition)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(5);
+        var deadline = DateTime.UtcNow.AddMilliseconds(TimeoutMs);
         while (!condition())
         {
             Assert.True(DateTime.UtcNow < deadline, "timed out");
@@ -183,9 +187,9 @@ public class DemoPlayerTests
         };
 
         Assert.True(await player.StartAsync(Plan(60, 5000)));
-        Assert.True(output.On.Wait(5000));
+        Assert.True(output.On.Wait(TimeoutMs));
         player.Stop();
-        Assert.True(output.InOff.Wait(5000));
+        Assert.True(output.InOff.Wait(TimeoutMs));
         var next = restart ? player.StartAsync(Plan(62, 5000)) : null;
         player.Stop();
         output.Release.Set();
