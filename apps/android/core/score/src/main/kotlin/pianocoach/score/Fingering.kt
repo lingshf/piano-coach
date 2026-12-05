@@ -68,6 +68,9 @@ object Fingering {
     fun keySuggestions(musicXml: String): List<SuggestedFinger> =
         analyse(parse(musicXml)).filter { it.suggested > 0 && it.key }.map { SuggestedFinger(it.index, it.pitch, it.hand, it.suggested) }
 
+    /** The note index of each hand event's outer note (docs/fingering.md), in note order. */
+    internal fun outerNotes(musicXml: String): List<Int> = analyse(parse(musicXml)).filter { it.outer }.map { it.index }
+
     fun decorate(
         musicXml: String,
         marks: Map<Int, FingerMark>,
@@ -203,6 +206,9 @@ object Fingering {
 
         /** Drawn with [FingeringDisplay.KEY_NOTES]. */
         var key = false
+
+        /** The outer note of its hand's event: where a key suggestion would go. */
+        var outer = false
     }
 
     /** The fingerable notes of one hand struck at one onset. */
@@ -331,10 +337,11 @@ object Fingering {
             if (fingered.isEmpty()) continue
             val low = fingered.minBy { sign * it.diatonic }
             val place = sign * low.diatonic - (low.suggested - 1)
-            // docs/fingering.md outer note: among notes sharing the outer letter, the higher MIDI pitch (right) or lower (left).
-            if (first || end < ev.onset || ev.phrase || place != thumb) {
-                fingered.maxWith(compareBy<NoteInfo>({ sign * it.diatonic }, { sign * it.midi })).key = true
-            }
+            // docs/fingering.md outer note: among notes sharing the outer letter, the higher MIDI pitch (right) or
+            // lower (left); an equal pitch keeps note order.
+            val outer = fingered.maxWith(compareBy<NoteInfo>({ sign * it.diatonic }, { sign * it.midi }))
+            outer.outer = true
+            if (first || end < ev.onset || ev.phrase || place != thumb) outer.key = true
             thumb = place
             first = false
         }
