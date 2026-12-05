@@ -703,6 +703,40 @@ final class FakePianoUITests: XCTestCase {
         snapshot("10-history-after-delete")
     }
 
+    /// A complex library score (multiple voices, cross-voice ties, graces) moves past its first notes in wait
+    /// mode with both hands: Clair de lune once stopped at the first note on Windows. Every score's full
+    /// play-through is checked in the core (`PlayThroughTests`).
+    func testClairDeLuneMovesOnInWaitMode() {
+        continueAfterFailure = false
+        app = XCUIApplication()
+        app.launchArguments = ["-fakePiano", "YES"]
+        app.launch()
+
+        app.openLibrary()
+        let search = app.searchFields.firstMatch
+        tap(search)
+        search.typeText("Clair")
+        let row = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Clair de lune'")).firstMatch
+        tap(row)
+        XCTAssertTrue(app.buttons["detailStart"].waitForExistence(timeout: 30), "the detail did not open")
+        connectOnDetail()
+        tapOnDetail(app.buttons["Both"])
+        app.startFromDetail()
+        playFromMenu("Play this piece")
+
+        let measure = app.descendants(matching: .any)["currentMeasure"].firstMatch
+        func number() -> Int {
+            guard measure.exists, let range = measure.label.range(of: "Measure ") else { return 0 }
+            return Int(measure.label[range.upperBound...].prefix { $0.isNumber }) ?? 0
+        }
+        let deadline = Date().addingTimeInterval(90)
+        while number() < 3, Date() < deadline {
+            usleep(500_000)
+        }
+        snapshot("60-clair-de-lune-moves-on")
+        XCTAssertGreaterThanOrEqual(number(), 3, "wait mode stuck at \(measure.exists ? measure.label : "no measure")")
+    }
+
     /// Lowers the goal from 3 to 1 in the detail's More settings.
     private func setGoalToOne() {
         tapOnDetail(app.buttons["practiceMore"])
