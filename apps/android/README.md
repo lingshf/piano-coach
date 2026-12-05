@@ -144,7 +144,12 @@ hand below, per [docs/fingering.md](../../docs/fingering.md). Each note shows, i
 precedence: your own mark, the score's `<fingering>`, or a suggestion from the shared rules
 (drawn in grey). Fingering is guidance only and never graded.
 
-- It is shown by default; switch it in **Settings › Display › Fingering** or the practice ⋯ menu.
+- **Display fingering** (Settings › Display, or the practice ⋯ menu) is **Off**, **Key notes**
+  (default) or **All**. Your marks and the score's own fingering show unless it is Off. With Key
+  notes a grey suggestion is drawn only at the hand's first note, the first note after a rest or at
+  a slur start, and where the hand position moves (thumb-under, crossover, shift). A chord gets
+  one number, on its outer note. All puts a suggestion on every note. The earlier on/off switch
+  reads as Off, or Key notes when it was on.
   The switch survives restarts and changing it keeps practice where it is.
 - On the practice screen, tap a note head (outside the demo) to open **Finger for …**: pick 1–5,
   **No finger** to hide it, or **Use the score's or suggested finger** to remove your mark.

@@ -16,6 +16,17 @@ import kotlin.math.roundToInt
 
 enum class FingerHand { RIGHT, LEFT }
 
+/** Which suggested fingers are drawn; the user's and the score's own fingering show unless [OFF]. */
+enum class FingeringDisplay {
+    OFF,
+
+    /** Suggestions only where a phrase starts, after a rest and where the hand moves (thumb-under, crossover, shift). */
+    KEY_NOTES,
+
+    /** A suggestion on every note. */
+    ALL,
+}
+
 /** A suggested finger (docs/fingering.md) for the note at [index] among all the score's `<note>`s. */
 data class SuggestedFinger(
     val index: Int,
@@ -52,18 +63,30 @@ object Fingering {
     fun suggest(musicXml: String): List<SuggestedFinger> =
         analyse(parse(musicXml)).filter { it.suggested > 0 }.map { SuggestedFinger(it.index, it.pitch, it.hand, it.suggested) }
 
-    /**
-     * The score to draw. Every note and measure has an id, so the ids the engraver gives them do not
-     * depend on the fingering drawn and a tapped note maps back to its index. When [show] is on each
-     * pitched note carries its finger: the user's mark (by note index, if the pitch still matches),
-     * else the score's own, else a suggestion in [SUGGESTION_COLOR]; right-hand fingers above,
-     * left-hand ones below. When off, no fingering is left.
-     */
+    /** The suggestions [FingeringDisplay.KEY_NOTES] draws, in note order. */
+    fun keySuggestions(musicXml: String): List<SuggestedFinger> =
+        analyse(parse(musicXml)).filter { it.suggested > 0 && it.key }.map { SuggestedFinger(it.index, it.pitch, it.hand, it.suggested) }
+
     fun decorate(
         musicXml: String,
         marks: Map<Int, FingerMark>,
         show: Boolean,
+    ): String = decorate(musicXml, marks, if (show) FingeringDisplay.ALL else FingeringDisplay.OFF)
+
+    /**
+     * The score to draw. Every note and measure has an id, so the ids the engraver gives them do not
+     * depend on the fingering drawn and a tapped note maps back to its index. Unless [display] is
+     * [FingeringDisplay.OFF] pitched notes carry their finger: the user's mark (by note index, if the
+     * pitch still matches), else the score's own, else a suggestion in [SUGGESTION_COLOR] (with
+     * [FingeringDisplay.KEY_NOTES] only on key notes); right-hand fingers above, left-hand ones below.
+     * When off, no fingering is left.
+     */
+    fun decorate(
+        musicXml: String,
+        marks: Map<Int, FingerMark>,
+        display: FingeringDisplay,
     ): String {
+        val show = display != FingeringDisplay.OFF
         val doc = parse(musicXml)
         ensureIds(doc)
         for (n in analyse(doc)) {
@@ -84,7 +107,8 @@ object Fingering {
                 when {
                     mark != null -> mark.finger to false
                     own > 0 -> own to false
-                    else -> n.suggested to true
+                    display == FingeringDisplay.ALL || n.key -> n.suggested to true
+                    else -> 0 to true
                 }
             if (finger in 1..5) addFingering(doc, n.note, finger, n.hand, suggested)
         }
@@ -174,6 +198,17 @@ object Fingering {
         val fingerable: Boolean,
     ) {
         var suggested = 0
+
+        /** Drawn with [FingeringDisplay.KEY_NOTES]. */
+        var key = false
+    }
+
+    /** The fingerable notes of one hand struck at one onset. */
+    private class HandEvent(
+        val onset: Long,
+    ) {
+        val notes = ArrayList<NoteInfo>()
+        var phrase = false
     }
 
     // Every pitched note with its index, pitch and hand; the fingerable ones get their suggestion.
@@ -189,7 +224,9 @@ object Fingering {
         for (part in root.kids("part")) {
             val staves = part.all("staves").map { it.textContent.trim().toIntOrNull() ?: 1 }.maxOrNull() ?: 1
             var clefF = false
-            val events = mapOf(FingerHand.RIGHT to TreeMap<Long, MutableList<NoteInfo>>(), FingerHand.LEFT to TreeMap())
+            val events = mapOf(FingerHand.RIGHT to TreeMap<Long, HandEvent>(), FingerHand.LEFT to TreeMap())
+            // Where each hand's pitched notes sound, as (onset, end), to find its rests.
+            val sounding = mapOf(FingerHand.RIGHT to ArrayList<LongArray>(), FingerHand.LEFT to ArrayList())
             var furthest = 0L
             for (measure in part.kids("measure")) {
                 val start = furthest
@@ -227,12 +264,21 @@ object Fingering {
                                 }
                             val info = NoteInfo(el, index.getValue(el), pitchName(pitch), hand, diatonic(pitch), isFingerable(el))
                             all += info
-                            if (info.fingerable) events.getValue(hand).getOrPut(onset) { ArrayList() } += info
+                            if (el.kid("grace") == null) sounding.getValue(hand) += longArrayOf(onset, onset + duration(el))
+                            if (info.fingerable) {
+                                val ev = events.getValue(hand).getOrPut(onset) { HandEvent(onset) }
+                                ev.notes += info
+                                if (el.all("slur").any { it.getAttribute("type") == "start" }) ev.phrase = true
+                            }
                         }
                     }
                 }
             }
-            for ((hand, byOnset) in events) suggestHand(if (hand == FingerHand.LEFT) -1 else 1, byOnset.values)
+            for ((hand, byOnset) in events) {
+                val sign = if (hand == FingerHand.LEFT) -1 else 1
+                suggestHand(sign, byOnset.values.map { it.notes })
+                markKeyNotes(sign, byOnset.values, sounding.getValue(hand))
+            }
         }
         all.sortBy { it.index }
         return all
@@ -260,6 +306,35 @@ object Fingering {
             ev.forEachIndexed { i, n -> n.suggested = fingers.getValue(ds[i]) }
         }
         flush()
+    }
+
+    /**
+     * Marks the suggestion of one tone (the outer one) of each key event of a hand: its first, the first
+     * after a rest or at a slur start, and where the hand position (the thumb's place) moves.
+     */
+    private fun markKeyNotes(
+        sign: Int,
+        events: Collection<HandEvent>,
+        sounding: List<LongArray>,
+    ) {
+        val bySound = sounding.sortedBy { it[0] }
+        var next = 0
+        var end = Long.MIN_VALUE
+        var thumb: Int? = null
+        var first = true
+        for (ev in events) {
+            while (next < bySound.size && bySound[next][0] < ev.onset) end = max(end, bySound[next++][1])
+            val fingered = ev.notes.filter { it.suggested > 0 }
+            if (fingered.isEmpty()) {
+                thumb = null
+                continue
+            }
+            val low = fingered.minBy { sign * it.diatonic }
+            val place = sign * low.diatonic - (low.suggested - 1)
+            if (first || end < ev.onset || ev.phrase || place != thumb) fingered.maxBy { sign * it.diatonic }.key = true
+            thumb = place
+            first = false
+        }
     }
 
     private fun chord(ds: List<Int>): Map<Int, Int>? {
