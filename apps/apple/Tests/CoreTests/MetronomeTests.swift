@@ -65,7 +65,7 @@ struct MetronomePlanTests {
 
     @Test func everyFixtureCaseMatches() throws {
         let fixtures = try MetronomeFixture.all()
-        #expect(fixtures.count == 7)
+        #expect(fixtures.count == 8)
         for fixture in fixtures {
             let plan = try #require(
                 MetronomePlan(
