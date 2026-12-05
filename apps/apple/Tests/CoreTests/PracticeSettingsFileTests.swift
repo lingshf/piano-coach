@@ -186,4 +186,31 @@ struct PracticeSettingsLedgerTests {
         await ledger.settle()
         #expect(await disk.pieces == ["twinkle": saved, "ode": saved])
     }
+
+    @Test func aRunStartedBeforeALateRestoreKeepsItsSettingsAndSavesThem() async {
+        let disk = Disk(["twinkle": saved], failReads: 1)
+        let gate = Gate()
+        let ledger = PracticeSettingsLedger(
+            read: { _ in
+                if await disk.reads > 0 { await gate.wait() }
+                return try await disk.read()
+            },
+            write: { _, pieces in await disk.write(pieces) })
+        var changes = 0
+        ledger.onChange = { changes += 1 }
+
+        // The first read fails, so the piece opens with the defaults and a run starts with them.
+        await ledger.load("mia")
+        let running = ledger.settings(profileId: "mia", scoreId: "twinkle")
+        #expect(running == PracticeSettings())
+        ledger.set(running, profileId: "mia", scoreId: "twinkle")
+
+        // The retried read brings back other settings while the run goes on.
+        await gate.release()
+        await ledger.settle()
+        #expect(await disk.reads == 2)
+        #expect(ledger.settings(profileId: "mia", scoreId: "twinkle") == running, "the late restore changed the run")
+        #expect(await disk.pieces == ["twinkle": running], "the run's settings were not saved")
+        #expect(changes == 2)
+    }
 }
