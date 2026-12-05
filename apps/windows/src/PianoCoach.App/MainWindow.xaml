@@ -143,7 +143,9 @@
                 <FontIcon Glyph="&#xE712;" FontSize="16" />
                 <Button.Flyout>
                     <MenuFlyout x:Name="PracticeMoreMenu" Placement="BottomEdgeAlignedRight">
-                        <ToggleMenuFlyoutItem x:Name="FingeringItem" AutomationProperties.AutomationId="FingeringItem" Text="Show fingering" IsChecked="True" />
+                        <RadioMenuFlyoutItem x:Name="FingeringOffItem" AutomationProperties.AutomationId="FingeringOffItem" GroupName="Fingering" Text="Fingering: off" />
+                        <RadioMenuFlyoutItem x:Name="FingeringKeyItem" AutomationProperties.AutomationId="FingeringKeyItem" GroupName="Fingering" Text="Fingering: key notes" IsChecked="True" />
+                        <RadioMenuFlyoutItem x:Name="FingeringAllItem" AutomationProperties.AutomationId="FingeringAllItem" GroupName="Fingering" Text="Fingering: all" />
                         <MenuFlyoutSeparator />
                         <MenuFlyoutItem x:Name="ImportItem" AutomationProperties.AutomationId="ImportItem" Text="Import MusicXML…" IsEnabled="False" Click="OnImport"
                                         ToolTipService.ToolTip="Add a MusicXML (.musicxml, .xml) or compressed .mxl score, up to 20 MB">
@@ -362,9 +364,9 @@
                     <ComboBox x:Name="ZoomDefaultBox" AutomationProperties.AutomationId="ZoomDefaultBox" Header="乐谱缩放 · Score zoom" MinWidth="240" />
                     <TextBlock TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                Text="The zoom is kept for this profile; Ctrl + / − and Ctrl + wheel on the score change it too." />
-                    <ToggleSwitch x:Name="FingeringSwitch" AutomationProperties.AutomationId="FingeringSwitch" Header="指法 · Fingering" IsOn="True" />
+                    <ComboBox x:Name="FingeringBox" AutomationProperties.AutomationId="FingeringBox" Header="指法 · Fingering" MinWidth="240" />
                     <TextBlock TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                               Text="Finger numbers above the right hand and below the left. Suggestions are grey; click a note on the practice score to set your own. Fingering is guidance only and is not graded." />
+                               Text="Finger numbers above the right hand and below the left. The score's and your own always show; suggestions are grey, and with Key notes only where the hand starts, comes back after a rest or moves. Click a note on the practice score to set your own. Fingering is guidance only and is not graded." />
                 </StackPanel>
             </Border>
             <Border Style="{StaticResource PcCard}">

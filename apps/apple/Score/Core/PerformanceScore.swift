@@ -181,16 +181,13 @@ public struct PerformanceScore: Sendable {
         var tieStart = false
         /// `print-object="no"` or `<notehead>none</notehead>`.
         var hidden = false
-        var defaultX: Double? = nil
+        /// Effective x: `default-x` + `relative-x`, each 0 when absent (R8.4).
+        var x = 0.0
 
         /// R8.4 shared tie ends: a note of another voice on `tieEnd`'s staff and pitch that shows no notehead of its own.
         func isHeld(by tieEnd: Note) -> Bool {
             guard tieEnd.staff == staff, tieEnd.midi == midi, tieEnd.voice != voice else { return false }
-            if hidden { return true }
-            guard let x = defaultX, let other = tieEnd.defaultX else {
-                return defaultX == nil && tieEnd.defaultX == nil
-            }
-            return abs(x - other) <= PerformanceScore.sharedX
+            return hidden || abs(x - tieEnd.x) <= PerformanceScore.sharedX
         }
     }
 
@@ -337,7 +334,9 @@ public struct PerformanceScore: Sendable {
             tieStart: c.children.contains { $0.name == "tie" && $0.attributes["type"] == "start" },
             hidden: c.attributes["print-object"] == "no"
                 || c.child("notehead")?.text.trimmingCharacters(in: .whitespaces) == "none",
-            defaultX: c.attributes["default-x"].flatMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+            x: ["default-x", "relative-x"].reduce(0) {
+                $0 + (c.attributes[$1].flatMap { Double($0.trimmingCharacters(in: .whitespaces)) } ?? 0)
+            }
         )
     }
 
