@@ -418,7 +418,13 @@ class AppCore(
         /** The profile's practice settings of each piece, by history id (AN31); [settingsRead] says whether they may be written. */
         val settingsStore = profileStore.settings(profileId)
         var settings: Map<String, PieceSettings> = emptyMap()
-        val settingsRead = CompletableDeferred<Boolean>()
+        var settingsRead = CompletableDeferred<Boolean>()
+
+        /** The read failed without setting the file aside: it is read again when the profile is next chosen. */
+        var settingsFailed = false
+
+        /** Pieces changed while the settings were not read: those changes win over the file. */
+        val settingsEditedEarly = mutableSetOf<String>()
 
         fun publish() {
             if (slot !== this) return
@@ -2102,16 +2108,22 @@ class AppCore(
         if (kept == null) {
             loadHistory(next)
             loadSettings(next)
+        } else if (next.settingsFailed) {
+            next.settingsFailed = false
+            next.settingsRead = CompletableDeferred()
+            loadSettings(next)
         }
         val info = _ui.value.selected
         val score = loaded
         if (info != null && score != null) {
             // Until this profile's settings are read the piece shows the defaults, then its own (AN31).
             restoreSettings(info, score)
-            if (!next.settingsRead.isCompleted) {
+            val read = next.settingsRead
+            if (!read.isCompleted) {
                 scope.launch {
-                    next.settingsRead.await()
-                    if (slot !== next || loaded !== score || settingsFor != null) return@launch
+                    read.await()
+                    // A change made meanwhile is kept, not replaced by the file.
+                    if (slot !== next || loaded !== score || historyId(info) in next.settingsEditedEarly) return@launch
                     restoreSettings(info, score)
                     restartPractice()
                 }
@@ -2143,7 +2155,7 @@ class AppCore(
                 metronome = saved.metronome,
             )
         }
-        settingsFor = s?.takeIf { it.settingsRead.isCompleted }?.let { it to id }
+        settingsFor = s?.let { it to id }
     }
 
     /** Keeps the practice settings shown now as the active profile's settings of the piece (AN31). */
@@ -2153,23 +2165,31 @@ class AppCore(
         val u = _ui.value
         val now = PieceSettings(u.hands, u.section, u.tempoPercent, u.tempoLadder, u.chunks, u.handsInTurn, u.metronome)
         if ((s.settings[id] ?: PieceSettings()) == now) return
+        if (!s.settingsRead.isCompleted || s.settingsFailed) s.settingsEditedEarly += id
         s.settings = if (now == PieceSettings()) s.settings - id else s.settings + (id to now)
         saveSettings(s)
     }
 
     private fun loadSettings(slot: Slot) {
         scope.launch {
+            val read = slot.settingsRead
             val writable =
                 try {
-                    slot.settings = slot.settingsStore.load() + slot.settings
+                    val saved = slot.settingsStore.load()
+                    val early = slot.settingsEditedEarly
+                    slot.settings = saved.filterKeys { it !in early } + slot.settings.filterKeys { it in early }
                     true
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     if (this@AppCore.slot === slot) _ui.update { it.copy(historyError = e.message ?: "The practice settings could not be read") }
-                    e is UnreadableHistoryException && e.setAside
+                    val setAside = e is UnreadableHistoryException && e.setAside
+                    slot.settingsFailed = !setAside
+                    setAside
                 }
-            slot.settingsRead.complete(writable)
+            read.complete(writable)
+            // Changes made before the read are written now that the file may be.
+            if (writable && slot.settingsEditedEarly.isNotEmpty()) saveSettings(slot)
         }
     }
 
