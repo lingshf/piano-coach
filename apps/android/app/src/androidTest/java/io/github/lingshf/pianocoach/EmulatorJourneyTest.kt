@@ -1032,7 +1032,10 @@ class EmulatorJourneyTest {
     /**
      * Listen on long pieces never crashes (Windows crashed on Clair de lune): the transport's Listen
      * tapped while the piece loads, Listen the instant it has loaded (then rapid stop/start), and the
-     * piece page's Listen as soon as it is enabled. Each plays with the cursor following.
+     * piece page's Listen as soon as it is enabled. Each keeps playing without an error for 2 s.
+     * The tap while loading calls the transport button's own callback (`core::toggleDemo`) on the UI
+     * thread in the same step as the loading check, so the load cannot finish in between; a real click
+     * on that button then stops it, covering the button's wiring.
      */
     @Test
     fun listenOnLongPiecesDuringAndRightAfterLoading() {
@@ -1055,24 +1058,37 @@ class EmulatorJourneyTest {
             waitFor("Twinkle loaded", 60_000) { loaded(twinkle) }
         }
 
-        fun playing(label: String) {
+        fun playing(
+            label: String,
+            stopWithTransportClick: Boolean = false,
+        ) {
             waitFor("$label playing") { vm.ui.value.let { it.demoPlaying || it.error != null || it.audioError != null } }
             assertEquals("$label error", null, vm.ui.value.error)
             assertEquals("$label audio", null, vm.ui.value.audioError)
             SystemClock.sleep(2_000)
             compose.waitForIdle()
+            assertEquals("$label error after 2 s", null, vm.ui.value.error)
+            assertEquals("$label audio after 2 s", null, vm.ui.value.audioError)
             assertTrue("$label still playing", vm.ui.value.demoPlaying)
-            onUi { vm.core.toggleDemo() }
+            if (stopWithTransportClick) {
+                compose.onNodeWithTag("demo").performClick()
+            } else {
+                onUi { vm.core.toggleDemo() }
+            }
             waitFor("$label stopped") { !vm.ui.value.demoPlaying }
         }
         for (id in listOf("debussy-clair-de-lune", "beethoven-moonlight-3")) {
             val piece = scores.first { it.piece?.id == id }
             reset()
             onUi { vm.core.practise(piece) }
-            assertTrue("$id is still loading when Listen is tapped", vm.ui.value.loading)
-            compose.onNodeWithTag("demo").performClick()
+            var loadingAtTap = false
+            onUi {
+                loadingAtTap = vm.ui.value.loading
+                if (loadingAtTap) vm.core.toggleDemo()
+            }
+            assertTrue("$id is still loading when Listen is tapped", loadingAtTap)
             waitFor("$id loaded", 300_000) { loaded(piece) || vm.ui.value.error != null }
-            playing("$id (tapped while loading)")
+            playing("$id (tapped while loading)", stopWithTransportClick = true)
 
             reset()
             onUi { vm.core.practise(piece) }
