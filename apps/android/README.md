@@ -187,11 +187,13 @@ waiting for each note (R6):
 - **speed %** scales the score's tempo map from 50% to 120% (120 BPM if the score has no tempo);
   the status line shows the resulting BPM at the section start, and later tempo changes keep
   their ratio.
-- **Start** plays a count-in of one measure of clicks (**Count-in** under the detail's More:
-  Off, 1 bar or 2 bars (first click accented; as many clicks as
-  per bar as quarter notes in the section's first measure, measured on the whole score), then every note is
-  due on its beat. **Metronome** keeps clicking after the count-in; turn it off for count-in only.
-  Clicks come from the app's synth and are never graded.
+- **Start** always counts in one bar (R14): as many clicks as quarters in the section's first played
+  measure, rounded up (the next measure's when the first is a pickup), at least 2, the first accented.
+  Then every note is due on its beat. **Metronome** (under the detail's More, off by default) also clicks
+  each played measure's quarters through the run, accenting the bar start and following tempo changes;
+  in wait mode it only counts in one bar before the first pass and after a restart, and a played note
+  ends that count-in. There is no separate count-in setting; an old one is ignored. Clicks are soft,
+  come from the app's synth (never the MIDI piano) and are never graded.
 - A note played within ±100 ms of its beat is **on time**, up to ±250 ms **early** or **late**
   (a chord counts by its last note, an arpeggiated chord by its first); a note not played by 250 ms after its beat is **missed**. A
   wrong note is counted for the nearest beat and flashes red.

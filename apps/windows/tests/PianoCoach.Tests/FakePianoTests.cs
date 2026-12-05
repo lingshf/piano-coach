@@ -155,6 +155,132 @@ public class FakePianoTests
         Assert.Throws<OperationCanceledException>(link.Attempt.EnsureCurrent);
     }
 
+    /// <summary>
+    /// The native Clair de lune stall: wait mode, both hands, goal 1, paused for 4 s in the second pass at m. 41 beat 2.75.
+    /// The session ignores notes while paused and takes the expected one after; an open-loop piano plays on meanwhile, so
+    /// it is ahead of the cursor for the rest of the script and every later note is wrong. The app's gate holds the piano
+    /// while practice is paused, so the same pause costs nothing.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task APauseMidPassHoldsAGatedFakePianoAndLosesAnOpenLoopOne(bool gated)
+    {
+        var xml = File.ReadAllText(Path.Combine(FixtureTests.FixturesDir, "library", "scores", "debussy-clair-de-lune.musicxml"));
+        var events = (PerformanceScore.TryParse(xml) ?? throw new InvalidDataException("clair")).Events(Hands.Both)
+            .Select(e => new PracticeEvent(e.Measure, e.Beat, e.Pitches, e.Quarter, e.Occurrence, e.Graces, e.Ornaments, e.Arpeggio)).ToList();
+        var session = new PracticeSession(events, goal: 1);
+        var pauseAt = events.FindIndex(e => e.Measure == 41 && Math.Abs(e.Beat - 2.75) < 1e-6);
+        Assert.True(pauseAt > 0);
+        using var rig = new Rig(session);
+        long resumeAt = -1;
+        var now = 0L;
+        Task Delay(int ms, CancellationToken token)
+        {
+            now += ms;
+            if (resumeAt < 0 && session.Pass == 2 && session.CurrentIndex == pauseAt)
+            {
+                session.Pause(now);
+                resumeAt = now + 4000;
+            }
+            else if (session.Paused && now >= resumeAt)
+            {
+                session.Resume(now);
+            }
+
+            return Task.CompletedTask;
+        }
+
+        Task Gate(CancellationToken token)
+        {
+            if (session.Paused)
+            {
+                now = Math.Max(now, resumeAt);
+                session.Resume(now); // the user resumes; the piano waited
+            }
+
+            return Task.CompletedTask;
+        }
+
+        var script = FakePiano.PlayThrough([.. events.Select(e => e.Pitches)], passes: 2, wrongAtEvent: 1, wrongPitch: 108);
+        await rig.ConnectAndPlayAsync("fake", new FakePiano(script, Delay, gate: gated ? Gate : null));
+
+        Assert.True(resumeAt > 0, "the pause happened");
+        var report = session.Report(now);
+        if (gated)
+        {
+            Assert.True(session.GoalReached, $"stopped at {session.CurrentIndex} in pass {session.Pass}");
+            Assert.Equal([new PassSummary(1, false), new PassSummary(0, true)], report.Passes);
+        }
+        else
+        {
+            Assert.False(session.Finished);
+            Assert.Equal((2, 41), (session.Pass, events[session.CurrentIndex].Measure));
+            Assert.Contains(report.WrongNotes, w => w.Pass == 2);
+        }
+    }
+
+    [Fact]
+    public void ResumingAfterAnyPauseReArmsTheCurrentExpectedSet()
+    {
+        // The native Clair de lune stall (b490): a pause at m41 beat 2.75 of pass 2, then many wrong notes at beat 3.25.
+        // Whatever arrives while paused and whatever was wrong before, the same onset completes with its own pitches.
+        var xml = File.ReadAllText(Path.Combine(FixtureTests.FixturesDir, "library", "scores", "debussy-clair-de-lune.musicxml"));
+        var events = (PerformanceScore.TryParse(xml) ?? throw new InvalidDataException("clair")).Events(Hands.Both)
+            .Select(e => new PracticeEvent(e.Measure, e.Beat, e.Pitches, e.Quarter, e.Occurrence, e.Graces, e.Ornaments, e.Arpeggio)).ToList();
+        var session = new PracticeSession(events, goal: 1);
+        var t = 0L;
+        void PlayEvent(PracticeEvent e)
+        {
+            foreach (var pitch in e.Pitches)
+            {
+                Assert.NotEqual(GradeResult.Wrong, session.Play(pitch, t += 10));
+            }
+        }
+
+        Assert.Equal(GradeResult.Wrong, session.Play(108, t += 10)); // pass 1 is not clean
+        foreach (var e in events)
+        {
+            PlayEvent(e);
+        }
+
+        Assert.Equal(2, session.Pass);
+        var stuck = events.FindIndex(e => e.Measure == 41 && Math.Abs(e.Beat - 3.25) < 1e-6);
+        Assert.True(stuck > 0);
+        while (session.CurrentIndex < stuck)
+        {
+            PlayEvent(session.CurrentEvent);
+        }
+
+        var chord = session.CurrentEvent.Pitches.Order().ToList();
+        Assert.True(chord.Count > 1);
+        Assert.Equal(GradeResult.Match, session.Play(chord[0], t += 10)); // part of the chord, then a pause
+        foreach (var at in new[] { 0, 1, 2 })
+        {
+            session.Pause(t += 10);
+            Assert.True(session.Paused);
+            foreach (var stray in new[] { 21, 60, chord[^1], 108 })
+            {
+                Assert.Equal(GradeResult.Ignored, session.Play(stray, t += 10)); // nothing is graded while paused
+            }
+
+            session.Resume(t += 4000);
+            Assert.False(session.Paused);
+            Assert.Equal(stuck, session.CurrentIndex);
+            Assert.Equal(GradeResult.Wrong, session.Play(22 + at, t += 10)); // wrong notes after resuming do not desync
+        }
+
+        Assert.Equal([chord[0]], session.MatchedPitches);
+        PlayEvent(session.CurrentEvent); // the whole chord again: the held part is not wrong, the rest completes it
+        Assert.Equal(stuck + 1, session.CurrentIndex);
+        while (!session.Finished)
+        {
+            PlayEvent(session.CurrentEvent);
+        }
+
+        Assert.True(session.GoalReached);
+    }
+
     [Fact]
     public async Task AfterReconnectingTheSamePianoOnlyNotesOfTheNewConnectionAreGraded()
     {

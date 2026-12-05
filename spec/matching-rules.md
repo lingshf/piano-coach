@@ -243,9 +243,10 @@ exactly the R1 events (checked against every `fixtures/expected` file); R8 adds 
    - it is drawn on the tie end's notehead: its effective x, `default-x` + `relative-x` (each 0 when absent), is
      within 0.5 tenths of the tie end's.
 
-   When neither note has `default-x`, both effective x values are usually 0 and the note is not struck. This is a
-   product fallback, not layout evidence: when the layout is unknown, wait mode should not block on re-striking a
-   held key.
+   When neither note has `default-x`, the same comparison applies: with equal `relative-x` (or none) the note is not
+   struck, and an explicit `relative-x` displacement over 0.5 tenths makes it struck. Treating equal positions as one
+   head here is a product fallback, not layout evidence: when the layout is unknown, wait mode should not block on
+   re-striking a held key.
 
    Otherwise it is a separate notehead and is struck, for example when `relative-x` moves either head more than
    0.5 tenths from the other. The rule only removes that note: the onset's other notes still form the event.

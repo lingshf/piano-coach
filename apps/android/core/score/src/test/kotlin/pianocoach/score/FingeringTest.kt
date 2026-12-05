@@ -14,7 +14,7 @@ import org.w3c.dom.Element
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 
-/** docs/fingering.md against `fixtures/fingering`, plus what is drawn and the user's marks. */
+/** docs/fingering.md (canonical since #190) against `fixtures/fingering`, plus Display fingering, Key notes and the user's marks. */
 class FingeringTest {
     private val fixtures = File(System.getProperty("fixtures.dir") ?: "../../../fixtures")
 
@@ -58,6 +58,7 @@ class FingeringTest {
 
     @Test
     fun keyNotesSuggestOnlyAtPhraseStartsRestsAndHandMoves() {
+        // docs/fingering.md "Key notes" 1-4 and one outer tone per key event.
         val key = Fingering.keySuggestions(PHRASES).map { "${it.index} ${it.pitch} ${it.finger}" }
         // C4: first; E4: after the rest; C5: the hand shifts; D5: a slur starts; the chord: one tone, as the hand moves; C3: the left hand's first.
         assertEquals(listOf("0 C4 1", "6 E4 3", "8 C5 1", "9 D5 2", "12 G4 5", "13 C3 1"), key)
@@ -74,6 +75,7 @@ class FingeringTest {
 
     @Test
     fun anUnplayedCueNoteDoesNotFillTheHandsRest() {
+        // docs/fingering.md Key notes 3: rests, grace notes and cue notes never sound.
         fun score(middle: String) =
             """<score-partwise><part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list>
                 <part id="P1"><measure number="1"><attributes><divisions>1</divisions></attributes>
@@ -85,6 +87,20 @@ class FingeringTest {
         val cue = score("<note><cue/><pitch><step>G</step><octave>4</octave></pitch><duration>2</duration></note>")
         assertEquals(listOf(0, 2), Fingering.keySuggestions(rest).map { it.index })
         assertEquals(listOf(0, 2), Fingering.keySuggestions(cue).map { it.index })
+    }
+
+    @Test
+    fun anEventWithoutASuggestionDoesNotMoveTheThumb() {
+        // docs/fingering.md Key notes 4: the thumb compares with the previous event that has a suggestion.
+        val pitch = { step: String -> "<pitch><step>$step</step><octave>4</octave></pitch><duration>1</duration>" }
+        val sixTones = listOf("C", "D", "E", "F", "G", "A").mapIndexed { i, step -> "<note>${if (i > 0) "<chord/>" else ""}${pitch(step)}</note>" }
+        val xml =
+            """<score-partwise><part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list>
+                <part id="P1"><measure number="1"><attributes><divisions>1</divisions></attributes>
+                <note>${pitch("C")}</note>${sixTones.joinToString("")}<note>${pitch("C")}</note>
+                </measure></part></score-partwise>"""
+        assertEquals(listOf(0, 7), Fingering.suggest(xml).map { it.index })
+        assertEquals(listOf(0), Fingering.keySuggestions(xml).map { it.index })
     }
 
     @Test

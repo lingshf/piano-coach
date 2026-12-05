@@ -199,7 +199,7 @@ fun PieceDetailScreen(
 
 /**
  * The practice settings card: hands, section, mode and tempo presets, with **More** for a custom
- * tempo, the clean-pass goal, the metronome and the count-in (docs/ux.md "Practice settings").
+ * tempo, the clean-pass goal, and the metronome (docs/ux.md "Practice settings").
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -309,32 +309,11 @@ fun PracticeSettingsCard(
                         )
                     }
                 }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Metronome", Modifier.weight(1f))
+                    Switch(checked = state.metronome, onCheckedChange = core::setMetronome, modifier = Modifier.testTag("$tagPrefix-metronome"))
+                }
                 if (tempoMode) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Metronome", Modifier.weight(1f))
-                        Switch(checked = state.metronome, onCheckedChange = core::setMetronome, modifier = Modifier.testTag("$tagPrefix-metronome"))
-                    }
-                    Text("Count-in", style = MaterialTheme.typography.labelLarge)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        (0..AppCore.MAX_COUNT_IN_BARS).forEach { bars ->
-                            FilterChip(
-                                selected = state.countInBars == bars,
-                                onClick = { core.setCountIn(bars) },
-                                label = {
-                                    Text(
-                                        if (bars == 0) {
-                                            "Off"
-                                        } else if (bars == 1) {
-                                            "1 bar"
-                                        } else {
-                                            "$bars bars"
-                                        },
-                                    )
-                                },
-                                modifier = Modifier.testTag("$tagPrefix-countin-$bars"),
-                            )
-                        }
-                    }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Tempo ladder", Modifier.weight(1f))
                         Switch(checked = state.tempoLadder, onCheckedChange = core::setTempoLadder, modifier = Modifier.testTag("$tagPrefix-ladder"))

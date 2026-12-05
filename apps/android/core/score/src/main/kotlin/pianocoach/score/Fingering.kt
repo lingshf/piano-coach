@@ -325,10 +325,8 @@ object Fingering {
         for (ev in events) {
             while (next < bySound.size && bySound[next][0] < ev.onset) end = max(end, bySound[next++][1])
             val fingered = ev.notes.filter { it.suggested > 0 }
-            if (fingered.isEmpty()) {
-                thumb = null
-                continue
-            }
+            // docs/fingering.md Key notes: events without a suggestion are skipped; the thumb compares with the previous suggested event.
+            if (fingered.isEmpty()) continue
             val low = fingered.minBy { sign * it.diatonic }
             val place = sign * low.diatonic - (low.suggested - 1)
             if (first || end < ev.onset || ev.phrase || place != thumb) fingered.maxBy { sign * it.diatonic }.key = true

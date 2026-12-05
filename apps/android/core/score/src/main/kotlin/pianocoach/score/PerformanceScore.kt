@@ -176,7 +176,8 @@ private class Note(
     val ornament: Boolean,
     val arpeggio: Boolean,
     val voice: String = "1",
-    val defaultX: Double? = null,
+    /** R8.4 effective x: default-x + relative-x, each 0 when absent. */
+    val x: Double = 0.0,
     val hidden: Boolean = false,
 )
 
@@ -304,7 +305,9 @@ private fun readNote(
         ornament = c.descendants("ornaments").any { o -> o.kids().any { it.local in ORNAMENT_NAMES } },
         arpeggio = c.descendants("arpeggiate").isNotEmpty(),
         voice = c.text("voice") ?: "1",
-        defaultX = c.getAttribute("default-x").trim().toDoubleOrNull(),
+        x =
+            (c.getAttribute("default-x").trim().toDoubleOrNull() ?: 0.0) +
+                (c.getAttribute("relative-x").trim().toDoubleOrNull() ?: 0.0),
         hidden = c.getAttribute("print-object").trim() == "no" || c.text("notehead") == "none",
     )
 }
@@ -646,11 +649,7 @@ private fun events(
     fun sharesTieEnd(p: Placed): Boolean =
         tieEnds[Triple(p.quarter, p.note.staff, p.note.midi)].orEmpty().any { t ->
             t.note.voice != p.note.voice &&
-                (
-                    p.note.hidden ||
-                        (t.note.defaultX == null && p.note.defaultX == null) ||
-                        (t.note.defaultX != null && p.note.defaultX != null && kotlin.math.abs(t.note.defaultX - p.note.defaultX) <= 0.5)
-                )
+                (p.note.hidden || kotlin.math.abs(t.note.x - p.note.x) <= 0.5)
         }
     for (p in notes) if (!p.note.grace && !p.note.tieStop && !sharesTieEnd(p)) byOnset.getOrPut(p.quarter) { ArrayList() } += p
     val onsets = byOnset.keys.sorted()

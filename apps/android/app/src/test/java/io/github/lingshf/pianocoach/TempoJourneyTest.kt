@@ -56,6 +56,7 @@ class TempoJourneyTest {
             )
         rig.now = 1000
         rig.core.setSection(Section(1, 4))
+        rig.core.setMetronome(true)
         rig.settle()
         rig.connect()
 

@@ -98,9 +98,10 @@ fun TransportStatus(
     demoOnPiano: Boolean,
     modifier: Modifier = Modifier,
     ladder: LadderStatus? = null,
+    countIn: String? = null,
 ) {
     val (status, feedback) =
-        if (tempoMode) tempoStatus(tempoView, demoPlaying, demoOnPiano) else practiceStatus(view, demoPlaying, demoOnPiano)
+        if (tempoMode) tempoStatus(tempoView, demoPlaying, demoOnPiano) else practiceStatus(view, demoPlaying, demoOnPiano, countIn)
     // A ladder session shows its pass, tempo and step quietly instead (R11.6).
     val progress = if (tempoMode && ladder != null) ladder.text else status
     Column(modifier.testTag("status"), verticalArrangement = Arrangement.Center) {
@@ -129,6 +130,7 @@ private fun practiceStatus(
     view: PracticeView?,
     demoPlaying: Boolean,
     demoOnPiano: Boolean,
+    countIn: String? = null,
 ): Pair<String, Pair<String, Color>> {
     if (view == null) return "Loading…" to ("" to Color.Unspecified)
     val e = view.current
@@ -140,6 +142,7 @@ private fun practiceStatus(
     val feedback =
         when {
             demoPlaying -> demoText(demoOnPiano)
+            countIn != null -> countIn to Color(0xFF1E63D6)
             view.goalReached -> "Goal reached!" to Color(0xFF2E7D32)
             view.finished -> "Finished" to Color.Gray
             view.paused -> "Paused" to Color.Gray
@@ -164,7 +167,6 @@ private fun tempoStatus(
         when {
             demoPlaying -> demoText(demoOnPiano)
             view.finished -> "Finished" to Color.Gray
-            !view.started && view.countInBeats == 0 -> "Press Start, then play along" to Color(0xFF1E63D6)
             !view.started -> "Press Start: ${view.countInBeats} count-in clicks, then play along" to Color(0xFF1E63D6)
             view.paused -> "Paused" to Color.Gray
             view.countingIn -> "Count-in ${(view.songMs / view.beatMs).toInt() + 1}/${view.countInBeats}" to Color(0xFF1E63D6)

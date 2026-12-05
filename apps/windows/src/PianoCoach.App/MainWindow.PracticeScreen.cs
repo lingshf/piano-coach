@@ -180,7 +180,7 @@ public sealed partial class MainWindow
     {
         if (_settingsOpen && PracticeRunning)
         {
-            PausePractice();
+            PausePractice("settings opened");
             PauseButton.IsChecked = true;
             _pausedForSettings = true;
             Refresh();
@@ -204,7 +204,7 @@ public sealed partial class MainWindow
             }
             else
             {
-                ResumePractice();
+                ResumePractice("settings closed");
                 PauseButton.IsChecked = false;
             }
         }
@@ -268,7 +268,7 @@ public sealed partial class MainWindow
             _pausedForLoss = false;
             if (HasPractice && PracticePaused && !_demo.Active)
             {
-                ResumePractice();
+                ResumePractice("piano reconnected");
                 PauseButton.IsChecked = false;
                 Refresh();
             }
@@ -280,7 +280,7 @@ public sealed partial class MainWindow
     {
         if (PracticeRunning)
         {
-            PausePractice();
+            PausePractice("piano lost");
             PauseButton.IsChecked = true;
             _pausedForLoss = true;
             Refresh();
