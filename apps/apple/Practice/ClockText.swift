@@ -1,4 +1,4 @@
-/// Durations as a clock: "m:ss" under an hour, "h:mm:ss" from an hour on.
+/// Durations as a clock in whole seconds, rounded down: "m:ss" under an hour, "h:mm:ss" from an hour on.
 public enum ClockText {
     public static func of(seconds: Int) -> String {
         let s = max(0, seconds)

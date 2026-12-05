@@ -33,6 +33,8 @@ struct HomeSummaryTests {
         #expect(ClockText.of(seconds: 0) == "0:00")
         #expect(ClockText.of(seconds: 65) == "1:05")
         #expect(ClockText.of(seconds: 59 * 60 + 59) == "59:59")
+        #expect(ClockText.of(ms: 3_599_999) == "59:59")
+        #expect(ClockText.of(ms: 3_600_000) == "1:00:00")
         #expect(ClockText.of(seconds: 3600) == "1:00:00")
         #expect(ClockText.of(ms: (67 * 60 + 22) * 1000 + 999) == "1:07:22")
         #expect(ClockText.of(seconds: 10 * 3600 + 5 * 60 + 9) == "10:05:09")

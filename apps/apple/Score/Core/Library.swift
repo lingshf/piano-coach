@@ -96,7 +96,7 @@ public struct LibraryPiece: Sendable, Hashable, Decodable {
 
     /// "1:05" from the duration ("1:02:05" from an hour on).
     public var lengthText: String? {
-        durationSeconds.map { ClockText.of(seconds: Int($0.rounded())) }
+        durationSeconds.map { ClockText.of(seconds: Int($0.rounded(.down))) }
     }
 }
 
