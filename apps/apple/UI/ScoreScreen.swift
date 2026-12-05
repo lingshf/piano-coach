@@ -677,6 +677,9 @@ struct ScoreScreen: View {
         if let chunks = practice.chunks {
             return PracticeProgress.chunks(chunks)
         }
+        if let handsInTurn = practice.handsInTurn {
+            return PracticeProgress.handsInTurn(handsInTurn)
+        }
         if let session = practice.session {
             return PracticeProgress.wait(
                 pass: session.passNumber, streak: session.streak, goal: session.goal,
@@ -1083,6 +1086,7 @@ struct ScoreScreen: View {
         practice.section = settings.section
         practice.goal = settings.goal
         practice.chunksEnabled = settings.chunks
+        practice.handsInTurnEnabled = settings.handsInTurn
         tempo.enabled = settings.mode == .tempo
         tempo.tempoPercent = settings.tempoPercent
         tempo.ladderEnabled = settings.tempoLadder
@@ -1094,7 +1098,8 @@ struct ScoreScreen: View {
         PracticeSettings(
             hands: practice.hands, section: practice.section, mode: tempo.enabled ? .tempo : .wait,
             tempoPercent: tempo.tempoPercent, metronome: tempo.metronome, goal: practice.goal,
-            tempoLadder: tempo.ladderEnabled, chunks: practice.chunksEnabled)
+            tempoLadder: tempo.ladderEnabled, chunks: practice.chunksEnabled,
+            handsInTurn: practice.handsInTurnEnabled)
     }
 
     /// The chip's card edits the settings of the next pass.
@@ -1202,7 +1207,9 @@ struct ScoreScreen: View {
         hotspotTint = []
         started = (
             PracticeHistory.Context(
-                scoreId: file.id, scoreTitle: score.title, hands: practice.hands, section: practice.section),
+                scoreId: file.id, scoreTitle: score.title,
+                hands: tempo.enabled ? practice.hands : practice.sessionHands,
+                section: practice.section),
             practice.goal, tempo.tempoPercent
         )
         startedSettings = currentSettings
@@ -1289,7 +1296,7 @@ struct ScoreScreen: View {
         guard let started, let report = practice.endedReport ?? practice.report,
             let entry = PracticeHistory.entry(
                 id: UUID().uuidString, context: started.context, goal: started.goal, report: report,
-                chunks: practice.reportChunks, finishedAtMs: Self.nowMs())
+                chunks: practice.reportChunks, handsInTurn: practice.reportHandsInTurn, finishedAtMs: Self.nowMs())
         else { return }
         save(entry)
     }

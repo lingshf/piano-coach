@@ -90,34 +90,10 @@ public struct ChunkSession: Sendable {
     /// section event.
     public func report(atMs time: Int64) -> PracticeReport {
         let steps = leftSteps + [(step.report(atMs: time), progress.step.span.firstEvent)]
-        let sum = { (value: (PracticeReport) -> Int) in steps.reduce(0) { $0 + value($1.report) } }
-        var wrongNotes: [WrongNote] = []
-        var passOffset = 0
-        var errors: [Int: Int] = [:]
-        for (report, firstEvent) in steps {
-            for var note in report.wrongNotes {
-                note.pass += passOffset
-                note.event += firstEvent
-                wrongNotes.append(note)
-            }
-            for item in report.measureErrors {
-                errors[item.measure, default: 0] += item.errors
-            }
-            passOffset += report.passes.count
-        }
-        return PracticeReport(
-            totalEvents: events.count,
-            completedEvents: sum(\.completedEvents),
-            firstTryEvents: sum(\.firstTryEvents),
-            wrongNoteCount: sum(\.wrongNoteCount),
-            elapsedMs: steps.reduce(0) { $0 + $1.report.elapsedMs },
-            streak: progress.streak,
-            goalReached: progress.result == .goalReached,
-            finished: progress.finished,
-            passes: steps.flatMap { $0.report.passes },
-            wrongNotes: Array(wrongNotes.prefix(PracticeSession.maxWrongNoteRecords)),
-            measureErrors: errors.keys.sorted().map { MeasureErrors(measure: $0, errors: errors[$0]!) }
-        )
+        return PracticeReport.combining(
+            steps.map { item in PracticeReport.Stage(report: item.report, sectionEvent: { $0 + item.firstEvent }) },
+            totalEvents: events.count, streak: progress.streak, goalReached: progress.result == .goalReached,
+            finished: progress.finished)
     }
 
     /// The saved `chunks` (R12.8).

@@ -665,22 +665,92 @@ final class FakePianoUITests: XCTestCase {
         setChunks(false)
     }
 
+    /// Hands in turn (R13): the scale's right hand, then its left (five notes), then both, each needing one clean
+    /// pass with a goal of 1; a pass with a wrong note stays on its stage. Turning it on turns Practise in chunks
+    /// off, and the hands row shows "In turn". The report counts every pass of every stage, and History saves the
+    /// session with both hands as played in turn.
+    func testHandsInTurnWithFakePiano() {
+        continueAfterFailure = false
+        app = XCUIApplication()
+        app.launchArguments = ["-fakePiano", "YES", "-uiTestFreshData", "YES"]
+        app.launch()
+
+        app.openPiece("C Major Scale")
+        connectOnDetail()
+        setGoalToOne()
+        setChunks(true)
+        setHandsInTurn(true, turnsChunksOff: true)
+        XCTAssertTrue(app.descendants(matching: .any)["detailHandsInTurn"].waitForExistence(timeout: 10), "no In turn")
+        app.startFromDetail()
+
+        XCTAssertTrue(progress("Right hand · 1 of 3 · Pass 1").waitForExistence(timeout: 10), "no right-hand stage")
+        playFromMenu("Play this piece (1 wrong note)")
+        XCTAssertTrue(progress("Right hand · 1 of 3 · Pass 2").waitForExistence(timeout: 30), "a wrong note moved on")
+        playFromMenu("Play this piece")
+        XCTAssertTrue(progress("Left hand · 2 of 3 · Pass 1").waitForExistence(timeout: 30), "no left-hand stage")
+        snapshot("55-hands-in-turn-left")
+        playFromMenu("Play this piece")
+        XCTAssertTrue(progress("Both hands · 3 of 3 · Pass 1").waitForExistence(timeout: 30), "no both-hands stage")
+        playFromMenu("Play this piece")
+        XCTAssertTrue(app.navigationBars["Practice report"].waitForExistence(timeout: 30), "the goal was not reached")
+        snapshot("56-hands-in-turn-report")
+        // Two right-hand passes of 16 events, one left-hand pass of 5 and one both-hands pass of 16; one wrong note.
+        assertReportRow("Events completed", "53")
+        assertReportRow("Right first time", "52")
+        assertReportRow("Wrong notes", "1")
+
+        tap(app.buttons["reportBack"])
+        XCTAssertTrue(app.buttons["detailStart"].waitForExistence(timeout: 10), "Back did not return to the detail")
+        app.openSection("history")
+        let entries = app.descendants(matching: .any).matching(identifier: "historyEntry")
+        XCTAssertTrue(waitForCount(entries, 1), "the session was not saved once")
+        let newest = entries.element(boundBy: 0)
+        XCTAssertTrue(newest.label.contains("Wait mode, hands in turn"), newest.label)
+        XCTAssertTrue(newest.label.contains("Both hands"), newest.label)
+
+        // Later journeys on this simulator practise the scale with the hands chosen.
+        app.openPiece("C Major Scale")
+        setHandsInTurn(false)
+        XCTAssertTrue(app.buttons["Right"].waitForExistence(timeout: 10), "the hands choice is not back")
+    }
+
     /// Turns Practise in chunks on or off in the detail's More settings (wait mode).
     private func setChunks(_ on: Bool, file: StaticString = #filePath, line: UInt = #line) {
         tapOnDetail(app.buttons["practiceMore"], file: file, line: line)
-        let chunks = app.switches["chunksToggle"]
+        setSwitch(app.switches["chunksToggle"], on, file: file, line: line)
+        tap(app.buttons["practiceMoreDone"], file: file, line: line)
+    }
+
+    /// Turns Hands in turn on or off in the detail's More settings (wait mode), checking that turning it on turns
+    /// Practise in chunks off when it was on.
+    private func setHandsInTurn(
+        _ on: Bool, turnsChunksOff: Bool = false, file: StaticString = #filePath, line: UInt = #line
+    ) {
+        tapOnDetail(app.buttons["practiceMore"], file: file, line: line)
+        setSwitch(app.switches["handsInTurnToggle"], on, file: file, line: line)
+        if turnsChunksOff {
+            let chunks = app.switches["chunksToggle"]
+            let off = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "0"), object: chunks)
+            XCTAssertEqual(
+                XCTWaiter.wait(for: [off], timeout: 5), .completed, "Hands in turn left chunks on", file: file,
+                line: line)
+        }
+        tap(app.buttons["practiceMoreDone"], file: file, line: line)
+    }
+
+    /// Sets a switch in More settings and waits for its value.
+    private func setSwitch(_ toggle: XCUIElement, _ on: Bool, file: StaticString = #filePath, line: UInt = #line) {
         let value = on ? "1" : "0"
         XCTAssertTrue(
-            chunks.waitForExistence(timeout: 10), "no Practise in chunks in wait mode", file: file, line: line)
-        if chunks.value as? String != value {
+            toggle.waitForExistence(timeout: 10), "no \(toggle) in wait mode", file: file, line: line)
+        if toggle.value as? String != value {
             // The switch itself sits at the row's trailing edge; tapping the label does not always flip it.
-            chunks.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+            toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
         }
-        let switched = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: chunks)
+        let switched = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: toggle)
         XCTAssertEqual(
-            XCTWaiter.wait(for: [switched], timeout: 5), .completed, "chunks did not turn \(value)", file: file,
+            XCTWaiter.wait(for: [switched], timeout: 5), .completed, "\(toggle) did not turn \(value)", file: file,
             line: line)
-        tap(app.buttons["practiceMoreDone"], file: file, line: line)
     }
 
     /// The report's way out (docs/report-completion.md E1, E4, E5): it has no Close and can't be swiped away, a

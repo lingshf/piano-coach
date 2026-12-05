@@ -5,14 +5,16 @@ import Practice
 
 /// Runs one wait-mode practice for the screen. All grading happens in `PracticeSession` (D1);
 /// this type only routes input, the clock and the device-loss pause. With Practise in chunks on, the session is a
-/// `ChunkSession` (R12) and `session` is its current step.
+/// `ChunkSession` (R12), with Hands in turn on a `HandsSession` (R13); `session` is then its current step or stage.
 @MainActor
 @Observable
 final class PracticeController {
-    /// The running plain session; `nil` while practising in chunks.
+    /// The running plain session; `nil` while practising in chunks or with the hands in turn.
     private var plain: PracticeSession?
     /// The running chunked session (R12); `nil` without chunks.
     private(set) var chunks: ChunkSession?
+    /// The running hands-in-turn session (R13); `nil` without it.
+    private(set) var handsInTurn: HandsSession?
     private(set) var lastResult: PracticeSession.Result?
     private(set) var setupError: String?
     /// Set when the MIDI device went away; cleared when the player resumes.
@@ -25,16 +27,22 @@ final class PracticeController {
     var goal = PracticeSession.defaultGoal
     /// Start the next session in chunks (R12).
     var chunksEnabled = false
+    /// Start the next session with the hands in turn (R13); `hands` is then kept but does not apply.
+    var handsInTurnEnabled = false
 
-    /// What is being played now: the plain session, or the current step of a chunked one, whose events are the
-    /// step's only.
-    var session: PracticeSession? { chunks?.step ?? plain }
+    /// The hands the next session is saved with: both with the hands in turn (R13.7), else the chosen hands.
+    var sessionHands: HandSelection { handsInTurnEnabled ? .both : hands }
+
+    /// What is being played now: the plain session, or the current step or stage of a chunked or hands-in-turn
+    /// one, whose events are the step's or stage's only.
+    var session: PracticeSession? { chunks?.step ?? handsInTurn?.stage ?? plain }
 
     var isActive: Bool { session != nil }
-    /// The session's report; a chunked one covers every pass of every step (R12.8).
+    /// The session's report; a chunked or hands-in-turn one covers every pass of every step or stage (R12.8,
+    /// R13.7).
     var report: PracticeReport? {
         let now = monotonicMilliseconds()
-        return chunks?.report(atMs: now) ?? plain?.report(atMs: now)
+        return chunks?.report(atMs: now) ?? handsInTurn?.report(atMs: now) ?? plain?.report(atMs: now)
     }
 
     var currentNoteIDs: Set<String> { Set(session?.currentEvent?.noteIDs ?? []) }
@@ -50,9 +58,14 @@ final class PracticeController {
     func start(score: LoadedScore) {
         plain = nil
         chunks = nil
+        handsInTurn = nil
         do {
             let events = score.events(for: hands)
-            if chunksEnabled {
+            if handsInTurnEnabled {
+                handsInTurn = try HandsSession(
+                    both: score.events(for: .both), right: score.events(for: .right), left: score.events(for: .left),
+                    section: section, goal: goal)
+            } else if chunksEnabled {
                 chunks = try ChunkSession(events: events, section: section, goal: goal)
             } else {
                 plain = try PracticeSession(events: events, section: section, goal: goal)
@@ -77,6 +90,7 @@ final class PracticeController {
         pause()
         let report = self.report
         endedChunks = chunks?.record
+        endedHandsInTurn = handsInTurn?.record
         stop()
         endedReport = (report?.completedEvents ?? 0) > 0 ? report : nil
         return endedReport != nil
@@ -90,22 +104,34 @@ final class PracticeController {
         endedReport != nil ? endedChunks : chunks?.record
     }
 
+    /// The `handsInTurn` record of the session ended early, kept with `endedReport`.
+    private(set) var endedHandsInTurn: HandsProgress.Record?
+
+    /// The `handsInTurn` record to save with the shown report (R13.7): the ended session's, else the running one's.
+    var reportHandsInTurn: HandsProgress.Record? {
+        endedReport != nil ? endedHandsInTurn : handsInTurn?.record
+    }
+
     func clearEndedReport() {
         endedReport = nil
         endedChunks = nil
+        endedHandsInTurn = nil
     }
 
     func stop() {
         plain = nil
         chunks = nil
+        handsInTurn = nil
         lastResult = nil
         pausedForDeviceLoss = false
     }
 
-    /// Clears the session's progress; a chunked one goes back to step 1 (R12.5).
+    /// Clears the session's progress; a chunked one goes back to step 1 (R12.5), a hands-in-turn one to its first
+    /// stage (R13.4).
     func restart() {
         plain?.restart()
         chunks?.restart()
+        handsInTurn?.restart()
         lastResult = nil
         pausedForDeviceLoss = false
     }
@@ -113,18 +139,28 @@ final class PracticeController {
     func handle(_ message: NoteMessage) {
         guard case .on(let pitch, _) = message, session != nil else { return }
         let now = monotonicMilliseconds()
-        lastResult = chunks != nil ? chunks?.play(pitch: pitch, atMs: now) : plain?.play(pitch: pitch, atMs: now)
+        if chunks != nil {
+            lastResult = chunks?.play(pitch: pitch, atMs: now)
+        } else if handsInTurn != nil {
+            lastResult = handsInTurn?.play(pitch: pitch, atMs: now)
+        } else {
+            lastResult = plain?.play(pitch: pitch, atMs: now)
+        }
         feedbackTick += 1
     }
 
     func pause() {
-        plain?.pause(atMs: monotonicMilliseconds())
-        chunks?.pause(atMs: monotonicMilliseconds())
+        let now = monotonicMilliseconds()
+        plain?.pause(atMs: now)
+        chunks?.pause(atMs: now)
+        handsInTurn?.pause(atMs: now)
     }
 
     func resume() {
-        plain?.resume(atMs: monotonicMilliseconds())
-        chunks?.resume(atMs: monotonicMilliseconds())
+        let now = monotonicMilliseconds()
+        plain?.resume(atMs: now)
+        chunks?.resume(atMs: now)
+        handsInTurn?.resume(atMs: now)
         pausedForDeviceLoss = false
     }
 

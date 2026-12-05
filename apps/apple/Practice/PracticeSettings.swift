@@ -32,11 +32,14 @@ public struct PracticeSettings: Sendable, Equatable, Codable {
     /// Wait mode learns the section two played measures at a time (R12); no effect in tempo mode. Change it with
     /// `setChunks(_:)`, which keeps it apart from Hands in turn.
     public private(set) var chunks: Bool
+    /// Wait mode learns the section with the right hand, then the left, then both (R13); no effect in tempo mode.
+    /// Change it with `setHandsInTurn(_:)`, which keeps it apart from Practise in chunks.
+    public private(set) var handsInTurn: Bool
 
     public init(
         hands: HandSelection = .both, section: Section? = nil, mode: Mode = .wait, tempoPercent: Int = 100,
         metronome: Bool = true, goal: Int = PracticeSession.defaultGoal, tempoLadder: Bool = false,
-        chunks: Bool = false
+        chunks: Bool = false, handsInTurn: Bool = false
     ) {
         self.hands = hands
         self.section = section
@@ -45,7 +48,9 @@ public struct PracticeSettings: Sendable, Equatable, Codable {
         self.metronome = metronome
         self.goal = goal
         self.tempoLadder = tempoLadder
-        self.chunks = chunks
+        // R12, R13: never on together; Hands in turn wins in settings that have both.
+        self.chunks = chunks && !handsInTurn
+        self.handsInTurn = handsInTurn
     }
 
     /// The tempo preset in use, or `nil` for a custom tempo.
@@ -59,17 +64,32 @@ public struct PracticeSettings: Sendable, Equatable, Codable {
     /// Practise in chunks runs: it is on and the mode is wait (R12).
     public var chunking: Bool { mode == .wait && chunks }
 
-    /// Turns Practise in chunks on or off. R12 and R13: it and Hands in turn are never on together, so turning one
-    /// on turns the other off. Hands in turn (A29) is not a setting yet; when it is, turning chunks on turns it off
-    /// here and its own setter turns `chunks` off.
+    /// Hands in turn runs: it is on and the mode is wait (R13).
+    public var inTurn: Bool { mode == .wait && handsInTurn }
+
+    /// Turns Practise in chunks on or off. R12 and R13: it and Hands in turn are never on together, so turning it
+    /// on turns Hands in turn off.
     public mutating func setChunks(_ on: Bool) {
         chunks = on
+        if on {
+            handsInTurn = false
+        }
+    }
+
+    /// Turns Hands in turn on or off; turning it on turns Practise in chunks off (R12, R13). The hands choice is
+    /// kept and applies again once it is off (R13.2).
+    public mutating func setHandsInTurn(_ on: Bool) {
+        handsInTurn = on
+        if on {
+            chunks = false
+        }
     }
 
     /// The settings in a few words, e.g. "Right · 75 % · m. 5–12" (tempo mode), "Right · 75 % · Ladder" (tempo
-    /// ladder), "Both · Wait" (wait mode, whole piece) or "Both · Wait · Chunks" (in chunks). The practice screen's summary chip shows the same text.
+    /// ladder), "Both · Wait" (wait mode, whole piece), "Both · Wait · Chunks" (in chunks) or "In turn · Wait"
+    /// (hands in turn). The practice screen's summary chip shows the same text.
     public var summary: String {
-        var parts = [Self.handsTitle(hands), mode == .tempo ? "\(tempoPercent) %" : "Wait"]
+        var parts = [inTurn ? "In turn" : Self.handsTitle(hands), mode == .tempo ? "\(tempoPercent) %" : "Wait"]
         if laddering {
             parts.append("Ladder")
         }
@@ -116,11 +136,11 @@ public struct PracticeSettings: Sendable, Equatable, Codable {
 
 extension PracticeSettings {
     enum CodingKeys: String, CodingKey {
-        case hands, section, mode, tempoPercent, metronome, goal, tempoLadder, chunks
+        case hands, section, mode, tempoPercent, metronome, goal, tempoLadder, chunks, handsInTurn
     }
 
-    /// Settings stored before the tempo ladder (R11) have no `tempoLadder`, and before chunks (R12) no `chunks`: they
-    /// are off.
+    /// Settings stored before the tempo ladder (R11) have no `tempoLadder`, before chunks (R12) no `chunks` and
+    /// before Hands in turn (R13) no `handsInTurn`: they are off.
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.init(
@@ -131,7 +151,8 @@ extension PracticeSettings {
             metronome: try container.decode(Bool.self, forKey: .metronome),
             goal: try container.decode(Int.self, forKey: .goal),
             tempoLadder: try container.decodeIfPresent(Bool.self, forKey: .tempoLadder) ?? false,
-            chunks: try container.decodeIfPresent(Bool.self, forKey: .chunks) ?? false)
+            chunks: try container.decodeIfPresent(Bool.self, forKey: .chunks) ?? false,
+            handsInTurn: try container.decodeIfPresent(Bool.self, forKey: .handsInTurn) ?? false)
     }
 }
 

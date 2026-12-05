@@ -23,6 +23,11 @@ public enum PracticeProgress {
         session.progressText
     }
 
+    /// Hands in turn (R13.6): the stage and the pass on it, quietly, e.g. "Right hand · 1 of 3 · Pass 2".
+    public static func handsInTurn(_ session: HandsSession) -> String {
+        session.progressText
+    }
+
     /// The demo and the measure it is playing, e.g. "Demo · m. 8".
     public static func demo(measure: Int?) -> String {
         join(["Demo"], measure: measure)
