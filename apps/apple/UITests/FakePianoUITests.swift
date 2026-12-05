@@ -359,10 +359,18 @@ final class FakePianoUITests: XCTestCase {
         XCTAssertFalse(demoLog.contains("+"), "a faulted piano received the next demo: \(demoLog)")
         tap(app.buttons["Stop"])
 
-        // Reconnect: the demo goes back to the piano.
+        // Reconnect: the demo goes back to the piano. The route reads "this device" both before and after the
+        // disconnect, so wait for the Connected mark to go before connecting again (run 47506946514).
         tap(app.buttons["practicePiano"])
-        tap(app.buttons["source.Fake Piano"])
-        tap(app.buttons["source.Fake Piano"])
+        let source = app.buttons["source.Fake Piano"]
+        XCTAssertTrue(source.waitForExistence(timeout: 5))
+        XCTAssertTrue(source.label.contains("Connected"), "a faulted piano should still be connected: \(source.label)")
+        tap(source)
+        let disconnected = NSPredicate(format: "NOT (label CONTAINS 'Connected')")
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: disconnected, object: source)], timeout: 5),
+            .completed, "the piano did not disconnect")
+        tap(source)
         XCTAssertTrue(routeLabel("Plays on Fake Piano").waitForExistence(timeout: 5))
         tap(app.buttons["Done"])
         playFromMenu("Clear demo-out log")
