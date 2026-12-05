@@ -245,7 +245,9 @@ exactly the R1 events (checked against every `fixtures/expected` file); R8 adds 
 
    When neither note has `default-x`, the file has no layout to tell the heads apart. The same comparison is made with
    `relative-x` alone, so two unshifted notes count as one head. This is a deliberate fallback, not known geometry: a
-   tied key is still held there, and an unmarked repeat of it cannot be struck without breaking the tie.
+   tied key is still held there, and an unmarked repeat of it cannot be struck without breaking the tie. The cost is
+   that a file without layout which does mean a fresh attack there loses that attack: it is not required, and
+   striking it is graded as any pitch outside the event.
 
    Otherwise it is a separate notehead and is struck. This includes when only one of the two has `default-x`, and
    when `relative-x` moves either head more than 0.5 tenths from the other. The rule only removes that note: the
