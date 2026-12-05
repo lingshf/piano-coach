@@ -223,6 +223,40 @@ struct FingeringTests {
         #expect(SparseFingering.keyNotes(hand: .left, events: [unison]) == [0])
     }
 
+    @Test func sharedLetterOuterNotesMatchTheSharedFixture() throws {
+        // fixtures/fingering/outer: when chord notes share the outer letter, the higher key (right) or the lower
+        // key (left) is outer; equal keys fall back to note order. Each event alone is a key event.
+        let object = try Fixtures.json("fingering/outer/shared-letter.json") as! [String: Any]
+        let fingering = try Self.fingering(object["score"] as! String)
+        let byIndex = Dictionary(uniqueKeysWithValues: fingering.notes.map { ($0.index, $0) })
+        for row in object["events"] as! [[String: Any]] {
+            let hand = try #require(FingerHand(rawValue: row["hand"] as! String))
+            let notes: [Note] = try (row["notes"] as! [Int]).map { index in
+                let note = try #require(byIndex[index], "note \(index)")
+                #expect(note.hand == hand, "note \(index)")
+                let (diatonic, midi) = try #require(Self.key(note.pitch), "\(note.pitch)")
+                return Note(index: index, diatonic: diatonic, midi: midi, finger: 1)
+            }
+            let outer = row["outer"] as! Int
+            #expect(byIndex[outer]?.pitch == row["pitch"] as? String)
+            #expect(SparseFingering.keyNotes(hand: hand, events: [Event(onset: 0, end: 1, notes: notes)]) == [outer])
+            // In the score itself, a key event shows its number on the same note.
+            let shown = notes.map(\.index).filter { byIndex[$0]!.isKeyNote }
+            #expect(shown.isEmpty || shown == [outer], "event with outer \(outer)")
+        }
+    }
+
+    /// The diatonic number and MIDI key of a pitch name such as `C#4` or `Eb3`.
+    private static func key(_ pitch: String) -> (Int, Int)? {
+        let steps = Array("CDEFGAB")
+        let semitones = [0, 2, 4, 5, 7, 9, 11]
+        guard let letter = pitch.first, let step = steps.firstIndex(of: letter),
+            let octave = Int(pitch.drop(while: { !$0.isNumber && $0 != "-" }))
+        else { return nil }
+        let alter = pitch.filter { $0 == "#" }.count - pitch.dropFirst().filter { $0 == "b" }.count
+        return (octave * 7 + step, (octave + 1) * 12 + semitones[step] + alter)
+    }
+
     @Test func keyNotesShowFewerSuggestionsThanAllButEveryOwnFinger() throws {
         let scale = try Self.fingering("scores/c-major-scale.musicxml")
         // Right hand: C4 on the thumb, F4 under it, E4 crossing over on the way down; left hand: C3 only.
