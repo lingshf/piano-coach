@@ -206,8 +206,8 @@ Start the app with `PIANOCOACH_FAKE_PIANO=1` set for a silent test mode: **Find 
 USB/Bluetooth scan), and the demo makes no sound. On
 Connect the fake piano plays the current section as raw MIDI through the same input path as a real piano: the first
 pass has one wrong note, then clean passes up to the goal; the second one then drops the connection. In wait mode the first one
-waits while the practice is paused (Space, the settings, a demo) instead of playing on ahead of the cursor; the log
-names what paused and resumed the practice. A demo while it
+waits while the practice is paused (Space, the settings, a demo) or another score loads instead of playing on ahead of the cursor; the log
+names what paused and resumed the practice and what started or stopped a demo (Demo button, D key, Listen); a held D, R or Space does not repeat. A demo while it
 is connected plays on it, and the activity line shows how many note messages and All Notes Off it received.
 In tempo mode Connect starts a run and the fake piano plays it in time with one early, one late and one missed event, a wrong note and a chord
 pressed note by note; the metronome only counts its clicks.
