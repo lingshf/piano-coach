@@ -584,15 +584,29 @@ class ScoreEngine(
             val tk = loadInto(info, xml)
             val timemap = ExpectedEventBuilder.parseTimemap(tk.renderToTimemap(TIMEMAP_OPTIONS))
             val mei = ExpectedEventBuilder.parseMei(tk.getMei(), performance?.pianoPartId)
+            // Read from the MEI in one pass (AN35); Verovio's own lookup searches the whole score per note.
             val pitches =
                 timemap.asSequence().flatMap { it.on }.distinct().associateWith { id ->
-                    Json
+                    mei.pitches[id] ?: Json
                         .parseToJsonElement(tk.getMidiValuesForElement(id))
                         .jsonObject
                         .getValue("pitch")
                         .jsonPrimitive.int
                 }
             LoadedScore(info, timemap, mei, pitches, performance).also { current = it }
+        }
+
+    /** Verovio's own pitch for each of [ids] in the loaded score; tests check the MEI pitches against it. */
+    internal suspend fun verovioPitches(ids: Collection<String>): Map<String, Int> =
+        withContext(thread) {
+            val tk = toolkit()
+            ids.associateWith { id ->
+                Json
+                    .parseToJsonElement(tk.getMidiValuesForElement(id))
+                    .jsonObject
+                    .getValue("pitch")
+                    .jsonPrimitive.int
+            }
         }
 
     /** The MusicXML of [info]. */

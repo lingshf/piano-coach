@@ -41,6 +41,39 @@ class ExpectedEventBuilderFixtureTest {
     }
 
     @Test
+    fun meiPitchesAreVerovioPitchesForEveryFixtureNote() {
+        val names = scoreNames()
+        assertTrue(names.isNotEmpty())
+        for (name in names) {
+            val want = ExpectedEventBuilder.parsePitchMap(File(fixtures, "verovio/$name.pitches.json").readText())
+            val got = ExpectedEventBuilder.parseMei(File(fixtures, "verovio/$name.mei").readText()).pitches
+            assertEquals(name, want, got.filterKeys { it in want })
+        }
+    }
+
+    @Test
+    fun meiPitchFollowsVerovioPrecedence() {
+        val mei =
+            ExpectedEventBuilder.parseMei(
+                """
+                <mei xmlns="http://www.music-encoding.org/ns/mei"><music><body><mdiv><score><section>
+                <measure xml:id="m1" n="1"><staff n="1"><layer n="1">
+                <note xml:id="pnum" pname="c" oct="4" pnum="61"/>
+                <note xml:id="ges" pname="c" oct="4" pname.ges="d" oct.ges="5"/>
+                <note xml:id="child" pname="f" oct="4"><accid accid="s" accid.ges="n"/></note>
+                <note xml:id="written" pname="b" oct="3"><accid accid="f"/></note>
+                <note xml:id="attr" pname="e" oct="2" accid="x"/>
+                <note xml:id="flat" pname="a" oct="4" accid.ges="ff"/>
+                </layer></staff></measure></section></score></mdiv></body></music></mei>
+                """.trimIndent(),
+            )
+        assertEquals(
+            mapOf("pnum" to 61, "ges" to 74, "child" to 65, "written" to 58, "attr" to 42, "flat" to 67),
+            mei.pitches,
+        )
+    }
+
+    @Test
     fun keepsNoteIdsForHighlighting() {
         val name = scoreNames().first()
         val pitches = ExpectedEventBuilder.parsePitchMap(File(fixtures, "verovio/$name.pitches.json").readText())

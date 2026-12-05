@@ -27,10 +27,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The simulated piano, only in debuggable builds; release builds keep just the real devices. */
     val fakePiano = if (app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) FakePiano() else null
     val midi = MidiInput(app, listOfNotNull(fakePiano))
+    internal val engine = ScoreEngine(app)
     val core =
         AppCore(
             viewModelScope,
-            ScoreEngine(app),
+            engine,
             NativeSynth,
             midi.keys,
             historyStore = FileHistoryStore(File(app.filesDir, "history.json")),

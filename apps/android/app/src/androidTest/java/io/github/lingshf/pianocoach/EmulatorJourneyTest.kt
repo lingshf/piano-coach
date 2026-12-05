@@ -32,6 +32,7 @@ import io.github.lingshf.pianocoach.ui.PageRenderer
 import io.github.lingshf.pianocoach.ui.PracticeMode
 import io.github.lingshf.pianocoach.ui.ScoreFollow
 import io.github.lingshf.pianocoach.ui.Screen
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -1126,6 +1127,12 @@ class EmulatorJourneyTest {
             }
             assertEquals(id, null, vm.ui.value.error)
             val score = checkNotNull(vm.core.loadedScore)
+            // AN35: the pitches read from the MEI are exactly Verovio's per-note lookup.
+            val verovio = runBlocking { vm.engine.verovioPitches(score.pitches.keys) }
+            val wrong = score.pitches.filter { (note, pitch) -> verovio[note] != pitch }
+            if (wrong.isNotEmpty()) {
+                problems += "$id: ${wrong.size}/${score.pitches.size} pitches differ, e.g. ${wrong.entries.first()} vs ${verovio[wrong.keys.first()]}"
+            }
             for (hands in pianocoach.score.HandSelection.entries) {
                 val events = score.events(hands)
                 assertTrue("$id $hands has events", events.isNotEmpty())
