@@ -775,6 +775,7 @@ struct ScoreScreen: View {
         .accessibilityIdentifier("transportMore")
         .popover(isPresented: $showMore) {
             morePanel
+                .environment(fingering)
         }
     }
 
@@ -785,9 +786,10 @@ struct ScoreScreen: View {
                 Spacer(minLength: 16)
                 zoomControls
             }
-            @Bindable var fingeringModel = fingering
-            Toggle("Finger numbers", isOn: $fingeringModel.show)
-                .accessibilityIdentifier("fingeringToggle")
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Finger numbers")
+                FingerNumbersToggle(identifier: "fingeringToggle", segmented: true)
+            }
             if mode == .demo {
                 demoSpeed
             }

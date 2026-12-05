@@ -1,7 +1,7 @@
 import XCTest
 
-/// Finger numbers on the score (A25, docs/fingering.md): shown by default, a tap on a note sets its finger, the mark
-/// survives a relaunch, and the practice ⋯ menu hides them.
+/// Finger numbers on the score (A25, docs/fingering.md): Key notes by default, a tap on a note sets its finger, the
+/// mark survives a relaunch, and the practice ⋯ menu switches to All (more numbers) and Off (none).
 @MainActor
 final class FingeringUITests: XCTestCase {
     private var app: XCUIApplication!
@@ -17,7 +17,7 @@ final class FingeringUITests: XCTestCase {
         app.launch()
         openScale()
 
-        // Suggestions show by default: the scale starts on the thumb.
+        // Key-note suggestions show by default: the scale starts on the thumb.
         let first = fingers.firstMatch
         XCTAssertTrue(first.waitForExistence(timeout: 30), "no finger numbers on the score")
         let firstLabel = first.label
@@ -42,13 +42,23 @@ final class FingeringUITests: XCTestCase {
         XCTAssertTrue(fingers.firstMatch.waitForExistence(timeout: 30), "no finger numbers after the relaunch")
         XCTAssertTrue(waitFor { marked.count == markedAfter }, "the mark was not kept: \(marked.count)")
 
-        // ⋯ › Finger numbers hides them.
+        // ⋯ › Finger numbers › All shows a suggestion on every note, more than Key notes.
+        let keyNotesCount = fingers.count
         tap(app.buttons["transportMore"])
-        let toggle = app.descendants(matching: .any)["fingeringToggle"].firstMatch
-        XCTAssertTrue(toggle.waitForExistence(timeout: 10), "no finger numbers switch in ⋯")
-        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        let picker = app.segmentedControls["fingeringToggle"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 10), "no finger numbers choice in ⋯")
+        tap(picker.buttons["All"])
+        closeMore()
+        XCTAssertTrue(
+            waitFor { self.fingers.count > keyNotesCount }, "All shows no more numbers than Key notes: \(keyNotesCount)"
+        )
+        snapshot("72-fingering-all")
+
+        // ⋯ › Finger numbers › Off hides them.
+        tap(app.buttons["transportMore"])
+        tap(picker.buttons["Off"])
         XCTAssertTrue(waitFor { !self.fingers.firstMatch.exists }, "the finger numbers did not hide")
-        snapshot("72-fingering-hidden")
+        snapshot("73-fingering-hidden")
     }
 
     private var fingers: XCUIElementQuery {
@@ -58,6 +68,17 @@ final class FingeringUITests: XCTestCase {
     private func openScale() {
         app.openPiece("C Major Scale")
         app.startFromDetail()
+    }
+
+    /// Closes ⋯ by tapping outside it, so it no longer covers the score.
+    private func closeMore() {
+        let dismiss = app.otherElements["PopoverDismissRegion"].firstMatch
+        if dismiss.exists {
+            dismiss.tap()
+        } else {
+            app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)).tap()
+        }
+        XCTAssertTrue(waitFor { !self.app.segmentedControls["fingeringToggle"].exists }, "⋯ stayed open")
     }
 
     /// The dialog's button, not a finger number with the same label.
