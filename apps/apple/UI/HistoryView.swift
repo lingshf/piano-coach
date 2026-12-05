@@ -89,7 +89,8 @@ private struct HistoryRow: View {
 
     private var mode: String {
         switch entry.mode {
-        case .wait: String(localized: "Wait mode")
+        case .wait:
+            entry.chunks == nil ? String(localized: "Wait mode") : String(localized: "Wait mode in chunks")
         case .tempo:
             if let ladder = entry.ladder {
                 String(localized: "Tempo ladder to \(ladder.target)%")

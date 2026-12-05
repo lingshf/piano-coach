@@ -41,6 +41,9 @@ public struct HistoryEntry: Sendable, Equatable, Codable, Identifiable {
     /// A tempo-ladder session's steps and outcome (R11.7); `nil` for other sessions and in older entries. Its
     /// `tempoPercent` is the ladder's target and the counts are summed over the finished passes.
     public var ladder: TempoLadder.Record?
+    /// A chunked wait-mode session's steps and outcome (R12.8); `nil` for other sessions and in older entries. Its
+    /// counts are summed over every pass of every step.
+    public var chunks: ChunkProgress.Record?
     /// Every wrong note counted per written measure (R10.2), ascending by measure; empty for a clean session and
     /// for entries saved before mistake hotspots, which count nothing.
     @EmptyWhenMissing public var measureMistakes: [MeasureErrors]
@@ -96,9 +99,11 @@ public enum PracticeHistory {
     }
 
     /// The entry for a wait-mode report that finished or was ended after at least one completed pass
-    /// (R9.1), or `nil` otherwise.
+    /// (R9.1), or `nil` otherwise. A chunked session passes its passes together (`ChunkSession.report`) and its
+    /// `chunks` record (R12.8).
     public static func entry(
-        id: String, context: Context, goal: Int, report: PracticeReport, finishedAtMs: Int64
+        id: String, context: Context, goal: Int, report: PracticeReport, chunks: ChunkProgress.Record? = nil,
+        finishedAtMs: Int64
     ) -> HistoryEntry? {
         guard report.finished || !report.passes.isEmpty else { return nil }
         return HistoryEntry(
@@ -107,8 +112,8 @@ public enum PracticeHistory {
             cleanPasses: report.passes.filter(\.clean).count, goalReached: report.goalReached, tempoPercent: nil,
             timing: nil, totalEvents: report.totalEvents, completedEvents: report.completedEvents,
             firstTryEvents: report.firstTryEvents, accuracy: report.accuracy, wrongNotes: report.wrongNoteCount,
-            finishedAtMs: finishedAtMs,
-            durationMs: report.elapsedMs, measureMistakes: measureMistakes(report.measureErrors))
+            finishedAtMs: finishedAtMs, durationMs: report.elapsedMs, chunks: chunks,
+            measureMistakes: measureMistakes(report.measureErrors))
     }
 
     /// The entry for a finished tempo-mode report, or `nil` if the session has not finished. A tempo-ladder

@@ -619,6 +619,70 @@ final class FakePianoUITests: XCTestCase {
             == .completed
     }
 
+    /// Practise in chunks (R12): the scale's four measures make two chunks and three steps (m. 1–2, m. 3–4, m. 1–4).
+    /// With a goal of 1 each step needs one clean pass; a pass with a wrong note stays on its step. The report counts
+    /// every pass of every step, and History saves the session as chunked.
+    func testPractiseInChunksWithFakePiano() {
+        continueAfterFailure = false
+        app = XCUIApplication()
+        app.launchArguments = ["-fakePiano", "YES", "-uiTestFreshData", "YES"]
+        app.launch()
+
+        app.openPiece("C Major Scale")
+        connectOnDetail()
+        tapOnDetail(app.buttons["Right"])
+        setGoalToOne()
+        setChunks(true)
+        app.startFromDetail()
+
+        XCTAssertTrue(progress("Chunk 1 of 3 · m. 1–2 · Pass 1").waitForExistence(timeout: 10), "no first chunk")
+        playFromMenu("Play this piece (1 wrong note)")
+        XCTAssertTrue(
+            progress("Chunk 1 of 3 · m. 1–2 · Pass 2").waitForExistence(timeout: 30), "a wrong note moved on")
+        playFromMenu("Play this piece")
+        XCTAssertTrue(progress("Chunk 2 of 3 · m. 3–4 · Pass 1").waitForExistence(timeout: 30), "no second chunk")
+        snapshot("53-chunks-second-step")
+        playFromMenu("Play this piece")
+        XCTAssertTrue(progress("Chunk 3 of 3 · m. 1–4 · Pass 1").waitForExistence(timeout: 30), "no joined step")
+        playFromMenu("Play this piece")
+        XCTAssertTrue(app.navigationBars["Practice report"].waitForExistence(timeout: 30), "the goal was not reached")
+        snapshot("54-chunks-report")
+        // Passes of 8, 8 and 8 events on the chunks, then 16 on the whole section; one wrong note in the first.
+        assertReportRow("Events completed", "40")
+        assertReportRow("Right first time", "39")
+        assertReportRow("Wrong notes", "1")
+
+        tap(app.buttons["reportBack"])
+        XCTAssertTrue(app.buttons["detailStart"].waitForExistence(timeout: 10), "Back did not return to the detail")
+        app.openSection("history")
+        let entries = app.descendants(matching: .any).matching(identifier: "historyEntry")
+        XCTAssertTrue(waitForCount(entries, 1), "the session was not saved once")
+        let newest = entries.element(boundBy: 0)
+        XCTAssertTrue(newest.label.contains("Wait mode in chunks"), newest.label)
+
+        // Later journeys on this simulator practise the scale without chunks.
+        app.openPiece("C Major Scale")
+        setChunks(false)
+    }
+
+    /// Turns Practise in chunks on or off in the detail's More settings (wait mode).
+    private func setChunks(_ on: Bool, file: StaticString = #filePath, line: UInt = #line) {
+        tapOnDetail(app.buttons["practiceMore"], file: file, line: line)
+        let chunks = app.switches["chunksToggle"]
+        let value = on ? "1" : "0"
+        XCTAssertTrue(
+            chunks.waitForExistence(timeout: 10), "no Practise in chunks in wait mode", file: file, line: line)
+        if chunks.value as? String != value {
+            // The switch itself sits at the row's trailing edge; tapping the label does not always flip it.
+            chunks.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        }
+        let switched = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: chunks)
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [switched], timeout: 5), .completed, "chunks did not turn \(value)", file: file,
+            line: line)
+        tap(app.buttons["practiceMoreDone"], file: file, line: line)
+    }
+
     /// The report's way out (docs/report-completion.md E1, E4, E5): it has no Close and can't be swiped away, a
     /// clean pass offers no range, and Again starts pass 1 with the same settings without saving the session twice.
     func testReportAgainStartsANewSessionAndSavesOnce() {

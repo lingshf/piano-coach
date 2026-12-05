@@ -17,6 +17,12 @@ public enum PracticeProgress {
         session.progress
     }
 
+    /// Practise in chunks (R12.7): the step, its measures and the pass on it, quietly, e.g. "Chunk 3 of 7 · m. 1–4 ·
+    /// Pass 2". The step's measures stand in for the current measure.
+    public static func chunks(_ session: ChunkSession) -> String {
+        session.progressText
+    }
+
     /// The demo and the measure it is playing, e.g. "Demo · m. 8".
     public static func demo(measure: Int?) -> String {
         join(["Demo"], measure: measure)
