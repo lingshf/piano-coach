@@ -66,6 +66,17 @@ public sealed class PieceSettingsStore(string path)
     /// <summary>The settings <paramref name="profileId"/> last used on <paramref name="scoreId"/>, or null if there are none.</summary>
     public PieceSettings? For(string profileId, string scoreId)
     {
+        // Every read tries a read or write that failed before again, so changes still waiting are written as soon as
+        // the file can be reached, also when this very piece is the one waiting.
+        if (_pending.Count > 0 || _forgotten.Count > 0)
+        {
+            Save();
+        }
+        else
+        {
+            TryLoad();
+        }
+
         if (_pending.TryGetValue((profileId, scoreId), out var s))
         {
             return s;
@@ -74,12 +85,6 @@ public sealed class PieceSettingsStore(string path)
         if (_forgotten.Contains(profileId))
         {
             return null;
-        }
-
-        // A read that failed before is tried again; once it works, changes still waiting are written too.
-        if (TryLoad() && (_pending.Count > 0 || _forgotten.Count > 0))
-        {
-            Save();
         }
 
         return _saved?.GetValueOrDefault(profileId)?.GetValueOrDefault(scoreId);

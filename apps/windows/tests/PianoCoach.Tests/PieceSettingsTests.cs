@@ -123,4 +123,20 @@ public sealed class PieceSettingsTests : IDisposable
         Assert.True(store.Remember("anna", "b", Defaults));
         Assert.False(store.NewSaveFailure);
     }
+
+    [Fact]
+    public void ReadingThePieceWhoseChangeIsWaitingWritesIt()
+    {
+        var store = new PieceSettingsStore(FilePath);
+        Assert.True(store.Remember("anna", "piece", Defaults));
+        using (new FileStream(FilePath, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Assert.False(store.Remember("anna", "piece", Defaults with { Metronome = true }));
+            Assert.True(store.For("anna", "piece")!.Metronome);
+        }
+
+        Assert.True(store.For("anna", "piece")!.Metronome); // the same piece opening again: written now
+        Assert.Null(store.LastError);
+        Assert.True(new PieceSettingsStore(FilePath).For("anna", "piece")!.Metronome);
+    }
 }
