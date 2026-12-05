@@ -162,11 +162,6 @@ public struct PerformanceScore: Sendable {
         }
     }
 
-    /// The played measure holding `event` (its measure and pass).
-    public func playedMeasure(of event: ExpectedEvent) -> PlayedMeasure? {
-        measures.first { $0.measure == event.measure && $0.occurrence == event.occurrence }
-    }
-
     // MARK: - Reading (R8.1, R8.2)
 
     struct Note: Sendable {

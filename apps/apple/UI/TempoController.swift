@@ -5,7 +5,8 @@ import Practice
 import ScoreCore
 
 /// Runs one tempo-mode practice (R6) for the screen: the clock that moves the song on, the count-in
-/// and metronome clicks, and live grade feedback. All grading happens in `TempoSession`.
+/// and metronome clicks (R14) and live grade feedback. All grading happens in `TempoSession`; clicks
+/// never reach it.
 @MainActor
 @Observable
 final class TempoController {
@@ -14,10 +15,8 @@ final class TempoController {
     var tempoPercent = 100
     /// Run tempo-mode sessions as a tempo ladder (R11).
     var ladderEnabled = false
-    /// Click on every beat while playing, not only during the count-in.
-    var metronome = true {
-        didSet { if !metronome { releaseClicks() } }
-    }
+    /// Click on every played quarter after the count-in (R14.4); a change applies to the next run.
+    var metronome = false
 
     /// The session behind the queue that feeds it played notes in arrival order.
     private(set) var input: TempoInputQueue?
@@ -37,6 +36,8 @@ final class TempoController {
     @ObservationIgnored var clickOutput: NoteOutput?
     @ObservationIgnored private var clock: Task<Void, Never>?
     @ObservationIgnored private var clicks = MetronomeClicks()
+    /// The running run's clicks: the count-in, and the measures' quarters with the metronome on, at its tempo.
+    @ObservationIgnored private var schedule: [MetronomePlan.Click] = []
     /// What every pass of a ladder session plays.
     @ObservationIgnored private var ladderSetup: (score: LoadedScore, hands: HandSelection, section: Section?)?
     /// Arrival stamps of played notes; expiry never passes a note still queued for grading.
@@ -82,26 +83,34 @@ final class TempoController {
         return score.timemap.lazy.compactMap(\.tempo).first { $0 > 0 } ?? TempoSession.defaultMarkedBpm
     }
 
+    /// The count-in and click schedule of a run (R14) at `tempoPercent`: the score's played measures and
+    /// tempo map, or a plain score's measures at its marked tempo. `nil` when there is nothing to play.
+    static func metronomePlan(score: LoadedScore, hands: HandSelection, section: Section?, tempoPercent: Int)
+        -> MetronomePlan?
+    {
+        let events = score.events(for: hands)
+        let selected = section.map { $0.select(events) } ?? events
+        if let performance = score.performance {
+            return MetronomePlan(
+                events: selected, measures: performance.metronomeMeasures, tempoMap: performance.tempoMap,
+                tempoPercent: tempoPercent)
+        }
+        return MetronomePlan(
+            events: selected, measures: ExpectedEventBuilder.metronomeMeasures(timemap: score.timemap, mei: score.mei),
+            tempoMap: [TempoPoint(quarter: 0, bpm: markedBpm(score))], tempoPercent: tempoPercent)
+    }
+
     /// The session for a score, hands and section; also gives the fake piano's in-time script its due times.
-    /// The count-in is the length of the first played measure from the score's measure metadata;
-    /// dues follow the score's tempo map (R8.7). A ladder step's percent is not clamped (R11.1).
+    /// The count-in is one bar (R14.2); dues follow the score's tempo map (R8.9). A ladder step's percent is not
+    /// clamped (R11.1).
     static func plan(
         score: LoadedScore, hands: HandSelection, section: Section?, tempoPercent: Int, ladderStep: Bool = false
     ) throws -> TempoSession {
-        let events = score.events(for: hands)
-        let first = section.map { $0.select(events) }?.first ?? events.first
-        let quarters: Double?
-        if let performance = score.performance {
-            quarters = first.flatMap { performance.playedMeasure(of: $0)?.length }
-        } else {
-            quarters = first.flatMap {
-                ExpectedEventBuilder.measureQuarters($0.measure, timemap: score.timemap, mei: score.mei)
-            }
-        }
+        let metronome = metronomePlan(score: score, hands: hands, section: section, tempoPercent: tempoPercent)
         return try TempoSession(
-            events: events, section: section, markedBpm: markedBpm(score), tempoMap: score.performance?.tempoMap,
-            tempoPercent: tempoPercent, clampsTempo: !ladderStep,
-            countInBeats: TempoSession.countIn(measureQuarters: quarters))
+            events: score.events(for: hands), section: section, markedBpm: markedBpm(score),
+            tempoMap: score.performance?.tempoMap, tempoPercent: tempoPercent, clampsTempo: !ladderStep,
+            countInBeats: metronome?.countInBeats)
     }
 
     /// Starts a session; with the ladder on it is a ladder session from `ladderStartStep` (R11.5).
@@ -132,9 +141,14 @@ final class TempoController {
             setupError = nil
         } catch {
             input = nil
+            schedule = []
             setupError = String(localized: "No notes to play for this hand and section.")
             return
         }
+        // The clicks follow the run's own tempo: a ladder pass counts in and clicks at its step's (R11, R14).
+        let percent = session?.tempoPercent ?? runPercent
+        let plan = Self.metronomePlan(score: score, hands: hands, section: section, tempoPercent: percent)
+        schedule = plan?.schedule(metronome: metronome) ?? Self.countIn(of: session)
         lastResult = nil
         pausedForDeviceLoss = false
         endedReport = nil
@@ -267,12 +281,16 @@ final class TempoController {
         guard let session else { return false }
         songMs = session.songTime(atMs: timeline.now())
         if session.isFinished { return false }
-        // Clicks keep the start tempo's beat length on a song clock warped by the tempo map.
-        send(
-            clicks.advance(
-                songMs: session.metronomeMs(atSongMs: songMs), beatMs: session.beatMs,
-                countInBeats: session.countInBeats, metronome: metronome))
+        send(clicks.advance(songMs: songMs, schedule: schedule))
         return true
+    }
+
+    /// The session's own count-in when the score's measures are unknown.
+    private static func countIn(of session: TempoSession?) -> [MetronomePlan.Click] {
+        guard let session else { return [] }
+        return (0..<session.countInBeats).map {
+            MetronomePlan.Click(timeMs: Double($0) * session.beatMs, accent: $0 == 0)
+        }
     }
 
     private func releaseClicks() {

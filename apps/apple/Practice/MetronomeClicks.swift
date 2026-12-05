@@ -1,43 +1,47 @@
-/// Metronome clicks for tempo mode (R6): which click notes to start and stop as song time moves on.
+/// Sounds a run's click schedule (R14): which click notes to start and stop as song time moves on.
 ///
-/// Every click is a short note: it is released `lengthMs` after its beat, before the next click starts,
-/// and `releaseAll()` stops a click still sounding when the clock stops (finish, pause, end, restart,
-/// metronome off). Only notes this value started are ever released.
+/// Every click is a short, quiet note on the app's own audio, never on a MIDI instrument (R14.6): it is
+/// released `lengthMs` after it starts, before the next click, and `releaseAll()` stops a click still
+/// sounding when the clock stops (finish, pause, end, restart, metronome off). Only notes this value
+/// started are ever released.
 public struct MetronomeClicks: Sendable {
     public enum Action: Sendable, Equatable {
         case on(pitch: UInt8, velocity: UInt8)
         case off(pitch: UInt8)
     }
 
+    /// The accent is a little higher and louder than the other clicks; both stay softer than the piano.
     public static let accentPitch: UInt8 = 96
     public static let clickPitch: UInt8 = 89
+    public static let accentVelocity: UInt8 = 56
+    public static let clickVelocity: UInt8 = 40
     public static let lengthMs = 60.0
 
-    private var nextBeat = 0
+    private var next = 0
     private var held: (pitch: UInt8, offAtMs: Double)?
 
     public init() {}
 
     public var sounding: UInt8? { held?.pitch }
 
-    /// Clicks for song time `songMs`: count-in beats always, later beats only with `metronome` on.
-    /// Beats missed between two calls are skipped, not played late.
-    public mutating func advance(songMs: Double, beatMs: Double, countInBeats: Int, metronome: Bool) -> [Action] {
+    /// Clicks due by song time `songMs` from `schedule` (in time order). When several came due since the
+    /// last call only the latest sounds: missed clicks are skipped, not played late.
+    public mutating func advance(songMs: Double, schedule: [MetronomePlan.Click]) -> [Action] {
         var actions: [Action] = []
         if let held, songMs >= held.offAtMs {
             actions.append(.off(pitch: held.pitch))
             self.held = nil
         }
-        guard beatMs > 0, songMs >= 0 else { return actions }
-        let beat = Int(songMs / beatMs)
-        guard beat >= nextBeat else { return actions }
-        nextBeat = beat + 1
-        guard beat < countInBeats || metronome else { return actions }
+        var due: MetronomePlan.Click?
+        while next < schedule.count, schedule[next].timeMs <= songMs {
+            due = schedule[next]
+            next += 1
+        }
+        guard let due else { return actions }
         actions += releaseAll()
-        let accent = beat % max(countInBeats, 1) == 0
-        let pitch = accent ? Self.accentPitch : Self.clickPitch
-        actions.append(.on(pitch: pitch, velocity: accent ? 110 : 70))
-        held = (pitch, Double(beat) * beatMs + Self.lengthMs)
+        let pitch = due.accent ? Self.accentPitch : Self.clickPitch
+        actions.append(.on(pitch: pitch, velocity: due.accent ? Self.accentVelocity : Self.clickVelocity))
+        held = (pitch, due.timeMs + Self.lengthMs)
         return actions
     }
 

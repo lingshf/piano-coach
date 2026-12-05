@@ -3,7 +3,7 @@ import ScoreCore
 import SwiftUI
 
 /// The practice settings card (docs/ux.md "Practice settings"): hands, section, wait or tempo mode, the tempo
-/// presets and More (custom tempo, metronome and goal). Changes apply to the next pass.
+/// presets and More (custom tempo, goal and the metronome, R14). Changes apply to the next pass.
 struct PracticeSettingsCard: View {
     @Binding var settings: PracticeSettings
     /// The laid-out score, for the section's measures and the tempo in beats per minute; `nil` while loading.
@@ -88,24 +88,23 @@ struct PracticeSettingsCard: View {
         )
     }
 
-    /// What More holds for the current mode, e.g. "Goal 3" or "Metronome on".
+    /// What More holds for the current mode, e.g. "Goal 3 · Metronome off" or "85 % · Metronome on".
     private var moreSummary: String {
+        let metronome = settings.metronome ? String(localized: "Metronome on") : String(localized: "Metronome off")
         switch settings.mode {
         case .wait:
             let chunks = settings.chunks ? String(localized: " · Chunks") : ""
-            return String(localized: "Goal \(settings.goal)") + chunks
+            return String(localized: "Goal \(settings.goal)") + chunks + " · " + metronome
         case .tempo:
             let tempo = settings.tempoPreset == nil ? "\(settings.tempoPercent) % · " : ""
             let ladder = settings.tempoLadder ? String(localized: " · Ladder") : ""
-            return tempo
-                + (settings.metronome ? String(localized: "Metronome on") : String(localized: "Metronome off"))
-                + ladder
+            return tempo + metronome + ladder
         }
     }
 }
 
-/// More practice settings: the custom tempo, metronome and tempo ladder for tempo mode, the goal and Practise in
-/// chunks for wait mode.
+/// More practice settings: the custom tempo and tempo ladder for tempo mode, the goal and Practise in chunks for
+/// wait mode, and the metronome for both.
 struct PracticeMoreSettings: View {
     @Binding var settings: PracticeSettings
     let score: LoadedScore?
@@ -120,8 +119,6 @@ struct PracticeMoreSettings: View {
                         value: $settings.tempoPercent, in: TempoSession.tempoPercentRange, step: 5
                     )
                     .accessibilityIdentifier("tempoStepper")
-                    Toggle("Metronome", isOn: $settings.metronome)
-                        .accessibilityIdentifier("metronomeToggle")
                     // R11: tempo mode only; in wait mode nothing about it is shown.
                     if settings.mode == .tempo {
                         Toggle("Tempo ladder", isOn: $settings.tempoLadder)
@@ -153,6 +150,14 @@ struct PracticeMoreSettings: View {
                             "Learns the section two measures at a time, joining each chunk to those before it. Each step needs \(min(2, settings.goal)) clean in a row; the whole section needs the goal."
                         )
                     }
+                }
+                SwiftUI.Section {
+                    Toggle("Metronome", isOn: $settings.metronome)
+                        .accessibilityIdentifier("metronomeToggle")
+                } footer: {
+                    Text(
+                        "Quiet clicks on this device, never on the piano: on every beat in tempo mode, and one measure of count-in before wait mode starts."
+                    )
                 }
             }
             .navigationTitle("More settings")

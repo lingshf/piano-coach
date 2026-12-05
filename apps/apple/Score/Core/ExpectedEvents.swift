@@ -147,23 +147,6 @@ public struct MEIIndex: Sendable {
 
 /// Builds the ordered expected events for a hand selection (rule R1).
 public enum ExpectedEventBuilder {
-    /// Length in quarter notes of `measure`: from its start to the next measure's start in the
-    /// timemap, or its written meter when no measure follows (the last measure). `nil` when unknown.
-    public static func measureQuarters(_ measure: Int, timemap: [TimemapEntry], mei: MEIIndex) -> Double? {
-        var starts: [(measure: Int, quarter: Double)] = []
-        for entry in timemap {
-            if let id = entry.measureOn, let number = mei.measureNumberByID[id] {
-                starts.append((number, entry.qstamp))
-            }
-        }
-        if let index = starts.firstIndex(where: { $0.measure == measure }),
-            let next = starts[(index + 1)...].first(where: { $0.quarter > starts[index].quarter })
-        {
-            return next.quarter - starts[index].quarter
-        }
-        return mei.meterQuartersOfMeasure[measure]
-    }
-
     public static func build(
         timemap: [TimemapEntry],
         mei: MEIIndex,
