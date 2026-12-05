@@ -79,7 +79,8 @@ D.C./D.S. al Fine/Coda are expanded, so a repeated measure is played (and graded
 round. A section runs from measure **from** at the chosen **pass** (shown when that measure is
 played more than once; 1 = its first time) to the first **to** after it, so a section can cross a
 repeat. Grace notes and ornaments are never required; an arpeggiated chord is one event whose
-notes may come in any order. The tempo follows every tempo change in the score (a tempo map), and
+notes may come in any order. A tied note is held, not struck again, and so is another voice's note
+hidden under or drawn on its tie end (R8.4); a separate notehead at that pitch is struck. The tempo follows every tempo change in the score (a tempo map), and
 the demo plays silent measures and trailing rests to the end of the section.
 
 The expected notes, measures and tempo are read from the MusicXML itself; Verovio only engraves

@@ -33,9 +33,24 @@ class PerformanceScoreFixtureTest {
     fun complexScoresGiveTheExpectedEventsMeasuresAndTempoMap() {
         val names = names(File(complex, "scores"))
         assertTrue("no complex scores in $complex", names.size >= 6)
-        for (name in names) {
-            val score = PerformanceScore.parse(File(complex, "scores/$name.musicxml").readText())!!
-            val want = Json.parseToJsonElement(File(complex, "expected/$name.expected-events.json").readText()).jsonObject
+        for (name in names) assertComplex(File(complex, "scores/$name.musicxml"), File(complex, "expected/$name.expected-events.json"))
+    }
+
+    @Test
+    fun aNoteDrawnOnOrHiddenUnderAnotherVoicesTieEndIsNotStruck() {
+        val names = names(File(complex, "ties"))
+        assertTrue("no R8.4 tie fixtures", names.isNotEmpty())
+        for (name in names) assertComplex(File(complex, "ties/$name.musicxml"), File(complex, "ties/$name.expected-events.json"))
+    }
+
+    private fun assertComplex(
+        scoreFile: File,
+        expectedFile: File,
+    ) {
+        val name = scoreFile.name
+        run {
+            val score = PerformanceScore.parse(scoreFile.readText())!!
+            val want = Json.parseToJsonElement(expectedFile.readText()).jsonObject
             assertEquals("$name tempo", want.getValue("tempo").jsonPrimitive.double, score.tempo, 1e-6)
             assertEquals(
                 "$name tempoMap",
