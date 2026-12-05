@@ -473,6 +473,12 @@ struct ScoreScreen: View {
                 PracticeBanner(text: error, systemImage: "exclamationmark.triangle", tint: .red) {}
                     .transition(bannerTransition)
             }
+            if mode == .practice, let error = clickAudioError {
+                PracticeBanner(
+                    text: error, systemImage: "speaker.slash", tint: .red, identifier: "clickAudioError"
+                ) {}
+                .transition(bannerTransition)
+            }
             if let warning = fingering.warning {
                 PracticeBanner(text: warning, systemImage: "hand.raised", tint: Style.tryAgain) {
                     Button {
@@ -535,7 +541,7 @@ struct ScoreScreen: View {
         [
             disconnectNotice ?? "", renderError ?? "", demoNotice?.text ?? "", dismissedNotice ?? "",
             "\(midi.health.unreleased.count) \(midi.health.cleanupFailures.count)",
-            practice.setupError ?? "", tempo.setupError ?? "", fingering.warning ?? "",
+            practice.setupError ?? "", tempo.setupError ?? "", clickAudioError ?? "", fingering.warning ?? "",
         ]
     }
 
@@ -549,6 +555,14 @@ struct ScoreScreen: View {
             return String(localized: "\(device.name) disconnected")
         }
         return nil
+    }
+
+    /// Why the metronome's clicks can't sound (R14.6). They always use this device's audio, whatever the demo
+    /// plays on, so the sampler's reason is shown here and not left to `demoNotice`, which shows a piano's.
+    private var clickAudioError: String? {
+        guard tempo.enabled ? tempo.clickAudioFailed : practice.clickAudioFailed else { return nil }
+        let reason = sampler.lastError ?? String(localized: "Sound is unavailable.")
+        return String(localized: "Count-in and metronome clicks can't sound on this device: \(reason)")
     }
 
     /// The demo's current problem or warning (R7.1, A20), if any.

@@ -24,8 +24,10 @@ public struct MetronomeClicks: Sendable {
 
     public var sounding: UInt8? { held?.pitch }
 
-    /// Clicks due by song time `songMs` from `schedule` (in time order). When several came due since the
-    /// last call only the latest sounds: missed clicks are skipped, not played late.
+    /// Clicks due by song time `songMs` from `schedule` (in time order). A click sounds only while it is
+    /// current, before its release time (`timeMs + lengthMs`): when several came due since the last call
+    /// only the latest can sound, and one already past its release time is skipped too, never played late.
+    /// So a count-in click can't sound once the music has begun (R14.3), even after a long stall.
     public mutating func advance(songMs: Double, schedule: [MetronomePlan.Click]) -> [Action] {
         var actions: [Action] = []
         if let held, songMs >= held.offAtMs {
@@ -39,9 +41,11 @@ public struct MetronomeClicks: Sendable {
         }
         guard let due else { return actions }
         actions += releaseAll()
+        let offAtMs = due.timeMs + Self.lengthMs
+        guard songMs < offAtMs else { return actions }
         let pitch = due.accent ? Self.accentPitch : Self.clickPitch
         actions.append(.on(pitch: pitch, velocity: due.accent ? Self.accentVelocity : Self.clickVelocity))
-        held = (pitch, due.timeMs + Self.lengthMs)
+        held = (pitch, offAtMs)
         return actions
     }
 
