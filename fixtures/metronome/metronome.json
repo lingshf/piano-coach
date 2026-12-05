@@ -655,6 +655,41 @@
       }
     },
     {
+      "id": "pickup-only-section",
+      "description": "A section of just the one-quarter pickup: the next measure lies outside it, so the count-in is the minimum, 2.",
+      "score": "complex/expected/synthetic-single-staff.expected-events.json",
+      "hands": "both",
+      "section": {
+        "from": 0,
+        "to": 0
+      },
+      "tempoPercent": 100,
+      "expected": {
+        "countInBeats": 2,
+        "beatMs": 500.0,
+        "firstEventMs": 1000.0,
+        "countIn": [
+          {
+            "timeMs": 0.0,
+            "accent": true
+          },
+          {
+            "timeMs": 500.0,
+            "accent": false
+          }
+        ],
+        "clicks": [
+          {
+            "measure": 0,
+            "occurrence": 1,
+            "quarter": 0.0,
+            "timeMs": 1000.0,
+            "accent": true
+          }
+        ]
+      }
+    },
+    {
       "id": "three-eight",
       "description": "Measures of 1.5 quarters: two quarter clicks each, a count-in of 2; the pickup is left out by the section.",
       "score": "complex/expected/fur-elise.expected-events.json",

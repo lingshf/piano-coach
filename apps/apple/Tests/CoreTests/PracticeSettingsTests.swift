@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 
 @testable import Practice
@@ -10,7 +11,7 @@ struct PracticeSettingsTests {
         #expect(settings.section == nil)
         #expect(settings.mode == .wait)
         #expect(settings.tempoPercent == 100)
-        #expect(settings.metronome)
+        #expect(!settings.metronome)
         #expect(settings.goal == PracticeSession.defaultGoal)
         #expect(settings.summary == "Both · Wait")
     }
@@ -24,6 +25,14 @@ struct PracticeSettingsTests {
         #expect(repeated.summary == "Both · 100 % · m. 8 (time 2)–2")
         let oneRepeatedMeasure = PracticeSettings(section: Section(from: 4, to: 4, fromOccurrence: 2))
         #expect(oneRepeatedMeasure.summary == "Both · Wait · m. 4 (time 2)–4")
+    }
+
+    @Test func storedSettingsWithoutTheMetronomeDecodeWithItOffAndIgnoreACountIn() throws {
+        let old = #"{"hands":"right","mode":"tempo","tempoPercent":75,"goal":2,"countIn":"twoBars"}"#
+        let settings = try JSONDecoder().decode(PracticeSettings.self, from: Data(old.utf8))
+        #expect(settings == PracticeSettings(hands: .right, mode: .tempo, tempoPercent: 75, metronome: false, goal: 2))
+        let on = PracticeSettings(section: Section(from: 2, to: 5), metronome: true)
+        #expect(try JSONDecoder().decode(PracticeSettings.self, from: JSONEncoder().encode(on)) == on)
     }
 
     @Test func aPresetTempoIsRecognisedAndACustomOneIsNot() {

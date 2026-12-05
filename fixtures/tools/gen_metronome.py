@@ -173,6 +173,17 @@ CASES: list[Case] = [
         quarters(0, 26),
     ),
     case(
+        "pickup-only-section",
+        "A section of just the one-quarter pickup: the next measure lies outside it, so the count-in is the minimum, 2.",
+        SINGLE,
+        "both",
+        sec(0, 0),
+        100,
+        2,
+        500.0,
+        [0.0],
+    ),
+    case(
         "three-eight",
         "Measures of 1.5 quarters: two quarter clicks each, a count-in of 2; the pickup is left out by the section.",
         FUR_ELISE,

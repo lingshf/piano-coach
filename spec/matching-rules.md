@@ -444,7 +444,9 @@ together: turning one on turns the other off.
 6. **Settings.** The section, hands, goal and the setting itself apply to the next start, as every setting does.
    Practise these measures (R10) uses the section it sets; with chunks on, that section is chunked like any other.
 7. **Display.** The progress text shows the step quietly, for example "Chunk 3 of 7 · m. 1–4 · Pass 2", where the
-   measures are the written measures of the step's first and last event. Moving on shows no banner and plays no
+   measures are the written measures of the step's first and last event. "Pass *N*" counts the passes of the
+   current step only: it is 1 for the step's first pass and starts again at 1 on each new step; it is not the
+   session's pass count (which R12.5 limits). Moving on shows no banner and plays no
    sound; the cursor and the score view go to the new step's first event (R8.11).
 8. **Report and History.** The report (R5) covers every pass of the session: `totalEvents` is the section's,
    the other counts and `measureErrors` are summed over all passes of all steps, so stars (R9, wait mode) and
@@ -507,9 +509,10 @@ change a grade, a report or stars.
    the first expected event's quarter to the one containing the last expected event's quarter, for the chosen hands
    (R8.4, R8.10). Plain scores are read the same way with one occurrence per measure.
 2. **Count-in length.** `countInBeats` is the first played measure's length in quarters, rounded up; when that
-   measure is shorter than the next played measure (a pickup), the next one's length is used instead. It is at least
-   2. This replaces the default in R6.3. A 4/4 section counts 4, 3/4 counts 3, 6/8 counts 3, 3/8 counts 2, and a
-   one-quarter pickup before 3/4 counts 3.
+   measure is shorter than the next played measure (a pickup), the next one's length is used instead. Only played
+   measures count: a measure outside the section is never borrowed, so a section that is a single short measure uses
+   its own length. It is at least 2. This replaces the default in R6.3. A 4/4 section counts 4, 3/4 counts 3, 6/8
+   counts 3, 3/8 counts 2, a one-quarter pickup before 3/4 counts 3, and a section of just that pickup counts 2.
 3. **Count-in.** In tempo mode, the count-in plays before every run, as R6.3 and R8.9 describe: `countInBeats`
    quarter clicks at `k × beatMs(start)`, the first accented, and the first event is due at
    `countInBeats × beatMs(start)`. With the tempo ladder (R11), each pass counts in at its step's tempo.

@@ -49,7 +49,7 @@ struct ChunkSessionTests {
     @Test func settingsStoredWithoutChunksDecodeWithThemOff() throws {
         let old = #"{"hands":"left","mode":"wait","tempoPercent":100,"metronome":true,"goal":2,"tempoLadder":false}"#
         let settings = try JSONDecoder().decode(PracticeSettings.self, from: Data(old.utf8))
-        #expect(settings == PracticeSettings(hands: .left, goal: 2) && !settings.chunks)
+        #expect(settings == PracticeSettings(hands: .left, metronome: true, goal: 2) && !settings.chunks)
     }
 
     /// Each step is a section of its own; moving on reports a pass like any other and goes to the next step's first

@@ -39,8 +39,11 @@ events (below) that have a suggestion, in onset order, an event is a key event w
    where the rules start a new position, where a scale run passes the thumb under or crosses over, and where a
    chord lies elsewhere.
 
-A key event shows one suggestion, on its outer note: the top note for the right hand, the bottom note for the left
-hand (with equal pitches, the first in note order), never every chord tone.
+A key event shows one suggestion, on its outer note, never on every chord tone. The outer note is the note with the
+highest diatonic letter (`d`, below) for the right hand and the lowest for the left. When several notes share that
+letter, as C4 and C#4 do, it is the higher-sounding key (higher MIDI pitch) for the right hand and the lower-sounding
+key for the left; document order never decides this. Only notes with the same MIDI pitch fall back to the first in
+note order. Fixture: `fixtures/fingering/outer/shared-letter.json` lists each event's notes and its outer note.
 
 ## Note index and pitch
 

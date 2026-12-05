@@ -22,8 +22,10 @@ SCORES = [
     "complex/scores/chopin-nocturne-op9-no2.musicxml",
     "fingering/scores/synthetic-fingering.musicxml",
 ]
+OUTER_SCORES = ["fingering/outer/shared-letter.musicxml"]
 STEPS = "CDEFGAB"
 RISING = [1, 2, 3, 1, 2, 3, 4]
+SEMITONES = [0, 2, 4, 5, 7, 9, 11]
 
 
 def pitch_name(pitch: ET.Element) -> str:
@@ -34,6 +36,24 @@ def pitch_name(pitch: ET.Element) -> str:
 
 def diatonic(pitch: ET.Element) -> int:
     return int(pitch.findtext("octave")) * 7 + STEPS.index(pitch.findtext("step"))
+
+
+def midi(pitch: ET.Element) -> int:
+    semis = SEMITONES[STEPS.index(pitch.findtext("step"))]
+    alter = int(float(pitch.findtext("alter", "0")))
+    return (int(pitch.findtext("octave")) + 1) * 12 + semis + alter
+
+
+def outer(notes: list[ET.Element], hand: str) -> ET.Element:
+    """The note that shows an event's number: the outer letter, then the outer MIDI pitch, then note order."""
+    sign = -1 if hand == "L" else 1
+
+    def key(n: ET.Element) -> tuple[int, int]:
+        p = n.find("pitch")
+        return (sign * diatonic(p), sign * midi(p))
+
+    best = max(key(n) for n in notes)
+    return next(n for n in notes if key(n) == best)
 
 
 def fingerable(note: ET.Element) -> bool:
@@ -108,7 +128,7 @@ def segment(ds: list[int]) -> list[int]:
     return fingers
 
 
-def suggest(path: Path) -> list[dict]:
+def suggest(path: Path, events_out: list[dict] | None = None) -> list[dict]:
     root = ET.parse(path).getroot()
     index = {id(n): i for i, n in enumerate(root.iter("note"))}
     out: dict[int, dict] = {}
@@ -161,11 +181,21 @@ def suggest(path: Path) -> list[dict]:
             for onset in sorted(by_onset):
                 notes = by_onset[onset]
                 ds = [sign * diatonic(n.find("pitch")) for n in notes]
+                fingers = chord(ds) if len(set(ds)) > 1 else None
+                if events_out is not None and (len(set(ds)) == 1 or fingers):
+                    top = outer(notes, hand)
+                    events_out.append(
+                        {
+                            "hand": hand,
+                            "notes": sorted(index[id(n)] for n in notes),
+                            "outer": index[id(top)],
+                            "pitch": pitch_name(top.find("pitch")),
+                        }
+                    )
                 if len(set(ds)) == 1:
                     seg.append(notes)
                     continue
                 flush()
-                fingers = chord(ds)
                 if fingers is not None:
                     for note, d in zip(notes, ds, strict=True):
                         out[index[id(note)]] = {
@@ -203,6 +233,23 @@ def main() -> None:
         )
         (OUT / f"{name}.json").write_text(text + "\n", encoding="utf-8", newline="\n")
         print(f"{name}: {len(notes)} notes")
+    for rel in OUTER_SCORES:
+        events: list[dict] = []
+        suggest(FIXTURES / rel, events)
+        name = Path(rel).name.removesuffix(".musicxml")
+        text = json.dumps(
+            {"score": rel, "events": events},
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+        text = (
+            text.replace('"events":[', '"events":[\n')
+            .replace("},{", "},\n{")
+            .replace("}]}", "}\n]}")
+        )
+        path = OUT / "outer" / f"{name}.json"
+        path.write_text(text + "\n", encoding="utf-8", newline="\n")
+        print(f"outer/{name}: {len(events)} events")
 
 
 if __name__ == "__main__":

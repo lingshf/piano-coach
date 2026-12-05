@@ -667,8 +667,9 @@ final class FakePianoUITests: XCTestCase {
 
     /// Hands in turn (R13): the scale's right hand, then its left (five notes), then both, each needing one clean
     /// pass with a goal of 1; a pass with a wrong note stays on its stage. Turning it on turns Practise in chunks
-    /// off, and the hands row shows "In turn". The report counts every pass of every stage, and History saves the
-    /// session with both hands as played in turn.
+    /// off, and the hands row shows "In turn". With the metronome on it counts in before the first stage only
+    /// (R14.5). The report counts every pass of every stage, and History saves the session with both hands as
+    /// played in turn.
     func testHandsInTurnWithFakePiano() {
         continueAfterFailure = false
         app = XCUIApplication()
@@ -681,13 +682,16 @@ final class FakePianoUITests: XCTestCase {
         setChunks(true)
         setHandsInTurn(true, turnsChunksOff: true)
         XCTAssertTrue(app.descendants(matching: .any)["detailHandsInTurn"].waitForExistence(timeout: 10), "no In turn")
+        setMetronome(true)
         app.startFromDetail()
 
+        XCTAssertTrue(app.staticTexts["waitCountIn"].waitForExistence(timeout: 10), "hands in turn did not count in")
         XCTAssertTrue(progress("Right hand · 1 of 3 · Pass 1").waitForExistence(timeout: 10), "no right-hand stage")
         playFromMenu("Play this piece (1 wrong note)")
         XCTAssertTrue(progress("Right hand · 1 of 3 · Pass 2").waitForExistence(timeout: 30), "a wrong note moved on")
         playFromMenu("Play this piece")
         XCTAssertTrue(progress("Left hand · 2 of 3 · Pass 1").waitForExistence(timeout: 30), "no left-hand stage")
+        XCTAssertFalse(app.staticTexts["waitCountIn"].exists, "a new stage counted in")
         snapshot("55-hands-in-turn-left")
         playFromMenu("Play this piece")
         XCTAssertTrue(progress("Both hands · 3 of 3 · Pass 1").waitForExistence(timeout: 30), "no both-hands stage")
@@ -711,6 +715,7 @@ final class FakePianoUITests: XCTestCase {
         // Later journeys on this simulator practise the scale with the hands chosen.
         app.openPiece("C Major Scale")
         setHandsInTurn(false)
+        setMetronome(false)
         XCTAssertTrue(app.buttons["Right"].waitForExistence(timeout: 10), "the hands choice is not back")
     }
 
@@ -738,11 +743,22 @@ final class FakePianoUITests: XCTestCase {
         tap(app.buttons["practiceMoreDone"], file: file, line: line)
     }
 
-    /// Sets a switch in More settings and waits for its value.
+    /// Turns the metronome on or off in the detail's More settings.
+    private func setMetronome(_ on: Bool, file: StaticString = #filePath, line: UInt = #line) {
+        tapOnDetail(app.buttons["practiceMore"], file: file, line: line)
+        setSwitch(app.switches["metronomeToggle"], on, file: file, line: line)
+        tap(app.buttons["practiceMoreDone"], file: file, line: line)
+    }
+
+    /// Sets a switch in More settings, scrolling the sheet to it, and waits for its value.
     private func setSwitch(_ toggle: XCUIElement, _ on: Bool, file: StaticString = #filePath, line: UInt = #line) {
         let value = on ? "1" : "0"
         XCTAssertTrue(
             toggle.waitForExistence(timeout: 10), "no \(toggle) in wait mode", file: file, line: line)
+        let sheetBar = app.navigationBars["More settings"]
+        for _ in 0..<3 where !toggle.isHittable && sheetBar.exists {
+            sheetBar.swipeUp()
+        }
         if toggle.value as? String != value {
             // The switch itself sits at the row's trailing edge; tapping the label does not always flip it.
             toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()

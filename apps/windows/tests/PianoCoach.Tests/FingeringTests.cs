@@ -24,6 +24,20 @@ public sealed class FingeringTests
         Assert.Equal(expected, actual);
     }
 
+    [Fact]
+    public void TheOuterNoteOfEachEventMatchesTheSharedFixture()
+    {
+        var fixture = JsonNode.Parse(File.ReadAllText(Path.Combine(Dir, "outer", "shared-letter.json")))!;
+        var xml = File.ReadAllText(Path.Combine(FixtureTests.FixturesDir, (string)fixture["score"]!));
+        var outer = Fingering.Suggest(xml).Where(s => s.Outer).ToDictionary(s => s.Index);
+        foreach (var ev in fixture["events"]!.AsArray())
+        {
+            var marked = ev!["notes"]!.AsArray().Select(n => (int)n!).Where(outer.ContainsKey).ToList();
+            Assert.Equal([(int)ev["outer"]!], marked);
+            Assert.Equal((string)ev["pitch"]!, outer[marked[0]].Pitch);
+            Assert.Equal((string)ev["hand"]! == "R" ? FingerHand.Right : FingerHand.Left, outer[marked[0]].Hand);
+        }
+    }
     private const string Piece = """
         <score-partwise version="4.0"><part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list>
         <part id="P1"><measure number="1"><attributes><divisions>1</divisions><time><beats>3</beats><beat-type>4</beat-type></time><staves>2</staves></attributes>
@@ -108,6 +122,19 @@ public sealed class FingeringTests
         Assert.All(Shown(Fingering.Decorate(xml, null, FingeringDisplay.Off)), Assert.Null);
     }
 
+    [Fact]
+    public void KeyNotesOnASharedLetterMarkTheOuterMidiPitch()
+    {
+        static string P(string step, int alter, int octave, int staff, bool chord) =>
+            $"<note>{(chord ? "<chord/>" : "")}<pitch><step>{step}</step><alter>{alter}</alter><octave>{octave}</octave></pitch><duration>1</duration><staff>{staff}</staff></note>";
+
+        // Right hand A4 C5 C#5: the top is C#5 though C5 comes first; left hand C#3 C3 E3: the bottom is C3 though C#3 comes first.
+        var xml = Measures(P("A", 0, 4, 1, false) + P("C", 0, 5, 1, true) + P("C", 1, 5, 1, true)
+            + "<backup><duration>1</duration></backup>"
+            + P("C", 1, 3, 2, false) + P("C", 0, 3, 2, true) + P("E", 0, 3, 2, true));
+        var shown = Shown(Fingering.Decorate(xml, null, FingeringDisplay.KeyNotes));
+        Assert.Equal([null, null, "3", null, "3", null], shown);
+    }
     [Fact]
     public void KeyNotesInAScaleAreWhereTheThumbPassesUnder()
     {

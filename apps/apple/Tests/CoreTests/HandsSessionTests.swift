@@ -119,6 +119,22 @@ struct HandsSessionTests {
         #expect(session.record == HandsProgress.Record(stages: stages, completed: true))
     }
 
+    /// "Pass N" counts the current stage's passes and starts at 1 on each stage, as in chunks (R13.6).
+    @Test func thePassNumberRestartsOnEachStage() throws {
+        var session = try HandsSession(both: Self.both, right: Self.right, left: Self.left, goal: 2)
+        var time: Int64 = 0
+        Self.playPass(&session, wrong: true, time: &time)
+        Self.playPass(&session, time: &time)
+        #expect(PracticeProgress.handsInTurn(session) == "Right hand · 1 of 3 · Pass 3")
+        Self.playPass(&session, time: &time)
+        #expect(PracticeProgress.handsInTurn(session) == "Left hand · 2 of 3 · Pass 1")
+        Self.playPass(&session, time: &time)
+        #expect(PracticeProgress.handsInTurn(session) == "Left hand · 2 of 3 · Pass 2")
+        Self.playPass(&session, time: &time)
+        #expect(PracticeProgress.handsInTurn(session) == "Both hands · 3 of 3 · Pass 1")
+        #expect(session.report(atMs: time).passes.count == 5)
+    }
+
     /// When a hand is silent in the span there are no one-hand stages (R13.1).
     @Test func aSilentHandLeavesOnlyBothHands() throws {
         let rest = Array(Self.left[0...1])

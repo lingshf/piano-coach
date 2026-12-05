@@ -360,14 +360,12 @@ struct ComplexScoreTests {
                 == "<score-partwise><part-list/></score-partwise>")
     }
 
-    @Test func metronomeFollowsTempoChanges() throws {
-        // 2 quarters at 60 BPM, then 120 BPM: after the 1-beat count-in, beat 3 comes 2.5 s into the song.
+    @Test func duesFollowTempoChanges() throws {
+        // 2 quarters at 60 BPM, then 120 BPM: after the 1-beat count-in, beat 3 comes 3 s into the song.
         let events = (0..<4).map { ExpectedEvent(quarter: Double($0), measure: 1, beat: Double($0) + 1, pitches: [60]) }
         let session = try TempoSession(
             events: events, tempoMap: [TempoPoint(quarter: 0, bpm: 60), TempoPoint(quarter: 2, bpm: 120)],
             countInBeats: 1)
         #expect(session.due == [1000, 2000, 3000, 3500])
-        #expect(session.metronomeMs(atSongMs: 500) == 500)
-        #expect(abs(session.metronomeMs(atSongMs: 3500) - 4000) < 1e-9)
     }
 }

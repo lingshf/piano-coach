@@ -11,6 +11,8 @@ public struct TempoSession: Sendable {
     public static let maxWrongNoteRecords = 1000
     public static let tempoPercentRange = 50...120
     public static let defaultMarkedBpm = 120.0
+    /// The count-in when the score's measures are unknown (R14.2 needs them).
+    public static let defaultCountInBeats = 4
     /// How long before its event a grace note is still ignored (R8.9).
     public static let graceLeadMs = 500.0
 
@@ -81,9 +83,8 @@ public struct TempoSession: Sendable {
     ///   - tempoPercent: Clamped to 50–120 unless `clampsTempo` is false.
     ///   - clampsTempo: False for a tempo-ladder step (R11.1), whose percent may be below 50; it must be
     ///     positive and at most 120.
-    ///   - countInBeats: Quarter clicks before the first event; `nil` = the length in quarters of the
-    ///     first selected event's measure, measured to the next measure of the whole score (4 when the
-    ///     score has no later measure). Callers with the score's measure metadata should pass it.
+    ///   - countInBeats: Quarter clicks before the first event: `MetronomePlan.countInBeats` (R14.2) from the
+    ///     score's measures; `nil` = `defaultCountInBeats` when they are unknown.
     public init(
         events: [ExpectedEvent],
         section: Section? = nil,
@@ -100,7 +101,7 @@ public struct TempoSession: Sendable {
         guard !map.isEmpty, map.allSatisfy({ $0.bpm.isFinite && $0.bpm > 0 && $0.quarter.isFinite }) else {
             throw .invalidTempo
         }
-        let countIn = countInBeats ?? Self.quartersInMeasure(of: first, events: events)
+        let countIn = countInBeats ?? Self.defaultCountInBeats
         guard countIn >= 0 else { throw .invalidCountIn }
         self.events = selected
         self.section = section
@@ -124,37 +125,7 @@ public struct TempoSession: Sendable {
         wrongPerEvent = Array(repeating: 0, count: selected.count)
     }
 
-    /// Song time converted to metronome time: beats at the starting tempo, so clicks stretched by
-    /// later tempo changes land on the score's beats. Before the first event it is song time.
-    public func metronomeMs(atSongMs song: Double) -> Double {
-        guard let first = events.first else { return song }
-        let countInMs = Double(countInBeats) * beatMs
-        guard song > countInMs else { return song }
-        let scale = Double(tempoPercent) / 100
-        // Invert milliseconds(atQuarter:) on the scaled map to get the quarter played at `song`.
-        let target = tempoMap.milliseconds(atQuarter: first.quarter) + (song - countInMs) * scale
-        var ms = 0.0
-        var quarter = 0.0
-        for (k, point) in tempoMap.enumerated() {
-            let end = k + 1 < tempoMap.count ? tempoMap[k + 1].quarter : .infinity
-            guard point.quarter < end else { continue }
-            let span = (end - point.quarter) * 60_000 / point.bpm
-            quarter = point.quarter
-            if ms + span >= target || end == .infinity {
-                quarter += (target - ms) * point.bpm / 60_000
-                break
-            }
-            ms += span
-        }
-        return countInMs + (quarter - first.quarter) * beatMs
-    }
-
     public var isFinished: Bool { finishedAt != nil }
-
-    /// Song time of the count-in clicks; the first one is accented.
-    public var countInClicks: [Double] {
-        (0..<countInBeats).map { Double($0) * beatMs }
-    }
 
     /// The first event not graded yet, for the cursor.
     public var nextEventIndex: Int? {
@@ -304,21 +275,6 @@ public struct TempoSession: Sendable {
                 TempoWrongNote(
                     event: nearest, measure: event.measure, beat: event.beat, expected: event.pitches, played: pitch))
         }
-    }
-
-    /// Count-in beats for a measure `quarters` long: the quarters rounded, or 4 when unknown or odd.
-    public static func countIn(measureQuarters quarters: Double?) -> Int {
-        guard let quarters, quarters.isFinite else { return 4 }
-        let beats = Int(quarters.rounded())
-        return (1...12).contains(beats) ? beats : 4
-    }
-
-    /// The quarters from `first`'s measure start to the next measure's start in `events`.
-    static func quartersInMeasure(of first: ExpectedEvent, events: [ExpectedEvent]) -> Int {
-        guard let next = events.first(where: { $0.quarter > first.quarter && $0.measure != first.measure }) else {
-            return 4
-        }
-        return countIn(measureQuarters: (next.quarter - (next.beat - 1)) - (first.quarter - (first.beat - 1)))
     }
 }
 

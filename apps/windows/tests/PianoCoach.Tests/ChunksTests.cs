@@ -66,6 +66,8 @@ public sealed class ChunksTests
             Assert.False(s.Finished);
             var step = s.Step!.Step;
             Assert.Equal(s.Step.FirstEvent, s.CurrentIndex);
+            // "Pass N" counts the passes of the current step from 1.
+            Assert.Equal(Enumerable.Range(0, k).Count(j => I(want[j]!["step"]) == step) + 1, s.StepPass);
             var result = PlayPass(s, I(passes[k]!["wrongNotes"]), ref t);
             var move = result switch
             {
@@ -99,9 +101,10 @@ public sealed class ChunksTests
         PlayPass(s, 0, ref t);
         Assert.Equal(2, s.Step!.Step);
         Assert.Equal(2, s.CurrentIndex);
+        Assert.Equal((3, 1), (s.Pass, s.StepPass));
 
         s.Restart();
-        Assert.Equal((1, 0, 0), (s.Step!.Step, s.CurrentIndex, s.Streak));
+        Assert.Equal((1, 0, 0, 1), (s.Step!.Step, s.CurrentIndex, s.Streak, s.StepPass));
         Assert.Equal([new ChunkStepRecord(1, 1, 2, 0, 0)], s.ChunksRecord()!.Steps);
     }
 
