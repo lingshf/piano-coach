@@ -1080,9 +1080,10 @@ try {
     Wait-Until { (Text 'ProgressText') -like 'Pass 1*' } 30 "'$current' to load again" | Out-Null
     # W33: while a piece loads, none of its settings can be changed, so the settings it opens with never overwrite an edit.
     Select-Item 'ScoreBox' $slow
-    $open = @('HandsBox', 'ModeBox', 'GoalBox', 'MetronomeCheck', 'ChunksCheck', 'HandsInTurnCheck' | Where-Object { (Find-Once $_).Current.IsEnabled })
-    $loading = Text 'ProgressText'
-    Check ($open.Count -eq 0 -and $loading -like 'Loading *') "no practice setting can change while a piece loads (enabled: $($open -join ', '); $loading)"
+    $controls = @('HandsBox', 'ModeBox', 'GoalBox', 'MetronomeCheck', 'ChunksCheck', 'HandsInTurnCheck' | ForEach-Object { Find-Once $_ } | Where-Object { $_ })
+    $open = @($controls | Where-Object { $_.Current.IsEnabled } | ForEach-Object { $_.Current.AutomationId })
+    $early = Find-Once 'ScoreAttribution'
+    Check ($controls.Count -eq 6 -and $open.Count -eq 0 -and -not ($early -and $early.Current.Name)) "no practice setting can change while a piece loads ($($controls.Count) found, enabled: $($open -join ', '))"
     Wait-Until { Text 'ScoreAttribution' } 60 'the slow piece to load' | Out-Null
     Check ((Find 'MetronomeCheck').Current.IsEnabled) 'the settings can change again once it has loaded'
     Select-Item 'ScoreBox' $current
