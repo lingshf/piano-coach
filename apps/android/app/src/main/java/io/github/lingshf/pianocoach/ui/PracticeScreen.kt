@@ -237,7 +237,7 @@ internal fun PracticeScreen(
         IconButton(onClick = core::toggleDemo, modifier = Modifier.testTag("demo")) {
             Icon(
                 if (state.demoPlaying) StopIcon else HeadphonesIcon,
-                contentDescription = if (state.demoPlaying) "Stop demo" else "Play demo",
+                contentDescription = if (state.demoPlaying) "Stop listening" else "Listen",
             )
         }
         IconToggleButton(
