@@ -13,15 +13,21 @@ struct PracticeSettingsCard: View {
 
     var body: some View {
         SwiftUI.Section {
-            LabeledContent("Hands") {
-                Picker("Hands", selection: $settings.hands) {
-                    Text("Left").tag(HandSelection.left)
-                    Text("Right").tag(HandSelection.right)
-                    Text("Both").tag(HandSelection.both)
+            if settings.inTurn {
+                // R13.2: the choice is kept and applies again once Hands in turn is off.
+                LabeledContent("Hands", value: String(localized: "In turn"))
+                    .accessibilityIdentifier("detailHandsInTurn")
+            } else {
+                LabeledContent("Hands") {
+                    Picker("Hands", selection: $settings.hands) {
+                        Text("Left").tag(HandSelection.left)
+                        Text("Right").tag(HandSelection.right)
+                        Text("Both").tag(HandSelection.both)
+                    }
+                    .pickerStyle(.segmented)
+                    .fixedSize()
+                    .accessibilityIdentifier("detailHands")
                 }
-                .pickerStyle(.segmented)
-                .fixedSize()
-                .accessibilityIdentifier("detailHands")
             }
             Button {
                 showSection = true
@@ -94,7 +100,8 @@ struct PracticeSettingsCard: View {
         switch settings.mode {
         case .wait:
             let chunks = settings.chunks ? String(localized: " · Chunks") : ""
-            return String(localized: "Goal \(settings.goal)") + chunks + " · " + metronome
+            let handsInTurn = settings.handsInTurn ? String(localized: " · Hands in turn") : ""
+            return String(localized: "Goal \(settings.goal)") + chunks + handsInTurn + " · " + metronome
         case .tempo:
             let tempo = settings.tempoPreset == nil ? "\(settings.tempoPercent) % · " : ""
             let ladder = settings.tempoLadder ? String(localized: " · Ladder") : ""
@@ -103,8 +110,8 @@ struct PracticeSettingsCard: View {
     }
 }
 
-/// More practice settings: the custom tempo and tempo ladder for tempo mode, the goal and Practise in chunks for
-/// wait mode, and the metronome for both.
+/// More practice settings: the custom tempo and tempo ladder for tempo mode, the goal, Practise in chunks and Hands
+/// in turn for wait mode, and the metronome for both.
 struct PracticeMoreSettings: View {
     @Binding var settings: PracticeSettings
     let score: LoadedScore?
@@ -137,10 +144,13 @@ struct PracticeMoreSettings: View {
                         "Goal: \(settings.goal) clean in a row", value: $settings.goal, in: PracticeSettings.goalRange
                     )
                     .accessibilityIdentifier("goalStepper")
-                    // R12: wait mode only; in tempo mode nothing about it is shown.
+                    // R12, R13: wait mode only; in tempo mode nothing about them is shown. Turning one on turns the
+                    // other off.
                     if settings.mode == .wait {
                         Toggle("Practise in chunks", isOn: chunks)
                             .accessibilityIdentifier("chunksToggle")
+                        Toggle("Hands in turn", isOn: handsInTurn)
+                            .accessibilityIdentifier("handsInTurnToggle")
                     }
                 } header: {
                     Text("Wait mode")
@@ -148,6 +158,10 @@ struct PracticeMoreSettings: View {
                     if settings.chunking {
                         Text(
                             "Learns the section two measures at a time, joining each chunk to those before it. Each step needs \(min(2, settings.goal)) clean in a row; the whole section needs the goal."
+                        )
+                    } else if settings.inTurn {
+                        Text(
+                            "Learns the section with the right hand, then the left, then both. Each hand needs \(min(2, settings.goal)) clean in a row; both hands need the goal."
                         )
                     }
                 }
@@ -175,6 +189,11 @@ struct PracticeMoreSettings: View {
     /// Practise in chunks goes through `setChunks`, which keeps it apart from Hands in turn (R12, R13).
     private var chunks: Binding<Bool> {
         Binding(get: { settings.chunks }, set: { settings.setChunks($0) })
+    }
+
+    /// Hands in turn goes through `setHandsInTurn`, which turns Practise in chunks off (R12, R13).
+    private var handsInTurn: Binding<Bool> {
+        Binding(get: { settings.handsInTurn }, set: { settings.setHandsInTurn($0) })
     }
 }
 

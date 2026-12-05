@@ -90,7 +90,13 @@ private struct HistoryRow: View {
     private var mode: String {
         switch entry.mode {
         case .wait:
-            entry.chunks == nil ? String(localized: "Wait mode") : String(localized: "Wait mode in chunks")
+            if entry.chunks != nil {
+                String(localized: "Wait mode in chunks")
+            } else if entry.handsInTurn != nil {
+                String(localized: "Wait mode, hands in turn")
+            } else {
+                String(localized: "Wait mode")
+            }
         case .tempo:
             if let ladder = entry.ladder {
                 String(localized: "Tempo ladder to \(ladder.target)%")
@@ -114,7 +120,7 @@ private struct HistoryRow: View {
     }
 
     private var duration: String {
-        Duration.milliseconds(entry.durationMs).formatted(.time(pattern: .minuteSecond))
+        ClockText.of(ms: entry.durationMs)
     }
 
     private var results: String {

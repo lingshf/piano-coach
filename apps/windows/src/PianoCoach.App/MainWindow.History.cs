@@ -44,7 +44,7 @@ public sealed partial class MainWindow
             var mode = e.Ladder is not null ? $"Tempo ladder {e.TempoPercent}%" : e.Mode == PracticeMode.Tempo ? $"Tempo {e.TempoPercent}%" : e.Chunks is not null ? "Wait, in chunks" : e.HandsInTurn is not null ? "Wait, hands in turn" : "Wait";
             var part = (e.Section is { } s ? $"m{s.From}–{s.To}" : "whole score") + (e.Hands == "Both" ? "" : $", {e.Hands.ToLowerInvariant()} hand");
             return $"{e.FinishedAt.ToLocalTime():yyyy-MM-dd HH:mm} · {e.ScoreTitle} ({part}) · {mode} · {result} · " +
-                $"{e.Accuracy:P0}, {e.WrongNotes} wrong, {(int)time.TotalMinutes}:{time.Seconds:00} · {Stars.Text(Stars.For(e))}";
+                $"{e.Accuracy:P0}, {e.WrongNotes} wrong, {Durations.Clock(time)} · {Stars.Text(Stars.For(e))}";
         }
     }
 

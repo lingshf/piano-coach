@@ -128,7 +128,7 @@ public sealed partial class MainWindow
         sb.AppendLine(CultureInfo.CurrentCulture, $"Wrong      {passes.Sum(p => p.WrongNoteCount)}");
         sb.AppendLine(CultureInfo.CurrentCulture, $"Timing     {passes.Sum(p => p.Timing.OnTime)} on time, {passes.Sum(p => p.Timing.Early)} early, " +
             $"{passes.Sum(p => p.Timing.Late)} late, {passes.Sum(p => p.Timing.Missed)} missed");
-        sb.AppendLine(CultureInfo.CurrentCulture, $"Time       {TimeSpan.FromMilliseconds(passes.Sum(p => p.ElapsedMs)):m\\:ss}");
+        sb.AppendLine(CultureInfo.CurrentCulture, $"Time       {Durations.Clock(passes.Sum(p => p.ElapsedMs))}");
         return sb.ToString();
     }
 

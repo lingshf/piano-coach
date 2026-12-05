@@ -1130,7 +1130,7 @@ public sealed partial class MainWindow : Window
         sb.AppendLine(CultureInfo.CurrentCulture, $"Events     {r.CompletedEvents} done, {r.FirstTryEvents} first try (of {r.TotalEvents} per pass)");
         sb.AppendLine(CultureInfo.CurrentCulture, $"Accuracy   {r.Accuracy:P0}");
         sb.AppendLine(CultureInfo.CurrentCulture, $"Wrong      {r.WrongNoteCount}");
-        sb.AppendLine(CultureInfo.CurrentCulture, $"Time       {TimeSpan.FromMilliseconds(r.ElapsedMs):m\\:ss}");
+        sb.AppendLine(CultureInfo.CurrentCulture, $"Time       {Durations.Clock(r.ElapsedMs)}");
         sb.AppendLine(CultureInfo.CurrentCulture, $"Streak     {r.Streak}{(r.GoalReached ? " (goal reached)" : "")}");
         if (r.Passes.Count > 0)
         {
@@ -1305,7 +1305,7 @@ public sealed partial class MainWindow : Window
         sb.AppendLine(CultureInfo.CurrentCulture, $"Events     {r.CompletedEvents} played, {r.FirstTryEvents} first try (of {r.TotalEvents})");
         sb.AppendLine(CultureInfo.CurrentCulture, $"Accuracy   {r.Accuracy:P0}");
         sb.AppendLine(CultureInfo.CurrentCulture, $"Wrong      {r.WrongNoteCount}");
-        sb.AppendLine(CultureInfo.CurrentCulture, $"Time       {TimeSpan.FromMilliseconds(r.ElapsedMs):m\\:ss}");
+        sb.AppendLine(CultureInfo.CurrentCulture, $"Time       {Durations.Clock(r.ElapsedMs)}");
         var t = r.Timing;
         sb.AppendLine(CultureInfo.CurrentCulture, $"Timing     {t.OnTime} on time, {t.Early} early, {t.Late} late, {t.Missed} missed");
         sb.AppendLine(CultureInfo.CurrentCulture, $"Offset     mean {t.MeanOffsetMs:+0;-0;0} ms, mean size {t.MeanAbsOffsetMs:0} ms");

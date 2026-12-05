@@ -287,7 +287,7 @@ fun ReportBody(report: PracticeReport) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("Accuracy ${"%.0f".format(report.accuracy * 100)}% (${report.firstTryEvents}/${report.completedEvents} first try)")
         Text("Wrong notes ${report.wrongNoteCount} · passes ${report.passes.size} · clean streak ${report.streak}")
-        Text("Practice time ${report.elapsedMs / 60000}:${"%02d".format(report.elapsedMs / 1000 % 60)}")
+        Text("Practice time ${duration(report.elapsedMs)}")
         if (report.measureErrors.isNotEmpty()) {
             HorizontalDivider()
             Text("Mistakes by measure", style = MaterialTheme.typography.titleSmall)

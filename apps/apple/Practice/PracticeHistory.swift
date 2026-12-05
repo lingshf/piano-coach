@@ -44,6 +44,9 @@ public struct HistoryEntry: Sendable, Equatable, Codable, Identifiable {
     /// A chunked wait-mode session's steps and outcome (R12.8); `nil` for other sessions and in older entries. Its
     /// counts are summed over every pass of every step.
     public var chunks: ChunkProgress.Record?
+    /// A hands-in-turn wait-mode session's stages and outcome (R13.7); `nil` for other sessions and in older
+    /// entries. It is saved with both hands and its counts are summed over every pass of every stage.
+    public var handsInTurn: HandsProgress.Record?
     /// Every wrong note counted per written measure (R10.2), ascending by measure; empty for a clean session and
     /// for entries saved before mistake hotspots, which count nothing.
     @EmptyWhenMissing public var measureMistakes: [MeasureErrors]
@@ -100,10 +103,10 @@ public enum PracticeHistory {
 
     /// The entry for a wait-mode report that finished or was ended after at least one completed pass
     /// (R9.1), or `nil` otherwise. A chunked session passes its passes together (`ChunkSession.report`) and its
-    /// `chunks` record (R12.8).
+    /// `chunks` record (R12.8); a hands-in-turn one (`HandsSession.report`) its `handsInTurn` record (R13.7).
     public static func entry(
         id: String, context: Context, goal: Int, report: PracticeReport, chunks: ChunkProgress.Record? = nil,
-        finishedAtMs: Int64
+        handsInTurn: HandsProgress.Record? = nil, finishedAtMs: Int64
     ) -> HistoryEntry? {
         guard report.finished || !report.passes.isEmpty else { return nil }
         return HistoryEntry(
@@ -112,7 +115,7 @@ public enum PracticeHistory {
             cleanPasses: report.passes.filter(\.clean).count, goalReached: report.goalReached, tempoPercent: nil,
             timing: nil, totalEvents: report.totalEvents, completedEvents: report.completedEvents,
             firstTryEvents: report.firstTryEvents, accuracy: report.accuracy, wrongNotes: report.wrongNoteCount,
-            finishedAtMs: finishedAtMs, durationMs: report.elapsedMs, chunks: chunks,
+            finishedAtMs: finishedAtMs, durationMs: report.elapsedMs, chunks: chunks, handsInTurn: handsInTurn,
             measureMistakes: measureMistakes(report.measureErrors))
     }
 

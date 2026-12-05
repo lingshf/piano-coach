@@ -1,4 +1,5 @@
 import Foundation
+import Practice
 
 /// A text in both languages; `pinyin` (toneless, syllables split by spaces) is for search only.
 public struct Bilingual: Sendable, Hashable, Codable {
@@ -93,12 +94,9 @@ public struct LibraryPiece: Sendable, Hashable, Decodable {
 
     public var length: PieceLength? { durationSeconds.map(PieceLength.of) }
 
-    /// "1:05" from the duration.
+    /// "1:05" from the duration ("1:02:05" from an hour on).
     public var lengthText: String? {
-        durationSeconds.map {
-            let s = Int($0.rounded())
-            return "\(s / 60):" + String(format: "%02d", s % 60)
-        }
+        durationSeconds.map { ClockText.of(seconds: Int($0.rounded(.down))) }
     }
 }
 

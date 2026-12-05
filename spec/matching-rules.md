@@ -88,6 +88,13 @@ The pass limit is covered by platform unit tests.
   - `wrongNotes`: the R3 records in order
   - `measureErrors`: `{measure, errors}` for measures with at least one wrong note, ascending
 - Restart clears all progress and keeps the expected events, section and goal.
+- **Shown durations.** A practice duration shown in a report or in History is stored in milliseconds and shown
+  in whole seconds, rounded down. Under one hour it is `m:ss` (0:07, 9:05,
+  59:59); from exactly one hour it is `h:mm:ss` (1:00:00, 1:07:22, 12:03:04), with no upper limit on the hours.
+  Minutes and seconds after the leading field always have two digits. Only the display changes; stored values,
+  sums and comparisons keep milliseconds.
+  Home is the exception: today's practice time and the daily goal stay in whole minutes (for example
+  "12 / 20 min"), and the goal and its progress are calculated as before.
 
 Fixture: `pause-and-partial-report.json` (pause, mid-pass report), plus every practice fixture's `report`.
 

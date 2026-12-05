@@ -77,7 +77,7 @@ public struct ScoreFacts: Sendable, Equatable {
         }
         if measures > 0 {
             parts.append("\(measures) measures")
-            parts.append("\(durationSeconds / 60):" + String(format: "%02d", durationSeconds % 60))
+            parts.append(ClockText.of(seconds: durationSeconds))
         }
         return parts.joined(separator: " · ")
     }
