@@ -33,12 +33,17 @@ final class TempoController {
     private(set) var endedReport: TempoReport?
 
     /// Where the clicks sound (the speaker); never part of grading.
-    @ObservationIgnored var clickOutput: NoteOutput?
+    var clickOutput: (any ClickOutput)? {
+        get { clicks.output }
+        set { clicks.output = newValue }
+    }
     /// The click output couldn't sound (`prepare()` failed) when the run began: the run keeps its timing and
     /// count-in beats, silently, and the screen shows the output's reason. Cleared by the next run or stop.
     private(set) var clickAudioFailed = false
+    /// The click output's reason for `clickAudioFailed`, if it gave one.
+    private(set) var clickFailureReason: String?
     @ObservationIgnored private var clock: Task<Void, Never>?
-    @ObservationIgnored private var clicks = MetronomeClicks()
+    @ObservationIgnored private let clicks = ClickTrack()
     /// The running run's clicks: the count-in, and the measures' quarters with the metronome on, at its tempo.
     @ObservationIgnored private var schedule: [MetronomePlan.Click] = []
     /// What every pass of a ladder session plays.
@@ -58,9 +63,7 @@ final class TempoController {
 
     /// 1-based count-in beat while counting in, else `nil`.
     var countInBeat: Int? {
-        guard let session, session.isStarted, session.countInBeats > 0 else { return nil }
-        let beat = Int(songMs / session.beatMs)
-        return beat < session.countInBeats ? beat + 1 : nil
+        session?.countInBeat(atSongMs: songMs)
     }
 
     var liveReport: TempoReport? {
@@ -243,15 +246,17 @@ final class TempoController {
         lastResult = nil
         pausedForDeviceLoss = false
         songMs = 0
+        clicks.reset()
         clickAudioFailed = false
+        clickFailureReason = nil
     }
 
     // MARK: - Clock
 
     private func begin() {
-        clicks = MetronomeClicks()
         songMs = 0
-        clickAudioFailed = clickOutput?.prepare() == false
+        clickAudioFailed = !clicks.start()
+        clickFailureReason = clicks.failureReason
         input?.clear()
         input?.session.start(atMs: timeline.now())
         runClock()
@@ -285,7 +290,7 @@ final class TempoController {
         guard let session else { return false }
         songMs = session.songTime(atMs: timeline.now())
         if session.isFinished { return false }
-        send(clicks.advance(songMs: songMs, schedule: schedule))
+        clicks.advance(songMs: songMs, schedule: schedule)
         return true
     }
 
@@ -298,16 +303,6 @@ final class TempoController {
     }
 
     private func releaseClicks() {
-        send(clicks.releaseAll())
-    }
-
-    private func send(_ actions: [MetronomeClicks.Action]) {
-        guard let output = clickOutput, !clickAudioFailed else { return }
-        for action in actions {
-            switch action {
-            case .on(let pitch, let velocity): output.noteOn(pitch: pitch, velocity: velocity)
-            case .off(let pitch): output.noteOff(pitch: pitch)
-            }
-        }
+        clicks.releaseAll()
     }
 }

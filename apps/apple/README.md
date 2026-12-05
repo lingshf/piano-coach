@@ -254,7 +254,9 @@ times from the played measures and tempo map (`Tests/CoreTests/MetronomeTests.sw
 `UI/PracticeController.swift` (wait mode's count-in). A click whose 60 ms is already over when the clock
 gets to it (a stalled screen) is skipped, never played late, so a count-in click can't sound in the music.
 If this device's sound can't start, a red banner says why (also when the demo plays on a piano); tempo mode
-keeps its silent count-in and wait mode starts at once. The report adds the grade counts and your mean
+keeps its silent count-in and wait mode starts at once. `Practice/ClickTrack.swift` holds this (`ClickTrack`,
+`WaitCountIn`, tested with a failing `ClickOutput` in `Tests/CoreTests/ClickTrackTests.swift`); launching with
+`-uiTestFailClickAudio YES` makes the clicks' output always fail, for `UITests/MetronomeUITests.swift`. The report adds the grade counts and your mean
 (signed and absolute) timing offset.
 
 With **Tempo ladder** on (More, tempo mode only; rule R11, `Practice/TempoLadder.swift`, `Practice/LadderSession.swift`)

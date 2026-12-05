@@ -561,8 +561,15 @@ struct ScoreScreen: View {
     /// plays on, so the sampler's reason is shown here and not left to `demoNotice`, which shows a piano's.
     private var clickAudioError: String? {
         guard tempo.enabled ? tempo.clickAudioFailed : practice.clickAudioFailed else { return nil }
-        let reason = sampler.lastError ?? String(localized: "Sound is unavailable.")
+        let failed = tempo.enabled ? tempo.clickFailureReason : practice.clickFailureReason
+        let reason = failed ?? sampler.lastError ?? String(localized: "Sound is unavailable.")
         return String(localized: "Count-in and metronome clicks can't sound on this device: \(reason)")
+    }
+
+    /// Where the count-in and metronome clicks sound: this device's sampler, or for UI tests an output that
+    /// always fails (`-uiTestFailClickAudio YES`).
+    private var clickOutput: any ClickOutput {
+        UserDefaults.standard.bool(forKey: FailingClickOutput.enabledKey) ? FailingClickOutput.shared : sampler
     }
 
     /// The demo's current problem or warning (R7.1, A20), if any.
@@ -740,6 +747,7 @@ struct ScoreScreen: View {
             Text("Paused").foregroundStyle(.secondary)
         } else if let beat = tempo.countInBeat {
             Text("Count-in \(beat)…").foregroundStyle(.blue)
+                .accessibilityIdentifier("tempoCountIn")
         } else if tempo.session?.isFinished == true {
             Label("Finished", systemImage: "flag.checkered")
         } else {
@@ -1228,13 +1236,13 @@ struct ScoreScreen: View {
         startedSettings = currentSettings
         if tempo.enabled {
             practice.stop()
-            tempo.clickOutput = sampler
+            tempo.clickOutput = clickOutput
             tempo.start(
                 score: score, hands: practice.hands, section: practice.section, ladderStartStep: ladderStartStep)
         } else {
             tempo.stop()
             tempo.clearEndedReport()
-            practice.clickOutput = sampler
+            practice.clickOutput = clickOutput
             practice.start(score: score, countIn: countsIn ? waitCountIn() : nil)
         }
     }
