@@ -559,14 +559,14 @@ try {
 
     # 3. With a piano connected the demo plays on it (D8/R7): the fake piano records it, ending with All Notes Off.
     # Locally, about 1 run in 8 the button got a second click (from no call of this script) that stops the demo
-    # ("Stopped by: Stop demo button"). That case alone is retried once and reported; the count check stays exact.
+    # ("Stopped by: Stop listening button"). That case alone is retried once and reported; the count check stays exact.
     $demoRuns = 0
     do {
         $demoRuns++
         Click 'DemoButton'
         $out = Wait-Until { $t = Text 'MidiActivity'; if ($t -match 'fake piano received (\d+) MIDI') { [int]$Matches[1] } } 180 'the demo to finish'
         $why = Text 'MidiActivity'
-        $doubled = $why -match 'Stopped by: Stop demo button'
+        $doubled = $why -match 'Stopped by: Stop listening button'
         if ($doubled) { Write-Host "note: the demo was stopped by an extra button click the script did not make ($why); playing it again" }
     } while ($doubled -and $demoRuns -lt 2)
     Check (-not $doubled -and $why -match 'Stopped by: end') "the demo played to its end: $why"
@@ -575,9 +575,42 @@ try {
     Check ($why -match 'MIDI note messages and 1 All Notes Off\.') "the demo ended with exactly one All Notes Off (CC123) to the piano: $why"
     Shot '3-demo-out'
 
+    # 3a. P2 Listen (D8/R7) plays only the selected hands of the chosen section, from its start, and the score follows it:
+    # the right hand of measures 3-4 is 2 of the scale's 4 measures (6000 ms at 80 bpm) and only its notes reach the piano.
+    Select-Item 'HandsBox' 'Right'
+    (Find 'SectionCheck').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    foreach ($b in @(@('ToBox', 4), @('FromBox', 3))) {
+        (Find $b[0]).GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern).SetValue($b[1])
+    }
+    Click 'DemoButton'
+    Wait-Until { (Text 'DemoButton') -eq 'Stop listening' } 30 'Listen to play' | Out-Null
+    # Sample the followed measure on the practice screen only (MidiActivity is on the settings page) until Listen ends.
+    # The elements are read directly (Find closes the settings flyout first, which costs a second per read).
+    $followed = [ordered]@{}
+    $samples = [System.Collections.Generic.List[string]]::new()
+    $scroller = Find 'ScoreScroller'
+    $listen = Find 'DemoButton'
+    Wait-Until {
+        $h = $scroller.Current.HelpText
+        $playing = $listen.Current.Name -ne 'Listen'
+        $samples.Add("$($listen.Current.Name): $h")
+        if ($playing -and $h -match 'measure (\S+) on page') { $followed[$Matches[1]] = 1 }
+        -not $playing
+    } 60 'the section to be played' | Out-Null
+    $why = Wait-Until { $t = Text 'MidiActivity'; if ($t -match 'fake piano received \d+ MIDI') { $t } } 15 'the demo-out count'
+    $out = if ($why -match 'fake piano received (\d+) MIDI') { [int]$Matches[1] } else { -1 }
+    [xml]$scale = $defaultScore
+    $sectionNotes = @($scale.'score-partwise'.part.measure | Where-Object { $_.number -in '3', '4' } | ForEach-Object { $_.note } |
+        Where-Object { $_.pitch -and $_.staff -eq '1' -and -not ($_.tie | Where-Object { $_.type -eq 'stop' }) }).Count
+    Check ($out -eq 2 * $sectionNotes -and $why -match 'Stopped by: end' -and $why -match ' of 6000 ms\.') "Listen plays the right hand of measures 3-4 only: $out messages for its $sectionNotes notes ($why)"
+    Check ($followed.Count -ge 2) "the score follows the section's measures while it plays ($($followed.Keys -join ', '); samples: $(($samples | Select-Object -First 4) -join ' | '))"
+    Check ((Text 'DemoButton') -eq 'Listen') 'the button reads Listen again when it ends'
+    (Find 'SectionCheck').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    Select-Item 'HandsBox' 'Both'
+
     # 3b. Disconnecting during the demo stops it; the piano gets its held notes released and All Notes Off on closing.
     Click 'DemoButton'
-    Wait-Until { (Text 'DemoButton') -match 'Stop demo' } 30 'the second demo to play' | Out-Null
+    Wait-Until { (Text 'DemoButton') -match 'Stop listening' } 30 'the second demo to play' | Out-Null
     Start-Sleep -Milliseconds 800
     Click 'DisconnectButton'
     $closing = Wait-Until { $t = Text 'MidiActivity'; if ($t -like 'Disconnected: on closing*') { $t } } 15 'the disconnect'
@@ -589,9 +622,9 @@ try {
     if ((Find 'PauseButton').Current.Name -eq 'Resume') { (Find 'PauseButton').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle() }
     Wait-Until { if ((Find-Once 'PauseButton').Current.Name -eq 'Pause') { $true } } 10 'the practice to run' | Out-Null
     Click 'DemoButton'
-    Wait-Until { (Text 'DemoButton') -match 'Stop demo' } 30 'the demo to play' | Out-Null
+    Wait-Until { (Text 'DemoButton') -match 'Stop listening' } 30 'the demo to play' | Out-Null
     Open-Flyout 'PracticeChip'
-    Wait-Until { if ((Find-Once 'DemoButton').Current.Name -eq 'Demo') { $true } } 180 'the demo to end with the settings open' | Out-Null
+    Wait-Until { if ((Find-Once 'DemoButton').Current.Name -eq 'Listen') { $true } } 180 'the demo to end with the settings open' | Out-Null
     Start-Sleep -Milliseconds 500
     $held = (Find-Once 'HandsBox') -and (Find-Once 'PauseButton').Current.Name -eq 'Resume'
     Check $held 'a demo that ends while the settings are open leaves the practice paused'
@@ -624,12 +657,12 @@ try {
     $refused = Wait-Until { $t = Text 'DeviceStatus'; if ($t -like 'Connected: Fake piano, refuses MIDI from this PC (test). The demo plays on this PC: it only takes MIDI from a paired PC*') { $t } } 15 'the refusing piano'
     Check ($null -ne $refused) "the refusing piano is connected and the demo goes to the PC: $refused"
     Click 'DemoButton'
-    $onPc = Wait-Until { $t = Text 'LastResultText'; if ($t -like 'Demo playing on this PC*') { $t } } 30 'the demo on the PC'
+    $onPc = Wait-Until { $t = Text 'LastResultText'; if ($t -like 'Playing the piece on this PC*') { $t } } 30 'the demo on the PC'
     $warn = $script:Window.FindFirst('Descendants', (New-Object $PC ($AE::NameProperty, 'Demo plays on this PC')))
     Check ($null -ne $onPc -and $null -ne $warn) "the refused demo plays on this PC with a notice: $onPc"
     Shot '5a-demo-on-pc'
     Click 'DemoButton'
-    Wait-Until { (Text 'DemoButton') -eq 'Demo' } 15 'the demo stopped' | Out-Null
+    Wait-Until { (Text 'DemoButton') -eq 'Listen' } 15 'the demo stopped' | Out-Null
 
     # 5c. A piano that never answers (a Bluetooth connect Windows never completes): Connect says so and Disconnect gives the
     # wait up; a second try times out with an error, and Connect is offered again for the picked device.
@@ -1091,6 +1124,29 @@ try {
     Check ($controls.Count -eq 6 -and $open.Count -eq 0 -and -not ($early -and $early.Current.Name)) "no practice setting can change while a piece loads ($($controls.Count) found, enabled: $($open -join ', '))"
     Wait-Until { Text 'ScoreAttribution' } 60 'the slow piece to load' | Out-Null
     Check ((Find 'MetronomeCheck').Current.IsEnabled) 'the settings can change again once it has loaded'
+    Select-Item 'ScoreBox' $current
+    Wait-Until { -not (Text 'ScoreAttribution') } 60 'the attribution to go with the piece' | Out-Null
+    Wait-Until { (Text 'ProgressText') -like 'Pass 1*' } 30 "'$current' to load again" | Out-Null
+    # P2: Listen on the piece's page while it still loads plays that piece once it has loaded, never the score still shown.
+    Select-Item 'ScoreBox' $slow
+    Click 'PracticeBack'
+    Click 'DetailListen'
+    Check ((Text 'DemoButton') -eq 'Listen') 'Listen waits while the piece loads'
+    $heard = Wait-Until { if ((Text 'DemoButton') -eq 'Stop listening') { Text 'ScoreAttribution' } } 60 'Listen to play once the piece has loaded'
+    Check ($heard -like 'Satie, Gymnop*') "Listen tapped while the piece loads plays it once it has loaded: $heard"
+    Click 'DemoButton'
+    Wait-Until { (Text 'DemoButton') -eq 'Listen' } 15 'Listen to stop' | Out-Null
+    # Leaving practice before it has loaded drops it, even when practice is opened again before the load ends.
+    Select-Item 'ScoreBox' $current
+    Wait-Until { (Text 'ProgressText') -like 'Pass 1*' -and -not (Text 'ScoreAttribution') } 60 "'$current' to load again" | Out-Null
+    Select-Item 'ScoreBox' $slow
+    Click 'PracticeBack'
+    Click 'DetailListen'
+    Click 'PracticeBack'
+    Click 'DetailStart'
+    Wait-Until { Text 'ScoreAttribution' } 60 'the slow piece to load' | Out-Null
+    Start-Sleep -Seconds 2
+    Check ((Text 'DemoButton') -eq 'Listen') 'a Listen tapped before leaving practice during the load does not play'
     Select-Item 'ScoreBox' $current
     Wait-Until { -not (Text 'ScoreAttribution') } 60 'the attribution to go with the piece' | Out-Null
     Wait-Until { (Text 'ProgressText') -like 'Pass 1*' } 30 "'$current' to load again" | Out-Null

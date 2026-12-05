@@ -96,6 +96,7 @@ public sealed partial class MainWindow
         Grid.SetRow(Notice, screen == Screen.Practice ? 2 : 1);
         if (screen != Screen.Practice)
         {
+            _pendingListen = null;
             SettingsFlyout.Hide();
             PracticeMoreMenu.Hide();
             ViewFlyout.Hide();
