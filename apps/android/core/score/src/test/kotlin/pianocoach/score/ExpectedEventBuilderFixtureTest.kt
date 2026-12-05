@@ -74,6 +74,18 @@ class ExpectedEventBuilderFixtureTest {
     }
 
     @Test
+    fun aRepeatCopyTakesTheNearestWrittenNotesPitch() {
+        // M0's #246 case: written foo (C4) and foo-rend1 (D4); Verovio's copy of foo-rend1 is foo-rend1-rend2.
+        val mei = ExpectedEventBuilder.MeiIndex(emptyMap(), pitches = mapOf("foo" to 60, "foo-rend1" to 62))
+        assertEquals(62, mei.pitchOf("foo-rend1-rend2"))
+        assertEquals(62, mei.pitchOf("foo-rend1"))
+        assertEquals(60, mei.pitchOf("foo-rend2"))
+        assertEquals(60, mei.pitchOf("foo-rend2-rend3"))
+        assertEquals(null, mei.pitchOf("bar-rend1"))
+        assertEquals(null, mei.pitchOf("foo-rendx"))
+    }
+
+    @Test
     fun twoTiesEndingOnOneNoteMarkItOnce() {
         // Clair de lune's MEI ends two ties on goma0gm; the Windows playback map threw on that duplicate.
         val mei =
