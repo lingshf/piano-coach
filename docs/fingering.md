@@ -14,8 +14,23 @@ For each note, the shown finger comes from the first source that has one:
 2. **The score's fingering:** a MusicXML `<technical><fingering>` on the note (the first one if there are several).
 3. **A suggestion** from the rules below, drawn in a lighter colour.
 
-Right-hand fingers are placed above the notes, left-hand fingers below. Fingering is on by default and can be turned
-off in Settings › Display and in the practice ⋯ menu.
+Right-hand fingers are placed above the notes, left-hand fingers below. A note shows at most one finger (the score's
+own fingering is drawn once, not again beside the shown finger).
+
+**Display** (Settings › Display and the practice ⋯ menu) is one of:
+
+- **Off:** no finger numbers.
+- **Key notes** (the default): the user's and the score's fingers on every note; a suggestion only on key notes (below).
+- **All:** a suggestion on every note that gets one and has no finger of its own.
+
+### Key notes
+
+Within each hand (section 2), over its events (section 3) in order, an event is **key** when it is the hand's first
+event, when it follows a rest (no note of that hand, fingerable or not, still sounds at its onset), or when the hand
+moves: its thumb position `d − (finger − 1)` (mirrored as in section 4, with the event's suggested finger) differs
+from the previous event's, as at a thumb under, a crossover or a shift. An event without a suggestion is key, and so
+is the one after it. Only one note of a key event shows its suggestion: the highest of the right hand, the lowest of
+the left.
 
 ## Note index and pitch
 

@@ -10,6 +10,18 @@ public enum FingerHand
     Left,
 }
 
+/// <summary>Which finger numbers the score shows. The user's marks and the score's own fingering show unless it is off.</summary>
+public enum FingeringDisplay
+{
+    Off,
+
+    /// <summary>Suggestions only where the hand needs one: a hand's first note, after a rest, and where its position changes.</summary>
+    KeyNotes,
+
+    /// <summary>A suggestion on every note that has none of its own.</summary>
+    All,
+}
+
 /// <summary>A suggested finger (docs/fingering.md) for the note at <see cref="Index"/> among all the score's notes.</summary>
 public readonly record struct SuggestedFinger(int Index, string Pitch, FingerHand Hand, int Finger);
 
@@ -36,12 +48,13 @@ public static class Fingering
     }
 
     /// <summary>
-    /// The score to draw: every note has an id (so a clicked note maps back to its index), and when
-    /// <paramref name="show"/> is on each pitched note carries its finger: the user's mark (by note index, if the pitch
-    /// still matches), else the score's own, else a suggestion in <see cref="SuggestionColor"/>. Right-hand fingers are
-    /// placed above, left-hand ones below. When off, no fingering is left.
+    /// The score to draw: every note has an id (so a clicked note maps back to its index), and unless
+    /// <paramref name="display"/> is off each pitched note carries its finger: the user's mark (by note index, if the pitch
+    /// still matches), else the score's own, else a suggestion in <see cref="SuggestionColor"/> (with
+    /// <see cref="FingeringDisplay.KeyNotes"/> only on key notes, one per chord). Right-hand fingers are placed above,
+    /// left-hand ones below; a note never carries more than one. When off, no fingering is left.
     /// </summary>
-    public static string Decorate(string musicXml, IReadOnlyDictionary<int, FingerMark>? marks, bool show)
+    public static string Decorate(string musicXml, IReadOnlyDictionary<int, FingerMark>? marks, FingeringDisplay display)
     {
         var doc = Parse(musicXml);
         EnsureIds(doc);
@@ -63,7 +76,7 @@ public static class Fingering
                 }
             }
 
-            if (!show)
+            if (display == FingeringDisplay.Off)
             {
                 continue;
             }
@@ -71,7 +84,7 @@ public static class Fingering
             var (finger, suggested) = marks is not null && marks.TryGetValue(n.Index, out var mark) && mark.Pitch == n.Pitch
                 ? (mark.Finger, false)
                 : own > 0 ? (own, false) : (n.Suggested, true);
-            if (finger is >= 1 and <= 5)
+            if (finger is >= 1 and <= 5 && (!suggested || display == FingeringDisplay.All || n.Key))
             {
                 AddFingering(n.Note, finger, n.Hand, suggested);
             }
@@ -106,6 +119,9 @@ public static class Fingering
     private sealed record NoteInfo(XElement Note, int Index, string Pitch, FingerHand Hand, int Diatonic, bool Fingerable)
     {
         public int Suggested { get; set; }
+
+        /// <summary>The one note of its chord that shows a suggestion in <see cref="FingeringDisplay.KeyNotes"/>.</summary>
+        public bool Key { get; set; }
     }
 
     // Every pitched note with its index, pitch and hand; the fingerable ones get their suggestion.
@@ -124,6 +140,11 @@ public static class Fingering
             var staves = part.Descendants("staves").Select(s => int.TryParse(s.Value, out var v) ? v : 1).DefaultIfEmpty(1).Max();
             var clefF = false;
             var events = new Dictionary<FingerHand, SortedDictionary<long, List<NoteInfo>>>
+            {
+                [FingerHand.Right] = [],
+                [FingerHand.Left] = [],
+            };
+            var ends = new Dictionary<FingerHand, List<(long Onset, long End)>>
             {
                 [FingerHand.Right] = [],
                 [FingerHand.Left] = [],
@@ -176,6 +197,7 @@ public static class Fingering
                                 : clefF ? FingerHand.Left : FingerHand.Right;
                             var info = new NoteInfo(el, index[el], PitchName(pitch), hand, Diatonic(pitch), IsFingerable(el));
                             all.Add(info);
+                            ends[hand].Add((onset, el.Element("grace") is null ? onset + Duration(el) : onset));
                             if (info.Fingerable)
                             {
                                 var byOnset = events[hand];
@@ -194,12 +216,44 @@ public static class Fingering
 
             foreach (var (hand, byOnset) in events)
             {
-                SuggestHand(hand == FingerHand.Left ? -1 : 1, byOnset.Values);
+                var sign = hand == FingerHand.Left ? -1 : 1;
+                SuggestHand(sign, byOnset.Values);
+                MarkKeyNotes(sign, byOnset, ends[hand]);
             }
         }
 
         all.Sort((a, b) => a.Index.CompareTo(b.Index));
         return all;
+    }
+
+    // Key notes of one hand: its first note, the first after a rest (nothing sounding in the hand), and where the hand's
+    // position (where its thumb sits) changes: a thumb under, a crossover, a shift. One note per chord: the top of the right
+    // hand, the bottom of the left.
+    private static void MarkKeyNotes(int sign, SortedDictionary<long, List<NoteInfo>> byOnset, List<(long Onset, long End)> notes)
+    {
+        notes.Sort((a, b) => a.Onset.CompareTo(b.Onset));
+        var next = 0;
+        long sounding = long.MinValue;
+        int? thumb = null;
+        var first = true;
+        foreach (var (onset, ev) in byOnset)
+        {
+            for (; next < notes.Count && notes[next].Onset < onset; next++)
+            {
+                sounding = Math.Max(sounding, notes[next].End);
+            }
+
+            var afterRest = !first && sounding < onset;
+            var lead = ev.MaxBy(n => sign * n.Diatonic)!;
+            int? position = lead.Suggested > 0 ? (sign * lead.Diatonic) - (lead.Suggested - 1) : null;
+            if (first || afterRest || position is null || position != thumb)
+            {
+                lead.Key = true;
+            }
+
+            thumb = position;
+            first = false;
+        }
     }
 
     private static void SuggestHand(int sign, IEnumerable<List<NoteInfo>> events)
