@@ -583,14 +583,17 @@ try {
         (Find $b[0]).GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern).SetValue($b[1])
     }
     Click 'DemoButton'
-    Wait-Until { (Text 'MidiActivity') -like '*playing*' } 15 'Listen to start' | Out-Null
+    Wait-Until { (Text 'DemoButton') -eq 'Stop listening' } 30 'Listen to play' | Out-Null
+    # Sample the followed measure on the practice screen only (MidiActivity is on the settings page) until Listen ends.
     $followed = [ordered]@{}
-    $out = Wait-Until {
-        $h = (Find-Once 'ScoreScroller').Current.HelpText
-        if ((Text 'DemoButton') -eq 'Stop listening' -and $h -match '^Following measure (\S+) on') { $followed[$Matches[1]] = 1 }
-        $t = Text 'MidiActivity'; if ($t -match 'fake piano received (\d+) MIDI') { [int]$Matches[1] }
-    } 60 'the section to be played'
-    $why = Text 'MidiActivity'
+    Wait-Until {
+        $h = (Find 'ScoreScroller').Current.HelpText
+        $playing = (Text 'DemoButton') -ne 'Listen'
+        if ($playing -and $h -match '^Following measure (\S+) on') { $followed[$Matches[1]] = 1 }
+        -not $playing
+    } 60 'the section to be played' | Out-Null
+    $why = Wait-Until { $t = Text 'MidiActivity'; if ($t -match 'fake piano received \d+ MIDI') { $t } } 15 'the demo-out count'
+    $out = if ($why -match 'fake piano received (\d+) MIDI') { [int]$Matches[1] } else { -1 }
     [xml]$scale = $defaultScore
     $sectionNotes = @($scale.'score-partwise'.part.measure | Where-Object { $_.number -in '3', '4' } | ForEach-Object { $_.note } |
         Where-Object { $_.pitch -and $_.staff -eq '1' -and -not ($_.tie | Where-Object { $_.type -eq 'stop' }) }).Count
