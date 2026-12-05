@@ -1181,6 +1181,16 @@ class AppCore(
         return Hotspots.section(hotspots, hands, score::events)
     }
 
+    /**
+     * The hands of the session the open report is about: a wait-mode run keeps its own (both for hands
+     * in turn, R13.7) even when the settings were edited during it; tempo runs restart on any edit.
+     */
+    fun reportHands(): HandSelection {
+        val s = _ui.value
+        val run = waitRun?.takeIf { s.report != null && it.info == s.selected && it.slot === slot }
+        return run?.hands ?: practiceHands(s)
+    }
+
     /** The open report's hotspots: the measures where that session's wrong notes fell. */
     fun reportHotspots(): List<MeasureErrors> =
         hotspots((_ui.value.report?.measureErrors ?: _ui.value.ladderReport?.measureErrors ?: _ui.value.tempoReport?.measureErrors).orEmpty())
@@ -1190,7 +1200,7 @@ class AppCore(
      * has none of theirs) and the hotspots' section, as a new session; mode and tempo stay.
      */
     fun practiseWorstMeasures() {
-        val target = hotspotTarget(reportHotspots(), practiceHands(_ui.value)) ?: return
+        val target = hotspotTarget(reportHotspots(), reportHands()) ?: return
         dismissReport()
         practiseTarget(target)
     }
