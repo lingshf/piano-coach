@@ -699,6 +699,11 @@ try {
     Close-Settings
     $after = Text 'ProgressText'
     Check ($after -like 'Pass 1 in progress · clean streak 0/2*' -and $after -like "*$where*") "the pass keeps its place ($where) with the new goal: $after"
+    # W33: once a run has started, its settings are never replaced by saved ones; the ones in use are saved for the piece.
+    $kept = @((Get-Content (Join-Path $historyDir 'piece-settings.json') -Raw | ConvertFrom-Json).profiles.PSObject.Properties.Value |
+        ForEach-Object { $_.PSObject.Properties.Value } | Where-Object { $_.hands -eq 'Right' -and $_.goal -eq 2 })
+    $card = (Find 'GoalBox').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern).Current.Value
+    Check ($kept.Count -ge 1 -and $card -eq 2 -and (Text 'ProgressText') -like "Pass 1 in progress*$where*") "the settings changed during a run stay, are saved for the piece ($($kept.Count)) and the run goes on"
     (Find 'GoalBox').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern).SetValue(1)
     Click 'RestartButton'
     Wait-Until { (Text 'ProgressText') -like 'Pass 1 in progress · clean streak 0/1 · measure 1, beat 1*' } 15 'a new pass with the new settings' | Out-Null
