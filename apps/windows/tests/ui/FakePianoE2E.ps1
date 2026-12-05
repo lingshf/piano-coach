@@ -585,11 +585,16 @@ try {
     Click 'DemoButton'
     Wait-Until { (Text 'DemoButton') -eq 'Stop listening' } 30 'Listen to play' | Out-Null
     # Sample the followed measure on the practice screen only (MidiActivity is on the settings page) until Listen ends.
+    # The elements are read directly (Find closes the settings flyout first, which costs a second per read).
     $followed = [ordered]@{}
+    $samples = [System.Collections.Generic.List[string]]::new()
+    $scroller = Find 'ScoreScroller'
+    $listen = Find 'DemoButton'
     Wait-Until {
-        $h = (Find 'ScoreScroller').Current.HelpText
-        $playing = (Text 'DemoButton') -ne 'Listen'
-        if ($playing -and $h -match '^Following measure (\S+) on') { $followed[$Matches[1]] = 1 }
+        $h = $scroller.Current.HelpText
+        $playing = $listen.Current.Name -ne 'Listen'
+        $samples.Add("$($listen.Current.Name): $h")
+        if ($playing -and $h -match 'measure (\S+) on page') { $followed[$Matches[1]] = 1 }
         -not $playing
     } 60 'the section to be played' | Out-Null
     $why = Wait-Until { $t = Text 'MidiActivity'; if ($t -match 'fake piano received \d+ MIDI') { $t } } 15 'the demo-out count'
@@ -598,7 +603,7 @@ try {
     $sectionNotes = @($scale.'score-partwise'.part.measure | Where-Object { $_.number -in '3', '4' } | ForEach-Object { $_.note } |
         Where-Object { $_.pitch -and $_.staff -eq '1' -and -not ($_.tie | Where-Object { $_.type -eq 'stop' }) }).Count
     Check ($out -eq 2 * $sectionNotes -and $why -match 'Stopped by: end' -and $why -match ' of 6000 ms\.') "Listen plays the right hand of measures 3-4 only: $out messages for its $sectionNotes notes ($why)"
-    Check ($followed.Count -ge 2) "the score follows the section's measures while it plays ($($followed.Keys -join ', '))"
+    Check ($followed.Count -ge 2) "the score follows the section's measures while it plays ($($followed.Keys -join ', '); samples: $(($samples | Select-Object -First 4) -join ' | '))"
     Check ((Text 'DemoButton') -eq 'Listen') 'the button reads Listen again when it ends'
     (Find 'SectionCheck').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
     Select-Item 'HandsBox' 'Both'
