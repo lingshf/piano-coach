@@ -98,6 +98,25 @@ open class LoadedScore(
     /** How often measure [number] is played (R8.10 `fromOccurrence` runs 1 to this). */
     fun occurrences(number: Int): Int = performance?.measures?.count { it.measure == number }?.coerceAtLeast(1) ?: 1
 
+    /**
+     * The played measures for the count-in and metronome (R14.1): [played], or for a plain score one
+     * occurrence per written measure, starting where its events say (else after the one before).
+     */
+    val playedMeasures: List<PlayedMeasure> by lazy {
+        played?.takeIf { it.isNotEmpty() } ?: run {
+            val starts =
+                events(HandSelection.BOTH)
+                    .groupBy { it.measure }
+                    .mapValues { (_, es) -> es.minOf { it.quarter - (it.beat - 1.0) } }
+            var next = 0.0
+            measureQuarters.entries.sortedBy { it.key }.mapIndexed { i, (m, length) ->
+                val start = starts[m] ?: next
+                next = start + length
+                PlayedMeasure(m, 1, start, length, i)
+            }
+        }
+    }
+
     /** Quarters in each measure of the whole score (tempo-mode count-in, R6.3). */
     val measureQuarters: Map<Int, Double> by lazy {
         performance?.measures?.groupBy { it.measure }?.mapValues { it.value.first().length }

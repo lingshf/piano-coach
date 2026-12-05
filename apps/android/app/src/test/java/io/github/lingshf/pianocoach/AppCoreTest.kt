@@ -768,6 +768,8 @@ class AppCoreTest {
         runTest(UnconfinedTestDispatcher()) {
             val synth = FakeSynth()
             val h = tempoHarness(synth)
+            assertFalse("the metronome is off by default", h.core.ui.value.metronome)
+            h.core.setMetronome(true)
             val v = h.tempoView()
             assertEquals("c-major-scale is marked 80 BPM", 80.0, v.bpm, 0.001)
             assertFalse(v.started)
@@ -922,6 +924,27 @@ class AppCoreTest {
         }
 
     @Test
+    fun noClickSoundsWhilePausedEvenOneDueAsThePauseLands() =
+        runTest(UnconfinedTestDispatcher()) {
+            val synth = FakeSynth()
+            val h = tempoHarness(synth)
+            h.core.setMetronome(true)
+            h.core.startTempo()
+            val clicks = { synth.on.count { it == AppCore.CLICK || it == AppCore.CLICK_ACCENT } }
+            // Up to (not including) the ticker's tick at the first metronome click, then pause on it (R14.4).
+            advanceTimeBy(h.tempoView().countInBeats * h.tempoView().beatMs.toLong())
+            assertEquals(h.tempoView().countInBeats, clicks())
+            h.core.togglePause()
+            advanceTimeBy(5_000)
+            runCurrent()
+            assertEquals("silent while paused", h.tempoView().countInBeats, clicks())
+            h.core.togglePause()
+            advanceTimeBy(10)
+            runCurrent()
+            assertEquals("the due click sounds on resume", h.tempoView().countInBeats + 1, clicks())
+        }
+
+    @Test
     fun metronomeOffClicksOnlyTheCountIn() =
         runTest(UnconfinedTestDispatcher()) {
             val synth = FakeSynth()
@@ -935,47 +958,95 @@ class AppCoreTest {
         }
 
     @Test
-    fun metronomeAccentsTheFirstBeatOfEachBarWhateverTheCountIn() =
+    fun metronomeAccentsTheFirstBeatOfEachBarAfterOneBarOfCountIn() =
         runTest(UnconfinedTestDispatcher()) {
-            for (bars in 0..AppCore.MAX_COUNT_IN_BARS) {
-                val synth = FakeSynth()
-                val h = tempoHarness(synth)
-                h.core.setCountIn(bars)
-                val beats = h.tempoView().countInBeats
-                assertEquals(4 * bars, beats)
-                h.core.startTempo()
-                advanceTimeBy(60_000)
-                runCurrent()
-                assertTrue(h.tempoView().finished)
-                val clicks = synth.on.filter { it == AppCore.CLICK || it == AppCore.CLICK_ACCENT }
-                assertTrue("count-in and metronome clicks", clicks.size > beats + 4)
-                assertEquals(
-                    "count-in of $bars bars: accents only on bar starts",
-                    clicks.indices.filter { it % 4 == 0 },
-                    clicks.indices.filter { clicks[it] == AppCore.CLICK_ACCENT },
-                )
-            }
+            val synth = FakeSynth()
+            val h = tempoHarness(synth)
+            h.core.setMetronome(true)
+            assertEquals("tempo mode always counts in one 4/4 bar (R14.2)", 4, h.tempoView().countInBeats)
+            h.core.startTempo()
+            advanceTimeBy(60_000)
+            runCurrent()
+            assertTrue(h.tempoView().finished)
+            val clicks = synth.on.filter { it == AppCore.CLICK || it == AppCore.CLICK_ACCENT }
+            assertTrue("count-in and metronome clicks", clicks.size > 8)
+            assertEquals(
+                "accents only on bar starts",
+                clicks.indices.filter { it % 4 == 0 },
+                clicks.indices.filter { clicks[it] == AppCore.CLICK_ACCENT },
+            )
         }
 
     @Test
-    fun aNewCountInWaitsForTheNextRunAndKeepsAPausedOne() =
+    fun turningTheMetronomeOnWaitsForTheNextRun() =
         runTest(UnconfinedTestDispatcher()) {
-            val h = tempoHarness(FakeSynth())
+            val synth = FakeSynth()
+            val h = tempoHarness(synth)
             h.core.startTempo()
             advanceTimeBy(5_000)
             runCurrent()
-            h.core.togglePause()
-            val before = h.tempoView()
-            assertTrue(before.started && before.paused)
-            h.core.setCountIn(2)
-            assertEquals(2, h.core.ui.value.countInBars)
-            val after = h.tempoView()
-            assertTrue("the paused run is kept", after.started && after.paused)
-            assertEquals(before.countInBeats, after.countInBeats)
-            assertEquals(before.next, after.next)
-            assertEquals(before.songMs, after.songMs, 0.0)
+            h.core.setMetronome(true)
+            advanceTimeBy(60_000)
+            runCurrent()
+            assertTrue(h.tempoView().finished)
+            assertEquals("only the count-in", 4, synth.on.count { it == AppCore.CLICK || it == AppCore.CLICK_ACCENT })
+        }
+
+    @Test
+    fun waitModeCountsInOneBarBeforeTheFirstPassOnlyWithTheMetronome() =
+        runTest(UnconfinedTestDispatcher()) {
+            val synth = FakeSynth()
+            val h = harness(cMajor, synth = synth, clock = { testScheduler.currentTime })
+            h.backend.finishLoad(cMajor)
+            runCurrent()
+            h.core.practise(cMajor.info)
+            val clicks = { synth.on.filter { it == AppCore.CLICK || it == AppCore.CLICK_ACCENT } }
+            advanceTimeBy(10_000)
+            runCurrent()
+            assertTrue("off: wait mode starts at once", clicks().isEmpty())
+            assertNull(h.core.ui.value.countIn)
+
+            h.core.setMetronome(true)
+            assertTrue("the setting applies at the next start", clicks().isEmpty())
             h.core.restartPractice()
-            assertEquals("the next run counts in two bars", 8, h.tempoView().countInBeats)
+            assertEquals("Count-in 1/4", h.core.ui.value.countIn)
+            assertEquals(
+                "the cursor is ready",
+                0,
+                h.core.practice.view.value!!
+                    .cursor,
+            )
+            advanceTimeBy(10_000)
+            runCurrent()
+            assertEquals(listOf(AppCore.CLICK_ACCENT, AppCore.CLICK, AppCore.CLICK, AppCore.CLICK), clicks())
+            assertNull(h.core.ui.value.countIn)
+
+            // Later passes start at once.
+            chunkPass(h)
+            assertEquals(
+                2,
+                h.core.practice.view.value!!
+                    .passNumber,
+            )
+            advanceTimeBy(10_000)
+            runCurrent()
+            assertEquals(4, clicks().size)
+
+            // A note played during the count-in ends it and is graded as usual.
+            h.core.restartPractice()
+            assertEquals(5, clicks().size)
+            h.core.practice.view.value!!
+                .current.pitches
+                .forEach { h.play(it) }
+            assertNull(h.core.ui.value.countIn)
+            assertEquals(
+                1,
+                h.core.practice.view.value!!
+                    .cursor,
+            )
+            advanceTimeBy(10_000)
+            runCurrent()
+            assertEquals(5, clicks().size)
         }
 
     @Test
@@ -1123,7 +1194,7 @@ class AppCoreTest {
         }
 
     @Test
-    fun tempoShortcutStartsTheRunAndCountInIsAChoiceOfBars() =
+    fun tempoShortcutStartsTheRunAfterOneBarOfCountIn() =
         runTest(UnconfinedTestDispatcher()) {
             val h = harness(twinkle)
             h.backend.finishLoad(twinkle)
@@ -1133,21 +1204,7 @@ class AppCoreTest {
             val oneBar =
                 h.core.tempo.view.value!!
                     .countInBeats
-            assertEquals("one 4/4 bar by default", 4, oneBar)
-            h.core.setCountIn(2)
-            assertEquals(
-                2 * oneBar,
-                h.core.tempo.view.value!!
-                    .countInBeats,
-            )
-            h.core.setCountIn(0)
-            assertEquals(
-                0,
-                h.core.tempo.view.value!!
-                    .countInBeats,
-            )
-            h.core.setCountIn(9)
-            assertEquals(AppCore.MAX_COUNT_IN_BARS, h.core.ui.value.countInBars)
+            assertEquals("one 4/4 bar", 4, oneBar)
 
             assertTrue(h.core.shortcut(PracticeShortcut.PLAY_PAUSE))
             assertTrue(

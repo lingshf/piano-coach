@@ -675,6 +675,9 @@ struct ScoreScreen: View {
             }
             return PracticeProgress.tempo(bpm: session.bpm, measure: tempo.currentEvent?.measure)
         }
+        if let chunks = practice.chunks {
+            return PracticeProgress.chunks(chunks)
+        }
         if let session = practice.session {
             return PracticeProgress.wait(
                 pass: session.passNumber, streak: session.streak, goal: session.goal,
@@ -779,6 +782,7 @@ struct ScoreScreen: View {
         .accessibilityIdentifier("transportMore")
         .popover(isPresented: $showMore) {
             morePanel
+                .environment(fingering)
         }
     }
 
@@ -789,9 +793,10 @@ struct ScoreScreen: View {
                 Spacer(minLength: 16)
                 zoomControls
             }
-            @Bindable var fingeringModel = fingering
-            Toggle("Finger numbers", isOn: $fingeringModel.show)
-                .accessibilityIdentifier("fingeringToggle")
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Finger numbers")
+                FingerNumbersToggle(identifier: "fingeringToggle", segmented: true)
+            }
             if mode == .demo {
                 demoSpeed
             }
@@ -1081,6 +1086,7 @@ struct ScoreScreen: View {
         practice.hands = settings.hands
         practice.section = settings.section
         practice.goal = settings.goal
+        practice.chunksEnabled = settings.chunks
         tempo.enabled = settings.mode == .tempo
         tempo.tempoPercent = settings.tempoPercent
         tempo.ladderEnabled = settings.tempoLadder
@@ -1092,7 +1098,7 @@ struct ScoreScreen: View {
         PracticeSettings(
             hands: practice.hands, section: practice.section, mode: tempo.enabled ? .tempo : .wait,
             tempoPercent: tempo.tempoPercent, metronome: tempo.metronome, goal: practice.goal,
-            tempoLadder: tempo.ladderEnabled)
+            tempoLadder: tempo.ladderEnabled, chunks: practice.chunksEnabled)
     }
 
     /// The chip's card edits the settings of the next pass.
@@ -1297,7 +1303,7 @@ struct ScoreScreen: View {
         guard let started, let report = practice.endedReport ?? practice.report,
             let entry = PracticeHistory.entry(
                 id: UUID().uuidString, context: started.context, goal: started.goal, report: report,
-                finishedAtMs: Self.nowMs())
+                chunks: practice.reportChunks, finishedAtMs: Self.nowMs())
         else { return }
         save(entry)
     }

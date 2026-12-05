@@ -4,11 +4,15 @@ import Observation
 import Practice
 
 /// Runs one wait-mode practice for the screen. All grading happens in `PracticeSession` (D1);
-/// this type only routes input, the clock, the device-loss pause and the metronome's count-in (R14.5).
+/// this type only routes input, the clock, the device-loss pause and the metronome's count-in (R14.5). With
+/// Practise in chunks on, the session is a `ChunkSession` (R12) and `session` is its current step.
 @MainActor
 @Observable
 final class PracticeController {
-    private(set) var session: PracticeSession?
+    /// The running plain session; `nil` while practising in chunks.
+    private var plain: PracticeSession?
+    /// The running chunked session (R12); `nil` without chunks.
+    private(set) var chunks: ChunkSession?
     private(set) var lastResult: PracticeSession.Result?
     private(set) var setupError: String?
     /// Set when the MIDI device went away; cleared when the player resumes.
@@ -19,6 +23,12 @@ final class PracticeController {
     var hands: HandSelection = .both
     var section: Section?
     var goal = PracticeSession.defaultGoal
+    /// Start the next session in chunks (R12).
+    var chunksEnabled = false
+
+    /// What is being played now: the plain session, or the current step of a chunked one, whose events are the
+    /// step's only.
+    var session: PracticeSession? { chunks?.step ?? plain }
 
     /// 1-based beat while the metronome counts in (R14.5), else `nil`. The cursor is ready meanwhile.
     private(set) var countInBeat: Int?
@@ -28,7 +38,11 @@ final class PracticeController {
     @ObservationIgnored private var clicks = MetronomeClicks()
 
     var isActive: Bool { session != nil }
-    var report: PracticeReport? { session?.report(atMs: monotonicMilliseconds()) }
+    /// The session's report; a chunked one covers every pass of every step (R12.8).
+    var report: PracticeReport? {
+        let now = monotonicMilliseconds()
+        return chunks?.report(atMs: now) ?? plain?.report(atMs: now)
+    }
 
     var currentNoteIDs: Set<String> { Set(session?.currentEvent?.noteIDs ?? []) }
 
@@ -43,14 +57,19 @@ final class PracticeController {
     /// Starts a session; with `countIn` (the metronome on) one bar of clicks plays first.
     func start(score: LoadedScore, countIn: MetronomePlan? = nil) {
         endCountIn()
+        plain = nil
+        chunks = nil
         do {
-            session = try PracticeSession(events: score.events(for: hands), section: section, goal: goal)
+            let events = score.events(for: hands)
+            if chunksEnabled {
+                chunks = try ChunkSession(events: events, section: section, goal: goal)
+            } else {
+                plain = try PracticeSession(events: events, section: section, goal: goal)
+            }
             setupError = nil
         } catch PracticeSession.SetupError.noExpectedEvents {
-            session = nil
             setupError = String(localized: "No notes to play for this hand and section.")
         } catch {
-            session = nil
             setupError = String(localized: "Choose a goal of at least 1.")
         }
         lastResult = nil
@@ -66,27 +85,40 @@ final class PracticeController {
     @discardableResult
     func end() -> Bool {
         pause()
-        let report = session?.report(atMs: monotonicMilliseconds())
+        let report = self.report
+        endedChunks = chunks?.record
         stop()
         endedReport = (report?.completedEvents ?? 0) > 0 ? report : nil
         return endedReport != nil
     }
 
+    /// The `chunks` record of the session ended early, kept with `endedReport`.
+    private(set) var endedChunks: ChunkProgress.Record?
+
+    /// The `chunks` record to save with the shown report (R12.8): the ended session's, else the running one's.
+    var reportChunks: ChunkProgress.Record? {
+        endedReport != nil ? endedChunks : chunks?.record
+    }
+
     func clearEndedReport() {
         endedReport = nil
+        endedChunks = nil
     }
 
     func stop() {
         endCountIn()
-        session = nil
+        plain = nil
+        chunks = nil
         lastResult = nil
         pausedForDeviceLoss = false
     }
 
-    /// Begins the pass again; with `countIn` (the metronome on) one bar of clicks plays first.
+    /// Clears the session's progress, a chunked one back to step 1 (R12.5); with `countIn` (the metronome on)
+    /// one bar of clicks plays first.
     func restart(countIn: MetronomePlan? = nil) {
         endCountIn()
-        session?.restart()
+        plain?.restart()
+        chunks?.restart()
         lastResult = nil
         pausedForDeviceLoss = false
         if session != nil, let countIn { beginCountIn(countIn) }
@@ -96,17 +128,20 @@ final class PracticeController {
     func handle(_ message: NoteMessage) {
         guard case .on(let pitch, _) = message, session != nil else { return }
         endCountIn()
-        lastResult = session?.play(pitch: pitch, atMs: monotonicMilliseconds())
+        let now = monotonicMilliseconds()
+        lastResult = chunks != nil ? chunks?.play(pitch: pitch, atMs: now) : plain?.play(pitch: pitch, atMs: now)
         feedbackTick += 1
     }
 
     func pause() {
         endCountIn()
-        session?.pause(atMs: monotonicMilliseconds())
+        plain?.pause(atMs: monotonicMilliseconds())
+        chunks?.pause(atMs: monotonicMilliseconds())
     }
 
     func resume() {
-        session?.resume(atMs: monotonicMilliseconds())
+        plain?.resume(atMs: monotonicMilliseconds())
+        chunks?.resume(atMs: monotonicMilliseconds())
         pausedForDeviceLoss = false
     }
 

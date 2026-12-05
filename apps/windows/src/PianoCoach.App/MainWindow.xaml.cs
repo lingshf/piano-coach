@@ -650,6 +650,7 @@ public sealed partial class MainWindow : Window
         if (loading)
         {
             ProgressText.Text = $"Loading {(_selection.PendingKey as ScoreEntry)?.Title}…";
+            SyncFakeGate();
         }
         else
         {
@@ -838,18 +839,50 @@ public sealed partial class MainWindow : Window
 
     private bool PracticePaused => _session?.Paused ?? _tempo?.Paused ?? false;
 
-    private void PausePractice()
+    /// <param name="why">What paused it, for the log: a pause nobody asked for is the first thing to look for in a stall.</param>
+    private void PausePractice(string why)
     {
+        var was = PracticePaused;
         var time = Advance();
         _session?.Pause(time);
         _tempo?.Pause(time);
+        if (!was && PracticePaused)
+        {
+            _log.Info($"Practice paused: {why}");
+        }
+
+        SyncFakeGate();
     }
 
-    private void ResumePractice()
+    private void ResumePractice(string why)
     {
+        var was = PracticePaused;
         var time = Advance();
         _session?.Resume(time);
         _tempo?.Resume(time);
+        if (was && !PracticePaused)
+        {
+            _log.Info($"Practice resumed: {why}");
+        }
+
+        SyncFakeGate();
+    }
+
+    private volatile bool _fakeMayPlay;
+
+    /// <summary>Whether the practice takes notes now, for the fake piano's gate (read on its worker).</summary>
+    private void SyncFakeGate() => _fakeMayPlay = HasPractice && !PracticePaused && !_selection.Loading;
+
+    /// <summary>
+    /// The fake piano's gate in wait mode: it presses a key only while the practice takes notes, so a pause (Space, the
+    /// settings, a demo) holds the piano instead of letting its open-loop script run ahead of the cursor.
+    /// </summary>
+    private async Task FakeGate(CancellationToken token)
+    {
+        while (!_fakeMayPlay)
+        {
+            await Task.Delay(50, token).ConfigureAwait(false);
+        }
     }
 
     /// <summary>While a demo is starting or playing, practice ignores notes and its active time (or song time) does not run.</summary>
@@ -857,7 +890,7 @@ public sealed partial class MainWindow : Window
     {
         if (_demo.Active && HasPractice && !PracticePaused)
         {
-            PausePractice();
+            PausePractice("demo");
             _pausedForDemo = true;
         }
         PauseButton.IsEnabled = !_demo.Active;
@@ -874,7 +907,7 @@ public sealed partial class MainWindow : Window
         }
         else if (_pausedForDemo)
         {
-            ResumePractice();
+            ResumePractice("demo ended");
         }
 
         _pausedForDemo = false;
@@ -889,13 +922,14 @@ public sealed partial class MainWindow : Window
             return;
         }
 
+        var how = ReferenceEquals(sender, PauseButton) ? "Pause button" : "Space key";
         if (PauseButton.IsChecked == true)
         {
-            PausePractice();
+            PausePractice(how);
         }
         else
         {
-            ResumePractice();
+            ResumePractice(how);
         }
 
         PauseButton.IsChecked = PracticePaused;
@@ -977,6 +1011,7 @@ public sealed partial class MainWindow : Window
 
     private void Refresh()
     {
+        SyncFakeGate();
         RefreshPractice();
         RefreshPracticeChrome();
     }
@@ -1309,10 +1344,20 @@ public sealed partial class MainWindow : Window
 
     // ---- Demo playback ----
 
+    /// <summary>The sender of <see cref="OnDemo"/> for the D shortcut (for the log).</summary>
+    private static readonly object DemoKey = new();
+
+    /// <summary>The sender of <see cref="OnDemo"/> for Listen on the piece's page (for the log).</summary>
+    private static readonly object DemoListen = new();
+
+    private static string DemoSource(object sender) =>
+        ReferenceEquals(sender, DemoKey) ? "D key" : ReferenceEquals(sender, DemoListen) ? "Listen" : "Demo button";
+
     private async void OnDemo(object sender, RoutedEventArgs e)
     {
         if (_demo.Active)
         {
+            _log.Info($"Demo stopped: {DemoSource(sender)}");
             _demoStoppedBy = "Stop demo button";
             _demo.Stop();
             return;
@@ -1342,6 +1387,8 @@ public sealed partial class MainWindow : Window
         }
         _demoPiano = pianoOut is null ? null : _input.Connected;
         var where = _demoPiano is { } p ? $"on {p.Name}" : MidiInputService.FakePianoEnabled ? "on this PC (silent in test mode)" : "on this PC";
+        // A demo pauses the practice; the log says what started it (an unasked-for demo looks like a stall).
+        _log.Info($"Demo started: {DemoSource(sender)}");
         var start = _demo.StartAsync(plan, pianoOut is null ? null : new PianoDemoOutput(pianoOut));
         SetDemoLabel("Cancel demo", stop: true);
         _reportDismissed = true;
@@ -1456,7 +1503,9 @@ public sealed partial class MainWindow : Window
         var wrongAt = Math.Min(1, events.Count - 1);
         var wrong = Enumerable.Range(1, 12).Select(d => events[wrongAt].Max() + d).First(p => !events[wrongAt].Contains(p));
         // The first pass has a wrong note, so reaching the goal of clean passes in a row takes one more pass.
-        return new FakePianoScript(FakePiano.PlayThrough(events, _session.Goal + 1, wrongAt, wrong, loseAtEnd));
+        SyncFakeGate();
+        // The dropping fake tests a lost connection, not practice: it plays and drops even while the practice is paused.
+        return new FakePianoScript(FakePiano.PlayThrough(events, _session.Goal + 1, wrongAt, wrong, loseAtEnd), Gate: loseAtEnd ? null : FakeGate);
     }
 
     // ---- Input devices (D5: explicit choice, lost devices are reported, never swapped) ----

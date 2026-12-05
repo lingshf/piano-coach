@@ -190,6 +190,7 @@ class Note:
     voice: str = "1"
     hidden: bool = False  # print-object="no" or <notehead>none</notehead>
     default_x: float | None = None
+    relative_x: float = 0.0
 
 
 @dataclass
@@ -341,6 +342,7 @@ def read_note(c: ET.Element, onset: Fraction, grace: bool) -> Note | None:
         voice=text(c, "voice") or "1",
         hidden=c.get("print-object") == "no" or text(c, "notehead") == "none",
         default_x=float(c.get("default-x", "")) if c.get("default-x") else None,
+        relative_x=float(c.get("relative-x") or "0"),
     )
 
 
@@ -708,9 +710,12 @@ def held_by(n: Note, tie_end: Note) -> bool:
         return False
     if n.hidden:
         return True
-    if n.default_x is None or tie_end.default_x is None:
-        return n.default_x is None and tie_end.default_x is None
-    return abs(n.default_x - tie_end.default_x) <= SHARED_X
+    return abs(effective_x(n) - effective_x(tie_end)) <= SHARED_X
+
+
+def effective_x(n: Note) -> float:
+    """R8.4: default-x + relative-x, each 0 when absent."""
+    return (n.default_x or 0.0) + n.relative_x
 
 
 def order_keys(e: Event) -> Event:

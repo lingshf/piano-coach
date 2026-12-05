@@ -2,17 +2,23 @@ import Foundation
 import Observation
 import ScoreCore
 
-/// Finger numbers on the score (A25): whether they are shown and the player's own marks on each piece, saved
-/// in `marks.json` across restarts. Marks belong to the piece, not to a profile. Guidance only, never graded.
+/// Finger numbers on the score (A25): which are shown (Off, Key notes or All) and the player's own marks on each
+/// piece, saved in `marks.json` across restarts. Marks belong to the piece, not to a profile. Guidance only, never
+/// graded.
 @MainActor
 @Observable
 final class FingeringModel {
-    static let showKey = "fingering.show"
+    static let modeKey = "fingering.display"
+    /// The former on/off switch, read once to migrate it: on becomes Key notes, off stays Off.
+    static let legacyShowKey = "fingering.show"
 
-    /// Shown by default; switched in Settings › Display and the practice ⋯ menu.
-    var show: Bool {
-        didSet { UserDefaults.standard.set(show, forKey: Self.showKey) }
+    /// Key notes by default; chosen in Settings › Display and the practice ⋯ menu.
+    var mode: FingeringDisplayMode {
+        didSet { UserDefaults.standard.set(mode.rawValue, forKey: Self.modeKey) }
     }
+
+    /// Whether any finger numbers are shown.
+    var show: Bool { mode != .off }
     private(set) var marks = FingerMarks()
     /// Why the marks could not be read or saved, until dismissed.
     var warning: String?
@@ -22,10 +28,17 @@ final class FingeringModel {
 
     init(file: FingerMarksFile = FingerMarksFile(url: FingeringModel.defaultURL)) {
         self.file = file
-        if UserDefaults.standard.bool(forKey: "uiTestFreshData") {
-            UserDefaults.standard.removeObject(forKey: Self.showKey)
+        let defaults = UserDefaults.standard
+        if defaults.bool(forKey: "uiTestFreshData") {
+            defaults.removeObject(forKey: Self.modeKey)
+            defaults.removeObject(forKey: Self.legacyShowKey)
         }
-        show = UserDefaults.standard.object(forKey: Self.showKey) as? Bool ?? true
+        mode = FingeringDisplayMode.saved(
+            defaults.string(forKey: Self.modeKey), legacyShow: defaults.object(forKey: Self.legacyShowKey) as? Bool)
+        if defaults.object(forKey: Self.legacyShowKey) != nil {
+            defaults.set(mode.rawValue, forKey: Self.modeKey)
+            defaults.removeObject(forKey: Self.legacyShowKey)
+        }
         do {
             marks = try file.load()
         } catch FingerMarksError.setAside(let aside) {
@@ -52,7 +65,7 @@ final class FingeringModel {
     }
 
     func display(for piece: String) -> FingerDisplay {
-        FingerDisplay(show: show, marks: marks.marks(for: piece))
+        FingerDisplay(mode: mode, marks: marks.marks(for: piece))
     }
 
     /// Sets finger 1–5 (0: no finger) on a note, or back to the default with `nil`, and saves.

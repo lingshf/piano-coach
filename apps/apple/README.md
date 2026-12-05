@@ -93,9 +93,9 @@ the practice screen on top, which gets the whole width. `AppNavigation` holds th
   attribution, the practice settings card, **Listen** (opens practice playing the demo) and **Start** (opens
   practice and starts the first pass). The ⋯ menu holds Delete for imported pieces.
 - **Practice settings card** (`UI/PracticeSettingsCard.swift`): hands, section (whole piece or a measure range),
-  wait or tempo mode, tempo presets 50/75/90/100 % and **More** (custom tempo, goal, in tempo mode the
-  **Tempo ladder**, and the **Metronome** switch; both off by default; there is no count-in setting, R14). The
-  settings and their summary text ("Right · 75 % · m. 5–12", also the practice screen's settings chip) are
+  wait or tempo mode, tempo presets 50/75/90/100 % and **More** (custom tempo and, in tempo mode, the
+  **Tempo ladder**; goal and, in wait mode, **Practise in chunks**; the **Metronome** switch for both; all three
+  off by default; there is no count-in setting, R14). The settings and their summary text ("Right · 75 % · m. 5–12", also the practice screen's settings chip) are
   `Practice/PracticeSettings.swift` (`PracticeSettingsTests`).
   `UI/PracticeSettingsStore.swift` keeps them per profile and piece in memory for the app session; the
   practice screen reads them when it opens and writes back changes made there, so they apply to the next pass.
@@ -114,7 +114,8 @@ the practice screen on top, which gets the whole width. `AppNavigation` holds th
   sheet; the outputs follow the connected piano), Profiles (add, rename and delete inline; the editor is
   `ProfileEditor`, presented from `RootView` through `ProfileModel.editing`), Score tools (import from Files),
   the private scores folder, Display (theme System/Light/Dark under the `appearance` key, `UI/Appearance.swift`,
-  and the score zoom per profile, `ScoreZoomPreference`) and About.
+  and the score zoom per profile, `ScoreZoomPreference`, and finger numbers Off / Key notes / All under the
+  `fingering.display` key, `UI/FingerNumbersToggle.swift`, migrated from the old `fingering.show` switch) and About.
 - **Report** top (`UI/ReportSummary.swift`): stars, the best-ever note (`Practice/ReportBest.swift`,
   `ReportBestTests`), time and accuracy.
 

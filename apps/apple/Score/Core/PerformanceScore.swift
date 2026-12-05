@@ -123,8 +123,13 @@ public struct PerformanceScore: Sendable {
     /// R8.4: the expected events of `hands` in performance order, with their written positions.
     public func events(_ hands: HandSelection) -> [PerformanceEvent] {
         let selected = notes.filter { hands.staves.contains(twoStaves ? $0.note.staff : 1) }
+        var tieEnds: [Fraction: [Note]] = [:]
+        for (pq, _, note) in selected where note.tieStop && !note.grace {
+            tieEnds[pq, default: []].append(note)
+        }
         var byOnset: [Fraction: [(play: Int, note: Note)]] = [:]
         for (pq, play, note) in selected where !note.grace && !note.tieStop {
+            if tieEnds[pq]?.contains(where: { note.isHeld(by: $0) }) == true { continue }
             byOnset[pq, default: []].append((play, note))
         }
         let onsets = byOnset.keys.sorted()
@@ -167,9 +172,22 @@ public struct PerformanceScore: Sendable {
         var tieStop: Bool
         var ornament: Bool
         var arpeggio: Bool
-        var voice = ""
+        var voice = "1"
         var tieStart = false
+        /// `print-object="no"` or `<notehead>none</notehead>`.
+        var hidden = false
+        /// Effective x: `default-x` + `relative-x`, each 0 when absent (R8.4).
+        var x = 0.0
+
+        /// R8.4 shared tie ends: a note of another voice on `tieEnd`'s staff and pitch that shows no notehead of its own.
+        func isHeld(by tieEnd: Note) -> Bool {
+            guard tieEnd.staff == staff, tieEnd.midi == midi, tieEnd.voice != voice else { return false }
+            return hidden || abs(x - tieEnd.x) <= PerformanceScore.sharedX
+        }
     }
+
+    /// Tenths: two `default-x` values this close are one notehead (R8.4).
+    static let sharedX = 0.5
 
     struct WrittenMeasure: Sendable {
         var number: Int
@@ -304,8 +322,16 @@ public struct PerformanceScore: Sendable {
             tieStop: c.children.contains { $0.name == "tie" && $0.attributes["type"] == "stop" },
             ornament: ornaments.contains(where: ornamentNames.contains),
             arpeggio: !c.descendants("arpeggiate").isEmpty,
-            voice: c.child("voice")?.text.trimmingCharacters(in: .whitespaces) ?? "",
-            tieStart: c.children.contains { $0.name == "tie" && $0.attributes["type"] == "start" }
+            voice: c.child("voice").map { $0.text.trimmingCharacters(in: .whitespaces) }.flatMap {
+                $0.isEmpty ? nil : $0
+            }
+                ?? "1",
+            tieStart: c.children.contains { $0.name == "tie" && $0.attributes["type"] == "start" },
+            hidden: c.attributes["print-object"] == "no"
+                || c.child("notehead")?.text.trimmingCharacters(in: .whitespaces) == "none",
+            x: ["default-x", "relative-x"].reduce(0) {
+                $0 + (c.attributes[$1].flatMap { Double($0.trimmingCharacters(in: .whitespaces)) } ?? 0)
+            }
         )
     }
 

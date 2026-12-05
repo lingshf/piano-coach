@@ -17,8 +17,18 @@ struct ComplexScoreTests {
 
     @Test(arguments: scores)
     func matchesExpectedEvents(score: String) throws {
-        let performance = try #require(try PerformanceScore.parse(Self.musicXML("complex/scores/\(score).musicxml")))
-        let want = try Fixtures.json("complex/expected/\(score).expected-events.json") as! [String: Any]
+        try Self.matches("complex/scores/\(score).musicxml", "complex/expected/\(score).expected-events.json")
+    }
+
+    /// R8.4 shared tie ends: a hidden note or one drawn on the tie end's notehead is held, not struck.
+    @Test func sharedTieEndsAreHeldNotStruck() throws {
+        try Self.matches("complex/ties/shared-tie-ends.musicxml", "complex/ties/shared-tie-ends.expected-events.json")
+    }
+
+    private static func matches(_ path: String, _ expected: String) throws {
+        let score = path
+        let performance = try #require(try PerformanceScore.parse(Self.musicXML(path)))
+        let want = try Fixtures.json(expected) as! [String: Any]
         #expect(performance.tempo == (want["tempo"] as! NSNumber).doubleValue)
         let tempoMap = (want["tempoMap"] as! [[String: Any]]).map {
             TempoPoint(quarter: ($0["quarter"] as! NSNumber).doubleValue, bpm: ($0["bpm"] as! NSNumber).doubleValue)

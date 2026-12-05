@@ -93,7 +93,8 @@ struct PracticeSettingsCard: View {
         let metronome = settings.metronome ? String(localized: "Metronome on") : String(localized: "Metronome off")
         switch settings.mode {
         case .wait:
-            return String(localized: "Goal \(settings.goal)") + " · " + metronome
+            let chunks = settings.chunks ? String(localized: " · Chunks") : ""
+            return String(localized: "Goal \(settings.goal)") + chunks + " · " + metronome
         case .tempo:
             let tempo = settings.tempoPreset == nil ? "\(settings.tempoPercent) % · " : ""
             let ladder = settings.tempoLadder ? String(localized: " · Ladder") : ""
@@ -102,7 +103,8 @@ struct PracticeSettingsCard: View {
     }
 }
 
-/// More practice settings: the custom tempo for tempo mode, the goal for wait mode and the metronome for both.
+/// More practice settings: the custom tempo and tempo ladder for tempo mode, the goal and Practise in chunks for
+/// wait mode, and the metronome for both.
 struct PracticeMoreSettings: View {
     @Binding var settings: PracticeSettings
     let score: LoadedScore?
@@ -130,11 +132,24 @@ struct PracticeMoreSettings: View {
                             ? "Tempo mode counts in for one measure. The ladder starts at 60 % of the tempo and goes up a step after 2 clean passes, down after 2 with mistakes."
                             : "Tempo mode counts in for one measure.")
                 }
-                SwiftUI.Section("Wait mode") {
+                SwiftUI.Section {
                     Stepper(
                         "Goal: \(settings.goal) clean in a row", value: $settings.goal, in: PracticeSettings.goalRange
                     )
                     .accessibilityIdentifier("goalStepper")
+                    // R12: wait mode only; in tempo mode nothing about it is shown.
+                    if settings.mode == .wait {
+                        Toggle("Practise in chunks", isOn: chunks)
+                            .accessibilityIdentifier("chunksToggle")
+                    }
+                } header: {
+                    Text("Wait mode")
+                } footer: {
+                    if settings.chunking {
+                        Text(
+                            "Learns the section two measures at a time, joining each chunk to those before it. Each step needs \(min(2, settings.goal)) clean in a row; the whole section needs the goal."
+                        )
+                    }
                 }
                 SwiftUI.Section {
                     Toggle("Metronome", isOn: $settings.metronome)
@@ -155,6 +170,11 @@ struct PracticeMoreSettings: View {
             }
         }
         .presentationDetents([.medium, .large])
+    }
+
+    /// Practise in chunks goes through `setChunks`, which keeps it apart from Hands in turn (R12, R13).
+    private var chunks: Binding<Bool> {
+        Binding(get: { settings.chunks }, set: { settings.setChunks($0) })
     }
 }
 
