@@ -98,12 +98,13 @@ final class MetronomeUITests: XCTestCase {
         XCTAssertTrue(countIn.waitForExistence(timeout: 10), "tempo mode lost its count-in without sound")
         let firstBeat = countIn.label
         XCTAssertTrue(firstBeat.hasPrefix("Count-in "), firstBeat)
-        XCTAssertTrue(app.staticTexts["clickAudioError"].waitForExistence(timeout: 5), "no banner in tempo mode")
-        snapshot("73-click-audio-failure-tempo")
-        // One 4/4 bar at 40 beats per minute: a beat every 1.5 s.
+        // One 4/4 bar at 40 beats per minute: a beat every 1.5 s, so the whole count-in lasts 6 s. Check the next beat
+        // before anything slow (the banner wait, the snapshot) lets the count-in end.
         let nextBeat = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "label BEGINSWITH 'Count-in ' AND label != %@", firstBeat), object: countIn)
-        XCTAssertEqual(XCTWaiter.wait(for: [nextBeat], timeout: 10), .completed, "the count-in did not keep its beats")
+        XCTAssertEqual(XCTWaiter.wait(for: [nextBeat], timeout: 5), .completed, "the count-in did not keep its beats")
+        XCTAssertTrue(app.staticTexts["clickAudioError"].waitForExistence(timeout: 5), "no banner in tempo mode")
+        snapshot("73-click-audio-failure-tempo")
 
         // Wait mode with the metronome off needs no clicks: a new start clears the banner.
         app.goBack()
