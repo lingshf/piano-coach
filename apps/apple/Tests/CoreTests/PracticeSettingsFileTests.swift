@@ -83,3 +83,107 @@ struct PracticeSettingsFileTests {
         #expect(try PracticeSettingsFile(url: store.settingsURL(for: Profiles.defaultId)).load() == settings)
     }
 }
+
+/// A32 lifecycle rules (the two AN31 review findings): an edit made while the file is read is not overwritten by
+/// the late read, and a failed read is tried again with no write skipped silently.
+@MainActor
+@Suite("A32 practice settings ledger")
+struct PracticeSettingsLedgerTests {
+    /// Holds a read until it is opened.
+    actor Gate {
+        private var open = false
+        private var waiting: [CheckedContinuation<Void, Never>] = []
+        func wait() async {
+            if open { return }
+            await withCheckedContinuation { waiting.append($0) }
+        }
+        func release() {
+            open = true
+            for continuation in waiting { continuation.resume() }
+            waiting = []
+        }
+    }
+
+    /// What the fake file holds and how often it was read and written.
+    actor Disk {
+        var pieces: [String: PracticeSettings]
+        var reads = 0
+        var writes: [[String: PracticeSettings]] = []
+        var failReads: Int
+        init(_ pieces: [String: PracticeSettings], failReads: Int = 0) {
+            self.pieces = pieces
+            self.failReads = failReads
+        }
+        func read() throws -> [String: PracticeSettings] {
+            reads += 1
+            if failReads > 0 {
+                failReads -= 1
+                throw HistoryFileError.unreadable
+            }
+            return pieces
+        }
+        func write(_ value: [String: PracticeSettings]) {
+            pieces = value
+            writes.append(value)
+        }
+    }
+
+    private let saved = PracticeSettings(hands: .left, mode: .tempo, tempoPercent: 75, metronome: true)
+    private let edit = PracticeSettings(hands: .right, mode: .wait, goal: 5)
+
+    @Test func anEditDuringASlowReadIsNotOverwrittenByIt() async {
+        let disk = Disk(["twinkle": saved, "ode": saved])
+        let gate = Gate()
+        let ledger = PracticeSettingsLedger(
+            read: { _ in
+                await gate.wait()
+                return try await disk.read()
+            },
+            write: { _, pieces in await disk.write(pieces) })
+        let reading = Task { await ledger.load("mia") }
+        await Task.yield()
+        ledger.set(edit, profileId: "mia", scoreId: "twinkle")
+        #expect(ledger.settings(profileId: "mia", scoreId: "twinkle") == edit)
+        #expect(await disk.writes.isEmpty, "written before the file was read")
+
+        await gate.release()
+        await reading.value
+        await ledger.settle()
+        #expect(ledger.settings(profileId: "mia", scoreId: "twinkle") == edit, "the late read overwrote the edit")
+        #expect(ledger.settings(profileId: "mia", scoreId: "ode") == saved)
+        #expect(await disk.pieces == ["twinkle": edit, "ode": saved])
+        #expect(await disk.reads == 1)
+    }
+
+    @Test func aFailedReadIsTriedAgainAndTheEditsAreThenWritten() async {
+        let disk = Disk(["ode": saved], failReads: 2)
+        var problems: [PracticeSettingsLedger.Problem] = []
+        let ledger = PracticeSettingsLedger(
+            read: { _ in try await disk.read() }, write: { _, pieces in await disk.write(pieces) })
+        ledger.onProblem = { problems.append($0) }
+
+        await ledger.load("mia")
+        #expect(problems == [.unreadable])
+        #expect(ledger.settings(profileId: "mia", scoreId: "ode") == PracticeSettings())
+
+        // An edit while the file can't be read: kept, not written over the unread file, and said so again.
+        ledger.set(edit, profileId: "mia", scoreId: "twinkle")
+        await ledger.settle()
+        #expect(problems == [.unreadable, .unreadable])
+        #expect(await disk.writes.isEmpty)
+        #expect(ledger.settings(profileId: "mia", scoreId: "twinkle") == edit)
+
+        // The next try reads the file, keeps the edit and writes both.
+        await ledger.load("mia")
+        await ledger.settle()
+        #expect(await disk.reads == 3)
+        #expect(ledger.settings(profileId: "mia", scoreId: "ode") == saved)
+        #expect(await disk.pieces == ["twinkle": edit, "ode": saved])
+        #expect(problems.count == 2)
+
+        // Later edits are written at once.
+        ledger.set(saved, profileId: "mia", scoreId: "twinkle")
+        await ledger.settle()
+        #expect(await disk.pieces == ["twinkle": saved, "ode": saved])
+    }
+}

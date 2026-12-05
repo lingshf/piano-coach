@@ -33,7 +33,7 @@ final class ProfileModel {
         let store = ProfileStore(directory: directory, protect: HistoryModel.excludeFromBackup)
         self.store = store
         practiceSettings = PracticeSettingsStore { id in
-            PracticeSettingsFile(url: store.settingsURL(for: id), protect: HistoryModel.excludeFromBackup)
+            PracticeSettingsFile(url: store.settingsURL(for: id), protect: { try HistoryModel.excludeFromBackup($0) })
         }
         Task { await load() }
     }
@@ -69,7 +69,7 @@ final class ProfileModel {
         }
         loaded = true
         if profiles.count == 1 {
-            select(profiles[0].id)
+            await choose(profiles[0].id)
             seedLastPieceForUITests()
         } else {
             choosing = true
@@ -93,9 +93,16 @@ final class ProfileModel {
     }
 
     func select(_ id: String) {
-        guard let profile = profiles.first(where: { $0.id == id }) else { return }
+        Task { await choose(id) }
+    }
+
+    /// The profile becomes current once its practice settings have been read (or the read failed and will be
+    /// tried again), so no piece opens with the defaults and writes them over the saved settings.
+    private func choose(_ id: String) async {
+        guard profiles.contains(where: { $0.id == id }) else { return }
         if current?.id != id {
-            practiceSettings.load(id)
+            await practiceSettings.load(id)
+            guard current?.id != id, let profile = profiles.first(where: { $0.id == id }) else { return }
             current = profile
             history = history(for: id)
         }
@@ -130,7 +137,7 @@ final class ProfileModel {
     func delete(id: String) async throws {
         guard profiles.count > 1 else { throw ProfileError.lastProfile }
         if current?.id == id, let other = profiles.first(where: { $0.id != id }) {
-            select(other.id)
+            await choose(other.id)
         }
         if let writer = histories.removeValue(forKey: id) {
             await writer.retire()
