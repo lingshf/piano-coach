@@ -1562,7 +1562,8 @@ class AppCore(
                         val now = tempo.view.value ?: break
                         if (now.finished) break
                         val song = tempo.songTime() ?: break
-                        while (click < clicks.size && clicks[click].first <= song) {
+                        // Silent while paused (R14.4); the song clock is frozen, so clicks resume in place.
+                        while (!now.paused && click < clicks.size && clicks[click].first <= song) {
                             // A click more than a moment late (the app was busy) is skipped, not played late.
                             if (song - clicks[click].first < 60) click(accent = clicks[click].second)
                             click++

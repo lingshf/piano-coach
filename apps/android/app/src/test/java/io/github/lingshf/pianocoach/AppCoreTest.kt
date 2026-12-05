@@ -924,6 +924,27 @@ class AppCoreTest {
         }
 
     @Test
+    fun noClickSoundsWhilePausedEvenOneDueAsThePauseLands() =
+        runTest(UnconfinedTestDispatcher()) {
+            val synth = FakeSynth()
+            val h = tempoHarness(synth)
+            h.core.setMetronome(true)
+            h.core.startTempo()
+            val clicks = { synth.on.count { it == AppCore.CLICK || it == AppCore.CLICK_ACCENT } }
+            // Up to (not including) the ticker's tick at the first metronome click, then pause on it (R14.4).
+            advanceTimeBy(h.tempoView().countInBeats * h.tempoView().beatMs.toLong())
+            assertEquals(h.tempoView().countInBeats, clicks())
+            h.core.togglePause()
+            advanceTimeBy(5_000)
+            runCurrent()
+            assertEquals("silent while paused", h.tempoView().countInBeats, clicks())
+            h.core.togglePause()
+            advanceTimeBy(10)
+            runCurrent()
+            assertEquals("the due click sounds on resume", h.tempoView().countInBeats + 1, clicks())
+        }
+
+    @Test
     fun metronomeOffClicksOnlyTheCountIn() =
         runTest(UnconfinedTestDispatcher()) {
             val synth = FakeSynth()

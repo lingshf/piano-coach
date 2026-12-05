@@ -54,7 +54,9 @@ object Metronome {
         val i = measureAt(measures, events.first().quarter)
         if (i < 0) return 4
         val first = measures[i].length
-        val next = measures.getOrNull(i + 1)?.length
+        // Only a measure of the section's played range (R14.1) can stand in for a pickup.
+        val last = measureAt(measures, events.last().quarter)
+        val next = if (i + 1 <= last) measures[i + 1].length else null
         val length = if (next != null && first < next - EPS) next else first
         return quarters(length).coerceAtLeast(2)
     }
