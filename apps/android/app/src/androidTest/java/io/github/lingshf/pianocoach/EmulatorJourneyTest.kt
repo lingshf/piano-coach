@@ -44,6 +44,7 @@ import pianocoach.practice.Section
 import pianocoach.practice.TempoGrade
 import pianocoach.practice.TempoSession
 import pianocoach.score.ExpectedEvent
+import pianocoach.score.FingeringDisplay
 import java.io.File
 
 /**
@@ -248,7 +249,7 @@ class EmulatorJourneyTest {
     @Test
     fun verovioEngravesFingeringAndATappedNoteTakesAMark() {
         openTwinkle()
-        onUi { vm.core.setShowFingering(true) }
+        onUi { vm.core.setFingering(FingeringDisplay.ALL) }
         waitFor("fingering engraved") {
             vm.ui.value.pages
                 .any { "class=\"fing\"" in it.svg }

@@ -33,6 +33,7 @@ jobs:
       - name: Fixture tools (ruff, complex, fingering, practice fixtures regenerate without diff)
         working-directory: .
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           python -m pip install -q "ruff==0.17.*"
           python -m ruff format --check fixtures/tools
           python -m ruff check fixtures/tools
@@ -65,6 +66,7 @@ jobs:
       - name: OMR wrapper (ruff, unit tests with a fake Audiveris, round trip with the real one)
         working-directory: .
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           python -m ruff format --check --config fixtures/tools/ruff.toml tools/omr
           python -m ruff check --config fixtures/tools/ruff.toml tools/omr
           $env:AUDIVERIS = Join-Path $env:RUNNER_TEMP 'audiveris\Audiveris'
@@ -87,7 +89,9 @@ jobs:
         run: ./native/build-verovio.ps1
 
       - name: Format and analyzer gate (braces, style, recommended analyzers as errors)
+        # Every command must pass: pwsh otherwise only fails the step on the last one's exit code.
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           dotnet format tests/PianoCoach.Tests/PianoCoach.Tests.csproj --verify-no-changes --verbosity minimal
           dotnet format src/PianoCoach.App/PianoCoach.App.csproj --verify-no-changes --verbosity minimal
           dotnet build tests/PianoCoach.Tests -c Release

@@ -17,7 +17,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -40,7 +41,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
@@ -70,6 +71,7 @@ import pianocoach.practice.HistoryEntry
 import pianocoach.practice.PracticeDays
 import pianocoach.profile.Profile
 import pianocoach.profile.Profiles
+import pianocoach.score.FingeringDisplay
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -542,8 +544,8 @@ fun SettingsScreen(
     profiles: @Composable () -> Unit,
     onLicenses: () -> Unit,
     modifier: Modifier = Modifier,
-    showFingering: Boolean = true,
-    onShowFingering: (Boolean) -> Unit = {},
+    fingering: FingeringDisplay = FingeringDisplay.KEY_NOTES,
+    onFingering: (FingeringDisplay) -> Unit = {},
     developer: (@Composable () -> Unit)? = null,
 ) {
     Column(
@@ -557,21 +559,27 @@ fun SettingsScreen(
                 "Light or dark follows the system setting. Zoom the score with pinch or the zoom buttons while practising.",
                 style = MaterialTheme.typography.bodyMedium,
             )
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .toggleable(showFingering, role = Role.Switch, onValueChange = onShowFingering)
-                    .testTag("fingeringSwitch"),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("Fingering", style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        "Your fingers, else the score's, else suggested ones in grey. Tap a note while practising to set its finger.",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
+            Column(Modifier.selectableGroup()) {
+                Text("Display fingering", style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    "Your fingers and the score's are always shown; suggested ones are grey. Tap a note while practising to set its finger.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                for (choice in FingeringDisplay.entries) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .selectable(choice == fingering, role = Role.RadioButton, onClick = { onFingering(choice) })
+                            .testTag("fingering-${choice.name}"),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = choice == fingering, onClick = null)
+                        Column(Modifier.padding(start = 8.dp)) {
+                            Text(choice.label, style = MaterialTheme.typography.bodyMedium)
+                            Text(choice.hint, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
                 }
-                Switch(checked = showFingering, onCheckedChange = null)
             }
         }
         SettingsSection("About") {
@@ -582,3 +590,20 @@ fun SettingsScreen(
         developer?.let { SettingsSection("Simulated piano (debug builds)") { it() } }
     }
 }
+
+/** How a [FingeringDisplay] choice is named in Settings and the practice menu. */
+val FingeringDisplay.label: String
+    get() =
+        when (this) {
+            FingeringDisplay.OFF -> "Off"
+            FingeringDisplay.KEY_NOTES -> "Key notes"
+            FingeringDisplay.ALL -> "All"
+        }
+
+private val FingeringDisplay.hint: String
+    get() =
+        when (this) {
+            FingeringDisplay.OFF -> "No fingering"
+            FingeringDisplay.KEY_NOTES -> "Suggestions at phrase starts, after rests and where the hand moves"
+            FingeringDisplay.ALL -> "A suggestion on every note"
+        }
