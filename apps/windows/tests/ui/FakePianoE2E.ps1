@@ -404,11 +404,23 @@ try {
     Wait-Until { (Text 'DeviceStatus') -eq 'Connected: Fake piano (test). The demo plays on the piano.' } 15 'connected' | Out-Null
     Wait-Until { (Text 'MidiActivity') -like 'Receiving:*' } 15 'notes arriving' | Out-Null
     Shot '1-practising'
+    # A pause mid-pass holds the fake piano (closed loop): without it the piano plays on while notes are ignored and the
+    # rest of the run is wrong notes (the native Clair de lune stall). The log names what paused it.
+    Go-Page 'Practice'
+    $midPass = Wait-Until { $t = Text 'ProgressText'; if ($t -like 'Pass 2*') { $t } } 60 'the second pass'
+    (Find 'PauseButton').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    Wait-Until { if ((Find-Once 'PauseButton').Current.Name -eq 'Resume') { $true } } 10 'the practice to pause' | Out-Null
+    Start-Sleep -Seconds 3
+    (Find 'PauseButton').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    Wait-Until { if ((Find-Once 'PauseButton').Current.Name -eq 'Pause') { $true } } 10 'the practice to resume' | Out-Null
+    Go-Page 'Settings'
     Wait-Until { (Text 'ProgressText') -like 'Finished*' } 180 'the goal to be reached' | Out-Null
     $report = Text 'ReportText'
     Check ($report -match 'goal reached') "report shows the goal reached`n$report"
     Check ($report -match 'pass 1: 1 wrong note') 'report shows the wrong note in pass 1'
     Check ($report -match 'Wrong\s+1\b') 'exactly one wrong note'
+    $pauseLog = Get-ChildItem (Join-Path $historyDir 'logs') -Filter 'app-*.log' | Get-Content -Raw
+    Check ($pauseLog -match 'Practice paused: Pause button' -and $pauseLog -match 'Practice resumed: Pause button') "a pause in $midPass held the fake piano (no extra wrong notes) and the log names it"
     $wait = Wait-Until { (History-Items) | Where-Object { $_ -like '* · Wait · goal reached*1 wrong*' } } 15 'the finished session in the history'
     Check ($true) "the finished wait session is in the history list: $wait"
     Shot '2-goal-reached'
