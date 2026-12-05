@@ -356,6 +356,7 @@ $env:PIANOCOACH_SCORES_DIR = $scores
 # Practice history likewise goes to this run's folder (PIANOCOACH_HISTORY_DIR, test mode only).
 $historyDir = Join-Path $work 'history'
 $env:PIANOCOACH_HISTORY_DIR = $historyDir
+$env:PIANOCOACH_SLOW_LOAD = 'satie-gymnopedie' # every load of this piece is held 5 s, so the E2E can act during a load
 # A stand-in for a checkout of the private lingshf/scores repo (PIANOCOACH_PRIVATE_SCORES): one piece, read in place.
 $private = Join-Path $work 'private-scores'
 New-Item -ItemType Directory -Force (Join-Path $private 'scores') | Out-Null
@@ -1073,10 +1074,20 @@ try {
     Click 'DetailStart'
     Wait-Until { Find-Once 'ScoreAttribution' } 30 'practice again from the detail page' | Out-Null
     Shot '7c-library-piece' 1000
+    $slow = (Find 'ScoreBox').GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection()[0].Current.Name
     Select-Item 'ScoreBox' $current
     Wait-Until { -not (Text 'ScoreAttribution') } 60 'the attribution to go with the piece' | Out-Null
     Wait-Until { (Text 'ProgressText') -like 'Pass 1*' } 30 "'$current' to load again" | Out-Null
-
+    # W33: while a piece loads, none of its settings can be changed, so the settings it opens with never overwrite an edit.
+    Select-Item 'ScoreBox' $slow
+    $open = @('HandsBox', 'ModeBox', 'GoalBox', 'MetronomeCheck', 'ChunksCheck', 'HandsInTurnCheck' | Where-Object { (Find-Once $_).Current.IsEnabled })
+    $loading = Text 'ProgressText'
+    Check ($open.Count -eq 0 -and $loading -like 'Loading *') "no practice setting can change while a piece loads (enabled: $($open -join ', '); $loading)"
+    Wait-Until { Text 'ScoreAttribution' } 60 'the slow piece to load' | Out-Null
+    Check ((Find 'MetronomeCheck').Current.IsEnabled) 'the settings can change again once it has loaded'
+    Select-Item 'ScoreBox' $current
+    Wait-Until { -not (Text 'ScoreAttribution') } 60 'the attribution to go with the piece' | Out-Null
+    Wait-Until { (Text 'ProgressText') -like 'Pass 1*' } 30 "'$current' to load again" | Out-Null
     # 7. Tempo mode at 80%: the fake piano plays in time with one early, one late and one missed event and one wrong note.
     Select-Item 'ModeBox' 'Tempo'
     $tempoBox = Wait-Until { Find 'TempoBox' } 15 'the Tempo % box'

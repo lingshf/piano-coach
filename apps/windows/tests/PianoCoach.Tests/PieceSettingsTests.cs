@@ -96,4 +96,31 @@ public sealed class PieceSettingsTests : IDisposable
         Assert.Equal(Defaults, next.For("anna", "b"));
         Assert.Null(next.For("ben", "a"));
     }
+
+    [Fact]
+    public void AFailedReadIsTriedAgainAndWaitingChangesAreWrittenByTheNextRead()
+    {
+        new PieceSettingsStore(FilePath).Remember("ben", "a", Defaults with { Hands = "Left" });
+        var store = new PieceSettingsStore(FilePath);
+        using (new FileStream(FilePath, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Assert.Null(store.For("ben", "a"));
+            Assert.NotNull(store.LastError);
+        }
+
+        Assert.Equal("Left", store.For("ben", "a")!.Hands);
+
+        using (new FileStream(FilePath, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Assert.False(store.Remember("anna", "a", Defaults with { Hands = "Right" }));
+            Assert.True(store.NewSaveFailure);
+            Assert.NotNull(store.LastError);
+        }
+
+        Assert.Equal("Left", store.For("ben", "a")!.Hands); // no further change: the read writes what was waiting
+        Assert.Null(store.LastError);
+        Assert.Equal("Right", new PieceSettingsStore(FilePath).For("anna", "a")!.Hands);
+        Assert.True(store.Remember("anna", "b", Defaults));
+        Assert.False(store.NewSaveFailure);
+    }
 }

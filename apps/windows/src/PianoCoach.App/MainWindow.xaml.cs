@@ -580,6 +580,7 @@ public sealed partial class MainWindow : Window
                 var xml = await Task.Run(() => entry.Piece.Source == "private"
                     ? ScoreImport.MusicXml(File.ReadAllBytes(entry.Path)) : File.ReadAllText(entry.Path));
                 var doc = await LoadWithFingeringAsync(loader, entry, xml);
+                if (SlowLoad(entry)) { await Task.Delay(5000); }
                 return doc.Timeline.ExpectedEvents(Hands.Both).Any() ? doc : throw new FormatException("The score has no notes to practise.");
             });
             SetLoading(_selection.Loading);
@@ -650,10 +651,19 @@ public sealed partial class MainWindow : Window
         RefreshRecordsHotspots();
     }
 
-    /// <summary>While another score loads, notes are not graded and practice settings cannot change.</summary>
+    /// <summary>In test mode PIANOCOACH_SLOW_LOAD holds the load of a score whose file name contains it for 5 s (E2E: settings during a load).</summary>
+    private static bool SlowLoad(ScoreEntry entry) =>
+        MidiInputService.FakePianoEnabled && Environment.GetEnvironmentVariable("PIANOCOACH_SLOW_LOAD") is { Length: > 0 } part
+        && Path.GetFileName(entry.Path).Contains(part, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// While another score loads, notes are not graded and practice settings cannot change: the loaded piece's own settings
+    /// (W33) replace the card, so an edit now would be lost.
+    /// </summary>
     private void SetLoading(bool loading)
     {
-        foreach (var control in new Control[] { HandsBox, SectionCheck, FromBox, FromPassBox, ToBox, GoalBox, RestartButton, DemoButton, ModeBox, TempoBox })
+        foreach (var control in new Control[] { HandsBox, SectionCheck, FromBox, FromPassBox, ToBox, GoalBox, RestartButton, DemoButton, ModeBox, TempoBox,
+            MetronomeCheck, LadderCheck, ChunksCheck, HandsInTurnCheck })
         {
             control.IsEnabled = !loading;
         }

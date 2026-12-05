@@ -38,8 +38,8 @@ public sealed record PieceSettings(
 
 /// <summary>
 /// Every profile's settings for every piece in one small JSON file, read and written on the UI thread like the zoom.
-/// A file that cannot be read now (locked, no access) is never overwritten: changes stay in memory and are merged in once it
-/// can be read. A file that is not a settings file is set aside as <c>.unreadable</c> before a new one is written; a
+/// A file that cannot be read now (locked, no access) is never overwritten: changes stay in memory and are merged in by the
+/// next read or change that can reach it. A file that is not a settings file is set aside as <c>.unreadable</c> before a new one is written; a
 /// single invalid entry in it is dropped. Writes go to a temporary file that then replaces the old one.
 /// </summary>
 public sealed class PieceSettingsStore(string path)
@@ -77,7 +77,12 @@ public sealed class PieceSettingsStore(string path)
             return null;
         }
 
-        TryLoad();
+        // A read that failed before is tried again; once it works, changes still waiting are written too.
+        if (TryLoad() && (_pending.Count > 0 || _forgotten.Count > 0))
+        {
+            Save();
+        }
+
         return _saved?.GetValueOrDefault(profileId)?.GetValueOrDefault(scoreId);
     }
 
