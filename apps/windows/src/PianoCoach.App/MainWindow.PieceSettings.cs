@@ -5,7 +5,7 @@ using PianoCoach.Practice;
 namespace PianoCoach.App;
 
 /// <summary>
-/// W33 (R10.8, R14.7): each profile's practice settings per piece, saved to piece-settings.json and put back on the
+/// W33 (R10.8, R14.7): each profile's practice settings per piece (not the mode or goal, which stay global), saved to piece-settings.json and put back on the
 /// settings card when the piece opens or the profile changes. A piece without saved settings starts from the defaults.
 /// </summary>
 public sealed partial class MainWindow
@@ -27,8 +27,6 @@ public sealed partial class MainWindow
             from,
             Whole(FromPassBox, 1),
             Math.Max(from, Whole(ToBox, from)),
-            TempoMode ? "Tempo" : "Wait",
-            Math.Clamp(Whole(GoalBox, PracticeSession.DefaultGoal), 1, 100),
             Math.Clamp(Whole(TempoBox, 100), PieceSettings.MinTempo, PieceSettings.MaxTempo),
             MetronomeCheck.IsChecked == true,
             LadderCheck.IsChecked == true,
@@ -65,15 +63,12 @@ public sealed partial class MainWindow
         var saved = _profile is { } p && PieceSettingsKey is { } key ? PieceSettingsStore.For(p.Id, key) : null;
         var first = (int)FromBox.Minimum;
         var last = (int)ToBox.Maximum;
-        var s = saved ?? new PieceSettings("Both", false, Math.Max(first, 1), 1, last, "Wait", PracticeSession.DefaultGoal, 100,
-            false, false, false, false);
+        var s = saved ?? new PieceSettings("Both", false, Math.Max(first, 1), 1, last, 100, false, false, false, false);
         var wasBatch = _batchSettings;
         _batchSettings = true;
         try
         {
             HandsBox.SelectedIndex = s.Hands switch { "Right" => 1, "Left" => 2, _ => 0 };
-            ModeBox.SelectedIndex = s.Mode == "Tempo" ? 1 : 0;
-            GoalBox.Value = s.Goal;
             TempoBox.Value = s.TempoPercent;
             var from = Math.Clamp(s.From, first, last);
             FromBox.Value = from;

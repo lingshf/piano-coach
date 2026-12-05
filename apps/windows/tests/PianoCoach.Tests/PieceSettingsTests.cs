@@ -5,7 +5,7 @@ namespace PianoCoach.Tests;
 /// <summary>W33 (R10.8, R14.7, D11): each profile's practice settings per piece, kept across launches.</summary>
 public sealed class PieceSettingsTests : IDisposable
 {
-    private static readonly PieceSettings Defaults = new("Both", false, 1, 1, 32, "Wait", 3, 100, false, false, false, false);
+    private static readonly PieceSettings Defaults = new("Both", false, 1, 1, 32, 100, false, false, false, false);
 
     private readonly string _dir = Directory.CreateTempSubdirectory("pianocoach-settings-").FullName;
 
@@ -16,7 +16,7 @@ public sealed class PieceSettingsTests : IDisposable
     [Fact]
     public void SettingsAreKeptPerProfileAndPieceAcrossARestart()
     {
-        var practised = new PieceSettings("Left", true, 7, 2, 12, "Tempo", 5, 85, true, true, false, false);
+        var practised = new PieceSettings("Left", true, 7, 2, 12, 85, true, true, false, false);
         var inTurn = Defaults with { SectionOn = true, From = 0, To = 4, Chunks = false, HandsInTurn = true };
         var first = new PieceSettingsStore(FilePath);
         Assert.True(first.Remember("anna", "bundled:minuet", practised));
@@ -61,7 +61,7 @@ public sealed class PieceSettingsTests : IDisposable
     {
         var good = PieceSettingsStore.Encode(new Dictionary<string, Dictionary<string, PieceSettings>>
         {
-            ["anna"] = new() { ["a"] = Defaults, ["b"] = Defaults with { Goal = 0 } },
+            ["anna"] = new() { ["a"] = Defaults, ["b"] = Defaults with { TempoPercent = 0 } },
         });
         Assert.True(PieceSettingsStore.TryDecode(good, out var decoded));
         Assert.Equal(Defaults, decoded["anna"]["a"]);

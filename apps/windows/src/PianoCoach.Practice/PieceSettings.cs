@@ -5,8 +5,9 @@ namespace PianoCoach.Practice;
 
 /// <summary>
 /// A piece's practice settings for one profile (W33; R10.8, R14.7): what the practice settings card shows when the piece
-/// opens. <see cref="Hands"/> is "Both", "Right" or "Left"; <see cref="Mode"/> is "Wait" or "Tempo". The section's
-/// measures are kept even while <see cref="SectionOn"/> is off, as the card keeps them.
+/// opens. <see cref="Hands"/> is "Both", "Right" or "Left". The section's measures are kept even while
+/// <see cref="SectionOn"/> is off, as the card keeps them. The practice mode and the goal are not kept per piece: they stay
+/// as the user last set them, for every piece (as Android AN31).
 /// </summary>
 public sealed record PieceSettings(
     string Hands,
@@ -14,8 +15,6 @@ public sealed record PieceSettings(
     int From,
     int FromPass,
     int To,
-    string Mode,
-    int Goal,
     int TempoPercent,
     bool Metronome,
     bool Ladder,
@@ -26,13 +25,13 @@ public sealed record PieceSettings(
     public const int MaxTempo = 120;
 
     /// <summary>
-    /// Settings the card can show: known hands and mode, a section from measure 0 (a pickup, R10.7) with from ≤ to,
-    /// goal 1–100, tempo 50–120 %, and never chunks with hands in turn (R13).
+    /// Settings the card can show: known hands, a section from measure 0 (a pickup, R10.7) with from ≤ to,
+    /// tempo 50–120 %, and never chunks with hands in turn (R13).
     /// </summary>
     public bool IsValid =>
-        Hands is "Both" or "Right" or "Left" && Mode is "Wait" or "Tempo"
+        Hands is "Both" or "Right" or "Left"
         && From >= 0 && To >= From && FromPass >= 1
-        && Goal is >= 1 and <= 100 && TempoPercent is >= MinTempo and <= MaxTempo
+        && TempoPercent is >= MinTempo and <= MaxTempo
         && !(Chunks && HandsInTurn);
 }
 

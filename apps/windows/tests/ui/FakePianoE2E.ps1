@@ -701,7 +701,7 @@ try {
     Check ($after -like 'Pass 1 in progress · clean streak 0/2*' -and $after -like "*$where*") "the pass keeps its place ($where) with the new goal: $after"
     # W33: once a run has started, its settings are never replaced by saved ones; the ones in use are saved for the piece.
     $kept = @((Get-Content (Join-Path $historyDir 'piece-settings.json') -Raw | ConvertFrom-Json).profiles.PSObject.Properties.Value |
-        ForEach-Object { $_.PSObject.Properties.Value } | Where-Object { $_.hands -eq 'Right' -and $_.goal -eq 2 })
+        ForEach-Object { $_.PSObject.Properties.Value } | Where-Object { $_.hands -eq 'Right' })
     $card = (Find 'GoalBox').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern).Current.Value
     Check ($kept.Count -ge 1 -and $card -eq 2 -and (Text 'ProgressText') -like "Pass 1 in progress*$where*") "the settings changed during a run stay, are saved for the piece ($($kept.Count)) and the run goes on"
     (Find 'GoalBox').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern).SetValue(1)
@@ -1175,12 +1175,15 @@ try {
     Wait-Until { (History-Items).Count } 30 'the history after a restart' | Out-Null
     $kept = History-Items
     Check ($kept.Count -eq 4 -and @($kept | Where-Object { $_ -like '* · Wait · *' }).Count -eq 2 -and @($kept | Where-Object { $_ -like '* · Wait, in chunks · *' }).Count -eq 1 -and @($kept | Where-Object { $_ -like '* · Wait, hands in turn · *' }).Count -eq 1) "after a restart the history still holds the four wait sessions: $kept"
-    # W33 (R10.8, R14.7): the piece opens after a restart with this profile's last settings for it (tempo mode at 80 %).
+    # W33 (R10.8, R14.7): after a restart the piece opens with this profile's last settings for it (tempo 80 %); the
+    # practice mode is not one of them (it stays global, as Android AN31), so the piece opens in wait mode.
     $pieces = (Get-Content (Join-Path $historyDir 'piece-settings.json') -Raw | ConvertFrom-Json).profiles.PSObject.Properties.Value
-    Check (@($pieces | ForEach-Object { $_.PSObject.Properties.Value } | Where-Object { $_.mode -eq 'Tempo' -and $_.tempoPercent -eq 80 }).Count -ge 1) 'the piece settings are saved in piece-settings.json'
-    $reopened = Wait-Until { $t = Text 'ProgressText'; if ($t -like 'Tempo*(80% of*ready*') { $t } } 30 'the piece to open with its saved settings'
-    Check ([bool]$reopened) "after a restart the piece opens with its saved settings: $reopened"
-    # The steps below practise in wait mode (with a goal), so Me goes back to it; that is saved for the piece too.
+    $saved = @($pieces | ForEach-Object { $_.PSObject.Properties.Value } | Where-Object { $_.tempoPercent -eq 80 })
+    Check ($saved.Count -ge 1 -and -not ($saved[0].PSObject.Properties.Name -match '^(mode|goal)$')) 'the piece settings (without mode or goal) are saved in piece-settings.json'
+    $reopened = Wait-Until { $t = Text 'ProgressText'; if ($t -like 'Pass 1*') { $t } } 30 'the piece to open in wait mode'
+    Select-Item 'ModeBox' 'Tempo'
+    $tempoAgain = Wait-Until { $t = Text 'ProgressText'; if ($t -like 'Tempo*(80% of*ready*') { $t } } 15 'the saved tempo % in tempo mode'
+    Check ([bool]$tempoAgain) "after a restart the piece opens in wait mode ($reopened) with its saved tempo: $tempoAgain"
     Select-Item 'ModeBox' 'Wait'
     Wait-Until { (Text 'ProgressText') -notlike 'Tempo*' } 15 'wait mode again' | Out-Null
     Click 'ClearHistoryButton'
