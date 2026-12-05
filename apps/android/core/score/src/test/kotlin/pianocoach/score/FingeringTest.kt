@@ -104,6 +104,23 @@ class FingeringTest {
     }
 
     @Test
+    fun aSharedOuterLetterPutsTheKeyNumberOnTheHigherPitchForTheRightAndTheLowerForTheLeft() {
+        // docs/fingering.md outer note: C4 and C#4 share the outer letter; MIDI pitch breaks the tie.
+        val note = { step: String, alter: Int, octave: Int, staff: Int, chord: Boolean ->
+            "<note>${if (chord) "<chord/>" else ""}<pitch><step>$step</step>${if (alter != 0) "<alter>$alter</alter>" else ""}" +
+                "<octave>$octave</octave></pitch><duration>4</duration><staff>$staff</staff></note>"
+        }
+        val xml =
+            """<score-partwise><part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list>
+                <part id="P1"><measure number="1"><attributes><divisions>1</divisions><staves>2</staves></attributes>
+                ${note("A", 0, 3, 1, false)}${note("C", 0, 4, 1, true)}${note("C", 1, 4, 1, true)}
+                <backup><duration>4</duration></backup>
+                ${note("C", 1, 3, 2, false)}${note("C", 0, 3, 2, true)}${note("E", 0, 3, 2, true)}
+                </measure></part></score-partwise>"""
+        assertEquals(listOf("C#4", "C3"), Fingering.keySuggestions(xml).map { it.pitch })
+    }
+
+    @Test
     fun turnedOffNoFingeringIsLeftAndNoteAndMeasureIdsStayTheSame() {
         val on = Fingering.decorate(PIECE, emptyMap(), show = true)
         val off = Fingering.decorate(PIECE, emptyMap(), show = false)
