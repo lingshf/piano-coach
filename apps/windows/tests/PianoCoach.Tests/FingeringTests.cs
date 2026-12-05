@@ -118,6 +118,22 @@ public sealed class FingeringTests
     }
 
     [Fact]
+    public void KeyNotesAlsoStartAtASlurAndRestsGraceAndCueNotesAreSilent()
+    {
+        // C4 D4 E4 F4 lie in one hand position; the slur starting on E4 makes it a phrase start.
+        var slur = Measures(N("C", 4) + N("D", 4) + N("E", 4, extra: "<notations><slur type=\"start\"/></notations>") + N("F", 4));
+        Assert.Equal(["1", null, "3", null], Shown(Fingering.Decorate(slur, null, FingeringDisplay.KeyNotes)));
+
+        // E4 follows a cue note and F4 a rest and a grace note: none of them sounds, so both start again.
+        var silent = Measures(N("C", 4)
+            + "<note><cue/><pitch><step>D</step><octave>4</octave></pitch><duration>1</duration><staff>1</staff></note>"
+            + N("E", 4) + "<note><rest/><duration>1</duration><staff>1</staff></note>"
+            + "</measure><measure number=\"2\">"
+            + "<note><grace/><pitch><step>G</step><octave>4</octave></pitch><staff>1</staff></note>" + N("F", 4));
+        Assert.Equal(["1", null, "3", null, null, "4"], Shown(Fingering.Decorate(silent, null, FingeringDisplay.KeyNotes)));
+    }
+
+    [Fact]
     public void TheScoresAndTheUsersFingersShowOnEveryNoteAndOnlyOnce()
     {
         // The score fingers the second note twice (a substitution written as two marks); the user marks the third.

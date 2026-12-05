@@ -197,7 +197,10 @@ public static class Fingering
                                 : clefF ? FingerHand.Left : FingerHand.Right;
                             var info = new NoteInfo(el, index[el], PitchName(pitch), hand, Diatonic(pitch), IsFingerable(el));
                             all.Add(info);
-                            ends[hand].Add((onset, el.Element("grace") is null ? onset + Duration(el) : onset));
+                            if (el.Element("grace") is null && el.Element("cue") is null)
+                            {
+                                ends[hand].Add((onset, onset + Duration(el)));
+                            }
                             if (info.Fingerable)
                             {
                                 var byOnset = events[hand];
@@ -226,16 +229,15 @@ public static class Fingering
         return all;
     }
 
-    // Key notes of one hand: its first note, the first after a rest (nothing sounding in the hand), and where the hand's
-    // position (where its thumb sits) changes: a thumb under, a crossover, a shift. One note per chord: the top of the right
-    // hand, the bottom of the left.
+    // docs/fingering.md, Key notes. Over a hand's events that have a suggestion: its first, one where a slur starts, the first
+    // after a rest (nothing of the hand sounding; rests, grace and cue notes are silent) and where the thumb position changes
+    // (a thumb under, a crossover, a shift). One note per event: the top of the right hand, the bottom of the left.
     private static void MarkKeyNotes(int sign, SortedDictionary<long, List<NoteInfo>> byOnset, List<(long Onset, long End)> notes)
     {
         notes.Sort((a, b) => a.Onset.CompareTo(b.Onset));
         var next = 0;
         long sounding = long.MinValue;
         int? thumb = null;
-        var first = true;
         foreach (var (onset, ev) in byOnset)
         {
             for (; next < notes.Count && notes[next].Onset < onset; next++)
@@ -243,16 +245,21 @@ public static class Fingering
                 sounding = Math.Max(sounding, notes[next].End);
             }
 
-            var afterRest = !first && sounding < onset;
-            var lead = ev.MaxBy(n => sign * n.Diatonic)!;
-            int? position = lead.Suggested > 0 ? (sign * lead.Diatonic) - (lead.Suggested - 1) : null;
-            if (first || afterRest || position is null || position != thumb)
+            var suggested = ev.Where(n => n.Suggested > 0).ToList();
+            if (suggested.Count == 0)
             {
-                lead.Key = true;
+                continue;
+            }
+
+            var thumbEnd = suggested.MinBy(n => sign * n.Diatonic)!;
+            var position = (sign * thumbEnd.Diatonic) - (thumbEnd.Suggested - 1);
+            var slur = ev.Any(n => n.Note.Element("notations")?.Elements("slur").Any(s => (string?)s.Attribute("type") == "start") == true);
+            if (thumb is null || slur || sounding < onset || position != thumb)
+            {
+                suggested.MaxBy(n => sign * n.Diatonic)!.Key = true;
             }
 
             thumb = position;
-            first = false;
         }
     }
 
