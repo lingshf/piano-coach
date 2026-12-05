@@ -243,3 +243,11 @@ public struct MeasureErrors: Sendable, Equatable {
     public var measure: Int
     public var errors: Int
 }
+
+/// Saved as `{measure, count}`, the form of a history entry's `measureMistakes` (R10.2).
+extension MeasureErrors: Codable {
+    private enum CodingKeys: String, CodingKey {
+        case measure
+        case errors = "count"
+    }
+}

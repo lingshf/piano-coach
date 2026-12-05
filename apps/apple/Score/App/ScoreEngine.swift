@@ -33,6 +33,12 @@ struct LoadedScore: Sendable {
         let numbers = mei.measureNumberByID.values
         return (numbers.min() ?? 1)...(numbers.max() ?? 1)
     }
+
+    /// The MEI ids of every measure whose written number is in `numbers`.
+    func measureIDs(numbered numbers: Set<Int>) -> Set<String> {
+        guard !numbers.isEmpty else { return [] }
+        return Set(mei.measureNumberByID.filter { numbers.contains($0.value) }.keys)
+    }
 }
 
 enum ScoreLoadError: LocalizedError {

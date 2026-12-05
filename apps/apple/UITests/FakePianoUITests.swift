@@ -625,6 +625,42 @@ final class FakePianoUITests: XCTestCase {
         XCTAssertEqual(summary.label, "Right · Wait · m. 1–2")
     }
 
+    /// History's mistake hotspots (R10.3, R10.7): a saved session's wrong note shows under Most mistakes on the
+    /// piece detail, and Practise these measures starts pass 1 on that range with the piece's hands.
+    func testPieceDetailShowsSavedMistakesAndPractisesThem() {
+        continueAfterFailure = false
+        app = XCUIApplication()
+        app.launchArguments = ["-fakePiano", "YES", "-uiTestFreshData", "YES"]
+        app.launch()
+
+        app.openPiece("C Major Scale")
+        connectOnDetail()
+        tapOnDetail(app.buttons["Right"])
+        app.startFromDetail()
+        XCTAssertTrue(progress("Pass 1 · Clean 0/3").waitForExistence(timeout: 10))
+        // The wrong note comes before the second event, in measure 1; ending after the pass saves the session.
+        playFromMenu("Play this piece (1 wrong note)")
+        XCTAssertTrue(progress("Pass 2 · Clean 0/3").waitForExistence(timeout: 30))
+        endPractice()
+        tap(app.buttons["reportBack"])
+        XCTAssertTrue(app.buttons["detailStart"].waitForExistence(timeout: 10), "Back did not return to the detail")
+
+        let mistake = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier == 'historyMostMistakes' AND label == 'Measure 1: 1 wrong'")
+        ).firstMatch
+        app.reveal(mistake)
+        XCTAssertTrue(mistake.waitForExistence(timeout: 10), "the detail's Most mistakes lacks m. 1")
+        let practise = app.buttons["historyPractiseMeasures"]
+        app.reveal(practise)
+        XCTAssertTrue(practise.label.contains("m. 1–2"), practise.label)
+        snapshot("51-detail-most-mistakes")
+
+        tap(practise)
+        XCTAssertTrue(progress("Pass 1 · Clean 0/3").waitForExistence(timeout: 15), "no session on the range")
+        let chip = app.buttons["settingsChip"]
+        XCTAssertTrue(chip.label.contains("m. 1–2"), chip.label)
+    }
+
     /// Practice history (R4.4): a finished wait-mode session is listed with its score, mode and results,
     /// and deleting it removes it.
     func testHistoryKeepsAFinishedSessionUntilDeleted() {
