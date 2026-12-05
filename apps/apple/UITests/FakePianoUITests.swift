@@ -598,6 +598,8 @@ final class FakePianoUITests: XCTestCase {
         tap(app.buttons["Pause"])
         playFromMenu("Play this piece in time")
         XCTAssertTrue(ladderStatus("Pass 3 · 70 % · step 2 of 5", timeout: 60), status.label)
+        // Pause at once: pass 3 is short and would otherwise finish (all missed) before End.
+        tap(app.buttons["Pause"])
         snapshot("51-tempo-ladder")
 
         endPractice()
@@ -607,14 +609,7 @@ final class FakePianoUITests: XCTestCase {
         XCTAssertEqual(summary.label, "Reached 60 % of 100 %")
         snapshot("52-tempo-ladder-report")
         // The report counts both finished passes together (4 events each); the pass ended early is not counted.
-        let played = textContaining("8 of 8")
-        // The Details rows sit below the summary and may need the list scrolled up to exist.
-        for _ in 0..<4 where !played.exists {
-            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
-            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -200)))
-        }
-        let texts = app.staticTexts.allElementsBoundByIndex.map(\.label).filter { !$0.isEmpty }.prefix(20)
-        XCTAssertTrue(played.waitForExistence(timeout: 5), "Events played is not 8 of 8: \(Array(texts))")
+        assertReportRow("Events played", "8 of 8")
     }
 
     private func ladderStatus(_ prefix: String, timeout: TimeInterval = 10) -> Bool {
