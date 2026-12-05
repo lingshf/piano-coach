@@ -146,7 +146,8 @@ precedence: your own mark, the score's `<fingering>`, or a suggestion from the s
 
 - **Display fingering** (Settings › Display, or the practice ⋯ menu) is **Off**, **Key notes**
   (default) or **All**. Your marks and the score's own fingering show unless it is Off. With Key
-  notes a grey suggestion is drawn only at the hand's first note, the first note after a rest or at
+  notes a grey suggestion is drawn only at the hand's first note, the first note after a rest (a
+  gap in that hand; unplayed cue notes count as silence) or at
   a slur start, and where the hand position moves (thumb-under, crossover, shift). A chord gets
   one number, on its outer note. All puts a suggestion on every note. The earlier on/off switch
   reads as Off, or Key notes when it was on.

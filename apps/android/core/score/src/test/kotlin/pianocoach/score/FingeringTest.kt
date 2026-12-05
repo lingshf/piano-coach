@@ -73,6 +73,21 @@ class FingeringTest {
     }
 
     @Test
+    fun anUnplayedCueNoteDoesNotFillTheHandsRest() {
+        fun score(middle: String) =
+            """<score-partwise><part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list>
+                <part id="P1"><measure number="1"><attributes><divisions>1</divisions></attributes>
+                <note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration></note>
+                $middle
+                <note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration></note>
+                </measure></part></score-partwise>"""
+        val rest = score("<note><rest/><duration>2</duration></note>")
+        val cue = score("<note><cue/><pitch><step>G</step><octave>4</octave></pitch><duration>2</duration></note>")
+        assertEquals(listOf(0, 2), Fingering.keySuggestions(rest).map { it.index })
+        assertEquals(listOf(0, 2), Fingering.keySuggestions(cue).map { it.index })
+    }
+
+    @Test
     fun turnedOffNoFingeringIsLeftAndNoteAndMeasureIdsStayTheSame() {
         val on = Fingering.decorate(PIECE, emptyMap(), show = true)
         val off = Fingering.decorate(PIECE, emptyMap(), show = false)
