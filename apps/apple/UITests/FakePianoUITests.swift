@@ -549,6 +549,140 @@ final class FakePianoUITests: XCTestCase {
         assertReportRow("Missed", "0")
     }
 
+    /// Tempo ladder (R11): turned on under More in tempo mode, it starts at 60 % of the tempo, goes up a step after
+    /// two clean passes, and the report says how far up it got.
+    func testTempoLadderWithFakePiano() {
+        continueAfterFailure = false
+        app = XCUIApplication()
+        app.launchArguments = ["-fakePiano", "YES", "-uiTestFreshData", "YES"]
+        app.launch()
+
+        app.openPiece("C Major Scale")
+        connectOnDetail()
+        tapOnDetail(app.buttons["Right"])
+        tapOnDetail(app.buttons["Tempo"])
+        // One measure keeps each pass short (a count-in and four quarters at 48 bpm).
+        let section = app.buttons["detailSection"]
+        app.reveal(section)
+        let loaded = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: section)
+        XCTAssertEqual(XCTWaiter.wait(for: [loaded], timeout: 60), .completed, "the score did not load")
+        tap(section)
+        let from = app.steppers.matching(NSPredicate(format: "label BEGINSWITH 'From measure'")).firstMatch
+        XCTAssertTrue(from.waitForExistence(timeout: 10))
+        for _ in 1..<4 {
+            from.buttons.element(boundBy: 1).tap()
+        }
+        XCTAssertTrue(from.label.contains("4"), from.label)
+        tap(app.buttons["sectionDone"])
+        XCTAssertTrue(waitUntilGone(from), "the section popover stayed open")
+        tapOnDetail(app.buttons["practiceMore"])
+        let ladder = app.switches["tempoLadderToggle"]
+        XCTAssertTrue(ladder.waitForExistence(timeout: 10), "no Tempo ladder in tempo mode")
+        if ladder.value as? String != "1" {
+            // The switch itself sits at the row's trailing edge; tapping the label does not always flip it.
+            ladder.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        }
+        let on = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '1'"), object: ladder)
+        XCTAssertEqual(XCTWaiter.wait(for: [on], timeout: 5), .completed, "the ladder did not turn on")
+        tap(app.buttons["practiceMoreDone"])
+        app.startFromDetail()
+
+        let status = app.staticTexts["tempoStatus"]
+        XCTAssertTrue(status.waitForExistence(timeout: 10), "tempo mode from the detail did not carry over")
+        XCTAssertTrue(ladderStatus("Pass 1 · 60 % · step 1 of 5"), status.label)
+        // Each pass starts at once with its count-in; pause it so the menu stays open, and the script's start
+        // restarts the pass and plays it on the beat.
+        tap(app.buttons["Pause"])
+        playFromMenu("Play this piece in time")
+        XCTAssertTrue(ladderStatus("Pass 2 · 60 % · step 1 of 5", timeout: 60), status.label)
+        tap(app.buttons["Pause"])
+        playFromMenu("Play this piece in time")
+        XCTAssertTrue(ladderStatus("Pass 3 · 70 % · step 2 of 5", timeout: 60), status.label)
+        // Pause at once: pass 3 is short and would otherwise finish (all missed) before End.
+        tap(app.buttons["Pause"])
+        snapshot("51-tempo-ladder")
+
+        endPractice()
+        XCTAssertTrue(app.navigationBars["Tempo report"].waitForExistence(timeout: 10), "End showed no report")
+        let summary = app.staticTexts["ladderSummary"]
+        XCTAssertTrue(summary.waitForExistence(timeout: 5), "the report has no ladder summary")
+        XCTAssertEqual(summary.label, "Reached 60 % of 100 %")
+        snapshot("52-tempo-ladder-report")
+        // The report counts both finished passes together (4 events each); the pass ended early is not counted.
+        assertReportRow("Events played", "8 of 8")
+    }
+
+    private func ladderStatus(_ prefix: String, timeout: TimeInterval = 10) -> Bool {
+        let status = app.staticTexts["tempoStatus"]
+        let predicate = NSPredicate(format: "label BEGINSWITH %@", prefix)
+        return XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: predicate, object: status)], timeout: timeout)
+            == .completed
+    }
+
+    /// Practise in chunks (R12): the scale's four measures make two chunks and three steps (m. 1–2, m. 3–4, m. 1–4).
+    /// With a goal of 1 each step needs one clean pass; a pass with a wrong note stays on its step. The report counts
+    /// every pass of every step, and History saves the session as chunked.
+    func testPractiseInChunksWithFakePiano() {
+        continueAfterFailure = false
+        app = XCUIApplication()
+        app.launchArguments = ["-fakePiano", "YES", "-uiTestFreshData", "YES"]
+        app.launch()
+
+        app.openPiece("C Major Scale")
+        connectOnDetail()
+        tapOnDetail(app.buttons["Right"])
+        setGoalToOne()
+        setChunks(true)
+        app.startFromDetail()
+
+        XCTAssertTrue(progress("Chunk 1 of 3 · m. 1–2 · Pass 1").waitForExistence(timeout: 10), "no first chunk")
+        playFromMenu("Play this piece (1 wrong note)")
+        XCTAssertTrue(
+            progress("Chunk 1 of 3 · m. 1–2 · Pass 2").waitForExistence(timeout: 30), "a wrong note moved on")
+        playFromMenu("Play this piece")
+        XCTAssertTrue(progress("Chunk 2 of 3 · m. 3–4 · Pass 1").waitForExistence(timeout: 30), "no second chunk")
+        snapshot("53-chunks-second-step")
+        playFromMenu("Play this piece")
+        XCTAssertTrue(progress("Chunk 3 of 3 · m. 1–4 · Pass 1").waitForExistence(timeout: 30), "no joined step")
+        playFromMenu("Play this piece")
+        XCTAssertTrue(app.navigationBars["Practice report"].waitForExistence(timeout: 30), "the goal was not reached")
+        snapshot("54-chunks-report")
+        // Passes of 8, 8 and 8 events on the chunks, then 16 on the whole section; one wrong note in the first.
+        assertReportRow("Events completed", "40")
+        assertReportRow("Right first time", "39")
+        assertReportRow("Wrong notes", "1")
+
+        tap(app.buttons["reportBack"])
+        XCTAssertTrue(app.buttons["detailStart"].waitForExistence(timeout: 10), "Back did not return to the detail")
+        app.openSection("history")
+        let entries = app.descendants(matching: .any).matching(identifier: "historyEntry")
+        XCTAssertTrue(waitForCount(entries, 1), "the session was not saved once")
+        let newest = entries.element(boundBy: 0)
+        XCTAssertTrue(newest.label.contains("Wait mode in chunks"), newest.label)
+
+        // Later journeys on this simulator practise the scale without chunks.
+        app.openPiece("C Major Scale")
+        setChunks(false)
+    }
+
+    /// Turns Practise in chunks on or off in the detail's More settings (wait mode).
+    private func setChunks(_ on: Bool, file: StaticString = #filePath, line: UInt = #line) {
+        tapOnDetail(app.buttons["practiceMore"], file: file, line: line)
+        let chunks = app.switches["chunksToggle"]
+        let value = on ? "1" : "0"
+        XCTAssertTrue(
+            chunks.waitForExistence(timeout: 10), "no Practise in chunks in wait mode", file: file, line: line)
+        if chunks.value as? String != value {
+            // The switch itself sits at the row's trailing edge; tapping the label does not always flip it.
+            chunks.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        }
+        let switched = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: chunks)
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [switched], timeout: 5), .completed, "chunks did not turn \(value)", file: file,
+            line: line)
+        tap(app.buttons["practiceMoreDone"], file: file, line: line)
+    }
+
     /// The report's way out (docs/report-completion.md E1, E4, E5): it has no Close and can't be swiped away, a
     /// clean pass offers no range, and Again starts pass 1 with the same settings without saving the session twice.
     func testReportAgainStartsANewSessionAndSavesOnce() {
@@ -625,6 +759,42 @@ final class FakePianoUITests: XCTestCase {
         XCTAssertEqual(summary.label, "Right · Wait · m. 1–2")
     }
 
+    /// History's mistake hotspots (R10.3, R10.7): a saved session's wrong note shows under Most mistakes on the
+    /// piece detail, and Practise these measures starts pass 1 on that range with the piece's hands.
+    func testPieceDetailShowsSavedMistakesAndPractisesThem() {
+        continueAfterFailure = false
+        app = XCUIApplication()
+        app.launchArguments = ["-fakePiano", "YES", "-uiTestFreshData", "YES"]
+        app.launch()
+
+        app.openPiece("C Major Scale")
+        connectOnDetail()
+        tapOnDetail(app.buttons["Right"])
+        app.startFromDetail()
+        XCTAssertTrue(progress("Pass 1 · Clean 0/3").waitForExistence(timeout: 10))
+        // The wrong note comes before the second event, in measure 1; ending after the pass saves the session.
+        playFromMenu("Play this piece (1 wrong note)")
+        XCTAssertTrue(progress("Pass 2 · Clean 0/3").waitForExistence(timeout: 30))
+        endPractice()
+        tap(app.buttons["reportBack"])
+        XCTAssertTrue(app.buttons["detailStart"].waitForExistence(timeout: 10), "Back did not return to the detail")
+
+        let mistake = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier == 'historyMostMistakes' AND label == 'Measure 1: 1 wrong'")
+        ).firstMatch
+        app.reveal(mistake)
+        XCTAssertTrue(mistake.waitForExistence(timeout: 10), "the detail's Most mistakes lacks m. 1")
+        let practise = app.buttons["historyPractiseMeasures"]
+        app.reveal(practise)
+        XCTAssertTrue(practise.label.contains("m. 1–2"), practise.label)
+        snapshot("51-detail-most-mistakes")
+
+        tap(practise)
+        XCTAssertTrue(progress("Pass 1 · Clean 0/3").waitForExistence(timeout: 15), "no session on the range")
+        let chip = app.buttons["settingsChip"]
+        XCTAssertTrue(chip.label.contains("m. 1–2"), chip.label)
+    }
+
     /// Practice history (R4.4): a finished wait-mode session is listed with its score, mode and results,
     /// and deleting it removes it.
     func testHistoryKeepsAFinishedSessionUntilDeleted() {
@@ -665,6 +835,40 @@ final class FakePianoUITests: XCTestCase {
         tap(app.buttons["Delete"])
         XCTAssertTrue(waitForCount(entries, before), "the entry was not deleted")
         snapshot("10-history-after-delete")
+    }
+
+    /// A complex library score (multiple voices, cross-voice ties, graces) moves past its first notes in wait
+    /// mode with both hands: Clair de lune once stopped at the first note on Windows. Every score's full
+    /// play-through is checked in the core (`PlayThroughTests`).
+    func testClairDeLuneMovesOnInWaitMode() {
+        continueAfterFailure = false
+        app = XCUIApplication()
+        app.launchArguments = ["-fakePiano", "YES"]
+        app.launch()
+
+        app.openLibrary()
+        let search = app.searchFields.firstMatch
+        tap(search)
+        search.typeText("Clair")
+        let row = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Clair de lune'")).firstMatch
+        tap(row)
+        XCTAssertTrue(app.buttons["detailStart"].waitForExistence(timeout: 30), "the detail did not open")
+        connectOnDetail()
+        tapOnDetail(app.buttons["Both"])
+        app.startFromDetail()
+        playFromMenu("Play this piece")
+
+        let measure = app.descendants(matching: .any)["currentMeasure"].firstMatch
+        func number() -> Int {
+            guard measure.exists, let range = measure.label.range(of: "Measure ") else { return 0 }
+            return Int(measure.label[range.upperBound...].prefix { $0.isNumber }) ?? 0
+        }
+        let deadline = Date().addingTimeInterval(90)
+        while number() < 3, Date() < deadline {
+            usleep(500_000)
+        }
+        snapshot("60-clair-de-lune-moves-on")
+        XCTAssertGreaterThanOrEqual(number(), 3, "wait mode stuck at \(measure.exists ? measure.label : "no measure")")
     }
 
     /// Lowers the goal from 3 to 1 in the detail's More settings.

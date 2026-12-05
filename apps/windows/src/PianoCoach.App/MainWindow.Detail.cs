@@ -144,7 +144,7 @@ public sealed partial class MainWindow
         OpenPractice();
         if (!_demo.Active)
         {
-            OnDemo(DemoButton, e);
+            OnDemo(DemoListen, e);
         }
     }
 

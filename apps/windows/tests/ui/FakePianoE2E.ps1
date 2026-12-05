@@ -126,14 +126,14 @@ foreach ($id in 'RefreshButton', 'DeviceBox', 'ConnectButton', 'DisconnectButton
 foreach ($id in 'HistoryList', 'DeleteHistoryButton', 'ClearHistoryButton', 'HistoryStatus', 'RecordsSummary') { $PageOf[$id] = 'Records' }
 foreach ($id in 'TodayText', 'HomeContinue') { $PageOf[$id] = 'Home' }
 foreach ($id in 'LibrarySearch', 'LibraryList', 'LibraryCount', 'LibraryOpen', 'LibraryLevel', 'LibrarySort', 'LibraryAdd') { $PageOf[$id] = 'Library' }
-foreach ($id in 'SettingsImport', 'SettingsOmrImport', 'ThemeBox', 'ZoomDefaultBox', 'FingeringSwitch') { $PageOf[$id] = 'Settings' }
+foreach ($id in 'SettingsImport', 'SettingsOmrImport', 'ThemeBox', 'ZoomDefaultBox', 'FingeringBox') { $PageOf[$id] = 'Settings' }
 foreach ($id in 'NavHome', 'NavLibrary', 'NavRecords', 'NavSettings', 'ProfileButton', 'DevicePill') { $PageOf[$id] = 'Shell' }
 foreach ($id in 'RestartButton', 'DemoButton', 'ProgressText', 'ReportText', 'LastResultText', 'KeyMapText', 'FollowButton', 'ScoreScroller',
     'TempoInfo', 'StartButton', 'PauseButton', 'ScoreAttribution', 'VerovioNotices', 'PracticeChip', 'PracticeMore', 'KeyboardToggle', 'ViewMore') { $PageOf[$id] = 'Practice' }
 # docs/ux.md practice screen: the settings are in the summary chip's flyout, the score tools in the ⋯ menu, zoom in the view flyout.
 foreach ($id in 'ScoreBox', 'HandsBox', 'GoalBox', 'SpeedBox', 'ModeBox', 'TempoBox', 'MetronomeCheck', 'LadderCheck', 'ChunksCheck', 'HandsInTurnCheck', 'HandsInTurnBox', 'SectionCheck', 'FromBox', 'FromPassBox', 'ToBox',
     'SettingsDone', 'PendingNote') { $PageOf[$id] = 'PracticeSettings' }
-foreach ($id in 'ImportItem', 'OmrImportItem', 'QuickFixItem', 'DeleteScoreItem', 'FingeringItem') { $PageOf[$id] = 'PracticeMenu' }
+foreach ($id in 'ImportItem', 'OmrImportItem', 'QuickFixItem', 'DeleteScoreItem', 'FingeringOffItem', 'FingeringKeyItem', 'FingeringAllItem') { $PageOf[$id] = 'PracticeMenu' }
 foreach ($id in 'ZoomResetButton', 'ZoomInButton', 'ZoomOutButton') { $PageOf[$id] = 'PracticeView' }
 function Page-Of([string]$Id) { if ($Id -like 'Tag-*' -or $Id -like 'Length-*') { 'Library' } else { $PageOf[$Id] } }
 function Invoke-Element($e) {
@@ -404,11 +404,23 @@ try {
     Wait-Until { (Text 'DeviceStatus') -eq 'Connected: Fake piano (test). The demo plays on the piano.' } 15 'connected' | Out-Null
     Wait-Until { (Text 'MidiActivity') -like 'Receiving:*' } 15 'notes arriving' | Out-Null
     Shot '1-practising'
+    # A pause mid-pass holds the fake piano (closed loop): without it the piano plays on while notes are ignored and the
+    # rest of the run is wrong notes (the native Clair de lune stall). The log names what paused it.
+    Go-Page 'Practice'
+    $midPass = Wait-Until { $t = Text 'ProgressText'; if ($t -like 'Pass 2*') { $t } } 60 'the second pass'
+    (Find 'PauseButton').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    Wait-Until { if ((Find-Once 'PauseButton').Current.Name -eq 'Resume') { $true } } 10 'the practice to pause' | Out-Null
+    Start-Sleep -Seconds 3
+    (Find 'PauseButton').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    Wait-Until { if ((Find-Once 'PauseButton').Current.Name -eq 'Pause') { $true } } 10 'the practice to resume' | Out-Null
+    Go-Page 'Settings'
     Wait-Until { (Text 'ProgressText') -like 'Finished*' } 180 'the goal to be reached' | Out-Null
     $report = Text 'ReportText'
     Check ($report -match 'goal reached') "report shows the goal reached`n$report"
     Check ($report -match 'pass 1: 1 wrong note') 'report shows the wrong note in pass 1'
     Check ($report -match 'Wrong\s+1\b') 'exactly one wrong note'
+    $pauseLog = Get-ChildItem (Join-Path $historyDir 'logs') -Filter 'app-*.log' | Get-Content -Raw
+    Check ($pauseLog -match 'Practice paused: Pause button' -and $pauseLog -match 'Practice resumed: Pause button') "a pause in $midPass held the fake piano (no extra wrong notes) and the log names it"
     $wait = Wait-Until { (History-Items) | Where-Object { $_ -like '* · Wait · goal reached*1 wrong*' } } 15 'the finished session in the history'
     Check ($true) "the finished wait session is in the history list: $wait"
     Shot '2-goal-reached'
@@ -467,25 +479,40 @@ try {
         Where-Object { $e = Find-Once $_; $e -and -not $e.Current.IsOffscreen }
     Check ($persistent.Count -le 8) "at most 8 persistent practice controls: $($persistent -join ', ')"
     Shot 'w24-practice' 800
-    # docs/fingering.md: finger numbers are shown by default; the ⋯ menu and Settings › Display turn them off and on,
-    # the two stay in step and the choice is saved with the display settings.
+    # docs/fingering.md: fingering shows Key notes by default; the ⋯ menu and Settings › Display choose Off, Key notes or
+    # All, the two stay in step and the choice is saved with the display settings.
     $displayJson = Join-Path $historyDir 'display.json'
+    function Menu-Fingering([string]$Id) {
+        Go-Page 'PracticeMenu'
+        $item = (Find-Once $Id).GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+        $state = $item.Current.ToggleState
+        if ($state -ne 'On') { $item.Toggle() }
+        [void][PcWin]::SetForegroundWindow([IntPtr]$script:Window.Current.NativeWindowHandle); [PcWin]::Tap([char]27, 30)
+        $state
+    }
+    function Saved-Fingering([string]$Want) {
+        Wait-Until { $j = Get-Content $displayJson -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json; if ($j.fingering -eq $Want) { $true } } 15 "fingering $Want to be saved"
+    }
     Go-Page 'PracticeMenu'
-    $fingerItem = (Find-Once 'FingeringItem').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
-    Check ($fingerItem.Current.ToggleState -eq 'On') 'fingering is shown by default'
-    $fingerItem.Toggle()
-    $off = Wait-Until { $j = Get-Content $displayJson -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json; if ($j.fingering -eq $false) { $true } } 15 'fingering off to be saved'
+    $keyByDefault = (Find-Once 'FingeringKeyItem').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState
     [void][PcWin]::SetForegroundWindow([IntPtr]$script:Window.Current.NativeWindowHandle); [PcWin]::Tap([char]27, 30)
+    Check ($keyByDefault -eq 'On') 'fingering shows key notes by default'
+    Shot 'fingering-key' 1500
+    [void](Menu-Fingering 'FingeringOffItem')
+    $off = Saved-Fingering 'off'
     Shot 'fingering-off' 1500
-    $switch = (Find 'FingeringSwitch').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
-    Check ($off -and $switch.Current.ToggleState -eq 'Off') 'the ⋯ menu hides fingering, saves it and Settings › Display shows it off'
-    $switch.Toggle()
-    $on = Wait-Until { $j = Get-Content $displayJson -Raw | ConvertFrom-Json; if ($j.fingering -eq $true) { $true } } 15 'fingering on to be saved'
+    $boxOff = (Find 'FingeringBox').GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection()[0].Current.Name
+    Check ($off -and $boxOff -eq '关 · Off') "the ⋯ menu turns fingering off, saves it and Settings › Display shows it ($boxOff)"
+    Select-Item 'FingeringBox' '全部 · All'
+    $all = Saved-Fingering 'all'
     Go-Page 'PracticeMenu'
-    $back = (Find-Once 'FingeringItem').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState
+    $menuAll = (Find-Once 'FingeringAllItem').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState
     [void][PcWin]::SetForegroundWindow([IntPtr]$script:Window.Current.NativeWindowHandle); [PcWin]::Tap([char]27, 30)
-    Check ($on -and $back -eq 'On') 'Settings › Display shows fingering again, saves it and the ⋯ menu follows'
-    Shot 'fingering-on' 1500
+    Check ($all -and $menuAll -eq 'On') 'Settings › Display shows all fingering, saves it and the ⋯ menu follows'
+    Shot 'fingering-all' 1500
+    [void](Menu-Fingering 'FingeringKeyItem')
+    $on = Saved-Fingering 'key'
+    Check ([bool]$on) 'the ⋯ menu goes back to key notes and saves it'
     # docs/fingering.md: clicking a note with the mouse offers its finger; the choice is drawn and saved for the piece,
     # and "Use the score's or suggested finger" removes it again.
     # A menu item of this app by AutomationId or name; the flyout's popup may be outside the window's UIA subtree.
@@ -610,6 +637,19 @@ try {
     $b = Find 'ConnectButton'
     $waiting = Wait-Until { if ($b.Current.Name -eq 'Connecting…' -and -not $b.Current.IsEnabled -and (Find 'DisconnectButton').Current.IsEnabled) { $true } } 10 'the connect to wait'
     Check ($waiting -eq $true) 'while a connect waits, Connect shows Connecting… and Disconnect is enabled'
+    # Connecting another device while one waits switches to it; the replaced connect ends without touching the new one.
+    Select-Device 'Computer keyboard (QWERTY)'
+    Click 'ConnectButton'
+    Wait-Until { (Text 'DeviceStatus') -like 'Connected: Computer keyboard (QWERTY).*' } 15 'the switch to the computer keyboard' | Out-Null
+    Start-Sleep 11 # past the replaced connect's 10 s limit, had it not been given up
+    $status = Text 'DeviceStatus'
+    $stale = $script:Window.FindFirst('Descendants', (New-Object $PC ($AE::NameProperty, 'Could not connect to Fake piano, never answers (test)')))
+    Check ($status -like 'Connected: Computer keyboard (QWERTY).*' -and $null -eq $stale) "the replaced connect leaves the new connection's status alone: $status"
+    Check-ConnectState 'Computer keyboard (QWERTY)' 'Fake piano, never answers (test)'
+    Click 'DisconnectButton'
+    Select-Device 'Fake piano, never answers (test)'
+    Click 'ConnectButton'
+    Wait-Until { if ($b.Current.Name -eq 'Connecting…' -and (Find 'DisconnectButton').Current.IsEnabled) { $true } } 10 'the connect to wait again' | Out-Null
     Click 'DisconnectButton'
     $given = Wait-Until { if ($b.Current.Name -eq 'Connect' -and $b.Current.IsEnabled -and -not (Find 'DisconnectButton').Current.IsEnabled) { $true } } 10 'the wait to be given up'
     Check ($given -eq $true) 'Disconnect gives up the waiting connect and Connect is enabled again for the picked device'

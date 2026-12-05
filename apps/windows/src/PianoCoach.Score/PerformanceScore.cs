@@ -162,10 +162,11 @@ public sealed class PerformanceScore
         }
 
         var selected = _notes.Where(t => InHands(t.Note)).ToList();
+        var tieEnds = selected.Where(t => t.Note.TieStop && !t.Note.Grace).ToLookup(t => (t.Quarter, t.Note.Staff, t.Note.Midi), t => t.Note);
         var byOnset = new SortedDictionary<Frac, List<(int Play, Note Note)>>();
         foreach (var (pq, play, n) in selected)
         {
-            if (!n.Grace && !n.TieStop)
+            if (!n.Grace && !n.TieStop && !SharesTieEnd(n, tieEnds[(pq, n.Staff, n.Midi)]))
             {
                 if (!byOnset.TryGetValue(pq, out var list))
                 {
@@ -217,9 +218,18 @@ public sealed class PerformanceScore
         return result;
     }
 
+    // R8.4 shared tie ends: a note of another voice on the same staff, at the same quarter and pitch as a sounding tie end,
+    // is part of the held note when it is hidden or drawn on the tie end's notehead: effective x (default-x + relative-x, each 0
+    // when absent) within 0.5, so with neither given it is shared.
+    private static bool SharesTieEnd(Note n, IEnumerable<Note> tieEnds) =>
+        tieEnds.Any(t => t.Voice != n.Voice && (n.Hidden || Math.Abs(t.X - n.X) <= 0.5));
+
     // ---- Reading (R8.1, R8.2) ----
 
-    private sealed record Note(Frac Offset, int Staff, int Midi, bool Grace, bool TieStop, bool Ornament, bool Arpeggio);
+    private sealed record Note(Frac Offset, int Staff, int Midi, bool Grace, bool TieStop, bool Ornament, bool Arpeggio, string Voice, double X, bool Hidden);
+
+    private static double Attr(XElement e, string name) =>
+        double.TryParse((string?)e.Attribute(name), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : 0;
 
     private sealed class WrittenMeasure(int number)
     {
@@ -375,7 +385,10 @@ public sealed class PerformanceScore
             grace,
             c.Elements().Any(t => t.Name.LocalName == "tie" && (string?)t.Attribute("type") == "stop"),
             Descendants(c, "ornaments").SelectMany(orn => orn.Elements()).Any(x => OrnamentNames.Contains(x.Name.LocalName)),
-            Descendants(c, "arpeggiate").Any());
+            Descendants(c, "arpeggiate").Any(),
+            Text(c, "voice")?.Trim() ?? "1",
+            Attr(c, "default-x") + Attr(c, "relative-x"),
+            (string?)c.Attribute("print-object") == "no" || Text(c, "notehead")?.Trim() == "none");
     }
 
     private static void ReadSound(XElement s, WrittenMeasure ms, Frac cursor)

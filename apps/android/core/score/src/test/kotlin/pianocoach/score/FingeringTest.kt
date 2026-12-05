@@ -14,7 +14,7 @@ import org.w3c.dom.Element
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 
-/** docs/fingering.md against `fixtures/fingering`, plus what is drawn and the user's marks. */
+/** docs/fingering.md (canonical since #190) against `fixtures/fingering`, plus Display fingering, Key notes and the user's marks. */
 class FingeringTest {
     private val fixtures = File(System.getProperty("fixtures.dir") ?: "../../../fixtures")
 
@@ -54,6 +54,53 @@ class FingeringTest {
         assertEquals(Triple("5", "above", Fingering.SUGGESTION_COLOR), fingerOf(notes[2]))
         val colors = Fingering.colors(Fingering.decorate(PIECE, marks, show = true))
         assertEquals(mapOf("pcn3" to Fingering.SUGGESTION_COLOR, "pcn4" to Fingering.SUGGESTION_COLOR), colors)
+    }
+
+    @Test
+    fun keyNotesSuggestOnlyAtPhraseStartsRestsAndHandMoves() {
+        // docs/fingering.md "Key notes" 1-4 and one outer tone per key event.
+        val key = Fingering.keySuggestions(PHRASES).map { "${it.index} ${it.pitch} ${it.finger}" }
+        // C4: first; E4: after the rest; C5: the hand shifts; D5: a slur starts; the chord: one tone, as the hand moves; C3: the left hand's first.
+        assertEquals(listOf("0 C4 1", "6 E4 3", "8 C5 1", "9 D5 2", "12 G4 5", "13 C3 1"), key)
+        assertEquals(13, Fingering.suggest(PHRASES).size)
+
+        val notes = notes(Fingering.decorate(PIECE, emptyMap(), FingeringDisplay.KEY_NOTES))
+        assertEquals(Triple("1", "above", Fingering.SUGGESTION_COLOR), fingerOf(notes[0]))
+        assertEquals("the score's own stays", Triple("2", "above", null), fingerOf(notes[1]))
+        assertEquals(Triple(null, null, null), fingerOf(notes[2]))
+        assertEquals(Triple("1", "below", Fingering.SUGGESTION_COLOR), fingerOf(notes[3]))
+        val marked = notes(Fingering.decorate(PIECE, mapOf(2 to FingerMark("G4", 4)), FingeringDisplay.KEY_NOTES))
+        assertEquals("the user's mark stays", Triple("4", "above", null), fingerOf(marked[2]))
+    }
+
+    @Test
+    fun anUnplayedCueNoteDoesNotFillTheHandsRest() {
+        // docs/fingering.md Key notes 3: rests, grace notes and cue notes never sound.
+        fun score(middle: String) =
+            """<score-partwise><part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list>
+                <part id="P1"><measure number="1"><attributes><divisions>1</divisions></attributes>
+                <note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration></note>
+                $middle
+                <note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration></note>
+                </measure></part></score-partwise>"""
+        val rest = score("<note><rest/><duration>2</duration></note>")
+        val cue = score("<note><cue/><pitch><step>G</step><octave>4</octave></pitch><duration>2</duration></note>")
+        assertEquals(listOf(0, 2), Fingering.keySuggestions(rest).map { it.index })
+        assertEquals(listOf(0, 2), Fingering.keySuggestions(cue).map { it.index })
+    }
+
+    @Test
+    fun anEventWithoutASuggestionDoesNotMoveTheThumb() {
+        // docs/fingering.md Key notes 4: the thumb compares with the previous event that has a suggestion.
+        val pitch = { step: String -> "<pitch><step>$step</step><octave>4</octave></pitch><duration>1</duration>" }
+        val sixTones = listOf("C", "D", "E", "F", "G", "A").mapIndexed { i, step -> "<note>${if (i > 0) "<chord/>" else ""}${pitch(step)}</note>" }
+        val xml =
+            """<score-partwise><part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list>
+                <part id="P1"><measure number="1"><attributes><divisions>1</divisions></attributes>
+                <note>${pitch("C")}</note>${sixTones.joinToString("")}<note>${pitch("C")}</note>
+                </measure></part></score-partwise>"""
+        assertEquals(listOf(0, 7), Fingering.suggest(xml).map { it.index })
+        assertEquals(listOf(0), Fingering.keySuggestions(xml).map { it.index })
     }
 
     @Test
@@ -125,6 +172,27 @@ class FingeringTest {
 <backup><duration>3</duration></backup>
 <note><pitch><step>C</step><octave>3</octave></pitch><duration>3</duration><staff>2</staff></note>
 </measure><measure number="2"><note><rest/><duration>3</duration></note></measure></part></score-partwise>"""
+
+        const val PHRASES = """<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list>
+<part id="P1"><measure number="1"><attributes><divisions>1</divisions><staves>2</staves></attributes>
+<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><staff>1</staff></note>
+<note><pitch><step>D</step><octave>4</octave></pitch><duration>1</duration><staff>1</staff></note>
+<note><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration><staff>1</staff></note>
+<note><pitch><step>F</step><octave>4</octave></pitch><duration>1</duration><staff>1</staff></note>
+</measure><measure number="2">
+<note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><staff>1</staff></note>
+<note><rest/><duration>1</duration><staff>1</staff></note>
+<note><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration><staff>1</staff></note>
+<note><pitch><step>F</step><octave>4</octave></pitch><duration>1</duration><staff>1</staff></note>
+</measure><measure number="3">
+<note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><staff>1</staff></note>
+<note><pitch><step>D</step><octave>5</octave></pitch><duration>1</duration><staff>1</staff><notations><slur type="start"/></notations></note>
+<note><pitch><step>C</step><octave>4</octave></pitch><duration>2</duration><staff>1</staff></note>
+<note><chord/><pitch><step>E</step><octave>4</octave></pitch><duration>2</duration><staff>1</staff></note>
+<note><chord/><pitch><step>G</step><octave>4</octave></pitch><duration>2</duration><staff>1</staff></note>
+<backup><duration>4</duration></backup>
+<note><pitch><step>C</step><octave>3</octave></pitch><duration>4</duration><staff>2</staff></note>
+</measure></part></score-partwise>"""
     }
 
     @Test

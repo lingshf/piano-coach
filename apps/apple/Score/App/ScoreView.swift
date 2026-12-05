@@ -16,6 +16,8 @@ struct ScoreView: View {
     /// Measure number to show while no note is highlighted (the start of the chosen section).
     var restingMeasure: Int?
     var highlightColor: Color = .accentColor
+    /// Measures (MEI ids) lightly tinted as mistake hotspots (R10.6), distinct from the current-measure highlight.
+    var tintedMeasures: Set<String> = []
     /// Follow the music; manual scrolling turns it off until the player taps Back to current.
     @Binding var following: Bool
     /// Called when a pinch ends, with its magnification.
@@ -61,6 +63,7 @@ struct ScoreView: View {
                                     pageNumber: index + 1,
                                     following: following,
                                     highlightColor: highlightColor,
+                                    tintedMeasures: tintedMeasures,
                                     onNoteTap: onNoteTap.map { tap in
                                         (accepts: { score.fingering?.note(id: $0) != nil }, tap: tap)
                                     }
@@ -183,6 +186,8 @@ struct ScorePreview: View {
     let score: LoadedScore
     /// How many systems to show from the top of the first page.
     var systems = 2
+    /// Measures (MEI ids) lightly tinted as mistake hotspots (R10.6).
+    var tintedMeasures: Set<String> = []
 
     var body: some View {
         if let page = score.pages.first, page.viewBox.width > 0 {
@@ -193,7 +198,7 @@ struct ScorePreview: View {
                 let width = geometry.size.width
                 PageCanvas(
                     page: page, width: width, highlighted: [], matched: [], follow: nil, measureNumber: nil,
-                    pageNumber: 1, following: false, highlightColor: .accentColor
+                    pageNumber: 1, following: false, highlightColor: .accentColor, tintedMeasures: tintedMeasures
                 )
                 .frame(width: width, height: geometry.size.height, alignment: .top)
                 .clipped()
@@ -313,10 +318,20 @@ private struct PageCanvas: View {
     let pageNumber: Int
     let following: Bool
     let highlightColor: Color
+    /// Hotspot measures (MEI ids) to tint where they are on this page.
+    var tintedMeasures: Set<String> = []
     /// Notes that take a tap, and what a tap on one does.
     var onNoteTap: (accepts: (String) -> Bool, tap: (String) -> Void)? = nil
 
+    /// The hotspot tint (R10.6): light, and another colour than the current-measure highlight.
+    static let hotspotColor = Color.orange
+
     private var scale: Double { page.viewBox.width > 0 ? width / page.viewBox.width : 1 }
+
+    /// The boxes of this page's tinted measures, every occurrence on the page.
+    private var tintedBoxes: [Rect] {
+        tintedMeasures.isEmpty ? [] : tintedMeasures.compactMap { page.measureBounds[$0] }
+    }
 
     var body: some View {
         let height = page.viewBox.height * scale
@@ -363,6 +378,16 @@ private struct PageCanvas: View {
                     .accessibilityIdentifier("currentMeasure")
                     .accessibilityLabel("\(measureNumber.map { "Measure \($0)" } ?? "Measure"), page \(pageNumber)")
                     .accessibilityValue(following ? "Following" : "Not following")
+            }
+        }
+        .background(alignment: .topLeading) {
+            ForEach(Array(tintedBoxes.enumerated()), id: \.offset) { _, box in
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(Self.hotspotColor.opacity(0.14))
+                    .frame(width: box.width * scale + 8, height: box.height * scale + 8)
+                    .offset(x: box.minX * scale - 4, y: box.minY * scale - 4)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             }
         }
         .overlay(alignment: .topLeading) {

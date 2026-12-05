@@ -196,6 +196,20 @@ public struct PracticeSession: Sendable {
         isFinished = true
     }
 
+    /// Starts the clock at `time` as if a note had been graded: a chunk step that follows another keeps the
+    /// session's time running between them (R12.3).
+    mutating func continueClock(atMs time: Int64) {
+        guard !isFinished, !started else { return }
+        started = true
+        if !isPaused { activeSince = time }
+    }
+
+    /// Finishes before the goal: a chunked session's 100th pass on a step that has not reached its goal (R12.5).
+    mutating func endAtPassLimit(atMs time: Int64) {
+        guard !isFinished else { return }
+        finish(atMs: time)
+    }
+
     private mutating func stopClock(atMs time: Int64) {
         if let since = activeSince {
             accumulatedMs += max(0, time - since)
@@ -242,4 +256,12 @@ public struct WrongNote: Sendable, Equatable {
 public struct MeasureErrors: Sendable, Equatable {
     public var measure: Int
     public var errors: Int
+}
+
+/// Saved as `{measure, count}`, the form of a history entry's `measureMistakes` (R10.2).
+extension MeasureErrors: Codable {
+    private enum CodingKeys: String, CodingKey {
+        case measure
+        case errors = "count"
+    }
 }

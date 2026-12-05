@@ -38,6 +38,43 @@ public struct HistoryEntry: Sendable, Equatable, Codable, Identifiable {
     public var finishedAtMs: Int64
     /// Practice time without pauses, as in the report.
     public var durationMs: Int64
+    /// A tempo-ladder session's steps and outcome (R11.7); `nil` for other sessions and in older entries. Its
+    /// `tempoPercent` is the ladder's target and the counts are summed over the finished passes.
+    public var ladder: TempoLadder.Record?
+    /// A chunked wait-mode session's steps and outcome (R12.8); `nil` for other sessions and in older entries. Its
+    /// counts are summed over every pass of every step.
+    public var chunks: ChunkProgress.Record?
+    /// Every wrong note counted per written measure (R10.2), ascending by measure; empty for a clean session and
+    /// for entries saved before mistake hotspots, which count nothing.
+    @EmptyWhenMissing public var measureMistakes: [MeasureErrors]
+}
+
+/// A list field added after entries were first saved: older entries without it decode as empty.
+@propertyWrapper
+public struct EmptyWhenMissing<Element: Codable & Sendable & Equatable>: Codable, Sendable, Equatable {
+    public var wrappedValue: [Element]
+
+    public init(wrappedValue: [Element]) {
+        self.wrappedValue = wrappedValue
+    }
+
+    public init(from decoder: Decoder) throws {
+        wrappedValue = try decoder.singleValueContainer().decode([Element].self)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(wrappedValue)
+    }
+}
+
+extension KeyedDecodingContainer {
+    /// Used by the synthesized decoders: a missing key is an empty list rather than an error.
+    func decode<Element>(
+        _ type: EmptyWhenMissing<Element>.Type, forKey key: Key
+    ) throws -> EmptyWhenMissing<Element> {
+        try decodeIfPresent(type, forKey: key) ?? EmptyWhenMissing(wrappedValue: [])
+    }
 }
 
 /// Practice history rules (R4.4): finished reports only, kept on the device, never uploaded. Free of
@@ -62,9 +99,11 @@ public enum PracticeHistory {
     }
 
     /// The entry for a wait-mode report that finished or was ended after at least one completed pass
-    /// (R9.1), or `nil` otherwise.
+    /// (R9.1), or `nil` otherwise. A chunked session passes its passes together (`ChunkSession.report`) and its
+    /// `chunks` record (R12.8).
     public static func entry(
-        id: String, context: Context, goal: Int, report: PracticeReport, finishedAtMs: Int64
+        id: String, context: Context, goal: Int, report: PracticeReport, chunks: ChunkProgress.Record? = nil,
+        finishedAtMs: Int64
     ) -> HistoryEntry? {
         guard report.finished || !report.passes.isEmpty else { return nil }
         return HistoryEntry(
@@ -73,13 +112,15 @@ public enum PracticeHistory {
             cleanPasses: report.passes.filter(\.clean).count, goalReached: report.goalReached, tempoPercent: nil,
             timing: nil, totalEvents: report.totalEvents, completedEvents: report.completedEvents,
             firstTryEvents: report.firstTryEvents, accuracy: report.accuracy, wrongNotes: report.wrongNoteCount,
-            finishedAtMs: finishedAtMs,
-            durationMs: report.elapsedMs)
+            finishedAtMs: finishedAtMs, durationMs: report.elapsedMs, chunks: chunks,
+            measureMistakes: measureMistakes(report.measureErrors))
     }
 
-    /// The entry for a finished tempo-mode report, or `nil` if the session has not finished.
+    /// The entry for a finished tempo-mode report, or `nil` if the session has not finished. A tempo-ladder
+    /// session passes its finished passes together (`TempoReport.combining`) and its `ladder` record.
     public static func entry(
-        id: String, context: Context, tempoPercent: Int, report: TempoReport, finishedAtMs: Int64
+        id: String, context: Context, tempoPercent: Int, report: TempoReport, ladder: TempoLadder.Record? = nil,
+        finishedAtMs: Int64
     ) -> HistoryEntry? {
         guard report.finished else { return nil }
         let t = report.timing
@@ -92,7 +133,25 @@ public enum PracticeHistory {
             totalEvents: report.totalEvents, completedEvents: report.completedEvents,
             firstTryEvents: report.firstTryEvents, accuracy: report.accuracy,
             wrongNotes: report.wrongNoteCount, finishedAtMs: finishedAtMs,
-            durationMs: Int64(report.elapsedMs.rounded()))
+            durationMs: Int64(report.elapsedMs.rounded()), ladder: ladder,
+            measureMistakes: measureMistakes(report.measureErrors))
+    }
+
+    /// The step a new tempo-ladder session of `scoreId` starts on: the `endStep` of the latest saved ladder session
+    /// in `entries` (one profile's history), or 1 when there is none (R11.5).
+    public static func ladderStartStep(in entries: [HistoryEntry], scoreId: String) -> Int {
+        newestFirst(entries).first { $0.scoreId == scoreId && $0.ladder != nil }?.ladder?.endStep ?? 1
+    }
+
+    /// R10.2: all of a session's counts, ascending by measure; measures without a wrong note are left out.
+    static func measureMistakes(_ measureErrors: [MeasureErrors]) -> [MeasureErrors] {
+        measureErrors.filter { $0.errors > 0 }.sorted { $0.measure < $1.measure }
+    }
+
+    /// R10.3 cumulative view: the counts of every saved session of `scoreId` in `entries` (one profile's history),
+    /// with any hands, section or mode. An entry saved without counts adds nothing.
+    public static func measureMistakes(_ entries: [HistoryEntry], scoreId: String) -> [[MeasureErrors]] {
+        entries.filter { $0.scoreId == scoreId }.map(\.measureMistakes)
     }
 
     /// `entries` plus `entry` (replacing one with the same id), newest first; only the newest

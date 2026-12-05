@@ -14,18 +14,23 @@ struct ReportCompletion {
     var practise: (Hotspots.Target) -> Void
 }
 
-/// The report's "Most mistakes" (R10's focus measures) and its "Practise these measures" button.
+/// "Most mistakes" (R10's hotspots) and its "Practise these measures" button: the report's latest view, or the
+/// piece detail's view of the profile's saved sessions.
 struct MostMistakesSection: View {
     let focus: ReportFocus
     let practise: (Hotspots.Target) -> Void
+    /// Prefix of the accessibility identifiers: "report" or "history".
+    var identifierPrefix = "report"
+    /// Shown under the list, e.g. which sessions were counted.
+    var footer: String?
 
     var body: some View {
         if !focus.mostMistakes.isEmpty {
-            SwiftUI.Section("Most mistakes") {
+            SwiftUI.Section {
                 ForEach(focus.mostMistakes, id: \.measure) { item in
                     Text("m. \(item.measure) · \(item.errors)")
                         .accessibilityLabel("Measure \(item.measure): \(item.errors) wrong")
-                        .accessibilityIdentifier("reportMostMistakes")
+                        .accessibilityIdentifier("\(identifierPrefix)MostMistakes")
                 }
                 if let target = focus.target, let title = focus.rangeTitle {
                     Button {
@@ -33,7 +38,13 @@ struct MostMistakesSection: View {
                     } label: {
                         LabeledContent("Practise these measures", value: title)
                     }
-                    .accessibilityIdentifier("reportPractiseMeasures")
+                    .accessibilityIdentifier("\(identifierPrefix)PractiseMeasures")
+                }
+            } header: {
+                Text("Most mistakes")
+            } footer: {
+                if let footer {
+                    Text(footer)
                 }
             }
         }

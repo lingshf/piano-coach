@@ -73,11 +73,23 @@ public class ComplexFixtureTests
 
     [Theory]
     [MemberData(nameof(Scores))]
-    public void PerformanceOrderMatchesFixture(string name)
-    {
-        var score = Load(name);
-        var want = JsonNode.Parse(File.ReadAllText(Path.Combine(Dir, "expected", name + ".expected-events.json")))!;
+    public void PerformanceOrderMatchesFixture(string name) =>
+        AssertScore(Load(name), JsonNode.Parse(File.ReadAllText(Path.Combine(Dir, "expected", name + ".expected-events.json")))!, name);
 
+    public static TheoryData<string> TieScores() =>
+        [.. Directory.GetFiles(Path.Combine(Dir, "ties"), "*.musicxml").Select(p => Path.GetFileNameWithoutExtension(p))];
+
+    // R8.4 shared tie ends: a note of another voice on a held note's notehead is part of it and not struck.
+    [Theory]
+    [MemberData(nameof(TieScores))]
+    public void SharedTieEndsMatchFixture(string name) =>
+        AssertScore(
+            PerformanceScore.TryParse(File.ReadAllText(Path.Combine(Dir, "ties", name + ".musicxml"))) ?? throw new InvalidDataException(name),
+            JsonNode.Parse(File.ReadAllText(Path.Combine(Dir, "ties", name + ".expected-events.json")))!,
+            name);
+
+    private static void AssertScore(PerformanceScore score, JsonNode want, string name)
+    {
         Near(want["tempo"]!.GetValue<double>(), score.Tempo, $"{name} tempo");
         var map = want["tempoMap"]!.AsArray();
         Assert.Equal(map.Count, score.TempoMap.Count);

@@ -79,7 +79,8 @@ D.C./D.S. al Fine/Coda are expanded, so a repeated measure is played (and graded
 round. A section runs from measure **from** at the chosen **pass** (shown when that measure is
 played more than once; 1 = its first time) to the first **to** after it, so a section can cross a
 repeat. Grace notes and ornaments are never required; an arpeggiated chord is one event whose
-notes may come in any order. The tempo follows every tempo change in the score (a tempo map), and
+notes may come in any order. A tied note is held, not struck again, and so is another voice's note
+hidden under or drawn on its tie end (R8.4); a separate notehead at that pitch is struck. The tempo follows every tempo change in the score (a tempo map), and
 the demo plays silent measures and trailing rests to the end of the section.
 
 The expected notes, measures and tempo are read from the MusicXML itself; Verovio only engraves
@@ -144,7 +145,13 @@ hand below, per [docs/fingering.md](../../docs/fingering.md). Each note shows, i
 precedence: your own mark, the score's `<fingering>`, or a suggestion from the shared rules
 (drawn in grey). Fingering is guidance only and never graded.
 
-- It is shown by default; switch it in **Settings › Display › Fingering** or the practice ⋯ menu.
+- **Display fingering** (Settings › Display, or the practice ⋯ menu) is **Off**, **Key notes**
+  (default) or **All**. Your marks and the score's own fingering show unless it is Off. With Key
+  notes a grey suggestion is drawn only at the hand's first note, the first note after a rest (a
+  gap in that hand; unplayed cue notes count as silence) or at
+  a slur start, and where the hand position moves (thumb-under, crossover, shift). A chord gets
+  one number, on its outer note. All puts a suggestion on every note. The earlier on/off switch
+  reads as Off, or Key notes when it was on.
   The switch survives restarts and changing it keeps practice where it is.
 - On the practice screen, tap a note head (outside the demo) to open **Finger for …**: pick 1–5,
   **No finger** to hide it, or **Use the score's or suggested finger** to remove your mark.
@@ -180,11 +187,13 @@ waiting for each note (R6):
 - **speed %** scales the score's tempo map from 50% to 120% (120 BPM if the score has no tempo);
   the status line shows the resulting BPM at the section start, and later tempo changes keep
   their ratio.
-- **Start** plays a count-in of one measure of clicks (**Count-in** under the detail's More:
-  Off, 1 bar or 2 bars (first click accented; as many clicks as
-  per bar as quarter notes in the section's first measure, measured on the whole score), then every note is
-  due on its beat. **Metronome** keeps clicking after the count-in; turn it off for count-in only.
-  Clicks come from the app's synth and are never graded.
+- **Start** always counts in one bar (R14): as many clicks as quarters in the section's first played
+  measure, rounded up (the next measure's when the first is a pickup), at least 2, the first accented.
+  Then every note is due on its beat. **Metronome** (under the detail's More, off by default) also clicks
+  each played measure's quarters through the run, accenting the bar start and following tempo changes;
+  in wait mode it only counts in one bar before the first pass and after a restart, and a played note
+  ends that count-in. There is no separate count-in setting; an old one is ignored. Clicks are soft,
+  come from the app's synth (never the MIDI piano) and are never graded.
 - A note played within ±100 ms of its beat is **on time**, up to ±250 ms **early** or **late**
   (a chord counts by its last note, an arpeggiated chord by its first); a note not played by 250 ms after its beat is **missed**. A
   wrong note is counted for the nearest beat and flashes red.

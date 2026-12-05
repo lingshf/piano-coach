@@ -9,8 +9,8 @@ namespace PianoCoach.Tests;
 /// </summary>
 public class VerovioTests
 {
-    private static readonly string? Dir = Environment.GetEnvironmentVariable("VEROVIO_DIR");
-    private static readonly Lazy<bool> Init = new(() =>
+    internal static readonly string? Dir = Environment.GetEnvironmentVariable("VEROVIO_DIR");
+    internal static readonly Lazy<bool> Init = new(() =>
     {
         if (Dir is null)
         {
@@ -46,7 +46,7 @@ public class VerovioTests
         using var tk = new VerovioToolkit(Path.Combine(Dir!, "data"));
         var xml = File.ReadAllText(Path.Combine(FixtureTests.FixturesDir, "scores", "c-major-scale.musicxml"));
         var marks = new Dictionary<int, FingerMark> { [0] = new("C4", 2) };
-        var doc = ScoreDocument.Load(tk, Fingering.Decorate(xml, marks, show: true));
+        var doc = ScoreDocument.Load(tk, Fingering.Decorate(xml, marks, FingeringDisplay.All));
         var svg = XDocument.Parse(doc.Pages[0].Svg);
         XNamespace s = "http://www.w3.org/2000/svg";
         Assert.Empty(svg.Descendants(s + "text"));
@@ -57,7 +57,7 @@ public class VerovioTests
         Assert.Equal(fings.Count - 1, colored);
         Assert.Contains(svg.Descendants(s + "g"), g => (string?)g.Attribute("id") == "pc-finger-2");
 
-        var off = ScoreDocument.Load(tk, Fingering.Decorate(xml, marks, show: false));
+        var off = ScoreDocument.Load(tk, Fingering.Decorate(xml, marks, FingeringDisplay.Off));
         Assert.DoesNotContain(XDocument.Parse(off.Pages[0].Svg).Descendants(s + "g"), g => ((string?)g.Attribute("class"))?.Contains("fing") == true);
     }
 

@@ -27,10 +27,16 @@ public struct PracticeSettings: Sendable, Equatable, Codable {
     public var metronome: Bool
     /// Wait mode's goal: clean passes in a row, within `goalRange`.
     public var goal: Int
+    /// Tempo mode builds the section up to the tempo in steps (R11); no effect in wait mode.
+    public var tempoLadder: Bool
+    /// Wait mode learns the section two played measures at a time (R12); no effect in tempo mode. Change it with
+    /// `setChunks(_:)`, which keeps it apart from Hands in turn.
+    public private(set) var chunks: Bool
 
     public init(
         hands: HandSelection = .both, section: Section? = nil, mode: Mode = .wait, tempoPercent: Int = 100,
-        metronome: Bool = true, goal: Int = PracticeSession.defaultGoal
+        metronome: Bool = true, goal: Int = PracticeSession.defaultGoal, tempoLadder: Bool = false,
+        chunks: Bool = false
     ) {
         self.hands = hands
         self.section = section
@@ -38,6 +44,8 @@ public struct PracticeSettings: Sendable, Equatable, Codable {
         self.tempoPercent = tempoPercent
         self.metronome = metronome
         self.goal = goal
+        self.tempoLadder = tempoLadder
+        self.chunks = chunks
     }
 
     /// The tempo preset in use, or `nil` for a custom tempo.
@@ -45,10 +53,29 @@ public struct PracticeSettings: Sendable, Equatable, Codable {
         Self.tempoPresets.contains(tempoPercent) ? tempoPercent : nil
     }
 
-    /// The settings in a few words, e.g. "Right · 75 % · m. 5–12" (tempo mode) or "Both · Wait" (wait mode,
-    /// whole piece). The practice screen's summary chip shows the same text.
+    /// The tempo ladder runs: it is on and the mode is tempo (R11).
+    public var laddering: Bool { mode == .tempo && tempoLadder }
+
+    /// Practise in chunks runs: it is on and the mode is wait (R12).
+    public var chunking: Bool { mode == .wait && chunks }
+
+    /// Turns Practise in chunks on or off. R12 and R13: it and Hands in turn are never on together, so turning one
+    /// on turns the other off. Hands in turn (A29) is not a setting yet; when it is, turning chunks on turns it off
+    /// here and its own setter turns `chunks` off.
+    public mutating func setChunks(_ on: Bool) {
+        chunks = on
+    }
+
+    /// The settings in a few words, e.g. "Right · 75 % · m. 5–12" (tempo mode), "Right · 75 % · Ladder" (tempo
+    /// ladder), "Both · Wait" (wait mode, whole piece) or "Both · Wait · Chunks" (in chunks). The practice screen's summary chip shows the same text.
     public var summary: String {
         var parts = [Self.handsTitle(hands), mode == .tempo ? "\(tempoPercent) %" : "Wait"]
+        if laddering {
+            parts.append("Ladder")
+        }
+        if chunking {
+            parts.append("Chunks")
+        }
         if let section {
             parts.append(Self.measuresTitle(section))
         }
@@ -84,6 +111,27 @@ public struct PracticeSettings: Sendable, Equatable, Codable {
 
     private static func clamp(_ value: Int, to range: ClosedRange<Int>) -> Int {
         min(range.upperBound, max(range.lowerBound, value))
+    }
+}
+
+extension PracticeSettings {
+    enum CodingKeys: String, CodingKey {
+        case hands, section, mode, tempoPercent, metronome, goal, tempoLadder, chunks
+    }
+
+    /// Settings stored before the tempo ladder (R11) have no `tempoLadder`, and before chunks (R12) no `chunks`: they
+    /// are off.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            hands: try container.decode(HandSelection.self, forKey: .hands),
+            section: try container.decodeIfPresent(Section.self, forKey: .section),
+            mode: try container.decode(Mode.self, forKey: .mode),
+            tempoPercent: try container.decode(Int.self, forKey: .tempoPercent),
+            metronome: try container.decode(Bool.self, forKey: .metronome),
+            goal: try container.decode(Int.self, forKey: .goal),
+            tempoLadder: try container.decodeIfPresent(Bool.self, forKey: .tempoLadder) ?? false,
+            chunks: try container.decodeIfPresent(Bool.self, forKey: .chunks) ?? false)
     }
 }
 

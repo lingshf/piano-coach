@@ -180,7 +180,7 @@ public sealed partial class MainWindow
     {
         if (_settingsOpen && PracticeRunning)
         {
-            PausePractice();
+            PausePractice("settings opened");
             PauseButton.IsChecked = true;
             _pausedForSettings = true;
             Refresh();
@@ -204,7 +204,7 @@ public sealed partial class MainWindow
             }
             else
             {
-                ResumePractice();
+                ResumePractice("settings closed");
                 PauseButton.IsChecked = false;
             }
         }
@@ -268,7 +268,7 @@ public sealed partial class MainWindow
             _pausedForLoss = false;
             if (HasPractice && PracticePaused && !_demo.Active)
             {
-                ResumePractice();
+                ResumePractice("piano reconnected");
                 PauseButton.IsChecked = false;
                 Refresh();
             }
@@ -280,7 +280,7 @@ public sealed partial class MainWindow
     {
         if (PracticeRunning)
         {
-            PausePractice();
+            PausePractice("piano lost");
             PauseButton.IsChecked = true;
             _pausedForLoss = true;
             Refresh();
@@ -326,6 +326,13 @@ public sealed partial class MainWindow
             return;
         }
 
+        // A held key repeats: it must not toggle the demo or the pause on and off, or restart again and again.
+        if (e.KeyStatus.WasKeyDown && e.Key is VirtualKey.Space or VirtualKey.R or VirtualKey.D)
+        {
+            e.Handled = true;
+            return;
+        }
+
         var letter = e.Key is >= VirtualKey.A and <= VirtualKey.Z;
         if (letter && _input.ConnectedKeyboard is not null)
         {
@@ -336,7 +343,7 @@ public sealed partial class MainWindow
         {
             VirtualKey.Space => TogglePlay(),
             VirtualKey.R => Run(RestartButton, () => OnRestart(this, new RoutedEventArgs())),
-            VirtualKey.D => Run(DemoButton, () => OnDemo(this, new RoutedEventArgs())),
+            VirtualKey.D => Run(DemoButton, () => OnDemo(DemoKey, new RoutedEventArgs())),
             VirtualKey.H => !HandsInTurnOn && Run(HandsBox, () => HandsBox.SelectedIndex = (HandsBox.SelectedIndex + 1) % 3),
             (VirtualKey)219 => SectionEdge(start: true),
             (VirtualKey)221 => SectionEdge(start: false),

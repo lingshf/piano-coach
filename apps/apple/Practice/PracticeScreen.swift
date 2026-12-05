@@ -11,6 +11,18 @@ public enum PracticeProgress {
         join(["♩=\(Int(bpm.rounded()))"], measure: measure)
     }
 
+    /// The tempo ladder (R11.6): the pass, the step's tempo percent and the step, quietly, e.g. "Pass 4 · 68 % ·
+    /// step 4 of 5". It leaves out the measure so the step still fits the transport on a phone.
+    public static func ladder(_ session: LadderSession) -> String {
+        session.progress
+    }
+
+    /// Practise in chunks (R12.7): the step, its measures and the pass on it, quietly, e.g. "Chunk 3 of 7 · m. 1–4 ·
+    /// Pass 2". The step's measures stand in for the current measure.
+    public static func chunks(_ session: ChunkSession) -> String {
+        session.progressText
+    }
+
     /// The demo and the measure it is playing, e.g. "Demo · m. 8".
     public static func demo(measure: Int?) -> String {
         join(["Demo"], measure: measure)

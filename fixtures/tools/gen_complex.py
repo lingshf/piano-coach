@@ -50,6 +50,7 @@ ORNAMENTS = {
 DEFAULT_BPM = 120
 MAX_MEASURES_PLAYED = 100000
 ORNAMENT_RANGE = 2
+SHARED_X = 0.5  # tenths: two default-x values this close are one notehead (R8.4)
 GRACE_LEAD_MS = 500.0
 MAX_PASSES = 100
 
@@ -186,6 +187,10 @@ class Note:
     tie_stop: bool
     ornament: bool
     arpeggio: bool
+    voice: str = "1"
+    hidden: bool = False  # print-object="no" or <notehead>none</notehead>
+    default_x: float | None = None
+    relative_x: float = 0.0
 
 
 @dataclass
@@ -334,6 +339,10 @@ def read_note(c: ET.Element, onset: Fraction, grace: bool) -> Note | None:
         tie_stop="stop" in ties,
         ornament=bool(ornaments),
         arpeggio=bool(descendants(c, "arpeggiate")),
+        voice=text(c, "voice") or "1",
+        hidden=c.get("print-object") == "no" or text(c, "notehead") == "none",
+        default_x=float(c.get("default-x", "")) if c.get("default-x") else None,
+        relative_x=float(c.get("relative-x") or "0"),
     )
 
 
@@ -653,10 +662,17 @@ def events(
     measures: list[PlayedMeasure],
     starts: list[Fraction],
 ) -> list[Event]:
+    tie_ends: dict[Fraction, list[Note]] = {}
+    for pq, _, n in notes:
+        if n.tie_stop and not n.grace:
+            tie_ends.setdefault(pq, []).append(n)
     by_onset: dict[Fraction, list[tuple[int, Note]]] = {}
     for pq, mi, n in notes:
-        if not n.grace and not n.tie_stop:
-            by_onset.setdefault(pq, []).append((mi, n))
+        if n.grace or n.tie_stop:
+            continue
+        if any(held_by(n, t) for t in tie_ends.get(pq, [])):
+            continue
+        by_onset.setdefault(pq, []).append((mi, n))
     out: list[Event] = []
     onsets = sorted(by_onset)
     for pq in onsets:
@@ -686,6 +702,20 @@ def events(
             graces.append(n.midi)
             graces.sort()
     return [order_keys(e) for e in out]
+
+
+def held_by(n: Note, tie_end: Note) -> bool:
+    """R8.4: a note of another voice on the tie end's staff and pitch that shows no notehead of its own."""
+    if (tie_end.staff, tie_end.midi) != (n.staff, n.midi) or tie_end.voice == n.voice:
+        return False
+    if n.hidden:
+        return True
+    return abs(effective_x(n) - effective_x(tie_end)) <= SHARED_X
+
+
+def effective_x(n: Note) -> float:
+    """R8.4: default-x + relative-x, each 0 when absent."""
+    return (n.default_x or 0.0) + n.relative_x
 
 
 def order_keys(e: Event) -> Event:
@@ -1346,6 +1376,11 @@ def main() -> None:
             expected[score.stem],
         )
     rejected: dict[str, str] = {}
+    for score in sorted((ROOT / "ties").glob("*.musicxml")):
+        write(
+            ROOT / "ties" / f"{score.stem}.expected-events.json",
+            build(load(score), True),
+        )
     for score in sorted((ROOT / "rejected").glob("*.musicxml")):
         try:
             build(load(score), False)
