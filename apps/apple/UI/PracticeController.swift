@@ -41,12 +41,18 @@ final class PracticeController {
     /// 1-based beat while the metronome counts in (R14.5), else `nil`. The cursor is ready meanwhile.
     private(set) var countInBeat: Int?
     /// Where the count-in clicks sound (the app's own audio); never part of grading.
-    @ObservationIgnored var clickOutput: NoteOutput?
+    var clickOutput: (any ClickOutput)? {
+        get { clickTrack.output }
+        set { clickTrack.output = newValue }
+    }
     /// The click output couldn't sound the count-in (`prepare()` failed): practice started at once, and the
     /// screen shows the output's reason. Cleared by the next start, restart or stop.
     private(set) var clickAudioFailed = false
+    /// The click output's reason for `clickAudioFailed`, if it gave one.
+    private(set) var clickFailureReason: String?
     @ObservationIgnored private var countInClock: Task<Void, Never>?
-    @ObservationIgnored private var clicks = MetronomeClicks()
+    @ObservationIgnored private let clickTrack = ClickTrack()
+    @ObservationIgnored private var countIn: WaitCountIn?
 
     var isActive: Bool { session != nil }
     /// The session's report; a chunked or hands-in-turn one covers every pass of every step or stage (R12.8,
@@ -69,7 +75,7 @@ final class PracticeController {
     /// Starts a session; with `countIn` (the metronome on) one bar of clicks plays first.
     func start(score: LoadedScore, countIn: MetronomePlan? = nil) {
         endCountIn()
-        clickAudioFailed = false
+        clearClickFailure()
         plain = nil
         chunks = nil
         handsInTurn = nil
@@ -135,7 +141,7 @@ final class PracticeController {
 
     func stop() {
         endCountIn()
-        clickAudioFailed = false
+        clearClickFailure()
         plain = nil
         chunks = nil
         handsInTurn = nil
@@ -147,7 +153,7 @@ final class PracticeController {
     /// (R13.4); with `countIn` (the metronome on) one bar of clicks plays first.
     func restart(countIn: MetronomePlan? = nil) {
         endCountIn()
-        clickAudioFailed = false
+        clearClickFailure()
         plain?.restart()
         chunks?.restart()
         handsInTurn?.restart()
@@ -198,24 +204,23 @@ final class PracticeController {
     /// Clicks the plan's count-in bar at its tempo; the session is ready and grades notes meanwhile. When the
     /// click output can't sound, there is no silent count-in: practice starts at once, as with the metronome off.
     private func beginCountIn(_ plan: MetronomePlan) {
-        clicks = MetronomeClicks()
-        guard clickOutput?.prepare() != false else {
+        let countIn = WaitCountIn(plan: plan, track: clickTrack)
+        guard countIn.begin() else {
             clickAudioFailed = true
+            clickFailureReason = clickTrack.failureReason
             return
         }
+        self.countIn = countIn
         let startMs = monotonicMilliseconds()
-        countInBeat = 1
+        countInBeat = countIn.beat
         countInClock = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
-                let songMs = Double(monotonicMilliseconds() - startMs)
-                guard songMs < plan.firstEventMs else {
+                guard countIn.advance(songMs: Double(monotonicMilliseconds() - startMs)) else {
                     self.endCountIn()
                     return
                 }
-                self.send(self.clicks.advance(songMs: songMs, schedule: plan.countIn))
-                let beat = min(plan.countInBeats, Int(songMs / plan.beatMs) + 1)
-                if self.countInBeat != beat { self.countInBeat = beat }
+                if self.countInBeat != countIn.beat { self.countInBeat = countIn.beat }
                 try? await Task.sleep(for: .milliseconds(10))
             }
         }
@@ -225,18 +230,15 @@ final class PracticeController {
     private func endCountIn() {
         countInClock?.cancel()
         countInClock = nil
+        countIn?.end()
+        countIn = nil
         countInBeat = nil
-        send(clicks.releaseAll())
     }
 
-    private func send(_ actions: [MetronomeClicks.Action]) {
-        guard let output = clickOutput else { return }
-        for action in actions {
-            switch action {
-            case .on(let pitch, let velocity): output.noteOn(pitch: pitch, velocity: velocity)
-            case .off(let pitch): output.noteOff(pitch: pitch)
-            }
-        }
+    private func clearClickFailure() {
+        clickTrack.reset()
+        clickAudioFailed = false
+        clickFailureReason = nil
     }
 
     /// Note id -> pitch for the loaded score, for the matched-note colouring.

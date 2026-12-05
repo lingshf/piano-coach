@@ -132,6 +132,14 @@ public struct TempoSession: Sendable {
         grades.firstIndex { $0 == nil }
     }
 
+    /// The 1-based count-in beat at song time `songMs` while counting in (R14.3), else `nil`. It depends only
+    /// on the run's timing, never on whether the clicks can sound.
+    public func countInBeat(atSongMs songMs: Double) -> Int? {
+        guard isStarted, countInBeats > 0, songMs >= 0 else { return nil }
+        let beat = Int(songMs / beatMs)
+        return beat < countInBeats ? beat + 1 : nil
+    }
+
     /// Song time at `time`, without changing the session.
     public func songTime(atMs time: Int64) -> Double {
         if let finishedAt { return finishedAt }

@@ -51,6 +51,93 @@ final class MetronomeUITests: XCTestCase {
         XCTAssertFalse(countIn.exists, "the note did not end the count-in")
     }
 
+    /// The clicks can't sound (`-uiTestFailClickAudio YES`) while the demo plays on a MIDI piano: the click
+    /// output's own banner still says why. Wait mode starts at once, tempo mode keeps its count-in, and a new start
+    /// that needs no clicks clears the banner (review R3).
+    func testAClickAudioFailureIsShownAndPracticeGoesOn() {
+        continueAfterFailure = false
+        app = XCUIApplication()
+        app.launchArguments = ["-fakePiano", "YES", "-uiTestFreshData", "YES", "-uiTestFailClickAudio", "YES"]
+        app.launch()
+
+        app.openPiece("C Major Scale")
+        // The demo plays on the connected piano, not on this device.
+        tapOnDetail(app.buttons["Connect piano"])
+        tap(app.buttons["source.Fake Piano"])
+        tap(app.buttons["Done"])
+        tapOnDetail(app.buttons["Right"])
+        tapOnDetail(app.buttons["Tempo"])
+        tapOnDetail(app.buttons["50 %"])
+        tapOnDetail(app.buttons["Wait"])
+        setMetronome(on: true)
+
+        // Wait mode: no count-in, the banner says why, and the first note is graded at once.
+        app.startFromDetail()
+        let piano = app.buttons.matching(
+            NSPredicate(format: "identifier == 'practicePiano' AND label CONTAINS 'Fake Piano'")
+        ).firstMatch
+        XCTAssertTrue(piano.waitForExistence(timeout: 10), "the fake piano is not the connected piano")
+        let banner = app.staticTexts["clickAudioError"]
+        XCTAssertTrue(banner.waitForExistence(timeout: 10), "no click-audio banner with the demo on the piano")
+        XCTAssertTrue(banner.label.contains("test audio failure"), banner.label)
+        XCTAssertFalse(app.staticTexts["waitCountIn"].exists, "wait mode counted in without sound")
+        snapshot("72-click-audio-failure-wait")
+        // The connected piano hides the on-screen keyboard; show it to play.
+        tap(app.buttons["keyboardToggle"])
+        tap(app.buttons["C4"])
+        let right = app.staticTexts.matching(NSPredicate(format: "label == 'Right'")).firstMatch
+        XCTAssertTrue(right.waitForExistence(timeout: 10), "the first note was not graded")
+        XCTAssertFalse(app.staticTexts["waitCountIn"].exists, "wait mode counted in without sound")
+
+        // Tempo mode (a new run retries the click output and fails again): the silent count-in keeps its beats,
+        // and the banner is back.
+        app.goBack()
+        tapOnDetail(app.buttons["Tempo"])
+        app.startFromDetail()
+        let countIn = app.staticTexts["tempoCountIn"]
+        XCTAssertTrue(countIn.waitForExistence(timeout: 10), "tempo mode lost its count-in without sound")
+        let firstBeat = countIn.label
+        XCTAssertTrue(firstBeat.hasPrefix("Count-in "), firstBeat)
+        // One 4/4 bar at 40 beats per minute: a beat every 1.5 s, so the whole count-in lasts 6 s. Check the next beat
+        // before anything slow (the banner wait, the snapshot) lets the count-in end.
+        let nextBeat = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label BEGINSWITH 'Count-in ' AND label != %@", firstBeat), object: countIn)
+        XCTAssertEqual(XCTWaiter.wait(for: [nextBeat], timeout: 5), .completed, "the count-in did not keep its beats")
+        XCTAssertTrue(app.staticTexts["clickAudioError"].waitForExistence(timeout: 5), "no banner in tempo mode")
+        snapshot("73-click-audio-failure-tempo")
+
+        // Wait mode with the metronome off needs no clicks: a new start clears the banner.
+        app.goBack()
+        tapOnDetail(app.buttons["Wait"])
+        setMetronome(on: false)
+        app.startFromDetail()
+        XCTAssertTrue(app.buttons["practicePiano"].waitForExistence(timeout: 10))
+        sleep(1)
+        XCTAssertFalse(app.staticTexts["clickAudioError"].exists, "the banner outlived the failed run")
+        XCTAssertFalse(app.staticTexts["waitCountIn"].exists, "wait mode counted in with the metronome off")
+    }
+
+    /// Opens More on the detail, sets the Metronome switch and closes it.
+    private func setMetronome(on: Bool) {
+        let more = app.buttons["practiceMore"]
+        app.reveal(more)
+        tap(more)
+        let metronome = app.switches["metronomeToggle"]
+        XCTAssertTrue(metronome.waitForExistence(timeout: 10), "no Metronome switch under More")
+        let sheetBar = app.navigationBars["More settings"]
+        for _ in 0..<3 where !metronome.isHittable && sheetBar.exists {
+            sheetBar.swipeUp()
+        }
+        let value = on ? "1" : "0"
+        if metronome.value as? String != value {
+            let inner = metronome.switches.firstMatch
+            tap(inner.exists ? inner : metronome)
+        }
+        let set = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: metronome)
+        XCTAssertEqual(XCTWaiter.wait(for: [set], timeout: 5), .completed, "the metronome did not switch")
+        tap(app.buttons["practiceMoreDone"])
+    }
+
     private func tapOnDetail(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         app.reveal(element)
         tap(element, file: file, line: line)

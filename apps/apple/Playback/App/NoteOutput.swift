@@ -2,6 +2,7 @@ import AVFoundation
 import InputCore
 import Observation
 import PlaybackCore
+import Practice
 
 /// Where demo notes and on-screen keyboard notes sound: the device speaker or the piano over MIDI.
 @MainActor
@@ -148,4 +149,21 @@ final class MIDIDeviceOutput: NoteOutput {
     func endDemo() {
         allNotesOff()
     }
+}
+
+/// The sampler also sounds the count-in and metronome clicks (R14.6).
+extension SamplerOutput: ClickOutput {}
+
+/// A click output that can never sound, for UI tests of a click-audio failure (R14):
+/// `-uiTestFailClickAudio YES`.
+@MainActor
+final class FailingClickOutput: ClickOutput {
+    static let enabledKey = "uiTestFailClickAudio"
+    static let shared = FailingClickOutput()
+
+    let lastError: String? = "Sound is unavailable: test audio failure."
+
+    func prepare() -> Bool { false }
+    func noteOn(pitch: UInt8, velocity: UInt8) {}
+    func noteOff(pitch: UInt8) {}
 }
