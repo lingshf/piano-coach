@@ -102,8 +102,8 @@ public sealed class PracticeSession
     /// <summary>The current stage of a hands-in-turn session; null when not practising hands in turn.</summary>
     public HandStage? Stage => HandStages?[_stepIndex];
 
-    /// <summary>The pass number within the current step or stage, from 1 when it starts; <see cref="Pass"/> when not stepped.</summary>
-    public int StepPass => Stepped ? _stepPasses[_stepIndex].Passes + (Finished ? 0 : 1) : Pass;
+    /// <summary>The pass number R12.7: the pass number within the current chunk step, from 1 when it starts; <see cref="Pass"/> when not in chunks.</summary>
+    public int StepPass => ChunkSteps is not null ? _stepPasses[_stepIndex].Passes + (Finished ? 0 : 1) : Pass;
 
     private bool Stepped => ChunkSteps is not null || HandStages is not null;
 
