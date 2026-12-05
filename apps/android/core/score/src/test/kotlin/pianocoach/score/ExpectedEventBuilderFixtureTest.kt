@@ -74,6 +74,24 @@ class ExpectedEventBuilderFixtureTest {
     }
 
     @Test
+    fun twoTiesEndingOnOneNoteMarkItOnce() {
+        // Clair de lune's MEI ends two ties on goma0gm; the Windows playback map threw on that duplicate.
+        val mei =
+            ExpectedEventBuilder.parseMei(
+                """
+                <mei xmlns="http://www.music-encoding.org/ns/mei"><music><body><mdiv><score><section>
+                <measure xml:id="m1" n="1"><staff n="1">
+                <layer n="1"><note xml:id="a" pname="a" oct="4"/><note xml:id="goma0gm" pname="a" oct="4"/></layer>
+                <layer n="2"><note xml:id="b" pname="a" oct="4"/></layer></staff>
+                <tie startid="#a" endid="#goma0gm"/><tie startid="#b" endid="#goma0gm"/>
+                </measure></section></score></mdiv></body></music></mei>
+                """.trimIndent(),
+            )
+        assertEquals(setOf("goma0gm"), mei.notes.filterValues { it.tieEnd }.keys)
+        assertEquals(69, mei.pitches["goma0gm"])
+    }
+
+    @Test
     fun keepsNoteIdsForHighlighting() {
         val name = scoreNames().first()
         val pitches = ExpectedEventBuilder.parsePitchMap(File(fixtures, "verovio/$name.pitches.json").readText())
