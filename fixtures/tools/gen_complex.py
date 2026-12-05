@@ -710,12 +710,12 @@ def held_by(n: Note, tie_end: Note) -> bool:
         return False
     if n.hidden:
         return True
-    if (n.default_x is None) != (tie_end.default_x is None):
-        return False
-    # Without default-x on either note, only relative-x places the heads (a heuristic: no layout to contradict it).
-    x = (n.default_x or 0.0) + n.relative_x
-    tie_x = (tie_end.default_x or 0.0) + tie_end.relative_x
-    return abs(x - tie_x) <= SHARED_X
+    return abs(effective_x(n) - effective_x(tie_end)) <= SHARED_X
+
+
+def effective_x(n: Note) -> float:
+    """R8.4: default-x + relative-x, each 0 when absent."""
+    return (n.default_x or 0.0) + n.relative_x
 
 
 def order_keys(e: Event) -> Event:

@@ -240,18 +240,15 @@ exactly the R1 events (checked against every `fixtures/expected` file); R8 adds 
    sounds at a performance quarter, a note of another voice on the same staff, at the same quarter and the same MIDI
    pitch, is part of the held note and not struck when either:
    - it has `print-object="no"` or `<notehead>none</notehead>`; or
-   - it is drawn on the tie end's notehead: its horizontal position, `default-x` + `relative-x` (each 0 when absent),
-     differs from the tie end's by at most 0.5 tenths, where both notes have `default-x`.
+   - it is drawn on the tie end's notehead: its effective x, `default-x` + `relative-x` (each 0 when absent), is
+     within 0.5 tenths of the tie end's.
 
-   When neither note has `default-x`, the file has no layout to tell the heads apart. The same comparison is made with
-   `relative-x` alone, so two unshifted notes count as one head. This is a deliberate fallback, not known geometry: a
-   tied key is still held there, and an unmarked repeat of it cannot be struck without breaking the tie. The cost is
-   that a file without layout which does mean a fresh attack there loses that attack: it is not required, and
-   striking it is graded as any pitch outside the event.
+   When neither note has `default-x`, both effective x values are usually 0 and the note is not struck. This is a
+   product fallback, not layout evidence: when the layout is unknown, wait mode should not block on re-striking a
+   held key.
 
-   Otherwise it is a separate notehead and is struck. This includes when only one of the two has `default-x`, and
-   when `relative-x` moves either head more than 0.5 tenths from the other. The rule only removes that note: the
-   onset's other notes still form the event.
+   Otherwise it is a separate notehead and is struck, for example when `relative-x` moves either head more than
+   0.5 tenths from the other. The rule only removes that note: the onset's other notes still form the event.
 5. **Measures list.** `measures` lists the played measures in performance order: `{measure, occurrence, quarter,
    length}`. Platforms use it for following and page turning (R8.11).
 6. Quarters and beats compare within 1e-6.
