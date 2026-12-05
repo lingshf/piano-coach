@@ -15,7 +15,7 @@ import javax.xml.parsers.DocumentBuilderFactory
  * Builds the ordered expected events of a score from Verovio output (rule R1).
  *
  * Inputs are Verovio's timemap JSON (`includeRests: false`, `includeMeasures: true`),
- * the MEI export, and a pitch lookup (`getMIDIValuesForElement`), all produced with
+ * the MEI export, and a pitch lookup (the MEI's own, [MeiIndex.pitches]), all produced with
  * `xmlIdSeed: 1`. This class has no Verovio or Android dependency.
  */
 object ExpectedEventBuilder {
@@ -37,12 +37,15 @@ object ExpectedEventBuilder {
      * written order, so the k-th `<measure>` of the MusicXML (R8.2) is `measureOrder[k]`.
      * [together] gives each note in a chord, or under an arpeggio, all the notes written to start
      * with it; Verovio's timemap spreads an arpeggio's notes out (R8.4 keeps them one event).
+     * [pitches] holds each note's MIDI pitch as Verovio's `getMIDIValuesForElement` gives it
+     * ([meiPitch]), read in the same pass instead of one Verovio lookup per note (AN35).
      */
     data class MeiIndex(
         val notes: Map<String, MeiNote>,
         val measureNumbers: Map<String, Int> = emptyMap(),
         val measureOrder: List<String> = emptyList(),
         val together: Map<String, List<String>> = emptyMap(),
+        val pitches: Map<String, Int> = emptyMap(),
     )
 
     fun build(
@@ -163,6 +166,7 @@ object ExpectedEventBuilder {
                 0
             }
         val notes = HashMap<String, MeiNote>()
+        val pitches = HashMap<String, Int>()
         val tieEnds = HashSet<String>()
         val measures = HashMap<String, Int>()
         val order = ArrayList<String>()
@@ -217,6 +221,7 @@ object ExpectedEventBuilder {
                             val tieAttr = node.getAttribute("tie")
                             val drawnOn = node.getAttribute("staff").toIntOrNull()?.let(::hand) ?: s
                             notes[id] = MeiNote(drawnOn, mId, mN, tieAttr == "t" || tieAttr == "m", g || node.hasAttribute("grace"))
+                            pitches[id] = meiPitch(node)
                         }
                 }
             }
@@ -234,8 +239,46 @@ object ExpectedEventBuilder {
             val members = plist.flatMap { groups[it] ?: listOf(it) }.distinct()
             members.forEach { together[it] = members }
         }
-        return MeiIndex(notes, measures, order, together)
+        return MeiIndex(notes, measures, order, together, pitches)
     }
+
+    /**
+     * A note's MIDI pitch as Verovio 6.4 computes it (`Note::GetMIDIPitch`): `pnum`, else the pitch
+     * class of `pname.ges`/`pname` altered by its accidental (gestural before written; a child
+     * `accid` before the note's own attributes) in octave `oct.ges`/`oct`; 0 without a pitch.
+     */
+    internal fun meiPitch(note: Element): Int {
+        note.getAttribute("pnum").toIntOrNull()?.let { return it }
+        val pname = note.getAttribute("pname.ges").ifEmpty { note.getAttribute("pname") }
+        val step = PITCH_CLASS[pname] ?: return 0
+        val oct = note.getAttribute("oct.ges").ifEmpty { note.getAttribute("oct") }.toIntOrNull() ?: 0
+        val accid =
+            (0 until note.childNodes.length)
+                .map { note.childNodes.item(it) }
+                .firstOrNull { it is Element && (it.localName ?: it.tagName) == "accid" } as Element?
+        val ges = accid?.getAttribute("accid.ges")?.takeIf { it.isNotEmpty() } ?: note.getAttribute("accid.ges")
+        val written = accid?.getAttribute("accid")?.takeIf { it.isNotEmpty() } ?: note.getAttribute("accid")
+        val alter = GESTURAL[ges] ?: WRITTEN[written] ?: 0
+        return step + alter + (oct + 1) * 12
+    }
+
+    private val PITCH_CLASS = mapOf("c" to 0, "d" to 2, "e" to 4, "f" to 5, "g" to 7, "a" to 9, "b" to 11)
+    private val GESTURAL = mapOf("tf" to -3, "ff" to -2, "f" to -1, "n" to 0, "s" to 1, "ss" to 2, "ts" to 3)
+    private val WRITTEN =
+        mapOf(
+            "tf" to -3,
+            "ff" to -2,
+            "f" to -1,
+            "nf" to -1,
+            "n" to 0,
+            "ns" to 1,
+            "s" to 1,
+            "ss" to 2,
+            "x" to 2,
+            "xs" to 3,
+            "sx" to 3,
+            "ts" to 3,
+        )
 
     /**
      * The MEI staff numbers of the piano part (R8.1): those of [partId] when given and present, else
