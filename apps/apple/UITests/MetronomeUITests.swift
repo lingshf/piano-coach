@@ -81,6 +81,14 @@ final class MetronomeUITests: XCTestCase {
         XCTAssertTrue(banner.waitForExistence(timeout: 10), "no click-audio banner with the demo on the piano")
         XCTAssertTrue(banner.label.contains("test audio failure"), banner.label)
         XCTAssertFalse(app.staticTexts["waitCountIn"].exists, "wait mode counted in without sound")
+        // The banner sits above the score and never covers it.
+        let score = app.scrollViews["scoreScroll"].firstMatch
+        var covered = true
+        for _ in 0..<10 where covered {
+            covered = banner.frame.maxY > score.frame.minY + 1
+            if covered { usleep(500_000) }
+        }
+        XCTAssertFalse(covered, "the banner covers the score: \(banner.frame) over \(score.frame)")
         snapshot("72-click-audio-failure-wait")
         // The connected piano hides the on-screen keyboard; show it to play.
         tap(app.buttons["keyboardToggle"])

@@ -104,7 +104,7 @@ the practice screen on top, which gets the whole width. `AppNavigation` holds th
   restart, progress such as "Pass 2 · Clean 1/3 · m. 8", Demo, keyboard, ⋯ with zoom, the demo speed and
   End practice): eight persistent controls. The chip pauses practice (or the demo) and opens the same card in a
   popover (a sheet on iPhone); changes apply to the next pass: a running wait session starts again with them when
-  its pass completes, and Restart uses them at once. Errors and notices are banners over the score (the demo
+  its pass completes, and Restart uses them at once. Errors and notices are banners above the score, never over it (the demo
   notice hides itself after 12 s). The on-screen keyboard starts hidden when a piano is connected. With a
   hardware keyboard: Space play/pause, R restart (Stop in the demo), D demo, H hands, [ and ] previous/next
   section, Esc back. The progress text and the shortcut keys are `Practice/PracticeScreen.swift`
@@ -217,7 +217,7 @@ The app never connects by itself; you choose the device.
   Bluetooth settings.
 - **USB:** connect the FP-10's USB *to Host* port to the iPad (USB-C cable, or the Lightning to USB
   Camera Adapter), then tap the piano in *Play from*.
-- If the piano disconnects, practice pauses and a banner over the score offers *Reconnect*, which opens the
+- If the piano disconnects, practice pauses and a banner above the score offers *Reconnect*, which opens the
   piano list; choose it again, then tap *Resume*.
 - **Demo output follows the piano:** while a piano is connected, the demo plays on the piano itself
   (MIDI out to the same device, no sound from the phone, iPad or Mac); with no piano connected it
