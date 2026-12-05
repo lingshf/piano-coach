@@ -650,6 +650,7 @@ public sealed partial class MainWindow : Window
         if (loading)
         {
             ProgressText.Text = $"Loading {(_selection.PendingKey as ScoreEntry)?.Title}…";
+            SyncFakeGate();
         }
         else
         {
@@ -1343,10 +1344,20 @@ public sealed partial class MainWindow : Window
 
     // ---- Demo playback ----
 
+    /// <summary>The sender of <see cref="OnDemo"/> for the D shortcut (for the log).</summary>
+    private static readonly object DemoKey = new();
+
+    /// <summary>The sender of <see cref="OnDemo"/> for Listen on the piece's page (for the log).</summary>
+    private static readonly object DemoListen = new();
+
+    private static string DemoSource(object sender) =>
+        ReferenceEquals(sender, DemoKey) ? "D key" : ReferenceEquals(sender, DemoListen) ? "Listen" : "Demo button";
+
     private async void OnDemo(object sender, RoutedEventArgs e)
     {
         if (_demo.Active)
         {
+            _log.Info($"Demo stopped: {DemoSource(sender)}");
             _demoStoppedBy = "Stop demo button";
             _demo.Stop();
             return;
@@ -1376,6 +1387,8 @@ public sealed partial class MainWindow : Window
         }
         _demoPiano = pianoOut is null ? null : _input.Connected;
         var where = _demoPiano is { } p ? $"on {p.Name}" : MidiInputService.FakePianoEnabled ? "on this PC (silent in test mode)" : "on this PC";
+        // A demo pauses the practice; the log says what started it (an unasked-for demo looks like a stall).
+        _log.Info($"Demo started: {DemoSource(sender)}");
         var start = _demo.StartAsync(plan, pianoOut is null ? null : new PianoDemoOutput(pianoOut));
         SetDemoLabel("Cancel demo", stop: true);
         _reportDismissed = true;
