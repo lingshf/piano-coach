@@ -25,6 +25,7 @@ import pianocoach.score.LibraryPiece
 import pianocoach.score.PageLayout
 import pianocoach.score.PerformanceScore
 import pianocoach.score.PlayedMeasure
+import pianocoach.score.PreparedScore
 import pianocoach.score.PrivateLibrary
 import pianocoach.score.RendererXml
 import pianocoach.score.ScoreImport
@@ -573,15 +574,19 @@ class ScoreEngine(
     ): LoadedScore =
         withContext(thread) {
             rawCache = null
-            val xml = drawn(raw(info), fingering)
+            val raw = raw(info)
+            // One parse gives the drawn score, the performance and the engraver's copy (AN35).
             // R8: performance order, tempo map and piano part; a score it cannot expand is not loaded.
-            val performance =
+            val prepared =
                 try {
-                    PerformanceScore.parse(xml)
+                    PreparedScore.of(raw, fingering.marks, fingering.display)
                 } catch (e: ScoreRejectedException) {
                     throw IllegalStateException("This score cannot be practised: ${e.message}", e)
                 }
-            val tk = loadInto(info, xml)
+            drawnCache = Triple(raw, fingering, prepared.drawn)
+            val xml = prepared.drawn
+            val performance = prepared.performance
+            val tk = loadInto(info, xml, prepared.engraved)
             val timemap = ExpectedEventBuilder.parseTimemap(tk.renderToTimemap(TIMEMAP_OPTIONS))
             val mei = ExpectedEventBuilder.parseMei(tk.getMei(), performance?.pianoPartId)
             // Read from the MEI in one pass (AN35); Verovio's own lookup searches the whole score per note.
@@ -620,13 +625,14 @@ class ScoreEngine(
     private fun loadInto(
         info: ScoreInfo,
         xml: String = read(info),
+        engraved: String = RendererXml.prepare(xml),
     ): VerovioToolkit {
         val tk = toolkit()
         current = null
         heldXml = null
         tk.setOptions("""{"xmlIdSeed": 1}""")
         // The engraver gets consistent staff counts (R8 reads the original).
-        check(tk.loadData(RendererXml.prepare(xml))) { "Verovio could not load ${info.asset}" }
+        check(tk.loadData(engraved)) { "Verovio could not load ${info.asset}" }
         heldXml = xml
         return tk
     }
