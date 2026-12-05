@@ -1398,12 +1398,24 @@ class AppCoreTest {
             assertEquals(1, h.core.ui.value.historyPractised)
             assertEquals(twinkle.info, h.core.ui.value.selected)
             assertEquals(Section(1, 5), h.core.ui.value.section)
-            assertEquals("the piece's current hands", HandSelection.RIGHT, h.core.ui.value.hands)
+            assertEquals("the piece's own hands setting, not the other piece's (R10.7, AN31)", HandSelection.BOTH, h.core.ui.value.hands)
             assertEquals(
                 1,
                 h.core.practice.view.value!!
                     .current.measure,
             )
+
+            // The section and hands are kept in the piece's settings (R10.8).
+            h.core.selectScore(cMajor.info)
+            h.backend.finishLoad(cMajor)
+            runCurrent()
+            assertEquals("the other piece keeps its own settings", HandSelection.RIGHT, h.core.ui.value.hands)
+            assertNull(h.core.ui.value.section)
+            h.core.selectScore(twinkle.info)
+            h.backend.finishLoad(twinkle)
+            runCurrent()
+            assertEquals(Section(1, 5), h.core.ui.value.section)
+            assertEquals(HandSelection.BOTH, h.core.ui.value.hands)
         }
 
     /** Plays the current ladder pass on time, or [miss]es it, until the next pass (or the report) is up. */
