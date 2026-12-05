@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
   End-to-end check of the published app with the fake piano (no MIDI hardware, no sound), driven by UI Automation.
 .DESCRIPTION
@@ -723,10 +723,10 @@ try {
     Click 'RestartButton'
     Wait-Until { (Text 'ProgressText') -like 'Chunk 1 of 3 · m. 1–2 · Pass 1 in progress · clean streak 0/1 · measure 1, beat 1*' } 15 'a new chunked session' | Out-Null
     Type-Keys 'ASDFGHJK'
-    $step2 = Wait-Until { $t = Text 'ProgressText'; if ($t -like 'Chunk 2 of 3 · m. 3–4 · Pass 2 in progress*measure 3, beat 1*') { $t } } 15 'chunk step 2'
+    $step2 = Wait-Until { $t = Text 'ProgressText'; if ($t -like 'Chunk 2 of 3 · m. 3–4 · Pass 1 in progress*measure 3, beat 1*') { $t } } 15 'chunk step 2'
     Check ([bool]$step2) "a clean pass of m. 1–2 moves on quietly to m. 3–4, the cursor on its first note: $step2 / $(Text 'LastResultText')"
     Type-Keys 'KJHGFDSA'
-    $step3 = Wait-Until { $t = Text 'ProgressText'; if ($t -like 'Chunk 3 of 3 · m. 1–4 · Pass 3 in progress*measure 1, beat 1*') { $t } } 15 'chunk step 3'
+    $step3 = Wait-Until { $t = Text 'ProgressText'; if ($t -like 'Chunk 3 of 3 · m. 1–4 · Pass 1 in progress*measure 1, beat 1*') { $t } } 15 'chunk step 3'
     Check ([bool]$step3) "then the chunks are joined: $step3"
     Shot 'p10-chunks' -Settle 500
     Type-Keys 'ASDFGHJKKJHGFDSA'

@@ -22,8 +22,8 @@ public enum FingeringDisplay
     All,
 }
 
-/// <summary>A suggested finger (docs/fingering.md) for the note at <see cref="Index"/> among all the score's notes.</summary>
-public readonly record struct SuggestedFinger(int Index, string Pitch, FingerHand Hand, int Finger);
+/// <summary>A suggested finger (docs/fingering.md) for the note at <see cref="Index"/> among all the score's notes; <see cref="Outer"/> on the one note of its chord a key note shows.</summary>
+public readonly record struct SuggestedFinger(int Index, string Pitch, FingerHand Hand, int Finger, bool Outer);
 
 /// <summary>The user's own finger for a note, kept with its pitch; <see cref="Finger"/> 0 shows no finger there.</summary>
 public readonly record struct FingerMark(string Pitch, int Finger);
@@ -44,7 +44,7 @@ public static class Fingering
     public static IReadOnlyList<SuggestedFinger> Suggest(string musicXml)
     {
         var doc = Parse(musicXml);
-        return [.. Analyse(doc).Where(n => n.Suggested > 0).Select(n => new SuggestedFinger(n.Index, n.Pitch, n.Hand, n.Suggested))];
+        return [.. Analyse(doc).Where(n => n.Suggested > 0).Select(n => new SuggestedFinger(n.Index, n.Pitch, n.Hand, n.Suggested, n.Outer))];
     }
 
     /// <summary>
@@ -116,12 +116,15 @@ public static class Fingering
         return null;
     }
 
-    private sealed record NoteInfo(XElement Note, int Index, string Pitch, FingerHand Hand, int Diatonic, bool Fingerable)
+    private sealed record NoteInfo(XElement Note, int Index, string Pitch, FingerHand Hand, int Diatonic, int Midi, bool Fingerable)
     {
         public int Suggested { get; set; }
 
         /// <summary>The one note of its chord that shows a suggestion in <see cref="FingeringDisplay.KeyNotes"/>.</summary>
         public bool Key { get; set; }
+
+        /// <summary>The outer note of its event: the one a key note there would mark.</summary>
+        public bool Outer { get; set; }
     }
 
     // Every pitched note with its index, pitch and hand; the fingerable ones get their suggestion.
@@ -195,7 +198,7 @@ public static class Fingering
                             var hand = staves >= 2
                                 ? ((string?)el.Element("staff") ?? "1").Trim() == "1" ? FingerHand.Right : FingerHand.Left
                                 : clefF ? FingerHand.Left : FingerHand.Right;
-                            var info = new NoteInfo(el, index[el], PitchName(pitch), hand, Diatonic(pitch), IsFingerable(el));
+                            var info = new NoteInfo(el, index[el], PitchName(pitch), hand, Diatonic(pitch), Midi(pitch), IsFingerable(el));
                             all.Add(info);
                             if (el.Element("grace") is null && el.Element("cue") is null)
                             {
@@ -231,7 +234,8 @@ public static class Fingering
 
     // docs/fingering.md, Key notes. Over a hand's events that have a suggestion: its first, one where a slur starts, the first
     // after a rest (nothing of the hand sounding; rests, grace and cue notes are silent) and where the thumb position changes
-    // (a thumb under, a crossover, a shift). One note per event: the top of the right hand, the bottom of the left.
+    // (a thumb under, a crossover, a shift). One note per event: the top of the right hand, the bottom of the left; of notes on
+    // the same letter (C4 and C#4) the higher MIDI pitch in the right hand, the lower in the left.
     private static void MarkKeyNotes(int sign, SortedDictionary<long, List<NoteInfo>> byOnset, List<(long Onset, long End)> notes)
     {
         notes.Sort((a, b) => a.Onset.CompareTo(b.Onset));
@@ -254,9 +258,11 @@ public static class Fingering
             var thumbEnd = suggested.MinBy(n => sign * n.Diatonic)!;
             var position = (sign * thumbEnd.Diatonic) - (thumbEnd.Suggested - 1);
             var slur = ev.Any(n => n.Note.Element("notations")?.Elements("slur").Any(s => (string?)s.Attribute("type") == "start") == true);
+            var outer = suggested.MaxBy(n => (sign * n.Diatonic, sign * n.Midi))!;
+            outer.Outer = true;
             if (thumb is null || slur || sounding < onset || position != thumb)
             {
-                suggested.MaxBy(n => sign * n.Diatonic)!.Key = true;
+                outer.Key = true;
             }
 
             thumb = position;
@@ -407,6 +413,13 @@ public static class Fingering
     }
 
     private static long Duration(XElement el) => long.TryParse(el.Element("duration")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var d) ? d : 0;
+
+    private static int Midi(XElement pitch) =>
+        ((int.Parse(pitch.Element("octave")!.Value, CultureInfo.InvariantCulture) + 1) * 12)
+        + Semitones[Steps.IndexOf(pitch.Element("step")!.Value.Trim(), StringComparison.Ordinal)]
+        + (int)Math.Round(double.TryParse(pitch.Element("alter")?.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var a) ? a : 0);
+
+    private static readonly int[] Semitones = [0, 2, 4, 5, 7, 9, 11];
 
     private static int Diatonic(XElement pitch) =>
         (int.Parse(pitch.Element("octave")!.Value, CultureInfo.InvariantCulture) * 7) + Steps.IndexOf(pitch.Element("step")!.Value.Trim(), StringComparison.Ordinal);
