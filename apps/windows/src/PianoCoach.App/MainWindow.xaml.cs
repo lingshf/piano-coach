@@ -1491,7 +1491,8 @@ public sealed partial class MainWindow : Window
         var wrong = Enumerable.Range(1, 12).Select(d => events[wrongAt].Max() + d).First(p => !events[wrongAt].Contains(p));
         // The first pass has a wrong note, so reaching the goal of clean passes in a row takes one more pass.
         SyncFakeGate();
-        return new FakePianoScript(FakePiano.PlayThrough(events, _session.Goal + 1, wrongAt, wrong, loseAtEnd), Gate: FakeGate);
+        // The dropping fake tests a lost connection, not practice: it plays and drops even while the practice is paused.
+        return new FakePianoScript(FakePiano.PlayThrough(events, _session.Goal + 1, wrongAt, wrong, loseAtEnd), Gate: loseAtEnd ? null : FakeGate);
     }
 
     // ---- Input devices (D5: explicit choice, lost devices are reported, never swapped) ----
