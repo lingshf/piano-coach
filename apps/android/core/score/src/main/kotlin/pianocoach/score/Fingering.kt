@@ -90,9 +90,20 @@ object Fingering {
         marks: Map<Int, FingerMark>,
         display: FingeringDisplay,
     ): String {
-        val show = display != FingeringDisplay.OFF
         val doc = parse(musicXml)
+        decorateDocument(doc, marks, display)
+        return serialize(doc)
+    }
+
+    /** [decorate] on a parsed score, in place; a score without fingering drawn off needs no analysis. */
+    internal fun decorateDocument(
+        doc: Document,
+        marks: Map<Int, FingerMark>,
+        display: FingeringDisplay,
+    ) {
+        val show = display != FingeringDisplay.OFF
         ensureIds(doc)
+        if (!show && doc.documentElement.all("fingering").isEmpty()) return
         for (n in analyse(doc)) {
             val existing = n.note.all("fingering")
             val own = existing.map { scoreFinger(it.textContent) }.firstOrNull { it > 0 } ?: 0
@@ -116,6 +127,9 @@ object Fingering {
                 }
             if (finger in 1..5) addFingering(doc, n.note, finger, n.hand, suggested)
         }
+    }
+
+    internal fun serialize(doc: Document): String {
         val out = StringWriter()
         TransformerFactory
             .newInstance()
@@ -502,7 +516,7 @@ object Fingering {
         }
     }
 
-    private fun parse(xml: String): Document {
+    internal fun parse(xml: String): Document {
         val factory =
             DocumentBuilderFactory.newInstance().apply {
                 isNamespaceAware = true

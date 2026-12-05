@@ -5,6 +5,7 @@ import android.net.Uri
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -25,6 +26,7 @@ import pianocoach.score.LibraryPiece
 import pianocoach.score.PageLayout
 import pianocoach.score.PerformanceScore
 import pianocoach.score.PlayedMeasure
+import pianocoach.score.PreparedScore
 import pianocoach.score.PrivateLibrary
 import pianocoach.score.RendererXml
 import pianocoach.score.ScoreImport
@@ -573,17 +575,29 @@ class ScoreEngine(
     ): LoadedScore =
         withContext(thread) {
             rawCache = null
-            val xml = drawn(raw(info), fingering)
+            val raw = raw(info)
+            // One parse gives the drawn score, the performance and the engraver's copy (AN35).
             // R8: performance order, tempo map and piano part; a score it cannot expand is not loaded.
-            val performance =
+            val prepared =
                 try {
-                    PerformanceScore.parse(xml)
+                    PreparedScore.of(raw, fingering.marks, fingering.display)
                 } catch (e: ScoreRejectedException) {
                     throw IllegalStateException("This score cannot be practised: ${e.message}", e)
                 }
-            val tk = loadInto(info, xml)
+            drawnCache = Triple(raw, fingering, prepared.drawn)
+            val xml = prepared.drawn
+            // The performance is read while Verovio engraves (AN35); a rejected score still fails the load.
+            val reading = async(Dispatchers.Default) { prepared.performance }
+            val tk = loadInto(info, xml, prepared.engraved)
             val timemap = ExpectedEventBuilder.parseTimemap(tk.renderToTimemap(TIMEMAP_OPTIONS))
-            val mei = ExpectedEventBuilder.parseMei(tk.getMei(), performance?.pianoPartId)
+            val meiXml = tk.getMei()
+            val performance =
+                try {
+                    reading.await()
+                } catch (e: ScoreRejectedException) {
+                    throw IllegalStateException("This score cannot be practised: ${e.message}", e)
+                }
+            val mei = ExpectedEventBuilder.parseMei(meiXml, performance?.pianoPartId)
             // Read from the MEI in one pass (AN35); Verovio's own lookup searches the whole score per note.
             val pitches =
                 timemap.asSequence().flatMap { it.on }.distinct().associateWith { id ->
@@ -620,13 +634,14 @@ class ScoreEngine(
     private fun loadInto(
         info: ScoreInfo,
         xml: String = read(info),
+        engraved: String = RendererXml.prepare(xml),
     ): VerovioToolkit {
         val tk = toolkit()
         current = null
         heldXml = null
         tk.setOptions("""{"xmlIdSeed": 1}""")
         // The engraver gets consistent staff counts (R8 reads the original).
-        check(tk.loadData(RendererXml.prepare(xml))) { "Verovio could not load ${info.asset}" }
+        check(tk.loadData(engraved)) { "Verovio could not load ${info.asset}" }
         heldXml = xml
         return tk
     }
