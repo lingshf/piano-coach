@@ -174,10 +174,26 @@ struct MetronomeClickTests {
     @Test func clicksMissedBetweenCallsAreSkippedNotPlayedLate() {
         var clicks = MetronomeClicks()
         let schedule = Self.schedule([0, 500, 1_000, 1_500])
-        #expect(clicks.advance(songMs: 1_200, schedule: schedule) == [.on(pitch: 89, velocity: 40)])
-        #expect(clicks.advance(songMs: 1_300, schedule: schedule) == [.off(pitch: 89)])
-        #expect(clicks.advance(songMs: 3_000, schedule: schedule) == [.on(pitch: 89, velocity: 40)])
-        #expect(clicks.advance(songMs: 9_000, schedule: schedule) == [.off(pitch: 89)])
+        // At 1 030 ms the 1 000 ms click is still current (released at 1 060): it sounds for what is left.
+        #expect(clicks.advance(songMs: 1_030, schedule: schedule) == [.on(pitch: 89, velocity: 40)])
+        #expect(clicks.advance(songMs: 1_060, schedule: schedule) == [.off(pitch: 89)])
+        // At 1 600 ms the 1 500 ms click was due to be released already: nothing sounds late.
+        #expect(clicks.advance(songMs: 1_600, schedule: schedule).isEmpty)
+        #expect(clicks.sounding == nil)
+        #expect(clicks.advance(songMs: 9_000, schedule: schedule).isEmpty)
+    }
+
+    /// Two-bar count-in at 120 BPM with the metronome off: clicks at 0, 500, 1 000 and 1 500 ms, the first
+    /// event at 2 000 ms. The clock stalls after the first click and resumes in the music at 3 000 ms: no
+    /// count-in click may sound then (R14.3).
+    @Test func aStaleCountInClickNeverSoundsDuringTheMusic() {
+        var clicks = MetronomeClicks()
+        let schedule = Self.schedule([0, 500, 1_000, 1_500])
+        #expect(clicks.advance(songMs: 0, schedule: schedule) == [.on(pitch: 96, velocity: 56)])
+        #expect(clicks.advance(songMs: 60, schedule: schedule) == [.off(pitch: 96)])
+        #expect(clicks.advance(songMs: 3_000, schedule: schedule).isEmpty)
+        #expect(clicks.sounding == nil)
+        #expect(clicks.releaseAll().isEmpty)
     }
 
     @Test func clockStoppingMidClickLeavesNothingHeld() {

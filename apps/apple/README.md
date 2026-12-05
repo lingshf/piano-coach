@@ -251,7 +251,10 @@ during the count-in ends it and is graded. Clicks are short, quiet high notes on
 sent to a MIDI piano) and are never graded. `Practice/MetronomePlan.swift` computes the count-in and click
 times from the played measures and tempo map (`Tests/CoreTests/MetronomeTests.swift` runs `fixtures/metronome/metronome.json`);
 `Practice/MetronomeClicks.swift` sounds them, driven by `UI/TempoController.swift` (tempo mode) and
-`UI/PracticeController.swift` (wait mode's count-in). The report adds the grade counts and your mean
+`UI/PracticeController.swift` (wait mode's count-in). A click whose 60 ms is already over when the clock
+gets to it (a stalled screen) is skipped, never played late, so a count-in click can't sound in the music.
+If this device's sound can't start, a red banner says why (also when the demo plays on a piano); tempo mode
+keeps its silent count-in and wait mode starts at once. The report adds the grade counts and your mean
 (signed and absolute) timing offset.
 
 With **Tempo ladder** on (More, tempo mode only; rule R11, `Practice/TempoLadder.swift`, `Practice/LadderSession.swift`)

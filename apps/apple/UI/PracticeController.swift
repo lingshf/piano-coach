@@ -34,6 +34,9 @@ final class PracticeController {
     private(set) var countInBeat: Int?
     /// Where the count-in clicks sound (the app's own audio); never part of grading.
     @ObservationIgnored var clickOutput: NoteOutput?
+    /// The click output couldn't sound the count-in (`prepare()` failed): practice started at once, and the
+    /// screen shows the output's reason. Cleared by the next start, restart or stop.
+    private(set) var clickAudioFailed = false
     @ObservationIgnored private var countInClock: Task<Void, Never>?
     @ObservationIgnored private var clicks = MetronomeClicks()
 
@@ -57,6 +60,7 @@ final class PracticeController {
     /// Starts a session; with `countIn` (the metronome on) one bar of clicks plays first.
     func start(score: LoadedScore, countIn: MetronomePlan? = nil) {
         endCountIn()
+        clickAudioFailed = false
         plain = nil
         chunks = nil
         do {
@@ -107,6 +111,7 @@ final class PracticeController {
 
     func stop() {
         endCountIn()
+        clickAudioFailed = false
         plain = nil
         chunks = nil
         lastResult = nil
@@ -117,6 +122,7 @@ final class PracticeController {
     /// one bar of clicks plays first.
     func restart(countIn: MetronomePlan? = nil) {
         endCountIn()
+        clickAudioFailed = false
         plain?.restart()
         chunks?.restart()
         lastResult = nil
@@ -153,10 +159,14 @@ final class PracticeController {
 
     // MARK: - Count-in
 
-    /// Clicks the plan's count-in bar at its tempo; the session is ready and grades notes meanwhile.
+    /// Clicks the plan's count-in bar at its tempo; the session is ready and grades notes meanwhile. When the
+    /// click output can't sound, there is no silent count-in: practice starts at once, as with the metronome off.
     private func beginCountIn(_ plan: MetronomePlan) {
         clicks = MetronomeClicks()
-        _ = clickOutput?.prepare()
+        guard clickOutput?.prepare() != false else {
+            clickAudioFailed = true
+            return
+        }
         let startMs = monotonicMilliseconds()
         countInBeat = 1
         countInClock = Task { [weak self] in
