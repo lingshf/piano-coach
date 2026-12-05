@@ -34,6 +34,9 @@ final class TempoController {
 
     /// Where the clicks sound (the speaker); never part of grading.
     @ObservationIgnored var clickOutput: NoteOutput?
+    /// The click output couldn't sound (`prepare()` failed) when the run began: the run keeps its timing and
+    /// count-in beats, silently, and the screen shows the output's reason. Cleared by the next run or stop.
+    private(set) var clickAudioFailed = false
     @ObservationIgnored private var clock: Task<Void, Never>?
     @ObservationIgnored private var clicks = MetronomeClicks()
     /// The running run's clicks: the count-in, and the measures' quarters with the metronome on, at its tempo.
@@ -240,6 +243,7 @@ final class TempoController {
         lastResult = nil
         pausedForDeviceLoss = false
         songMs = 0
+        clickAudioFailed = false
     }
 
     // MARK: - Clock
@@ -247,7 +251,7 @@ final class TempoController {
     private func begin() {
         clicks = MetronomeClicks()
         songMs = 0
-        _ = clickOutput?.prepare()
+        clickAudioFailed = clickOutput?.prepare() == false
         input?.clear()
         input?.session.start(atMs: timeline.now())
         runClock()
@@ -298,7 +302,7 @@ final class TempoController {
     }
 
     private func send(_ actions: [MetronomeClicks.Action]) {
-        guard let output = clickOutput else { return }
+        guard let output = clickOutput, !clickAudioFailed else { return }
         for action in actions {
             switch action {
             case .on(let pitch, let velocity): output.noteOn(pitch: pitch, velocity: velocity)
