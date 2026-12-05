@@ -5,6 +5,7 @@ import android.net.Uri
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -585,10 +586,18 @@ class ScoreEngine(
                 }
             drawnCache = Triple(raw, fingering, prepared.drawn)
             val xml = prepared.drawn
-            val performance = prepared.performance
+            // The performance is read while Verovio engraves (AN35); a rejected score still fails the load.
+            val reading = async(Dispatchers.Default) { prepared.performance }
             val tk = loadInto(info, xml, prepared.engraved)
             val timemap = ExpectedEventBuilder.parseTimemap(tk.renderToTimemap(TIMEMAP_OPTIONS))
-            val mei = ExpectedEventBuilder.parseMei(tk.getMei(), performance?.pianoPartId)
+            val meiXml = tk.getMei()
+            val performance =
+                try {
+                    reading.await()
+                } catch (e: ScoreRejectedException) {
+                    throw IllegalStateException("This score cannot be practised: ${e.message}", e)
+                }
+            val mei = ExpectedEventBuilder.parseMei(meiXml, performance?.pianoPartId)
             // Read from the MEI in one pass (AN35); Verovio's own lookup searches the whole score per note.
             val pitches =
                 timemap.asSequence().flatMap { it.on }.distinct().associateWith { id ->
