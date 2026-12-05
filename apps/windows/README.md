@@ -177,6 +177,13 @@ its toggle hides it (≥ 75 %).
    Choosing a profile there also shows its **Progress**: sessions, time practised, today against the daily goal, days
    this week, streak, total stars, each song's best stars with its session count and last date, and the latest 10
    sessions. It reads that profile's own history file only.
+   Each profile also keeps its practice settings per piece (W33, R10.8, R14.7): hands, section, tempo %, metronome,
+   tempo ladder, chunks and hands in turn are saved in `piece-settings.json` whenever they change (also by
+   **Practise these measures**) and put back when the piece opens or the profile changes; a piece never practised
+   opens with the defaults. The practice mode and the goal stay global, as on Android. While a piece loads its settings
+   cannot be changed, so the ones it opens with never replace an edit; once it is open nothing replaces them. A file that
+   cannot be read now is never overwritten: changes wait in memory and are written by the next read or change that
+   reaches it. One that is not a settings file is kept as `….unreadable`, and deleting a profile forgets its settings.
    Upgrading moves an existing `history.json` into the default profile **Me**; nothing is lost. The move
    holds the old file's lock (a save already running is copied too) and retires the old name before the profile list
    is written, so a later save to it from an old window fails instead of being lost; if any step fails (or the app
