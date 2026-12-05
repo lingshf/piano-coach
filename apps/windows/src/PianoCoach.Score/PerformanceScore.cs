@@ -219,13 +219,17 @@ public sealed class PerformanceScore
     }
 
     // R8.4 shared tie ends: a note of another voice on the same staff, at the same quarter and pitch as a sounding tie end,
-    // is part of the held note when it is hidden or drawn on the tie end's notehead (default-x within 0.5, or neither has one).
+    // is part of the held note when it is hidden or drawn on the tie end's notehead: effective x (default-x + relative-x, each 0
+    // when absent) within 0.5, so with neither given it is shared.
     private static bool SharesTieEnd(Note n, IEnumerable<Note> tieEnds) =>
-        tieEnds.Any(t => t.Voice != n.Voice && (n.Hidden || (t.X is { } a && n.X is { } b ? Math.Abs(a - b) <= 0.5 : t.X is null && n.X is null)));
+        tieEnds.Any(t => t.Voice != n.Voice && (n.Hidden || Math.Abs(t.X - n.X) <= 0.5));
 
     // ---- Reading (R8.1, R8.2) ----
 
-    private sealed record Note(Frac Offset, int Staff, int Midi, bool Grace, bool TieStop, bool Ornament, bool Arpeggio, string Voice, double? X, bool Hidden);
+    private sealed record Note(Frac Offset, int Staff, int Midi, bool Grace, bool TieStop, bool Ornament, bool Arpeggio, string Voice, double X, bool Hidden);
+
+    private static double Attr(XElement e, string name) =>
+        double.TryParse((string?)e.Attribute(name), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : 0;
 
     private sealed class WrittenMeasure(int number)
     {
@@ -383,7 +387,7 @@ public sealed class PerformanceScore
             Descendants(c, "ornaments").SelectMany(orn => orn.Elements()).Any(x => OrnamentNames.Contains(x.Name.LocalName)),
             Descendants(c, "arpeggiate").Any(),
             Text(c, "voice")?.Trim() ?? "1",
-            double.TryParse((string?)c.Attribute("default-x"), NumberStyles.Float, CultureInfo.InvariantCulture, out var x) ? x : null,
+            Attr(c, "default-x") + Attr(c, "relative-x"),
             (string?)c.Attribute("print-object") == "no" || Text(c, "notehead")?.Trim() == "none");
     }
 
