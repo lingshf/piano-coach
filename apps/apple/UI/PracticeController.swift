@@ -4,7 +4,7 @@ import Observation
 import Practice
 
 /// Runs one wait-mode practice for the screen. All grading happens in `PracticeSession` (D1);
-/// this type only routes input, the clock and the device-loss pause.
+/// this type only routes input, the clock, the device-loss pause and the metronome's count-in (R14.5).
 @MainActor
 @Observable
 final class PracticeController {
@@ -20,6 +20,13 @@ final class PracticeController {
     var section: Section?
     var goal = PracticeSession.defaultGoal
 
+    /// 1-based beat while the metronome counts in (R14.5), else `nil`. The cursor is ready meanwhile.
+    private(set) var countInBeat: Int?
+    /// Where the count-in clicks sound (the app's own audio); never part of grading.
+    @ObservationIgnored var clickOutput: NoteOutput?
+    @ObservationIgnored private var countInClock: Task<Void, Never>?
+    @ObservationIgnored private var clicks = MetronomeClicks()
+
     var isActive: Bool { session != nil }
     var report: PracticeReport? { session?.report(atMs: monotonicMilliseconds()) }
 
@@ -33,7 +40,9 @@ final class PracticeController {
 
     var expectedPitches: Set<UInt8> { Set(session?.currentEvent?.pitches ?? []) }
 
-    func start(score: LoadedScore) {
+    /// Starts a session; with `countIn` (the metronome on) one bar of clicks plays first.
+    func start(score: LoadedScore, countIn: MetronomePlan? = nil) {
+        endCountIn()
         do {
             session = try PracticeSession(events: score.events(for: hands), section: section, goal: goal)
             setupError = nil
@@ -46,6 +55,7 @@ final class PracticeController {
         }
         lastResult = nil
         pausedForDeviceLoss = false
+        if session != nil, let countIn { beginCountIn(countIn) }
     }
 
     /// Report frozen when the player ends practice early; the session is gone, so later input is
@@ -67,24 +77,31 @@ final class PracticeController {
     }
 
     func stop() {
+        endCountIn()
         session = nil
         lastResult = nil
         pausedForDeviceLoss = false
     }
 
-    func restart() {
+    /// Begins the pass again; with `countIn` (the metronome on) one bar of clicks plays first.
+    func restart(countIn: MetronomePlan? = nil) {
+        endCountIn()
         session?.restart()
         lastResult = nil
         pausedForDeviceLoss = false
+        if session != nil, let countIn { beginCountIn(countIn) }
     }
 
+    /// Grades a played note; a note during the count-in ends it and is graded as usual (R14.5).
     func handle(_ message: NoteMessage) {
         guard case .on(let pitch, _) = message, session != nil else { return }
+        endCountIn()
         lastResult = session?.play(pitch: pitch, atMs: monotonicMilliseconds())
         feedbackTick += 1
     }
 
     func pause() {
+        endCountIn()
         session?.pause(atMs: monotonicMilliseconds())
     }
 
@@ -97,6 +114,48 @@ final class PracticeController {
         guard let session, !session.isFinished else { return }
         pause()
         pausedForDeviceLoss = true
+    }
+
+    // MARK: - Count-in
+
+    /// Clicks the plan's count-in bar at its tempo; the session is ready and grades notes meanwhile.
+    private func beginCountIn(_ plan: MetronomePlan) {
+        clicks = MetronomeClicks()
+        _ = clickOutput?.prepare()
+        let startMs = monotonicMilliseconds()
+        countInBeat = 1
+        countInClock = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                let songMs = Double(monotonicMilliseconds() - startMs)
+                guard songMs < plan.firstEventMs else {
+                    self.endCountIn()
+                    return
+                }
+                self.send(self.clicks.advance(songMs: songMs, schedule: plan.countIn))
+                let beat = min(plan.countInBeats, Int(songMs / plan.beatMs) + 1)
+                if self.countInBeat != beat { self.countInBeat = beat }
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+        }
+    }
+
+    /// Stops the count-in and its sounding click, if any.
+    private func endCountIn() {
+        countInClock?.cancel()
+        countInClock = nil
+        countInBeat = nil
+        send(clicks.releaseAll())
+    }
+
+    private func send(_ actions: [MetronomeClicks.Action]) {
+        guard let output = clickOutput else { return }
+        for action in actions {
+            switch action {
+            case .on(let pitch, let velocity): output.noteOn(pitch: pitch, velocity: velocity)
+            case .off(let pitch): output.noteOff(pitch: pitch)
+            }
+        }
     }
 
     /// Note id -> pitch for the loaded score, for the matched-note colouring.

@@ -1,9 +1,9 @@
 /// What the next pass practises (docs/ux.md "Practice settings"): the hands, the section, wait or tempo mode
-/// with its tempo and metronome, and the wait-mode goal. The piece detail's settings card edits it and the
+/// with its tempo, the metronome and the wait-mode goal. The piece detail's settings card edits it and the
 /// practice screen starts its sessions from it; a change applies to the next pass.
 ///
-/// Only what the practice engine supports today: the count-in is always the length of the first played
-/// measure (`TempoSession.countIn`), so it is not a setting.
+/// The count-in is not a setting (R14): tempo mode always counts in one bar (`MetronomePlan`), and a stored
+/// count-in choice from an older version is ignored when decoding.
 public struct PracticeSettings: Sendable, Equatable, Codable {
     public enum Mode: String, Sendable, CaseIterable, Codable {
         /// Wait mode (R3–R5): the score waits for the right notes.
@@ -23,14 +23,15 @@ public struct PracticeSettings: Sendable, Equatable, Codable {
     public var mode: Mode
     /// Tempo mode's tempo in percent of the marked tempo, within `TempoSession.tempoPercentRange`.
     public var tempoPercent: Int
-    /// Tempo mode clicks on every beat, not only during the count-in.
+    /// The metronome (R14): tempo mode clicks on every played quarter after its count-in, and wait mode
+    /// counts in before its first pass and after a restart. Off by default.
     public var metronome: Bool
     /// Wait mode's goal: clean passes in a row, within `goalRange`.
     public var goal: Int
 
     public init(
         hands: HandSelection = .both, section: Section? = nil, mode: Mode = .wait, tempoPercent: Int = 100,
-        metronome: Bool = true, goal: Int = PracticeSession.defaultGoal
+        metronome: Bool = false, goal: Int = PracticeSession.defaultGoal
     ) {
         self.hands = hands
         self.section = section
@@ -38,6 +39,23 @@ public struct PracticeSettings: Sendable, Equatable, Codable {
         self.tempoPercent = tempoPercent
         self.metronome = metronome
         self.goal = goal
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case hands, section, mode, tempoPercent, metronome, goal
+    }
+
+    /// Settings stored before R14 decode with the metronome off; other unknown keys, such as an old count-in
+    /// choice, are ignored.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            hands: try container.decode(HandSelection.self, forKey: .hands),
+            section: try container.decodeIfPresent(Section.self, forKey: .section),
+            mode: try container.decode(Mode.self, forKey: .mode),
+            tempoPercent: try container.decode(Int.self, forKey: .tempoPercent),
+            metronome: try container.decodeIfPresent(Bool.self, forKey: .metronome) ?? false,
+            goal: try container.decode(Int.self, forKey: .goal))
     }
 
     /// The tempo preset in use, or `nil` for a custom tempo.

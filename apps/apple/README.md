@@ -93,9 +93,10 @@ the practice screen on top, which gets the whole width. `AppNavigation` holds th
   attribution, the practice settings card, **Listen** (opens practice playing the demo) and **Start** (opens
   practice and starts the first pass). The ⋯ menu holds Delete for imported pieces.
 - **Practice settings card** (`UI/PracticeSettingsCard.swift`): hands, section (whole piece or a measure range),
-  wait or tempo mode, tempo presets 50/75/90/100 % and **More** (custom tempo, metronome, goal). Count-in is
-  always one measure in tempo mode. The settings and their summary text ("Right · 75 % · m. 5–12", also the
-  practice screen's settings chip) are `Practice/PracticeSettings.swift` (`PracticeSettingsTests`).
+  wait or tempo mode, tempo presets 50/75/90/100 % and **More** (custom tempo, goal and the **Metronome**
+  switch, off by default; there is no count-in setting, R14). The settings and their summary text
+  ("Right · 75 % · m. 5–12", also the practice screen's settings chip) are `Practice/PracticeSettings.swift`
+  (`PracticeSettingsTests`).
   `UI/PracticeSettingsStore.swift` keeps them per profile and piece in memory for the app session; the
   practice screen reads them when it opens and writes back changes made there, so they apply to the next pass.
 - **Practice screen** (`UI/ScoreScreen.swift`, docs/ux.md "Practice screen"): a top bar (back, title, the
@@ -236,14 +237,21 @@ wrong notes. The on-screen keyboard works without a piano. *Demo* plays the piec
 following, at 50–125 % speed (in ⋯).
 
 Choose *Tempo* mode on the detail (or in the practice screen's settings chip) for tempo mode (rule R6):
-choose 50–120 % of the marked tempo, optionally a
-metronome, and tap *Start*. After a count-in as long as the first played measure (one click per quarter)
+choose 50–120 % of the marked tempo, optionally the
+metronome, and tap *Start*. After a one-bar count-in (rule R14: the first played measure's quarters rounded
+up, the next measure's after a shorter pickup, at least 2; one click per quarter, the first accented)
 the cursor moves on by itself; each note is graded at the moment it reached the app (stamped in the MIDI
 callback, so a busy screen does not make it late; notes from MIDI and the on-screen keyboard are graded
 in the order they arrived) as on time (±100 ms), early or late (±250 ms) or
-missed, a chord by its latest note. Each click is a short note that stops when practice ends, pauses or
-the metronome is switched off. The report adds the grade counts and your mean (signed and absolute)
-timing offset. Wait mode is unchanged.
+missed, a chord by its latest note. With the metronome on, every played measure clicks on its quarters,
+accenting its first, following the score's tempo changes, until the run finishes; nothing clicks while
+paused. In wait mode the metronome only counts in, before the first pass and after Restart; a note played
+during the count-in ends it and is graded. Clicks are short, quiet high notes on this device's sound (never
+sent to a MIDI piano) and are never graded. `Practice/MetronomePlan.swift` computes the count-in and click
+times from the played measures and tempo map (`MetronomePlanTests` runs `fixtures/metronome/metronome.json`);
+`Practice/MetronomeClicks.swift` sounds them, driven by `UI/TempoController.swift` (tempo mode) and
+`UI/PracticeController.swift` (wait mode's count-in). The report adds the grade counts and your mean
+(signed and absolute) timing offset.
 
 ### Profiles and stars
 

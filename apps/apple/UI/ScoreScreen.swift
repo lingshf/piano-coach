@@ -154,9 +154,10 @@ struct ScoreScreen: View {
                 saveWaitHistory()
                 showReport = true
             } else if result == .passCompleted, settingsChanged {
-                // Settings changed during the pass apply from the next one: a new session with them.
+                // Settings changed during the pass apply from the next one: a new session with them, without a
+                // count-in, which only comes before the first pass and after a restart (R14.5).
                 saveWaitHistory()
-                startPractice()
+                startPractice(countsIn: false)
             }
         }
         .onChange(of: showReport || showTempoReport) { _, showing in
@@ -690,6 +691,9 @@ struct ScoreScreen: View {
     private var resultText: some View {
         if practice.session?.isPaused == true {
             Text("Paused").foregroundStyle(.secondary)
+        } else if let beat = practice.countInBeat {
+            Text("Count-in \(beat)…").foregroundStyle(.blue)
+                .accessibilityIdentifier("waitCountIn")
         } else {
             switch practice.lastResult {
             case .wrong: Label("Wrong note", systemImage: "xmark.circle.fill").foregroundStyle(.red)
@@ -1094,7 +1098,7 @@ struct ScoreScreen: View {
         } else if tempo.isActive {
             tempo.restart()
         } else {
-            practice.restart()
+            practice.restart(countIn: waitCountIn())
         }
     }
 
@@ -1163,7 +1167,9 @@ struct ScoreScreen: View {
         }
     }
 
-    private func startPractice() {
+    /// Starts a session with the current settings; wait mode counts in first with the metronome on unless
+    /// `countsIn` is false (a later pass, R14.5).
+    private func startPractice(countsIn: Bool = true) {
         guard let score else { return }
         following = true
         hotspotTint = []
@@ -1179,8 +1185,16 @@ struct ScoreScreen: View {
             tempo.start(score: score, hands: practice.hands, section: practice.section)
         } else {
             tempo.stop()
-            practice.start(score: score)
+            practice.clickOutput = sampler
+            practice.start(score: score, countIn: countsIn ? waitCountIn() : nil)
         }
+    }
+
+    /// Wait mode's count-in (R14.5): one bar at the tempo setting with the metronome on, else none.
+    private func waitCountIn() -> MetronomePlan? {
+        guard tempo.metronome, let score else { return nil }
+        return TempoController.metronomePlan(
+            score: score, hands: practice.hands, section: practice.section, tempoPercent: tempo.tempoPercent)
     }
 
     private func practiseAgain() {

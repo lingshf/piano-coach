@@ -79,7 +79,8 @@ public struct TempoSession: Sendable {
     ///   - tempoPercent: Clamped to 50–120.
     ///   - countInBeats: Quarter clicks before the first event; `nil` = the length in quarters of the
     ///     first selected event's measure, measured to the next measure of the whole score (4 when the
-    ///     score has no later measure). Callers with the score's measure metadata should pass it.
+    ///     score has no later measure). Callers with the score's measures pass `MetronomePlan.countInBeats`
+    ///     (R14.2).
     public init(
         events: [ExpectedEvent],
         section: Section? = nil,
@@ -114,31 +115,6 @@ public struct TempoSession: Sendable {
         needed = selected.map { Set($0.pitches) }
         firstOffset = Array(repeating: nil, count: selected.count)
         wrongPerEvent = Array(repeating: 0, count: selected.count)
-    }
-
-    /// Song time converted to metronome time: beats at the starting tempo, so clicks stretched by
-    /// later tempo changes land on the score's beats. Before the first event it is song time.
-    public func metronomeMs(atSongMs song: Double) -> Double {
-        guard let first = events.first else { return song }
-        let countInMs = Double(countInBeats) * beatMs
-        guard song > countInMs else { return song }
-        let scale = Double(tempoPercent) / 100
-        // Invert milliseconds(atQuarter:) on the scaled map to get the quarter played at `song`.
-        let target = tempoMap.milliseconds(atQuarter: first.quarter) + (song - countInMs) * scale
-        var ms = 0.0
-        var quarter = 0.0
-        for (k, point) in tempoMap.enumerated() {
-            let end = k + 1 < tempoMap.count ? tempoMap[k + 1].quarter : .infinity
-            guard point.quarter < end else { continue }
-            let span = (end - point.quarter) * 60_000 / point.bpm
-            quarter = point.quarter
-            if ms + span >= target || end == .infinity {
-                quarter += (target - ms) * point.bpm / 60_000
-                break
-            }
-            ms += span
-        }
-        return countInMs + (quarter - first.quarter) * beatMs
     }
 
     public var isFinished: Bool { finishedAt != nil }

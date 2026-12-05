@@ -3,7 +3,7 @@ import ScoreCore
 import SwiftUI
 
 /// The practice settings card (docs/ux.md "Practice settings"): hands, section, wait or tempo mode, the tempo
-/// presets and More (custom tempo, metronome and goal). Changes apply to the next pass.
+/// presets and More (custom tempo, goal and the metronome, R14). Changes apply to the next pass.
 struct PracticeSettingsCard: View {
     @Binding var settings: PracticeSettings
     /// The laid-out score, for the section's measures and the tempo in beats per minute; `nil` while loading.
@@ -88,19 +88,20 @@ struct PracticeSettingsCard: View {
         )
     }
 
-    /// What More holds for the current mode, e.g. "Goal 3" or "Metronome on".
+    /// What More holds for the current mode, e.g. "Goal 3 · Metronome off" or "85 % · Metronome on".
     private var moreSummary: String {
+        let metronome = settings.metronome ? String(localized: "Metronome on") : String(localized: "Metronome off")
         switch settings.mode {
         case .wait:
-            return String(localized: "Goal \(settings.goal)")
+            return String(localized: "Goal \(settings.goal)") + " · " + metronome
         case .tempo:
             let tempo = settings.tempoPreset == nil ? "\(settings.tempoPercent) % · " : ""
-            return tempo + (settings.metronome ? String(localized: "Metronome on") : String(localized: "Metronome off"))
+            return tempo + metronome
         }
     }
 }
 
-/// More practice settings: the custom tempo and metronome for tempo mode, the goal for wait mode.
+/// More practice settings: the custom tempo for tempo mode, the goal for wait mode and the metronome for both.
 struct PracticeMoreSettings: View {
     @Binding var settings: PracticeSettings
     let score: LoadedScore?
@@ -115,8 +116,6 @@ struct PracticeMoreSettings: View {
                         value: $settings.tempoPercent, in: TempoSession.tempoPercentRange, step: 5
                     )
                     .accessibilityIdentifier("tempoStepper")
-                    Toggle("Metronome", isOn: $settings.metronome)
-                        .accessibilityIdentifier("metronomeToggle")
                 } header: {
                     Text("Tempo mode")
                 } footer: {
@@ -127,6 +126,14 @@ struct PracticeMoreSettings: View {
                         "Goal: \(settings.goal) clean in a row", value: $settings.goal, in: PracticeSettings.goalRange
                     )
                     .accessibilityIdentifier("goalStepper")
+                }
+                SwiftUI.Section {
+                    Toggle("Metronome", isOn: $settings.metronome)
+                        .accessibilityIdentifier("metronomeToggle")
+                } footer: {
+                    Text(
+                        "Quiet clicks on this device, never on the piano: on every beat in tempo mode, and one measure of count-in before wait mode starts."
+                    )
                 }
             }
             .navigationTitle("More settings")
