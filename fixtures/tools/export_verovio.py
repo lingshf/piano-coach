@@ -32,7 +32,9 @@ def main() -> None:
     root = Path(__file__).resolve().parent.parent
     out_dir = root / "verovio"
     out_dir.mkdir(exist_ok=True)
-    library = [root / "library" / "scores" / f"{name}.musicxml" for name in LIBRARY_SCORES]
+    library = [
+        root / "library" / "scores" / f"{name}.musicxml" for name in LIBRARY_SCORES
+    ]
     for score in sorted((root / "scores").glob("*.musicxml")) + library:
         name = score.name.removesuffix(".musicxml")
         toolkit = verovio.toolkit()

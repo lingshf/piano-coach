@@ -51,23 +51,28 @@ struct ScoreView: View {
                         ForEach(Array(score.pages.enumerated()), id: \.offset) { index, page in
                             let follow = target?.page == index ? target?.follow : nil
                             ZStack(alignment: .topLeading) {
+                                // Each page gets only its own marks, so a new highlight redraws the pages it
+                                // is on, not every page of a long score (the demo of a dense piece updates it
+                                // many times a second).
                                 PageCanvas(
                                     page: page,
                                     width: width,
-                                    highlighted: highlighted,
-                                    matched: matched,
+                                    highlighted: highlighted.filter { page.noteBounds[$0] != nil },
+                                    matched: matched.filter { page.noteBounds[$0] != nil },
                                     follow: follow,
-                                    measureNumber: target?.follow.measureIDs.first.flatMap {
+                                    measureNumber: follow?.measureIDs.first.flatMap {
                                         score.mei.measureNumberByID[$0]
                                     },
                                     pageNumber: index + 1,
                                     following: following,
                                     highlightColor: highlightColor,
-                                    tintedMeasures: tintedMeasures,
+                                    tintedMeasures: tintedMeasures.filter { page.measureBounds[$0] != nil },
                                     onNoteTap: onNoteTap.map { tap in
                                         (accepts: { score.fingering?.note(id: $0) != nil }, tap: tap)
-                                    }
+                                    },
+                                    takesTaps: onNoteTap != nil
                                 )
+                                .equatable()
                                 if let follow {
                                     FollowRegion(page: page, follow: follow, width: width, visibleHeight: height)
                                 }
@@ -307,7 +312,16 @@ private struct ManualScroll: ViewModifier {
     }
 }
 
-private struct PageCanvas: View {
+private struct PageCanvas: View, Equatable {
+    /// Equal when everything drawn is: the tap action reads the current score when it runs, so only whether
+    /// notes take a tap counts.
+    nonisolated static func == (a: PageCanvas, b: PageCanvas) -> Bool {
+        a.page.id == b.page.id && a.width == b.width && a.highlighted == b.highlighted && a.matched == b.matched
+            && a.follow == b.follow && a.measureNumber == b.measureNumber && a.pageNumber == b.pageNumber
+            && a.following == b.following && a.highlightColor == b.highlightColor
+            && a.tintedMeasures == b.tintedMeasures && a.takesTaps == b.takesTaps
+    }
+
     let page: ScorePage
     let width: Double
     let highlighted: Set<String>
@@ -322,6 +336,8 @@ private struct PageCanvas: View {
     var tintedMeasures: Set<String> = []
     /// Notes that take a tap, and what a tap on one does.
     var onNoteTap: (accepts: (String) -> Bool, tap: (String) -> Void)? = nil
+    /// Whether `onNoteTap` is set, for `==`.
+    var takesTaps = false
 
     /// The hotspot tint (R10.6): light, and another colour than the current-measure highlight.
     static let hotspotColor = Color.orange
