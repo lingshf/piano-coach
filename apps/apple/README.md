@@ -46,8 +46,8 @@ app declares it; it is not used to play in the background: on backgrounding the 
 practice, releases all notes and stops audio. `UITests/FakePianoUITests.swift` drives practice,
 disconnect and reconnect, the exact demo note-on/off sequence through the fake piano, stop and background
 release, demo-mode input exclusion, the final report, and scripts stopping on navigation; with
-*In tempo* on, "Play this piece in time" plays every note at its due time (one wrong note) to drive the
-tempo-mode test.
+*In tempo* on, "Play this piece in time" plays every note at its due time (also with one wrong note) to drive the
+tempo-mode and tempo-ladder tests; in a running ladder session it plays the current pass at the step's tempo.
 
 ## Built-in scores and following
 
@@ -93,7 +93,8 @@ the practice screen on top, which gets the whole width. `AppNavigation` holds th
   attribution, the practice settings card, **Listen** (opens practice playing the demo) and **Start** (opens
   practice and starts the first pass). The ⋯ menu holds Delete for imported pieces.
 - **Practice settings card** (`UI/PracticeSettingsCard.swift`): hands, section (whole piece or a measure range),
-  wait or tempo mode, tempo presets 50/75/90/100 % and **More** (custom tempo, metronome, goal). Count-in is
+  wait or tempo mode, tempo presets 50/75/90/100 % and **More** (custom tempo, metronome, goal, and in tempo mode
+  the **Tempo ladder**, off by default). Count-in is
   always one measure in tempo mode. The settings and their summary text ("Right · 75 % · m. 5–12", also the
   practice screen's settings chip) are `Practice/PracticeSettings.swift` (`PracticeSettingsTests`).
   `UI/PracticeSettingsStore.swift` keeps them per profile and piece in memory for the app session; the
@@ -245,6 +246,14 @@ in the order they arrived) as on time (±100 ms), early or late (±250 ms) or
 missed, a chord by its latest note. Each click is a short note that stops when practice ends, pauses or
 the metronome is switched off. The report adds the grade counts and your mean (signed and absolute)
 timing offset. Wait mode is unchanged.
+
+With **Tempo ladder** on (More, tempo mode only; rule R11, `Practice/TempoLadder.swift`, `Practice/LadderSession.swift`)
+a session is a series of tempo-mode passes on the same section, each with its own count-in. It starts at 60 % of the
+chosen tempo, goes up a step (70, 80, 90, 100 %) after 2 clean passes (no wrong note, no missed event) and down
+after 2 with mistakes, and finishes after 2 clean passes at the target or 100 passes. The progress line shows the
+step ("Pass 4 · 68 % · step 4 of 5"); the report counts all finished passes together and says how far it got
+("Reached 68 % of 75 %"). History saves the steps, and the next ladder session of the piece starts on the step
+the last one ended on.
 
 ### Profiles and stars
 

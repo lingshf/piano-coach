@@ -271,14 +271,16 @@ public enum SparseFingering {
         }
     }
 
-    /// The note indices whose suggestion is shown with Key notes. An event with suggestions is a key event when
-    /// - it is the hand's first one;
-    /// - one of its notes starts a slur (a phrase);
-    /// - nothing of the hand sounds between the end of the earlier events and its onset (a rest);
-    /// - its hand position differs from the previous one's: the thumb's mirrored diatonic number
-    ///   `T = d − (finger − 1)` of its lowest mirrored note (docs/fingering.md "Hand position"), which changes
-    ///   exactly where the rules start a new position, pass the thumb under or cross over.
-    /// A key event shows one number: its top note for the right hand, its bottom note for the left.
+    /// The note indices whose suggestion is shown with Key notes (docs/fingering.md "Sources and display"). In onset
+    /// order, an event with suggestions is a key event when
+    /// 1. it is the hand's first one;
+    /// 2. it starts a phrase: one of its notes starts a slur;
+    /// 3. it follows a rest: the latest `end` of the hand's earlier events is earlier than its onset (rests, grace
+    ///    and cue notes never sound, so the caller leaves them out of `end`);
+    /// 4. it starts a new hand position: its thumb position `T = d − (finger − 1)` of its lowest note in mirrored
+    ///    `d` differs from the previous such event's (a thumb under, a crossover or a shift).
+    /// A key event shows one number, on its outer note: the top for the right hand, the bottom for the left (with
+    /// equal pitches, the first in note order).
     public static func keyNotes(hand: FingerHand, events: [Event]) -> Set<Int> {
         let sign = hand == .left ? -1 : 1
         /// Mirrored order: the thumb end first; equal pitches by note order.

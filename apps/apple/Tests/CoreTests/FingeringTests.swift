@@ -155,6 +155,40 @@ struct FingeringTests {
         #expect(fingering.shown(FingerDisplay(mode: .keyNotes)).map(\.index) == [0, 2, 5, 7])
     }
 
+    @Test func unpitchedCueNotesAndCueRestsAreSilentToo() throws {
+        // C, then an unpitched cue note and a cue rest filling the gap, then D and E legato: D follows a rest.
+        let text = """
+            <score-partwise><part-list/><part id="P1"><measure number="1">
+            <attributes><divisions>1</divisions><clef><sign>G</sign><line>2</line></clef></attributes>
+            <note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration></note>
+            <note><cue/><unpitched><display-step>E</display-step><display-octave>4</display-octave></unpitched>
+            <duration>1</duration></note>
+            <note><cue/><rest/><duration>1</duration></note>
+            <note><pitch><step>D</step><octave>4</octave></pitch><duration>1</duration></note>
+            <note><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration></note>
+            </measure></part></score-partwise>
+            """
+        let fingering = try #require(ScoreFingering(musicXML: text))
+        #expect(fingering.suggestions.map(\.index) == [0, 3, 4])
+        #expect(fingering.notes.filter(\.isKeyNote).map(\.index) == [0, 3])
+    }
+
+    @Test func aGraceNoteDoesNotBridgeAGap() throws {
+        // C, a one-beat gap (forward, no rest), a grace note, then D and E legato: D follows a rest.
+        let text = """
+            <score-partwise><part-list/><part id="P1"><measure number="1">
+            <attributes><divisions>1</divisions><clef><sign>G</sign><line>2</line></clef></attributes>
+            <note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration></note>
+            <forward><duration>1</duration></forward>
+            <note><grace/><pitch><step>G</step><octave>4</octave></pitch></note>
+            <note><pitch><step>D</step><octave>4</octave></pitch><duration>1</duration></note>
+            <note><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration></note>
+            </measure></part></score-partwise>
+            """
+        let fingering = try #require(ScoreFingering(musicXML: text))
+        #expect(fingering.notes.filter(\.isKeyNote).map(\.index) == [0, 2])
+    }
+
     @Test func aKeyChordShowsOneNumberAtTheOuterEdge() {
         // C4 E4 G4 (1 3 5), the same chord again, then F4 A4 C5: right hand shows the top note.
         func triad(_ first: Int, _ low: Int, at onset: Int) -> Event {

@@ -206,8 +206,8 @@ fun PianoCoachScreen(
                                             profiles = { ProfilesSettings(profiles, core::showProfilePicker, core::openProfiles) },
                                             onLicenses = { showLicenses = true },
                                             modifier = body,
-                                            showFingering = state.showFingering,
-                                            onShowFingering = core::setShowFingering,
+                                            fingering = state.fingering,
+                                            onFingering = core::setFingering,
                                             developer = fakePiano?.let { f -> { FakePianoPanel(f, core, Modifier.fillMaxWidth()) } },
                                         )
                                     else ->
@@ -261,7 +261,7 @@ fun PianoCoachScreen(
             }
             if (state.report != null || state.tempoReport != null) {
                 val hotspots = remember(state.report, state.tempoReport, state.measures) { core.reportHotspots() }
-                val canPractise = remember(hotspots, state.hands, state.handsInTurn) { core.hotspotTarget(hotspots, core.practiceHands(state)) != null }
+                val canPractise = remember(hotspots, state.report, state.hands, state.handsInTurn) { core.hotspotTarget(hotspots, core.reportHands()) != null }
                 state.report?.let { r ->
                     ReportScreen(
                         r,

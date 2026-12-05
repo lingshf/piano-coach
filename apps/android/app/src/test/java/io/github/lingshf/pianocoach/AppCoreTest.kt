@@ -46,6 +46,7 @@ import pianocoach.score.ExpectedEventBuilder
 import pianocoach.score.FingerMark
 import pianocoach.score.FingerMarks
 import pianocoach.score.FingeredNote
+import pianocoach.score.FingeringDisplay
 import pianocoach.score.HandSelection
 import pianocoach.score.ImportDetails
 import pianocoach.score.LibraryCatalog
@@ -825,18 +826,18 @@ class AppCoreTest {
             runCurrent()
             h.core.setViewport(800, 600, 42)
             runCurrent()
-            assertEquals(FingeringView(true), h.backend.fingerings.last())
+            assertEquals(FingeringView(FingeringDisplay.KEY_NOTES), h.backend.fingerings.last())
             h.expected().forEach { h.play(it) }
             val cursor =
                 h.core.practice.view.value!!
                     .cursor
             assertEquals(1, cursor)
 
-            h.core.setShowFingering(false)
+            h.core.setFingering(FingeringDisplay.OFF)
             runCurrent()
             assertFalse(h.core.ui.value.showFingering)
-            assertEquals("drawn again without fingering", FingeringView(false), h.backend.fingerings.last())
-            assertFalse("the setting is kept", h.fingering.show)
+            assertEquals("drawn again without fingering", FingeringView.OFF, h.backend.fingerings.last())
+            assertEquals("the setting is kept", FingeringDisplay.OFF, h.fingering.display)
             assertEquals(
                 "practice keeps its place",
                 cursor,
@@ -891,7 +892,7 @@ class AppCoreTest {
             )
             assertEquals(emptyMap<Int, FingerMark>(), FingerMarks.decode(h.fingering.marks!!).of(piece))
 
-            h.core.setShowFingering(false)
+            h.core.setFingering(FingeringDisplay.OFF)
             h.core.onNoteTapped("e4")
             runCurrent()
             assertNull("no picker while fingering is hidden", h.core.ui.value.fingerPick)
@@ -1289,8 +1290,8 @@ class AppCoreTest {
                 runCurrent()
                 assertNull(h.core.ui.value.fingerPick)
             }
-            tapThen { h.core.setShowFingering(false) }
-            h.core.setShowFingering(true)
+            tapThen { h.core.setFingering(FingeringDisplay.OFF) }
+            h.core.setFingering(FingeringDisplay.ALL)
             tapThen { h.core.toggleDemo() }
             if (h.core.ui.value.demoPlaying) h.core.toggleDemo()
             tapThen {

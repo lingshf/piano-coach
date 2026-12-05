@@ -10,13 +10,16 @@ namespace PianoCoach.App;
 
 /// <summary>
 /// Finger numbers on the practice score (docs/fingering.md): the user's own, then the score's, then a suggestion (lighter).
-/// Shown or hidden in Settings › Display and the practice ⋯ menu (on by default); clicking a note sets its finger.
+/// Settings › Display and the practice ⋯ menu choose Off, Key notes (the default: suggestions only where the hand starts,
+/// comes back after a rest or moves) or All; clicking a note sets its finger.
 /// Guidance only: which finger played a note cannot be told over MIDI, so it is never graded.
 /// </summary>
 public sealed partial class MainWindow
 {
+    private static readonly string[] FingeringNames = ["off", "key", "all"];
     private readonly ConditionalWeakTable<ScoreDocument, string> _plainXmlOf = [];
-    private bool _showFingering = true;
+    private FingeringDisplay _fingering = FingeringDisplay.KeyNotes;
+    private bool _syncingFingering;
     private FingerMarks? _fingerMarks;
     private string? _fingerPiece;
     private string? _plainXml;
@@ -48,38 +51,74 @@ public sealed partial class MainWindow
         }
     }
 
+    private RadioMenuFlyoutItem[] FingeringItems => [FingeringOffItem, FingeringKeyItem, FingeringAllItem];
+
     private void InitFingering()
     {
-        _showFingering = LoadShowFingering(DisplayFile);
-        FingeringSwitch.IsOn = FingeringItem.IsChecked = _showFingering;
-        FingeringSwitch.Toggled += (_, _) => SetShowFingering(FingeringSwitch.IsOn);
-        FingeringItem.RegisterPropertyChangedCallback(ToggleMenuFlyoutItem.IsCheckedProperty, (_, _) => SetShowFingering(FingeringItem.IsChecked));
+        _fingering = LoadFingering(DisplayFile);
+        FingeringBox.ItemsSource = new[] { "关 · Off", "关键音 · Key notes", "全部 · All" };
+        ShowFingeringChoice();
+        FingeringBox.SelectionChanged += (_, _) => SetFingering((FingeringDisplay)Math.Max(0, FingeringBox.SelectedIndex));
+        foreach (var (item, i) in FingeringItems.Select((item, i) => (item, i)))
+        {
+            item.RegisterPropertyChangedCallback(ToggleMenuFlyoutItem.IsCheckedProperty, (_, _) =>
+            {
+                if (item.IsChecked)
+                {
+                    SetFingering((FingeringDisplay)i);
+                }
+            });
+        }
+
         Score.PickNotes = true;
         Score.NoteClicked += OnFingerNoteClicked;
     }
 
-    /// <summary>Whether fingering is shown: on unless display.json turned it off (problems with the file are reported for the theme).</summary>
-    internal static bool LoadShowFingering(string file)
+    private void ShowFingeringChoice()
+    {
+        _syncingFingering = true;
+        FingeringBox.SelectedIndex = (int)_fingering;
+        foreach (var (item, i) in FingeringItems.Select((item, i) => (item, i)))
+        {
+            item.IsChecked = i == (int)_fingering;
+        }
+
+        _syncingFingering = false;
+    }
+
+    /// <summary>
+    /// Which fingering is shown: display.json's "off", "key" or "all"; Key notes when none is saved. A saved true (shown,
+    /// before there was a choice) is Key notes, false is Off. Problems with the file are reported for the theme.
+    /// </summary>
+    internal static FingeringDisplay LoadFingering(string file)
     {
         try
         {
             using var doc = JsonDocument.Parse(File.ReadAllText(file));
-            return doc.RootElement.ValueKind != JsonValueKind.Object
-                || !doc.RootElement.TryGetProperty("fingering", out var f)
-                || f.ValueKind != JsonValueKind.False;
+            if (doc.RootElement.ValueKind != JsonValueKind.Object || !doc.RootElement.TryGetProperty("fingering", out var f))
+            {
+                return FingeringDisplay.KeyNotes;
+            }
+
+            return f.ValueKind switch
+            {
+                JsonValueKind.False => FingeringDisplay.Off,
+                JsonValueKind.String when Array.IndexOf(FingeringNames, f.GetString()) is >= 0 and var i => (FingeringDisplay)i,
+                _ => FingeringDisplay.KeyNotes,
+            };
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
-            return true;
+            return FingeringDisplay.KeyNotes;
         }
     }
 
     /// <summary>The score as it is drawn: with fingering (or none) and note ids; as it is if it cannot be read. Safe off the UI thread.</summary>
-    private static string WithFingering(string musicXml, IReadOnlyDictionary<int, FingerMark> marks, bool show)
+    private static string WithFingering(string musicXml, IReadOnlyDictionary<int, FingerMark> marks, FingeringDisplay display)
     {
         try
         {
-            return Fingering.Decorate(musicXml, marks, show);
+            return Fingering.Decorate(musicXml, marks, display);
         }
         catch (Exception ex) when (ex is XmlException or FormatException)
         {
@@ -91,8 +130,8 @@ public sealed partial class MainWindow
     private async Task<ScoreDocument> LoadWithFingeringAsync(ScoreLoader loader, ScoreEntry entry, string musicXml)
     {
         var marks = Marks.Of(entry.Piece.Id); // read here: a warning about the file is shown on the UI thread
-        var show = _showFingering;
-        var shown = await Task.Run(() => WithFingering(musicXml, marks, show));
+        var display = _fingering;
+        var shown = await Task.Run(() => WithFingering(musicXml, marks, display));
         var doc = await loader.LoadAsync(shown, Score.WantedPageWidth);
         _plainXmlOf.AddOrUpdate(doc, musicXml);
         return doc;
@@ -106,15 +145,21 @@ public sealed partial class MainWindow
         _fingerPiece = (_selection.CurrentKey as ScoreEntry)?.Piece.Id;
     }
 
-    private void SetShowFingering(bool show)
+    private void SetFingering(FingeringDisplay display)
     {
-        FingeringSwitch.IsOn = FingeringItem.IsChecked = show;
-        if (show == _showFingering)
+        if (_syncingFingering)
         {
             return;
         }
 
-        _showFingering = show;
+        var changed = display != _fingering;
+        _fingering = display;
+        ShowFingeringChoice();
+        if (!changed)
+        {
+            return;
+        }
+
         SaveDisplay();
         _ = RedrawFingeringAsync();
     }
@@ -128,8 +173,8 @@ public sealed partial class MainWindow
         }
 
         var marks = Marks.Of(piece);
-        var show = _showFingering;
-        var xml = await Task.Run(() => WithFingering(plain, marks, show));
+        var display = _fingering;
+        var xml = await Task.Run(() => WithFingering(plain, marks, display));
         if (!ReferenceEquals(score, _score) || _quickFix is not null)
         {
             return; // another score, or quick fix draws its own; the next load uses the new fingering
@@ -143,7 +188,7 @@ public sealed partial class MainWindow
 
     private void OnFingerNoteClicked(object? sender, string id)
     {
-        if (_quickFix is not null || !_showFingering || _screen != Screen.Practice || _scoreXml is not { } xml
+        if (_quickFix is not null || _fingering == FingeringDisplay.Off || _screen != Screen.Practice || _scoreXml is not { } xml
             || _fingerPiece is not { } piece || Fingering.NoteOf(xml, id) is not { } note)
         {
             return;
