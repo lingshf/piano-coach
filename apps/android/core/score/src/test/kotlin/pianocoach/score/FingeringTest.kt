@@ -121,6 +121,28 @@ class FingeringTest {
     }
 
     @Test
+    fun theOuterNoteOfEachEventMatchesTheSharedLetterFixture() {
+        // fixtures/fingering/outer/shared-letter.json, docs/fingering.md outer note.
+        val fixtures = java.io.File(System.getProperty("fixtures.dir") ?: "../../../fixtures")
+        val json =
+            kotlinx.serialization.json.Json
+                .parseToJsonElement(java.io.File(fixtures, "fingering/outer/shared-letter.json").readText())
+                .jsonObject
+        val xml = java.io.File(fixtures, json.getValue("score").jsonPrimitive.content).readText()
+        val events = json.getValue("events").jsonArray.map { it.jsonObject }
+        assertTrue(events.isNotEmpty())
+        val outer = Fingering.outerNotes(xml)
+        val suggested = Fingering.suggest(xml).associateBy { it.index }
+        assertEquals(events.map { it.getValue("outer").jsonPrimitive.int }, outer)
+        for (e in events) {
+            val i = e.getValue("outer").jsonPrimitive.int
+            val s = suggested.getValue(i)
+            assertEquals("note $i", e.getValue("pitch").jsonPrimitive.content, s.pitch)
+            assertEquals("note $i", if (e.getValue("hand").jsonPrimitive.content == "R") FingerHand.RIGHT else FingerHand.LEFT, s.hand)
+        }
+    }
+
+    @Test
     fun turnedOffNoFingeringIsLeftAndNoteAndMeasureIdsStayTheSame() {
         val on = Fingering.decorate(PIECE, emptyMap(), show = true)
         val off = Fingering.decorate(PIECE, emptyMap(), show = false)
